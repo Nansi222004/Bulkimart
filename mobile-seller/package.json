@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "react-native start",
-    "start:clear": "react-native start --reset-cache",
+    "start": "node init && react-native start",
+    "start:clear": "node init && react-native start --reset-cache",
     "android": "react-native run-android",
     "lint": "eslint .",
     "test": "jest",

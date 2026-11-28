@@ -4,10 +4,7 @@ node_modules/
 **/node_modules/
 
 # Environment / secrets
-.env
-.env.local
 .env.*.local
-**/.env
 /backend/private-data/ebooks/
 /backend/private-data/services/
 /backend/backups/account-cleanup/
@@ -96,6 +93,7 @@ PASSWORDS-README.txt
 !/backend/__tests__/api/shiprocket-cod.http.test.js
 !/backend/__tests__/api/fbb.http.test.js
 !/backend/__tests__/api/fbb-closure.http.test.js
+!/backend/__tests__/api/fbb-shipment.http.test.js
 !/backend/__tests__/services/
 /backend/__tests__/services/*
 !/backend/__tests__/services/delivery-method.test.js
@@ -111,3 +109,4 @@ PASSWORDS-README.txt
 /mobile-seller/__tests__/*
 !/mobile-seller/__tests__/deliveryMethod.test.js
 !/docs/delivery-methods/*.md
+config.bat

@@ -42,15 +42,15 @@
     "socket.io-client": "^4.8.3"
   },
   "scripts": {
-    "start": "react-native start",
+    "start": "node init && react-native start",
     "android": "react-native run-android --active-arch-only",
     "lint": "expo lint",
     "check:shared": "node scripts/check-shared.js",
     "doctor": "expo-doctor",
     "export:android": "expo export --platform android",
-    "build:apk": "eas build --platform android --profile production",
+    "build:apk": "node init && eas build --platform android --profile production",
     "logs": "adb logcat -v time ReactNative:V ReactNativeJS:V AndroidRuntime:E Expo:V *:S",
-    "start:clear": "react-native start --reset-cache",
+    "start:clear": "node init && react-native start --reset-cache",
     "android:apk": "cd android && gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a",
     "reverse": "adb reverse tcp:8081 tcp:8081"
   },
