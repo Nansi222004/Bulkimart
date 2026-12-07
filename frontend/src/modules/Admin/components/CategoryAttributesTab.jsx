@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminGet, adminPost, adminPatch, authGet, authPut } from '../../../utils/adminApi';
+import DateInput from '../../../components/DateInput';
 
 /**
  * Admin → Categories → Category Fields.
@@ -57,7 +58,13 @@ function DefaultValueInput({ attribute: a, row, disabled, onChange }) {
       </select>
     );
   }
-  const typeAttr = a.fieldType === 'date' ? 'date' : ['number', 'decimal'].includes(a.fieldType) ? 'number' : 'text';
+  if (a.fieldType === 'date') {
+    return (
+      <DateInput value={value} disabled={disabled} style={style}
+        aria-label={`Default ${a.label}`} onChange={(e) => onChange(e.target.value)} />
+    );
+  }
+  const typeAttr = ['number', 'decimal'].includes(a.fieldType) ? 'number' : 'text';
   return (
     <input type={typeAttr} step={a.fieldType === 'decimal' ? 'any' : undefined} value={value} disabled={disabled} placeholder="No default" style={style}
       aria-label={`Default ${a.label}`} onChange={(e) => onChange(typeAttr === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)} />

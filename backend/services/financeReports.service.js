@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Ledger from '../models/SellerLedgerEntry.js';
 import Seller from '../models/Seller.js';
 import { httpError } from '../utils/response.js';
+import { normalizeDateInput } from '../utils/dateFormat.js';
 
 /**
  * Read-only reports built from the append-only ledger. Nothing here writes.
@@ -21,8 +22,11 @@ export const monthRange = month => {
   return { from: new Date(Date.UTC(year, number - 1, 1) - IST_MS), to: new Date(Date.UTC(year, number, 1) - IST_MS) };
 };
 const dateRange = (from, to) => {
-  const start = new Date(`${from}T00:00:00+05:30`), end = new Date(`${to}T00:00:00+05:30`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(from || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(to || '')) || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) throw httpError(400, 'Choose a valid from and to date');
+  const normFrom = normalizeDateInput(from);
+  const normTo = normalizeDateInput(to);
+  const start = normFrom ? new Date(`${normFrom}T00:00:00+05:30`) : null;
+  const end = normTo ? new Date(`${normTo}T00:00:00+05:30`) : null;
+  if (!start || !end || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) throw httpError(400, 'Choose a valid from and to date');
   if (end - start > 370 * 24 * 3600 * 1000) throw httpError(400, 'Choose at most one year');
   return { from: start, to: new Date(end.getTime() + 24 * 3600 * 1000) };
 };

@@ -30,7 +30,13 @@ import { removeStoredEbook, storeEbookPdf } from '../services/ebookStorage.servi
 import { assertEbookUploadOwnership } from '../services/digitalProduct.service.js';
 import StockMovement from '../models/StockMovement.js';
 import { resolveProductVideos, storeProductVideo } from '../services/productVideo.service.js';
-import { resolveDeliveryMethodInput, deliveryMethodOptions, assertFbbSellerEligible } from '../services/deliveryMethod.service.js';
+import {
+  resolveDeliveryMethodInput, deliveryMethodOptions, assertFbbSellerEligible, fbbSellerEligible, deliveryMethodApplies,
+  deliveryMethodsEnabled, sellerDefaultDeliveryMethod, LABELS,
+} from '../services/deliveryMethod.service.js';
+import {
+  parseTargetDeliveryMethod, assertTargetAvailable, changeProductDeliveryMethod, bulkChangeProductDeliveryMethod,
+} from '../services/productDeliveryMethodChange.service.js';
 import DeliveryMethodChange from '../models/DeliveryMethodChange.js';
 import { selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
 import WarehouseStock from '../models/WarehouseStock.js';
@@ -41,7 +47,7 @@ import { chargePreview } from '../services/fbbCharges.service.js';
 // @desc    FBB charges a seller sees before choosing or converting to Fulfilled by Bulkimart
 // @route   GET /api/products/seller/fbb-charges
 /** The signed-in seller's FBB pilot state, or undefined for an admin (who sees only the global switches). */
-const viewingSeller = async (req) => (await Seller.findOne({ userId: req.user._id }).select('fbbPilot').lean()) ?? undefined;
+const viewingSeller = async (req) => (await Seller.findOne({ userId: req.user._id }).select('fbbPilot defaultDeliveryMethod').lean()) ?? undefined;
 export const getFbbChargePreview = asyncHandler(async (req, res) => ok(res, { ...(await chargePreview()), readiness: await fbbReadiness({ seller: await viewingSeller(req) }) }));
 
 // @desc    Convert an Easy Ship / Self Delivery listing to FBB (one-way; charges accepted)
@@ -53,6 +59,48 @@ export const convertToFbb = asyncHandler(async (req, res) => {
   const result = await convertProductToFbb({ productId: req.params.id, seller, userId: req.user._id, acceptedChargeVersion: req.body.acceptedChargeVersion });
   if (!result.alreadyConverted) void alertAdminsNewFbbProduct(result.product, { sellerName: seller.storeDetails?.name || seller.businessName, converted: true });
   return ok(res, result, result.alreadyConverted ? 'Already Fulfilled by Bulkimart' : 'Converted to Fulfilled by Bulkimart. Send the stock to the warehouse; it goes on sale once received.');
+});
+
+const approvedSellerFor = async (req) => {
+  const seller = req.seller || await Seller.findOne({ userId: req.user._id });
+  if (!seller || seller.status !== 'approved') throw httpError(403, 'Approved Seller account required');
+  return seller;
+};
+const readTarget = (body = {}) => {
+  const to = parseTargetDeliveryMethod(body.deliveryMethod);
+  if (to === DELIVERY_METHOD.FBB && body.confirm !== true) throw httpError(400, 'Confirm that you accept the FBB charges and that the change to Fulfilled by Bulkimart is permanent');
+  return to;
+};
+// Moving to FBB is the existing conversion, so the warehouse team gets the same "Product moved to FBB" alert as
+// before. Easy Ship ⇄ Self Delivery changes notify nobody.
+const alertConverted = (seller) => (product) => void alertAdminsNewFbbProduct(product, { sellerName: seller.storeDetails?.name || seller.businessName, converted: true });
+
+// @desc    Change one product's delivery method (Easy Ship ⇄ Self Delivery; → FBB with the charges accepted).
+//          The seller's registered default is never changed.
+// @route   POST /api/products/:id/delivery-method   { deliveryMethod, acceptedChargeVersion?, confirm? }
+// @access  Private (approved seller, own products)
+export const changeDeliveryMethod = asyncHandler(async (req, res) => {
+  const seller = await approvedSellerFor(req);
+  const to = readTarget(req.body);
+  await assertTargetAvailable({ seller, to, acceptedChargeVersion: req.body.acceptedChargeVersion });
+  const result = await changeProductDeliveryMethod({ productId: req.params.id, seller, userId: req.user._id, to, acceptedChargeVersion: req.body.acceptedChargeVersion });
+  if (result.changed && to === DELIVERY_METHOD.FBB) alertConverted(seller)(result.product);
+  return ok(res, { changed: result.changed, from: result.from, to: result.to, product: result.product },
+    !result.changed ? `Already ${LABELS[to]}`
+      : to === DELIVERY_METHOD.FBB ? 'Converted to Fulfilled by Bulkimart. Send the stock to the warehouse; it goes on sale once received.'
+        : `Delivery method changed to ${LABELS[to]}. Orders already placed keep their original delivery method.`);
+});
+
+// @desc    Change the delivery method of several products. Eligible ones are updated, the rest skipped with reasons.
+// @route   POST /api/products/delivery-method/bulk   { productIds: [...≤200], deliveryMethod, acceptedChargeVersion?, confirm? }
+// @access  Private (approved seller, own products)
+export const bulkChangeDeliveryMethod = asyncHandler(async (req, res) => {
+  const seller = await approvedSellerFor(req);
+  const to = readTarget(req.body);
+  const result = await bulkChangeProductDeliveryMethod({
+    productIds: req.body.productIds, seller, userId: req.user._id, to, acceptedChargeVersion: req.body.acceptedChargeVersion, onConverted: alertConverted(seller),
+  });
+  return ok(res, result, `${result.updated.length} of ${result.requested} product${result.requested === 1 ? '' : 's'} changed to ${LABELS[to]}${result.skipped.length ? `; ${result.skipped.length} skipped` : ''}.`);
 });
 
 /** Self Delivery needs a declared delivery area first: nationwide coverage is never assumed. */
@@ -853,16 +901,23 @@ export const createProduct = asyncHandler(async (req, res) => {
   if (![CHANNEL.GROCERY, CHANNEL.ECOM].includes(type)) {
     throw httpError(400, 'Products must be listed in Quick Commerce or Shop All');
   }
-  // Easy Ship / Self Delivery (physical Shop All only). Not sent = Easy Ship, stored as absent.
-  const deliveryMethod = resolveDeliveryMethodInput(req.body.deliveryMethod, { type, fulfillmentType }, { isNew: true });
-  if (deliveryMethod && deliveryMethod !== DELIVERY_METHOD.EASY_SHIP) productData.deliveryMethod = deliveryMethod;
   const seller = await Seller.findOne({ userId: req.user._id });
   if (!seller || seller.status !== 'approved') {
     res.status(400);
     throw new Error('Approved Seller account required to list products');
   }
+  // Delivery method: every new physical Shop All product inherits the seller's registered default
+  // (Easy Ship when none was registered). The server decides; a deliveryMethod sent by any client is ignored.
+  // Wholesale-only listings keep no retail delivery method, as before.
+  const inheritedMethod = !b2bOnly && deliveryMethodApplies({ type, fulfillmentType }) ? sellerDefaultDeliveryMethod(seller) : undefined;
+  if (inheritedMethod && inheritedMethod !== DELIVERY_METHOD.EASY_SHIP) {
+    if (!deliveryMethodsEnabled()) throw httpError(409, `New ${LABELS[inheritedMethod]} products cannot be added while delivery methods are paused. Try again later.`, { code: 'DELIVERY_METHODS_PAUSED' });
+    productData.deliveryMethod = inheritedMethod;
+  }
   if (productData.deliveryMethod === DELIVERY_METHOD.SELF_DELIVERY) assertSelfDeliveryAreaForProducts(seller);
   if (productData.deliveryMethod === DELIVERY_METHOD.FBB) {
+    // FBB chosen at registration is not FBB approval: never fall back to Easy Ship, explain what is pending.
+    if (!fbbSellerEligible(seller)) throw httpError(403, 'Your default delivery method is Fulfilled by Bulkimart, which is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.', { code: 'FBB_APPROVAL_PENDING' });
     assertFbbSellerEligible(seller);
     const readiness = await fbbReadiness({ seller });
     if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });

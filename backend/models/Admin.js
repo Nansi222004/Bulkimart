@@ -12,6 +12,22 @@ const adminSchema = new mongoose.Schema(
     avatar:      String,
     lastLogin:   Date,
     isActive:    { type: Boolean, default: true },
+    /**
+     * RBAC Phase 0. Every admin token carries the epoch it was issued under; raising it ends all of this
+     * account's sessions at once (access revoked, "End all sessions"). Absent = 0, the epoch of every token
+     * issued before this existed, so nobody is signed out by the change itself.
+     */
+    sessionEpoch: { type: Number, default: 0 },
+    /**
+     * Legacy Admin migration (temporary). Every account starts on today's access ("legacy"); the owner reviews
+     * each one (Access & Security → Account review) and, in Phase 1, approves its new role. Absent = pending.
+     */
+    accessMigration: {
+      status: { type: String, enum: ['pending', 'reviewed', 'migrated'], default: undefined },
+      note: { type: String, maxlength: 500 },
+      reviewedAt: Date,
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
+    },
   },
   { timestamps: true }
 );

@@ -86,17 +86,18 @@ describe('bulk upload delivery method column', () => {
   const category = { _id: 'cat1', name: 'Gadgets', parent: null };
   const row = (extra) => ({ 'Product Name': 'Fixture Lamp', 'Main Category': 'Gadgets', 'Sell Price (₹)': 100, Stock: 5, 'Primary Image URL': 'https://img.example/lamp.jpg', ...extra });
 
-  test('reads the product-level value from the first row and refuses conflicting rows', async () => {
+  // Revision 2026-11-29: new products inherit the seller's registered default, so an older template's
+  // "Delivery Method" column is accepted but ignored — never read, and never a reason to refuse a sheet.
+  test('an older template\'s Delivery Method column is ignored, even when rows disagree', async () => {
     const one = await validateBulkRows([row({ 'Delivery Method': 'Self Delivery' })], [category]);
     expect(one.errors).toEqual([]);
-    expect(one.products[0].deliveryMethodText).toBe('Self Delivery');
-    const none = await validateBulkRows([row({})], [category]);
-    expect(none.products[0].deliveryMethodText).toBeUndefined();
+    expect(one.products[0].deliveryMethodText).toBeUndefined();
     const conflict = await validateBulkRows([
       row({ 'Variant Name': 'Small', 'Delivery Method': 'Self Delivery' }),
       row({ 'Variant Name': 'Large', 'Delivery Method': 'Easy Ship' }),
     ], [category]);
-    expect(conflict.errors[0].reason).toMatch(/Delivery Method differs/);
+    expect(conflict.errors).toEqual([]);
+    expect(conflict.products[0].data.variants).toHaveLength(2);
   });
 
   const headersOf = async (options) => {

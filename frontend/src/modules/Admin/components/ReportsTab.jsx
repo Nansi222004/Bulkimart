@@ -3,6 +3,7 @@ import useUrlState from '../../../utils/useUrlState';
 import { adminGet, adminGetBlob, qs } from '../../../utils/adminApi';
 import { rupeesFromPaise as money } from './financeText';
 import { DashboardBars } from './DashboardCharts';
+import DateInput from '../../../components/DateInput';
 import './ReportsTab.css';
 
 // Reports are generated from live records by /api/admin/reports/* (read-only,
@@ -424,8 +425,8 @@ export default function ReportsTab() {
       </div>
     </div>
     {preset === 'custom' && <form className="sa-report-custom" onSubmit={applyCustom} noValidate>
-      <label>From<input type="date" value={draft.from} max={istToday()} onChange={event => setDraft(d => ({ ...d, from: event.target.value }))} /></label>
-      <label>To<input type="date" value={draft.to} max={istToday()} onChange={event => setDraft(d => ({ ...d, to: event.target.value }))} /></label>
+      <label>From<DateInput value={draft.from} max={istToday()} onChange={event => setDraft(d => ({ ...d, from: event.target.value }))} /></label>
+      <label>To<DateInput value={draft.to} max={istToday()} onChange={event => setDraft(d => ({ ...d, to: event.target.value }))} /></label>
       <button type="submit" className="sa-report-primary">Apply range</button>
       {rangeError && <p className="sa-report-error" role="alert">{rangeError}</p>}
       {!custom && !rangeError && <p className="sa-report-hint">Choose dates and apply. Ranges use India time and can span up to 366 days.</p>}

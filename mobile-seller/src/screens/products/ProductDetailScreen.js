@@ -11,6 +11,7 @@ import { CHANNEL_LABEL } from '../../hooks/useSellerChannel';
 import { deleteProduct } from '../../services/product.api';
 import { isDigital, isWholesaleOnly, productStatus, stockHealth } from '../../utils/productForm';
 import { hasWholesaleAccess } from '../../utils/wholesale';
+import { DELIVERY_LABELS, currentDeliveryMethod, deliveryMethodChangeable } from '../../utils/deliveryMethod';
 import { useAuth } from '../../context/AuthContext';
 import { money } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
@@ -52,6 +53,7 @@ export default function ProductDetailScreen({ route, navigation }) {
         {p.status === 'rejected' ? <InlineNotice tone="error">{p.rejectionReason ? `Rejection reason: ${p.rejectionReason}\n` : ''}Fix it with "Edit product" and save to send it to Admin for review again.</InlineNotice> : null}
         {p.status === 'pending' && p.resubmittedAt ? <InlineNotice tone="info">Sent back for review after your changes. It goes live once Admin approves it.</InlineNotice> : null}
         <KeyValueRow label="Storefront" value={CHANNEL_LABEL[p.type] || p.type || '—'} />
+        {p.type === 'ecommerce' && !isDigital(p) ? <KeyValueRow label="Delivery method" value={`${DELIVERY_LABELS[currentDeliveryMethod(p)]}${p.deliveryMethod === 'fbb' ? ' (cannot be changed back)' : ''}`} /> : null}
         <KeyValueRow label="Category" value={p.category?.name || '—'} />
         <KeyValueRow label="Brand" value={p.brandName || '—'} />
         <KeyValueRow label="SKU" value={p.sku || '—'} />
@@ -96,6 +98,10 @@ export default function ProductDetailScreen({ route, navigation }) {
       ) : (
         <InlineNotice tone="info">{isDigital(p) ? 'E-book listings' : 'Wholesale-only listing details'} are edited on the Bulkimart seller website for now.</InlineNotice>
       )}
+      {deliveryMethodChangeable(p) ? (
+        // replace(): after the change this snapshot is stale; the list refreshes on focus.
+        <AppButton title="Change delivery method" variant="outline" onPress={() => navigation.replace('ChangeDeliveryMethod', { products: [p] })} />
+      ) : null}
       {wholesaleEditable ? (
         <AppButton title="Wholesale prices" variant="outline" onPress={() => navigation.navigate('WholesalePricing', { product: p })} />
       ) : null}

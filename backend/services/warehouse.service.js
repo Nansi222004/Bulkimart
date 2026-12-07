@@ -292,7 +292,7 @@ export const decideAdjustment = async ({ adjustmentId, adminId, approve, note })
  * still being fulfilled by the seller. The seller's shop stock is recorded and set aside; the listing shows
  * out of stock until the warehouse posts a receipt for it.
  */
-export const convertProductToFbb = async ({ productId, seller, userId, acceptedChargeVersion }) => {
+export const convertProductToFbb = async ({ productId, seller, userId, acceptedChargeVersion, source = 'product_edit' }) => {
   assertFbbSellerEligible(seller);
   const readiness = await fbbReadiness({ seller });
   if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
@@ -322,7 +322,7 @@ export const convertProductToFbb = async ({ productId, seller, userId, acceptedC
       delta: -h.qty, stockAfter: 0, reason: 'fbb_conversion', location: 'seller', actorType: 'seller', actorId: userId,
       note: 'Seller-held stock set aside at FBB conversion; only warehouse stock is sold from now on', referenceType: 'conversion' }));
     if (moves.length) await StockMovement.insertMany(moves, { session });
-    await DeliveryMethodChange.create([{ productId: fresh._id, sellerId: fresh.sellerId, from: fromMethod, to: DELIVERY_METHOD.FBB, actorType: 'seller', actorId: userId, source: 'product_edit' }], { session });
+    await DeliveryMethodChange.create([{ productId: fresh._id, sellerId: fresh.sellerId, from: fromMethod, to: DELIVERY_METHOD.FBB, actorType: 'seller', actorId: userId, source }], { session });
     return { product: updated.toObject(), alreadyConverted: false };
   });
 };

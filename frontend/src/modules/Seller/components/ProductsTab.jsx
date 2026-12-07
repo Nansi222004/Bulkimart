@@ -6,6 +6,17 @@ import { useSeller } from '../context/SellerContext';
 import { ProductModal } from './ProductModal';
 import { BulkUploadModal } from './BulkUploadModal';
 import { StockHistoryModal } from './StockHistoryModal';
+import ChangeDeliveryMethodDialog, { currentDeliveryMethod, deliveryMethodChangeable } from './ChangeDeliveryMethodDialog';
+import { DELIVERY_METHOD_LABELS } from './DeliveryMethodField';
+import SellerDeliveryDefaultCard from './SellerDeliveryDefaultCard';
+
+/** The product's current delivery method as a small badge (Shop All physical products only). */
+const DeliveryBadge = ({ raw }) => {
+  if (!raw || raw.type !== 'ecommerce' || raw.fulfillmentType === 'digital') return null;
+  const method = currentDeliveryMethod(raw);
+  const colors = { easy_ship: ['#eff6ff', '#1d4ed8'], self_delivery: ['#f0fdf4', '#15803d'], fbb: ['#fef3c7', '#92400e'] }[method];
+  return <span title={method === 'fbb' ? 'Fulfilled by Bulkimart — cannot be changed back' : 'Delivery method'} style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 6, fontSize: 10, fontWeight: 800, background: colors[0], color: colors[1], letterSpacing: '0.3px' }}>{DELIVERY_METHOD_LABELS[method]}{method === 'fbb' ? ' 🔒' : ''}</span>;
+};
 
 export const ProductsTab = () => {
   const {
@@ -29,6 +40,9 @@ export const ProductsTab = () => {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [historyProduct, setHistoryProduct] = useState(null);
   const [selectingOffer, setSelectingOffer] = useState(false);
+  // Change Delivery Method: selected product ids (Shop All physical, not FBB) and the products the dialog is open for.
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [changeFor, setChangeFor] = useState(null);
   const wholesale = productListingMode === 'wholesale';
   const wholesaleAuthorized = sellerProfile?.status === 'approved'
     && sellerProfile?.wholesaleChannel?.status === 'approved'
@@ -125,6 +139,22 @@ export const ProductsTab = () => {
     const idxB = products.indexOf(b);
     return idxA - idxB;
   });
+
+  // Selection. "Select all" selects every changeable product currently shown — the whole list after the search,
+  // category and status filters (this list is not paginated) — and never products hidden by a filter.
+  const deliveryActions = activeMode === 'ecommerce' && !wholesale;
+  const selectableShown = deliveryActions ? sortedProducts.filter((p) => deliveryMethodChangeable(p.raw)) : [];
+  const selectedProducts = products.filter((p) => selectedIds.includes(p.id));
+  const allShownSelected = selectableShown.length > 0 && selectableShown.every((p) => selectedIds.includes(p.id));
+  const toggleSelected = (id) => setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const toggleAllShown = () => setSelectedIds((ids) => (allShownSelected
+    ? ids.filter((id) => !selectableShown.some((p) => p.id === id))
+    : [...new Set([...ids, ...selectableShown.map((p) => p.id)])]));
+  const clearSelection = () => setSelectedIds([]);
+  const productKey = products.map((p) => `${p.id}:${p.raw?.deliveryMethod || ''}`).join('|');
+  // Drop ids that are gone or no longer changeable (e.g. just converted to FBB), and reset on a mode switch.
+  useEffect(() => { setSelectedIds((ids) => ids.filter((id) => products.some((p) => p.id === id && deliveryMethodChangeable(p.raw)))); }, [productKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSelectedIds([]); }, [activeMode, productListingMode]);
 
   return (
     <div className="seller-products-page" style={{ backgroundColor: '#f8fafc', minHeight: '100%', padding: '0 16px 40px 16px', boxSizing: 'border-box' }}>
@@ -635,6 +665,9 @@ export const ProductsTab = () => {
         </div>
       </div>
 
+      {/* Registered default delivery method (read-only) and anything it still needs, e.g. FBB approval. */}
+      {activeMode === 'ecommerce' && !wholesale && <SellerDeliveryDefaultCard compact />}
+
       {/* 4. PRODUCTS DATA LIST TABLE CARD */}
       <div style={{
         margin: '0 0 24px 0',
@@ -658,6 +691,18 @@ export const ProductsTab = () => {
           </div>
         ) : (
           <>
+            {deliveryActions && (
+              <div role="toolbar" aria-label="Product selection" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 14, padding: '10px 12px', borderRadius: 12, background: selectedIds.length ? '#eff6ff' : '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12.5 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, cursor: selectableShown.length ? 'pointer' : 'not-allowed' }}>
+                  <input type="checkbox" aria-label="Select all products shown" checked={allShownSelected} disabled={!selectableShown.length} onChange={toggleAllShown} />
+                  Select all {selectableShown.length} shown
+                </label>
+                <span role="status" style={{ fontWeight: 800 }}>{selectedIds.length} selected</span>
+                {selectedIds.length > 0 && <button type="button" className="seller-products-button" onClick={clearSelection}>Clear selection</button>}
+                <button type="button" className="seller-products-button seller-products-primary" disabled={!selectedIds.length} onClick={() => setChangeFor(selectedProducts)}>Change Delivery Method</button>
+                <span style={{ flexBasis: '100%', fontSize: 11, color: '#64748b' }}>"Select all" picks every product in the list as currently filtered. Fulfilled by Bulkimart products cannot be changed and are not selectable.</span>
+              </div>
+            )}
             {/* Mobile — a stacked card per product; the 8-column table below is
                 unusable under 768px even scrolled, so it's hidden there entirely
                 rather than shrunk. Same data, same actions, vertical instead of
@@ -679,6 +724,10 @@ export const ProductsTab = () => {
                 return (
                   <div key={p.id} className="prod-card-mobile">
                     <div className="prod-card-mobile-top">
+                      {deliveryActions && (
+                        <input type="checkbox" aria-label={`Select ${p.name}`} checked={selectedIds.includes(p.id)} disabled={!deliveryMethodChangeable(p.raw)}
+                          onChange={() => toggleSelected(p.id)} style={{ alignSelf: 'center', marginRight: 6 }} />
+                      )}
                       <div className="prod-card-mobile-thumb">
                         {p.img ? (
                           <img src={p.img} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -694,6 +743,7 @@ export const ProductsTab = () => {
                         <span className="prod-card-mobile-name">{p.name}</span>
                         <span className="prod-card-mobile-meta">{isEbook ? `E-book · ${p.raw?.digital?.format?.toUpperCase() || 'PDF'} · ${ebookFileStatus} · ${p.raw?.digital?.stockTracked ? `${p.stock} copies left` : 'unlimited copies'}` : `${categoryName} · ${subcategory}`}</span>
                         <span className="prod-card-mobile-code">{getProductCode(p)}</span>
+                        {deliveryActions && <span style={{ marginTop: 4 }}><DeliveryBadge raw={p.raw} /></span>}
                       </div>
                       <span className="prod-card-mobile-status" style={statusStyle}>{statusLabel}</span>
                     </div>
@@ -702,6 +752,7 @@ export const ProductsTab = () => {
                     ) : null}
                     <div className="prod-card-mobile-actions">
                       {!isEbook ? <button className="action-icon-btn" title="Stock history" onClick={() => setHistoryProduct(p)}>Stock history</button> : null}
+                      {deliveryActions && deliveryMethodChangeable(p.raw) ? <button className="action-icon-btn" title="Change Delivery Method" onClick={() => setChangeFor([p])}>Change Delivery Method</button> : null}
                       <button className="action-icon-btn" title="Edit Product" onClick={() => startEditProduct(p.raw)}>
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M12 20h9" />
@@ -730,12 +781,18 @@ export const ProductsTab = () => {
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '950px' }}>
               <thead>
                 <tr>
+                  {deliveryActions && (
+                    <th className="prod-th" style={{ width: 36 }}>
+                      <input type="checkbox" aria-label="Select all products shown" checked={allShownSelected} disabled={!selectableShown.length} onChange={toggleAllShown} />
+                    </th>
+                  )}
                   <th className="prod-th">Product</th>
                   <th className="prod-th">Product Code</th>
                   <th className="prod-th">Header</th>
                   <th className="prod-th">Category</th>
                   <th className="prod-th">Subcategory</th>
                   <th className="prod-th">Variant</th>
+                  {deliveryActions && <th className="prod-th">Delivery Method</th>}
                   <th className="prod-th">Approval</th>
                   <th className="prod-th" style={{ textAlign: 'right', paddingRight: '24px' }}>Actions</th>
                 </tr>
@@ -750,6 +807,12 @@ export const ProductsTab = () => {
 
                   return (
                     <tr key={p.id} className="prod-table-row">
+                      {deliveryActions && (
+                        <td className="prod-td">
+                          <input type="checkbox" aria-label={`Select ${p.name}`} checked={selectedIds.includes(p.id)} disabled={!deliveryMethodChangeable(p.raw)}
+                            title={deliveryMethodChangeable(p.raw) ? undefined : 'The delivery method of this product cannot be changed'} onChange={() => toggleSelected(p.id)} />
+                        </td>
+                      )}
                       {/* Product */}
                       <td className="prod-td" style={{ minWidth: 220 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -836,6 +899,8 @@ export const ProductsTab = () => {
                         </span>
                       </td>
 
+                      {deliveryActions && <td className="prod-td"><DeliveryBadge raw={p.raw} /></td>}
+
                       {/* Approval */}
                       <td className="prod-td">
                         {p.status === 'Draft' ? (
@@ -902,6 +967,13 @@ export const ProductsTab = () => {
                               </svg>
                             </button>
                           ) : null}
+                          {deliveryActions && deliveryMethodChangeable(p.raw) ? (
+                            <button className="action-icon-btn" title="Change Delivery Method" aria-label={`Change delivery method for ${p.name}`} onClick={() => setChangeFor([p])}>
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" />
+                              </svg>
+                            </button>
+                          ) : null}
                           <button
                             className="action-icon-btn"
                             title="Edit Product"
@@ -940,6 +1012,10 @@ export const ProductsTab = () => {
       </>}
       <ProductModal />
       {historyProduct ? <StockHistoryModal product={historyProduct} onClose={() => setHistoryProduct(null)} /> : null}
+      {changeFor?.length ? (
+        <ChangeDeliveryMethodDialog products={changeFor} onClose={() => setChangeFor(null)}
+          onDone={() => { clearSelection(); fetchMyProducts?.(); }} />
+      ) : null}
       {selectingOffer && wholesale && <WholesaleOfferSelector onClose={() => setSelectingOffer(false)} />}
 
       {showBulkModal && (

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import DateInput from '../../../components/DateInput';
 
 /**
  * Self Delivery: hand the packed parcel to a courier the seller arranged and pays for.
@@ -37,7 +38,7 @@ export default function ExternalCourierPanel({ option, busy, onSubmit }) {
         <input className="onboarding-input" type="url" value={form.trackingUrl} onChange={set('trackingUrl')} maxLength={500} placeholder="https://…" required />
       </label>
       <label className="onboarding-label">Dispatch date
-        <input className="onboarding-input" type="date" value={form.dispatchDate} max={today()} onChange={set('dispatchDate')} required />
+        <DateInput className="onboarding-input" value={form.dispatchDate} max={today()} onChange={set('dispatchDate')} required />
       </label>
       {error && <p role="alert" style={{ fontSize: 12, color: '#b91c1c' }}>{error}</p>}
       {!option?.available && option?.reason && <p style={{ fontSize: 11, color: '#b45309' }}>{option.reason}</p>}

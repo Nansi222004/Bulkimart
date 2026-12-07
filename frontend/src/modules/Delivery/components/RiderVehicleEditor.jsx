@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 import { normalizeRiderDocument, vehicleNumberError, drivingLicenceError, VEHICLE_NUMBER_EXAMPLE, DRIVING_LICENCE_EXAMPLE } from '../../../../../backend/shared/riderDocuments.mjs';
+import DateInput from '../../../components/DateInput';
 
 export const RIDER_VEHICLES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto', 'Auto'], ['car', 'Car']];
 
@@ -43,7 +44,7 @@ export default function RiderVehicleEditor({ profile, onSaved }) {
       <label>Vehicle number<input required value={form.vehicleNo} placeholder={form.vehicleType === 'bicycle' ? 'Frame or registration number' : VEHICLE_NUMBER_EXAMPLE} maxLength={20} onChange={e => set('vehicleNo', e.target.value)}/></label>
       {needsLicence && <>
         <label>Driving licence number<input required value={form.licenseNo} placeholder={DRIVING_LICENCE_EXAMPLE} maxLength={20} onChange={e => set('licenseNo', e.target.value)}/></label>
-        <label>Licence expiry (optional)<input type="date" value={form.licenseExpiry} onChange={e => set('licenseExpiry', e.target.value)}/></label>
+        <label>Licence expiry (optional)<DateInput value={form.licenseExpiry} onChange={e => set('licenseExpiry', e.target.value)}/></label>
         <label>Licence photo{profile.drivingLicense?.url ? ' (optional, keeps your current photo)' : ''}<input type="file" accept="image/*" onChange={e => set('licenseFile', e.target.files?.[0] || null)}/></label>
       </>}
       {error && <p role="alert" className="rider-vehicle-error">{error}</p>}

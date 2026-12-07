@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useDelivery } from '../context/DeliveryContext';
 import BrandLogo from '../../../components/BrandLogo';
 import { LocationPicker } from '../../../components/LocationPicker';
+import DateInput from '../../../components/DateInput';
 import { submitDeliveryPayoutStep } from '../utils/onboarding';
 import { normalizeRiderDocument, vehicleNumberError, drivingLicenceError, VEHICLE_NUMBER_EXAMPLE, DRIVING_LICENCE_EXAMPLE } from '../../../../../backend/shared/riderDocuments.mjs';
 
@@ -323,8 +324,7 @@ export const DeliveryOnboardingPage = () => {
 
                 <div className="delivery-input-group">
                   <label className="delivery-input-label">Licence Expiry</label>
-                  <input
-                    type="date"
+                  <DateInput
                     className="delivery-text-input"
                     value={onboardingForm.dlExpiry || ''}
                     disabled={busy}

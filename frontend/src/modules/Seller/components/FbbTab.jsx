@@ -5,6 +5,8 @@ import { getPortalToken } from '../../../utils/portalSession';
 import { openRazorpayCheckout } from '../../../utils/razorpayCheckout';
 import { FbbChargeSummary } from './DeliveryMethodField';
 import './SellerFbb.css';
+import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import DateInput from '../../../components/DateInput';
 
 /**
  * Fulfilled by Bulkimart — the seller's read-only view: stock held in the Bulkimart warehouse,
@@ -99,7 +101,7 @@ function SentStockForm({ products, warehouses, onDone, onClose }) {
               <label className="sfbb-field">Variant<select value={l.variantId} onChange={(e) => setLine(i, 'variantId', e.target.value)} disabled={busy}>
                 <option value="">Choose…</option>{product.variantOptions.map((v) => <option key={v._id} value={v._id}>{v.name}</option>)}</select></label>
             )}
-            <label className="sfbb-field sfbb-qty">Quantity<input type="number" min="1" step="1" inputMode="numeric" value={l.qty} onChange={(e) => setLine(i, 'qty', e.target.value)} disabled={busy} placeholder="50" /></label>
+            <label className="sfbb-field sfbb-qty">Quantity<input type="number" min="1" step="1" inputMode="numeric" value={l.qty} onChange={(e) => setLine(i, 'qty', e.target.value)} disabled={busy} placeholder="Units" /></label>
             {form.lines.length > 1 && <button type="button" className="sfbb-link" onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })} disabled={busy}>Remove</button>}
           </div>
         );
@@ -110,7 +112,7 @@ function SentStockForm({ products, warehouses, onDone, onClose }) {
         <label className="sfbb-field">Courier<input value={form.courier} maxLength={80} onChange={(e) => setForm({ ...form, courier: e.target.value })} disabled={busy} placeholder="e.g. DTDC, own vehicle" /></label>
         <label className="sfbb-field">Tracking / LR number<input value={form.trackingNo} maxLength={80} onChange={(e) => setForm({ ...form, trackingNo: e.target.value })} disabled={busy} /></label>
         <label className="sfbb-field">Invoice / challan number<input value={form.invoiceNo} maxLength={80} onChange={(e) => setForm({ ...form, invoiceNo: e.target.value })} disabled={busy} /></label>
-        <label className="sfbb-field">Expected arrival<input type="date" value={form.expectedBy} onChange={(e) => setForm({ ...form, expectedBy: e.target.value })} disabled={busy} /></label>
+        <label className="sfbb-field">Expected arrival<DateInput value={form.expectedBy} onChange={(e) => setForm({ ...form, expectedBy: e.target.value })} disabled={busy} /></label>
       </div>
       <label className="sfbb-field">Note<input value={form.note} maxLength={300} onChange={(e) => setForm({ ...form, note: e.target.value })} disabled={busy} placeholder="e.g. 3 boxes" /></label>
       {serverOutdated ? <p role="status" className="sfbb-error">Bulkimart is updating this feature. Please try again later or tell Bulkimart support what you sent.</p>
@@ -132,10 +134,11 @@ function SendStockGuide({ data, onChanged }) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState('');
+  const ui = useFeedback();
   const waiting = products.filter((p) => p.stage === 'waiting_for_stock' || p.stage === 'out_of_stock');
   const canSend = data.available && products.length > 0 && warehouses.length > 0;
   const cancel = async (s) => {
-    if (!window.confirm(`Cancel shipment ${s.shipmentNo}? Only do this if you did not send it.`)) return;
+    if (!await ui.ask({ title: `Cancel shipment ${s.shipmentNo}?`, message: 'Only do this if you did not send it.', confirmLabel: 'Cancel shipment', cancelLabel: 'Keep', destructive: true })) return;
     setBusyId(s._id); setNotice('');
     try { await postJson(`/api/sellers/fbb/shipments/${s._id}/cancel`); setNotice('Shipment cancelled.'); await onChanged(); }
     catch (e) { setNotice(e.message); } finally { setBusyId(''); }

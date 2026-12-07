@@ -885,12 +885,13 @@ export const ProductModal = () => {
                 {/* Delivery method — physical Shop All products only (never Quick, e-books or Wholesale-only). */}
                 {!isDigital && !wholesaleProductEditor && activeChannel === 'ecommerce' && (
                   <DeliveryMethodField
+                    isEditing={isEditing}
                     value={newProductForm.deliveryMethod}
                     savedMethod={isEditing ? (editingProduct?.deliveryMethod || 'easy_ship') : undefined}
                     disabled={savingProduct}
-                    onChange={(deliveryMethod, extra = {}) => setNewProductForm((prev) => ({ ...prev, deliveryMethod, ...extra }))}
-                    productId={isEditing ? editingProduct?._id : undefined}
-                    onConverted={() => { sellerCtx.fetchMyProducts?.(); setShowAddProductModal(false); setEditingProductId(null); }}
+                    // New products inherit the registered default (shown only; the server applies it).
+                    onDefaultLoaded={(deliveryMethod) => setNewProductForm((prev) => ({ ...prev, deliveryMethod }))}
+                    onChargeAccepted={(fbbChargeVersion) => setNewProductForm((prev) => ({ ...prev, fbbChargeVersion }))}
                   />
                 )}
                 {isFbbListing && (

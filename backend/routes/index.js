@@ -1,5 +1,6 @@
 import express from "express";
 import { renderInvoicePrintPage } from '../controllers/taxInvoice.controller.js';
+import { renderPicklistPrintPage } from '../controllers/sellerBulkOrders.controller.js';
 import { storefrontRouter, storefrontAdminRouter } from './storefront.routes.js';
 import { mediaApiRouter, mediaAdminRouter } from './media.routes.js';
 import { advertisingRouter } from './advertising.routes.js';
@@ -42,6 +43,8 @@ import { trainingRouter, adminTrainingRouter } from './training.routes.js';
 const router = express.Router();
 // Printable seller invoice for the seller app; reachable only through a signed, 10-minute link.
 router.get('/invoice-print/:token', renderInvoicePrintPage);
+// Seller pick list + packing slips, through a signed 10-minute link (POST /api/sellers/orders/picklist/print-link).
+router.get('/picklist-print/:token', renderPicklistPrintPage);
 router.use('/catalog', catalogPublicRouter);
 router.use('/admin/catalog', catalogAdminRouter);
 router.use('/training', trainingRouter);

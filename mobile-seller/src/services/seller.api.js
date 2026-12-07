@@ -33,6 +33,14 @@ export const getSellerOrder = (id) => api.get(`/api/sellers/orders/${requireId(i
 export const updateOrderStatus = (id, status, extra = {}) =>
   api.patch(`/api/sellers/orders/${requireId(id)}/status`, { status, ...extra });
 
+// Shop All bulk processing. POST /api/sellers/orders/bulk-status { orderIds, status: 'confirmed'|'preparing' }
+// → { requested, succeeded:[{ orderId, orderNo }], failed:[{ orderId, orderNo, reason }] }. Each order is checked
+// on its own by the server; bulk never packs, ships or cancels.
+export const bulkUpdateOrderStatus = (orderIds, status) => api.post('/api/sellers/orders/bulk-status', { orderIds, status });
+// Read-only pick list (lines summed across orders) + packing slips, and a 10-minute printable link for the browser.
+export const getPicklist = (orderIds) => api.post('/api/sellers/orders/picklist', { orderIds });
+export const getPicklistPrintLink = (orderIds) => api.post('/api/sellers/orders/picklist/print-link', { orderIds });
+
 export const getOrderFinancialBreakdown = (id) => api.get(`/api/sellers/orders/${requireId(id)}/financial-breakdown`);
 
 // ---- Finance ----

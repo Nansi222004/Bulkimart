@@ -1,6 +1,8 @@
 import ModalPortal from '../../../components/ModalPortal';
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
+import SellerContext from '../context/SellerContext';
+import { DELIVERY_METHOD_LABELS, FbbChargeSummary, useFbbChargePreview } from './DeliveryMethodField';
 import { bulkFileError } from '../utils/bulkUploadValidation';
 
 const getAuthHeaders = () => {
@@ -21,6 +23,15 @@ export const BulkUploadModal = ({ onClose, onSuccess, mode = 'ecommerce' }) => {
   const [errorMessage, setErrorMessage] = useState('');
   const [fileErrors, setFileErrors] = useState({});
   const [rowErrors, setRowErrors] = useState([]);
+  // Shop All uploads inherit the registered default delivery method (the server decides; the sheet has no column).
+  // An FBB default needs the current FBB charges accepted for the products in this upload.
+  const { sellerDeliveryDefault } = useContext(SellerContext) || {};
+  const isShopAll = !['quick', 'grocery'].includes(String(mode).toLowerCase());
+  const inheritedMethod = isShopAll ? (sellerDeliveryDefault?.method || null) : null;
+  const fbbUpload = inheritedMethod === 'fbb';
+  const { preview: fbbPreview } = useFbbChargePreview(fbbUpload);
+  const fbbBlocked = fbbUpload && fbbPreview?.readiness && !fbbPreview.readiness.ready;
+  const [fbbAccepted, setFbbAccepted] = useState(false);
 
   // Handle template download
   const handleDownloadTemplate = async () => {
@@ -94,6 +105,7 @@ export const BulkUploadModal = ({ onClose, onSuccess, mode = 'ecommerce' }) => {
         formData.append('zipFile', zipFile);
       }
       formData.append('mode', mode);
+      if (fbbUpload && fbbAccepted && fbbPreview?.current?.version != null) formData.append('fbbChargeVersion', String(fbbPreview.current.version));
 
       setUploadProgress('Uploading images to Cloudinary & creating product listings...');
 
@@ -122,7 +134,7 @@ export const BulkUploadModal = ({ onClose, onSuccess, mode = 'ecommerce' }) => {
     }
   };
 
-  const cannotSubmit = uploading || !excelFile || Object.values(fileErrors).some(Boolean);
+  const cannotSubmit = uploading || !excelFile || Object.values(fileErrors).some(Boolean) || (fbbUpload && (fbbBlocked || !fbbAccepted));
   return (
     <ModalPortal style={{
       position: 'fixed',
@@ -242,6 +254,28 @@ export const BulkUploadModal = ({ onClose, onSuccess, mode = 'ecommerce' }) => {
               {downloadingTemplate ? 'Downloading...' : '📥 Download Template'}
             </button>
           </div>
+
+          {inheritedMethod && (
+            <div role="note" style={{ border: '1px solid #e2e8f0', borderRadius: 16, padding: '12px 16px', fontSize: 12.5, background: fbbBlocked ? '#fffbeb' : '#fff' }}>
+              Every product in this upload uses your default delivery method: <strong>{DELIVERY_METHOD_LABELS[inheritedMethod]}</strong>.
+              {' '}A "Delivery Method" column from an older template is ignored.
+              {fbbUpload && (fbbBlocked ? (
+                <p role="alert" style={{ color: '#b42318', fontWeight: 600, margin: '6px 0 0' }}>
+                  Fulfilled by Bulkimart is not available for your store yet: {(fbbPreview.readiness.blockers || []).join('; ')}. You can upload products once it is approved.
+                </p>
+              ) : (
+                <div style={{ marginTop: 8 }}>
+                  <strong style={{ fontSize: 12.5 }}>Fulfilled by Bulkimart — charges</strong>
+                  {fbbPreview ? <FbbChargeSummary preview={fbbPreview} /> : <p style={{ fontSize: 11.5 }}>Loading charges…</p>}
+                  <p style={{ fontSize: 11.5, margin: '4px 0' }}>Stock in the sheet is ignored: it stays 0 until the Bulkimart warehouse receives and verifies your units.</p>
+                  <label style={{ display: 'flex', gap: 8, fontSize: 11.5 }}>
+                    <input type="checkbox" checked={fbbAccepted} disabled={!fbbPreview || uploading} onChange={(e) => setFbbAccepted(e.target.checked)} />
+                    I accept these charges for the products in this upload.
+                  </label>
+                </div>
+              ))}
+            </div>
+          )}
 
           {!uploadResult ? (
             /* STEP 2: File Upload Form */

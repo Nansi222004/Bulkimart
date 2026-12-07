@@ -1,0 +1,148 @@
+import mongoose from 'mongoose';
+import Admin from '../models/Admin.js';
+import AdminSession from '../models/AdminSession.js';
+import AdminAuditLog from '../models/AdminAuditLog.js';
+import AdminLegacyUsage from '../models/AdminLegacyUsage.js';
+import { asyncHandler } from '../middlewares/error.middleware.js';
+import { httpError, ok } from '../utils/response.js';
+import { ADMIN_ACTIONS, ADMIN_MODULES, LEGACY_BROAD_MODULES, ROUTE_RULES, explicitModulesFor, isSuperAdmin } from '../constants/adminPermissions.js';
+import { endAllAdminSessions, revokeAdminSession, writeAudit, requestMeta } from '../services/adminSecurity.service.js';
+
+/**
+ * Access & Security (RBAC Phase 0) — owner tools, Super Admin only:
+ *   GET  /api/admin/access/accounts                     every admin account, its legacy access and migration status
+ *   POST /api/admin/access/accounts/:adminId/review     record the owner's review of an account (role approval is Phase 1)
+ *   POST /api/admin/access/accounts/:adminId/end-sessions   end every session of an account
+ *   GET  /api/admin/access/sessions                     sessions (active by default)
+ *   POST /api/admin/access/sessions/:sessionId/revoke   end one session
+ *   GET  /api/admin/access/login-history                sign-ins and failed attempts
+ *   GET  /api/admin/access/activity                     admin activity log
+ *   GET  /api/admin/access/catalogue                    modules, actions and the route → permission rules
+ * Nothing here changes what any account may do in the admin panel; it shows it, logs it, and ends sessions.
+ */
+
+export const requireSuperAdmin = (req, _res, next) => {
+  if (req.userType !== 'admin' || !isSuperAdmin(req.user)) return next(httpError(403, 'Only the Super Admin can use Access & Security'));
+  next();
+};
+
+const oid = (value, label) => {
+  if (!mongoose.isValidObjectId(value)) throw httpError(400, `Invalid ${label}`);
+  return new mongoose.Types.ObjectId(String(value));
+};
+const page = (req) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const p = Math.max(Number(req.query.page) || 1, 1);
+  return { limit, skip: (p - 1) * limit, page: p };
+};
+const auditAccess = (req, action, extra = {}) => writeAudit({ actorId: req.user._id, actorRole: req.user.role, category: 'access', action, outcome: 'success', status: 200, ...requestMeta(req), ...extra });
+
+const accountView = (admin, usage, activeSessions) => {
+  const owner = isSuperAdmin(admin);
+  const explicit = explicitModulesFor(admin).filter((m) => m !== 'self');
+  const legacyBroad = owner ? [] : LEGACY_BROAD_MODULES.filter((m) => !explicit.includes(m));
+  const legacyUses = usage.filter((u) => u.coverage === 'legacy_broad');
+  return {
+    _id: admin._id, name: admin.name, email: admin.email, role: admin.role, isActive: admin.isActive, lastLogin: admin.lastLogin || null,
+    permissions: admin.permissions || [],
+    explicitModules: owner ? ['all'] : explicit,
+    legacyBroadModules: legacyBroad,
+    // Accounts with role "admin" used to change catalog settings without manage_catalog; Phase 0 removed that.
+    lostCatalogAccess: !owner && admin.role === 'admin' && !(admin.permissions || []).includes('manage_catalog'),
+    usage30d: usage.map((u) => ({ module: u.module, action: u.action, coverage: u.coverage, count: u.count, lastAt: u.lastAt })),
+    legacyBroadUses30d: legacyUses.reduce((sum, u) => sum + u.count, 0),
+    activeSessions,
+    migration: owner ? { status: 'owner' } : { status: admin.accessMigration?.status || 'pending', note: admin.accessMigration?.note || null, reviewedAt: admin.accessMigration?.reviewedAt || null },
+  };
+};
+
+export const listAccounts = asyncHandler(async (req, res) => {
+  const admins = await Admin.find().select('name email role permissions isActive lastLogin accessMigration').sort({ role: 1, name: 1 }).lean();
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const ids = admins.map((a) => a._id);
+  const [usage, sessions] = await Promise.all([
+    AdminLegacyUsage.aggregate([{ $match: { adminId: { $in: ids }, day: { $gte: since } } },
+      { $group: { _id: { adminId: '$adminId', module: '$module', action: '$action', coverage: '$coverage' }, count: { $sum: '$count' }, lastAt: { $max: '$lastAt' } } }]),
+    AdminSession.aggregate([{ $match: { adminId: { $in: ids }, revokedAt: null, expiresAt: { $gt: new Date() } } }, { $group: { _id: '$adminId', n: { $sum: 1 } } }]),
+  ]);
+  const usageBy = new Map(); for (const u of usage) { const k = String(u._id.adminId); if (!usageBy.has(k)) usageBy.set(k, []); usageBy.get(k).push({ ...u._id, count: u.count, lastAt: u.lastAt }); }
+  const sessionsBy = new Map(sessions.map((s) => [String(s._id), s.n]));
+  const rows = admins.map((a) => accountView(a, (usageBy.get(String(a._id)) || []).sort((x, y) => y.count - x.count), sessionsBy.get(String(a._id)) || 0));
+  return ok(res, { rows, pendingMigration: rows.filter((r) => r.migration.status === 'pending').length });
+});
+
+export const reviewAccount = asyncHandler(async (req, res) => {
+  const adminId = oid(req.params.adminId, 'account');
+  const note = String(req.body?.note ?? '').trim();
+  if (note.length < 5 || note.length > 500) throw httpError(400, 'Write a review note (5–500 characters), e.g. which role this person should get in Phase 1');
+  const target = await Admin.findById(adminId).select('role').lean();
+  if (!target) throw httpError(404, 'Account not found');
+  if (isSuperAdmin(target)) throw httpError(400, 'The Super Admin account is not migrated');
+  const updated = await Admin.findByIdAndUpdate(adminId, { $set: { 'accessMigration.status': 'reviewed', 'accessMigration.note': note, 'accessMigration.reviewedAt': new Date(), 'accessMigration.reviewedBy': req.user._id } },
+    { returnDocument: 'after', runValidators: true }).select('accessMigration').lean();
+  void auditAccess(req, 'access.account_reviewed', { targetAdminId: adminId, detail: note.slice(0, 200) });
+  return ok(res, updated.accessMigration, 'Review recorded. The account keeps its current access until its new role is approved (Phase 1).');
+});
+
+export const endAccountSessions = asyncHandler(async (req, res) => {
+  const adminId = oid(req.params.adminId, 'account');
+  const result = await endAllAdminSessions({ adminId, by: req.user._id });
+  if (!result) throw httpError(404, 'Account not found');
+  void auditAccess(req, 'access.sessions_ended', { targetAdminId: adminId, detail: `${result.ended} tracked session(s) ended; older untracked tokens also stop working` });
+  const self = String(adminId) === String(req.user._id);
+  return ok(res, { ...result, endedOwnSessions: self }, self ? 'All your sessions were ended, including this one. Sign in again.' : 'All sessions of this account were ended.');
+});
+
+export const listSessions = asyncHandler(async (req, res) => {
+  const { limit, skip, page: p } = page(req);
+  const filter = {};
+  if (req.query.adminId) filter.adminId = oid(req.query.adminId, 'account');
+  if (req.query.status !== 'all') Object.assign(filter, { revokedAt: null, expiresAt: { $gt: new Date() } });
+  const [rows, total] = await Promise.all([
+    AdminSession.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate('adminId', 'name email role').lean(),
+    AdminSession.countDocuments(filter),
+  ]);
+  return ok(res, rows.map((s) => ({ ...s, current: s._id === req.adminAccess?.sessionId })), '', { page: p, limit, total });
+});
+
+export const revokeSession = asyncHandler(async (req, res) => {
+  const sessionId = String(req.params.sessionId || '');
+  if (!/^[\w-]{8,64}$/.test(sessionId)) throw httpError(400, 'Invalid session');
+  const session = await revokeAdminSession({ sessionId, by: req.user._id });
+  if (!session) throw httpError(404, 'Session not found or already ended');
+  void auditAccess(req, 'access.session_revoked', { targetAdminId: session.adminId, detail: `Session ${sessionId.slice(0, 8)}…` });
+  return ok(res, session, 'Session ended.');
+});
+
+export const loginHistory = asyncHandler(async (req, res) => {
+  const { limit, skip, page: p } = page(req);
+  const filter = { category: 'auth' };
+  if (req.query.adminId) filter.actorId = oid(req.query.adminId, 'account');
+  if (req.query.outcome === 'failed') filter.outcome = 'failed';
+  const [rows, total] = await Promise.all([
+    AdminAuditLog.find(filter).sort({ at: -1 }).skip(skip).limit(limit).populate('actorId', 'name email role').lean(),
+    AdminAuditLog.countDocuments(filter),
+  ]);
+  return ok(res, rows, '', { page: p, limit, total });
+});
+
+export const activityLog = asyncHandler(async (req, res) => {
+  const { limit, skip, page: p } = page(req);
+  const filter = { category: { $in: ['request', 'access'] } };
+  if (req.query.adminId) filter.actorId = oid(req.query.adminId, 'account');
+  if (req.query.module && ADMIN_MODULES[req.query.module]) filter.module = req.query.module;
+  if (['success', 'denied', 'failed'].includes(req.query.outcome)) filter.outcome = req.query.outcome;
+  if (req.query.coverage === 'legacy_broad') filter.coverage = 'legacy_broad';
+  const [rows, total] = await Promise.all([
+    AdminAuditLog.find(filter).sort({ at: -1 }).skip(skip).limit(limit).populate('actorId', 'name email role').populate('targetAdminId', 'name email').lean(),
+    AdminAuditLog.countDocuments(filter),
+  ]);
+  return ok(res, rows, '', { page: p, limit, total });
+});
+
+export const permissionCatalogue = asyncHandler(async (_req, res) => ok(res, {
+  actions: ADMIN_ACTIONS,
+  modules: Object.entries(ADMIN_MODULES).map(([key, m]) => ({ key, ...m })),
+  rules: ROUTE_RULES.map((r) => ({ pattern: r.match.source, methods: r.methods || null, module: r.module || null, action: r.action || null, audience: r.audience || 'admin' })),
+  legacyBroadModules: LEGACY_BROAD_MODULES,
+}));

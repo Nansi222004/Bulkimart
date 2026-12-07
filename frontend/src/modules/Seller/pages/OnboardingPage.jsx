@@ -7,6 +7,9 @@ import { LocationPicker } from '../../../components/LocationPicker';
 import BrandLogo from '../../../components/BrandLogo';
 import { sellerTypeLabelFromModes } from '../utils/onboardingDraft';
 import { normalizePhoneInput } from '../utils/sellerAuth';
+import RegistrationDeliveryMethod from '../components/RegistrationDeliveryMethod';
+
+const DELIVERY_LABELS = { easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart (FBB)' };
 
 /** A real file picker — opens the device's storage and keeps the actual File. */
 const DocRow = ({ label, hint, docKey, file, onPick, onDelete, required }) => {
@@ -89,6 +92,8 @@ export const OnboardingPage = ({ onSubmitted }) => {
     applicationDate,
     selectedTypes,
     setSelectedTypes,
+    deliveryChoice,
+    setDeliveryChoice,
     activeMode,
     setActiveMode,
     userProfile,
@@ -101,7 +106,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
 
   const totalSteps = 9;
   const documentIssues = sellerDocumentIssues({ uploadedDocs, panNumber, gstDecision });
-  const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile };
+  const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile, selectedTypes, deliveryChoice };
   const reviewIssues = [
     [3, 'Identity details'], [4, 'Business details'], [5, 'Store address'], [6, 'Bank details'],
   ].map(([step, label]) => ({ step, label, issues: sellerStepIssues(step, registration) })).filter(section => section.issues.length > 0);
@@ -434,6 +439,10 @@ export const OnboardingPage = ({ onSubmitted }) => {
               />
             </div>
 
+            {selectedTypes.includes('ecommerce') && (
+              <RegistrationDeliveryMethod value={deliveryChoice} onChange={setDeliveryChoice} />
+            )}
+
             <button 
               className="primary-onboarding-btn" 
               onClick={() => continueFromStep(5)}
@@ -641,6 +650,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
               </div>
               {reviewRow('Store Name', bizForm.storeName)}
               {reviewRow('Vendor Type', sellerTypeLabelFromModes(selectedTypes))}
+              {selectedTypes.includes('ecommerce') && reviewRow('Default Delivery Method', DELIVERY_LABELS[deliveryChoice?.method] ? `${DELIVERY_LABELS[deliveryChoice.method]}${deliveryChoice.method === 'fbb' ? ' — awaiting Bulkimart approval' : ''}` : '')}
               {reviewRow('Category', bizForm.category)}
               {reviewRow('Store Description', bizForm.description)}
               {reviewRow('Mobile Number', userProfile?.phone || sellerPhone)}

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminGet, adminPatch, adminPost, qs } from '../../../utils/adminApi';
 import { socket } from '../../../utils/socket';
 import { mergeMessages, newClientMessageId, deliveryState } from '../../../utils/supportChatCore';
 import { useAdmin } from '../context/AdminContext';
+import DateInput from '../../../components/DateInput';
 import './LiveChatTab.css';
 
 /**
@@ -62,7 +64,8 @@ function Attachments({ items }) {
 
 export default function LiveChatTab() {
   const { triggerToast } = useAdmin();
-  const toast = useCallback((m) => (triggerToast ? triggerToast(m) : window.alert(m)), [triggerToast]);
+  const dialog = useFeedback();
+  const toast = useCallback((m) => (triggerToast ? triggerToast(m) : dialog.notify(m)), [triggerToast, dialog]);
   const savedTab = readSession(LAST_TAB_KEY);
   const tabChosen = useRef(Boolean(savedTab));
   const [tab, setTabState] = useState(savedTab || 'WAITING');
@@ -277,8 +280,8 @@ export default function LiveChatTab() {
   };
 
   const createTicket = async () => {
-    const subject = window.prompt('Ticket subject (leave blank for a default):', '');
-    if (subject === null) return;
+    const subject = await dialog.collect('A support ticket is created from this chat.', { title: 'Create a ticket', inputLabel: 'Ticket subject (leave blank for a default)', required: false, confirmLabel: 'Create ticket' });
+    if (typeof subject !== 'string') return;
     await act('ticket', { subject }, 'Ticket created');
   };
 
@@ -332,8 +335,8 @@ export default function LiveChatTab() {
               <label className="alc-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} /> Unread</label>
             </div>
             <div className="alc-filter-row">
-              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
-              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
+              <DateInput value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
+              <DateInput value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
             </div>
           </div>
           <ul className="alc-list">
@@ -374,7 +377,7 @@ export default function LiveChatTab() {
                 <div className="alc-actions">
                   {conversation.status === 'WAITING' ? <button type="button" className="alc-btn" disabled={busy} onClick={() => act('accept', {}, 'Chat accepted')}>Accept</button> : null}
                   {conversation.status === 'ACTIVE' && (isMine || isSuper) ? <button type="button" className="alc-btn alc-btn--ghost" disabled={busy} onClick={() => act('resolve', {}, 'Chat resolved')}>Resolve</button> : null}
-                  {conversation.status !== 'CLOSED' ? <button type="button" className="alc-btn alc-btn--ghost" disabled={busy} onClick={() => window.confirm('Close this chat?') && act('close', {}, 'Chat closed')}>Close</button> : null}
+                  {conversation.status !== 'CLOSED' ? <button type="button" className="alc-btn alc-btn--ghost" disabled={busy} onClick={async () => { if (await dialog.ask({ title: 'Close this chat?', message: 'The customer can no longer reply in this chat.', confirmLabel: 'Close chat', destructive: true })) act('close', {}, 'Chat closed'); }}>Close</button> : null}
                   {['RESOLVED', 'CLOSED'].includes(conversation.status) ? <button type="button" className="alc-btn alc-btn--ghost" disabled={busy} onClick={() => act('reopen', {}, 'Chat reopened')}>Reopen</button> : null}
                   {!conversation.relatedTicketId ? <button type="button" className="alc-btn alc-btn--ghost" disabled={busy} onClick={createTicket}>Create ticket</button> : null}
                 </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import { openRazorpayCheckout } from '../../utils/razorpayCheckout';
 
 export const feeText = paise => `₹${(paise / 100).toFixed(2)}`;
@@ -48,6 +49,7 @@ const dateTime = value => new Date(value).toLocaleString('en-IN', { day: 'numeri
 
 // The service fee on an application: applicants pay, check or cancel it here; admins see where it stands.
 export default function ServicePaymentPanel({ application, admin, request, onUpdated, authorization, checkout = openRazorpayCheckout }) {
+  const dialog = useFeedback();
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [agreed, setAgreed] = useState(false);
   const lock = useRef(false), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -72,9 +74,9 @@ export default function ServicePaymentPanel({ application, admin, request, onUpd
     const result = await request(`/applications/${application._id}/payment-status`, { method: 'POST', body: '{}' });
     if (alive.current) setMessage(`Payment status: ${STATUS_TEXT[result.data.status] || result.data.status}`);
   });
-  const cancelRequest = () => {
-    const refundNote = cancel.refund ? ` ${amount} will be refunded to your Bulkimart wallet.` : '';
-    if (!window.confirm(`Cancel this request?${refundNote}`)) return;
+  const cancelRequest = async () => {
+    const refundNote = cancel.refund ? `${amount} will be refunded to your Bulkimart wallet.` : 'This cannot be undone.';
+    if (!await dialog.ask({ title: 'Cancel this request?', message: refundNote, confirmLabel: 'Cancel request', cancelLabel: 'Keep request', destructive: true })) return;
     run(async () => {
       await request(`/applications/${application._id}/cancellation`, { method: 'POST', body: JSON.stringify({ version: application.version, message: 'Cancelled by customer' }) });
       if (alive.current) setMessage(cancel.refund ? 'Request cancelled. The fee has been refunded to your Bulkimart wallet.' : 'Request cancelled.');

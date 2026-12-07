@@ -15,6 +15,7 @@ import './SellerOrderDetails.css';
 import { sellerOrderTotal } from '../utils/sellerOrderAmounts';
 import ExternalCourierPanel from './ExternalCourierPanel';
 import ExternalShipmentActions from './ExternalShipmentActions';
+import BulkOrderToolbar, { bulkSelectable, canBulkAccept } from './BulkOrderToolbar';
 
 /**
  * Orders — live from GET /api/sellers/orders, and now actionable.
@@ -52,16 +53,30 @@ const byCourier = (order) =>
 // Actions are supplied by the authorized order API; absent data fails closed.
 export const actionsFor = order => Array.isArray(order.permittedActions) ? order.permittedActions : [];
 const FBB_STAGE = { awaiting_acceptance: 'Waiting for Bulkimart to accept', accepted: 'Accepted by Bulkimart', picking: 'Being picked in the warehouse', packed: 'Packed in the warehouse', handed_over: 'Left the warehouse', cancelled: 'Cancelled' };
+// Stages: New → Accepted → Preparing → Ready to ship → Shipped → Delivered (and Cancelled / Returns).
 const STATUS_TABS = [
   { label: 'All', value: 'all' },
   { label: 'Pending', value: 'pending' },
   { label: 'New', value: 'placed' },
-  { label: 'Confirmed', value: 'confirmed' },
-  { label: 'Dispatched', value: 'dispatched' },
+  { label: 'Accepted', value: 'confirmed' },
+  { label: 'Preparing', value: 'preparing' },
+  { label: 'Ready to ship', value: 'ready' },
+  { label: 'Shipped', value: 'dispatched' },
   { label: 'Delivered', value: 'delivered' },
   { label: 'Cancelled', value: 'cancelled' },
   { label: 'Returns', value: 'returns' },
 ];
+/** Packed and waiting for its pickup: marked ready, delivery chosen, or a courier waybill booked. */
+const isReadyToShip = (o) => o.status === 'preparing' && Boolean(o.fulfillment?.readyAt || o.fulfillment?.method || o.shiprocket?.awb);
+const inTab = (o, tab) => {
+  if (tab === 'all') return true;
+  if (tab === 'pending') return ['placed', 'confirmed', 'preparing'].includes(o.status);
+  if (tab === 'returns') return ['return_requested', 'returned', 'refunded'].includes(o.status);
+  if (tab === 'preparing') return o.status === 'preparing' && !isReadyToShip(o);
+  if (tab === 'ready') return isReadyToShip(o);
+  if (tab === 'dispatched') return ['dispatched', 'out_for_delivery'].includes(o.status);
+  return o.status === tab;
+};
 
 const PILL = {
   placed: { bg: '#fef3c7', fg: '#92400e' },
@@ -114,6 +129,8 @@ export const OrdersTab = ({ detailPage = false }) => {
   const [packageSize, setPackageSize] = useState({ length: '', breadth: '', height: '' });
 
   const [searchQuery, setSearchQuery] = useState(orderListState?.search || '');
+  // Shop All bulk processing: the orders ticked in the list (see BulkOrderToolbar).
+  const [selectedOrderIds, setSelectedOrderIds] = useState([]);
   const fulfillmentScope = useRef(0);
   const loadAvailability = async (order, preserveChoice = false) => {
     const generation = ++fulfillmentScope.current;
@@ -204,13 +221,21 @@ export const OrdersTab = ({ detailPage = false }) => {
   const deliveredOrdersCount = channelOrders.filter(o => o.status === 'delivered').length;
 
   const shown = channelOrders.filter((o) => {
-    const matchesTab = tab === 'all' ? true : tab === 'pending' ? ['placed', 'confirmed', 'preparing'].includes(o.status) : tab === 'returns' ? ['return_requested', 'returned', 'refunded'].includes(o.status) : (o.status === tab || (tab === 'confirmed' && o.status === 'preparing') || (tab === 'dispatched' && o.status === 'out_for_delivery'));
+    const matchesTab = inTab(o, tab);
     const orderNo = (o.orderNo || '').toLowerCase();
     const custName = (o.customer?.name || '').toLowerCase();
     const query = searchQuery.toLowerCase().trim();
     const matchesSearch = !query || orderNo.includes(query) || custName.includes(query);
     return matchesTab && matchesSearch;
   });
+
+  // Bulk actions are for Shop All orders, in the Shop All view (Quick Commerce keeps its one-by-one ringing flow).
+  const bulkEnabled = !detailPage && activeMode !== 'quick' && orderScope !== 'all';
+  const shownKey = shown.map((o) => `${o._id}:${o.status}:${o.version ?? ''}`).join('|');
+  // Keep only ticked orders that are still shown and still selectable (after a refresh, tab or search change).
+  useEffect(() => { setSelectedOrderIds((ids) => ids.filter((id) => shown.some((o) => o._id === id && bulkSelectable(o)))); }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSelectedOrderIds([]); }, [activeMode, orderScope]);
+  const toggleOrder = (id) => setSelectedOrderIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   return (
     <div className={detailPage ? 'seller-order-page' : undefined} style={{ padding: '0 4px 40px 4px' }}>
@@ -522,6 +547,12 @@ export const OrdersTab = ({ detailPage = false }) => {
         ))}
       </div>
 
+      {bulkEnabled && !ordersLoading && !ordersError && (shown.length > 0 || channelOrders.some(canBulkAccept)) && (
+        <BulkOrderToolbar orders={shown} allAcceptableCount={channelOrders.filter(canBulkAccept).length}
+          selectedIds={selectedOrderIds} setSelectedIds={setSelectedOrderIds}
+          onDone={() => fetchSellerOrders?.('all')} notify={triggerToast} />
+      )}
+
       <div className="orders-tab-list">
         {ordersLoading ? (
           <div style={{ padding: '40px 16px', textAlign: 'center', color: '#64748b', fontSize: 12 }}>
@@ -548,6 +579,11 @@ export const OrdersTab = ({ detailPage = false }) => {
             return (
               <div key={order._id} className="order-fulfillment-card">
                 <div className="order-f-header">
+                  {bulkEnabled && (
+                    <input type="checkbox" aria-label={`Select order ${order.orderNo}`} checked={selectedOrderIds.includes(order._id)}
+                      disabled={!bulkSelectable(order)} title={bulkSelectable(order) ? undefined : 'No bulk action is available for this order'}
+                      onChange={() => toggleOrder(order._id)} style={{ marginRight: 8 }} />
+                  )}
                   <span className="order-f-id">{order.orderNo}{order.salesChannel === 'wholesale' ? ' · Wholesale' : ''}</span>
                   <span
                     className="order-f-status-pill"

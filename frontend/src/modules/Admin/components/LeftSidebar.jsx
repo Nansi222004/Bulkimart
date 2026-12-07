@@ -34,6 +34,9 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
     }
   };
 
+  // Access & Security (RBAC Phase 0) is shown to the Super Admin only; the server enforces it regardless.
+  let signedInRole = null;
+  try { signedInRole = JSON.parse(localStorage.getItem('adminUser') || '{}')?.role || null; } catch { signedInRole = null; }
   const navGroups = [
     {
       title: 'Platform',
@@ -111,6 +114,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
     {
       title: 'Settings',
       links: [
+        ...(signedInRole === 'superAdmin' ? [{ id: 'access-security', label: 'Access & Security', icon: <span aria-hidden="true">🛡️</span> }] : []),
         { id: 'app-settings', label: 'App Settings', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06-.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> },
         { id: 'radius-settings', label: 'Radius Settings', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/></svg> },
         { id: 'helpline-settings', label: 'Helpline & SOS Settings', icon: <span style={{ fontSize: 14 }}>🚨</span> },

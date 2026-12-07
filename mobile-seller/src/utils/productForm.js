@@ -241,10 +241,9 @@ export function buildCreateFormData(form, channel, images) {
   fd.append('variants', JSON.stringify(form.variants.map((v) => variantPayload(v, false))));
   appendDetails(fd, form);
   // The web only offers same-day on edit, so a new listing never carries sameDay.
-  // Delivery method (Shop All): Easy Ship is the default and is not sent, as on the web.
-  if (channel === 'ecommerce' && form.deliveryMethod && form.deliveryMethod !== 'easy_ship') fd.append('deliveryMethod', form.deliveryMethod);
-  // A new FBB listing carries the charge version the seller accepted (the server refuses a stale one).
-  if (channel === 'ecommerce' && form.deliveryMethod === 'fbb' && form.fbbChargeVersion) fd.append('fbbChargeVersion', String(form.fbbChargeVersion));
+  // Delivery method is never sent: the server applies the seller's registered default. When that default is FBB,
+  // the charge version the seller accepted travels with the request (the server refuses a missing or stale one).
+  if (channel === 'ecommerce' && form.deliveryMethod === 'fbb' && form.fbbChargeVersion != null) fd.append('fbbChargeVersion', String(form.fbbChargeVersion));
   fd.append('returnable', form.returnable ? 'true' : 'false');
   fd.append('returnWindowDays', form.returnable ? String(form.returnWindowDays ?? '') : '');
   fd.append('easyReturns', easyReturnsPayload(form));
@@ -266,8 +265,7 @@ export function buildUpdateFormData(form, channel, images) {
   // sameDay is always sent on a Shop All edit: leaving it out means "no change", which would make switching it off impossible.
   if (channel === 'ecommerce') {
     fd.append('sameDay', JSON.stringify(form.sameDayEnabled ? { enabled: true, processingMinutes: Number(form.processingMinutes) } : { enabled: false }));
-    // Sent only when changed, so an untouched edit is the same request as before.
-    if (form.deliveryMethod && form.deliveryMethod !== (form.savedDeliveryMethod || 'easy_ship')) fd.append('deliveryMethod', form.deliveryMethod);
+    // The delivery method is changed only through "Change delivery method" (product list / product page), never here.
   }
   fd.append('returnable', form.returnable ? 'true' : 'false');
   fd.append('returnWindowDays', form.returnable ? String(form.returnWindowDays ?? '') : '');

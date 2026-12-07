@@ -26,14 +26,17 @@ import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import {
   CHANNEL, CHANNELS, LOW_STOCK_THRESHOLD, ORDER_STATUS, vendorTransitions, VENDOR_CANCELLABLE_STATUSES,
-  SAME_DAY_MAX_PROCESSING_MINUTES, WHOLESALE_CHANNEL, WHOLESALE_REQUEST_STATUS, COURIER_DELIVERY_TYPES,
+  SAME_DAY_MAX_PROCESSING_MINUTES, WHOLESALE_CHANNEL, WHOLESALE_REQUEST_STATUS, COURIER_DELIVERY_TYPES, DELIVERY_METHOD, DELIVERY_METHODS,
 } from '../constants/enums.js';
 import { parseLocation } from '../utils/geo.js';
 import { parseSellerSameDay } from '../services/sameDay.service.js';
 import { getRadiusSetting } from '../services/radiusSetting.service.js';
 import { httpError } from '../utils/response.js';
-import { orderDeliveryMethod, shipmentView } from '../services/deliveryMethod.service.js';
-import { parseSelfDeliveryArea, selfDeliveryAreaView } from '../services/selfDeliveryArea.service.js';
+import {
+  orderDeliveryMethod, shipmentView, parseRegistrationDeliveryMethod, sellerDeliveryDefaultView, DELIVERY_METHOD_DETAILS, LABELS as DELIVERY_METHOD_LABELS,
+  deliveryMethodsEnabled, fbbAvailable,
+} from '../services/deliveryMethod.service.js';
+import { parseSelfDeliveryArea, selfDeliveryAreaView, selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
 
 // Helper to notify admins
 const notifyAdmins = async (title, message) => {
@@ -51,6 +54,39 @@ const notifyAdmins = async (title, message) => {
 const queuePickupSafely = async seller => {
   try { const state = await queueSellerPickupSync(seller._id); if (state) seller.pickupSync = state; }
   catch { console.warn('[PICKUP SYNC] Scheduling unavailable; retry from the seller profile.'); }
+};
+
+/**
+ * The default delivery method a registering Shop All seller chooses (Easy Ship / Self Delivery / FBB).
+ * Set only while the application is still being filled in (or re-filled after a rejection, if none was ever
+ * recorded); afterwards it is fixed: resending the same value is a no-op, anything else is refused. Choosing FBB
+ * records the accepted charges but never grants FBB — an admin still approves it (Seller.fbbPilot).
+ */
+const applyRegistrationDeliveryMethod = async (seller, body) => {
+  const sellsEcom = (seller.salesChannels || []).includes(CHANNEL.ECOM);
+  const editable = seller.status === 'incomplete' || (seller.status === 'rejected' && !DELIVERY_METHODS.includes(seller.defaultDeliveryMethod));
+  const sent = body.defaultDeliveryMethod !== undefined && body.defaultDeliveryMethod !== null && String(body.defaultDeliveryMethod).trim() !== '';
+  if (!sent) {
+    // A Quick Commerce-only store has no delivery method; drop one left over from an earlier channel choice.
+    if (editable && !sellsEcom && seller.defaultDeliveryMethod) {
+      seller.defaultDeliveryMethod = undefined; seller.defaultDeliveryMethodSetAt = undefined; seller.fbbRegistration = undefined;
+      await seller.save();
+    }
+    return;
+  }
+  const wantsFbb = String(body.defaultDeliveryMethod).trim().toLowerCase() === DELIVERY_METHOD.FBB;
+  const { currentChargeConfig } = await import('../services/warehouse.service.js');
+  const config = wantsFbb ? await currentChargeConfig() : null;
+  const parsed = parseRegistrationDeliveryMethod(body, { salesChannels: seller.salesChannels || [], chargeVersion: config?.version ?? null });
+  if (!editable) {
+    const current = DELIVERY_METHODS.includes(seller.defaultDeliveryMethod) ? seller.defaultDeliveryMethod : DELIVERY_METHOD.EASY_SHIP;
+    if (parsed.method !== current) throw httpError(409, 'Your default delivery method was set at registration and cannot be changed. You can change the delivery method of individual products from Products.', { code: 'DEFAULT_DELIVERY_METHOD_LOCKED' });
+    return;
+  }
+  seller.defaultDeliveryMethod = parsed.method;
+  seller.defaultDeliveryMethodSetAt = new Date();
+  seller.fbbRegistration = parsed.fbbRegistration;
+  await seller.save();
 };
 
 export const startOnboarding = asyncHandler(async (req, res) => {
@@ -98,6 +134,8 @@ export const startOnboarding = asyncHandler(async (req, res) => {
     await seller.save();
     channelSelectionDefaulted = true;
   }
+
+  await applyRegistrationDeliveryMethod(seller, req.body || {});
 
   // Link the profile, but DO NOT grant the 'seller' role here.
   // The role is what unlocks the seller panel, so it is granted only when an
@@ -328,6 +366,10 @@ export const submitApplication = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Please complete all onboarding steps first');
   }
+  // Shop All sellers choose exactly one default delivery method at registration (POST /api/sellers/start).
+  if ((seller.salesChannels || []).includes(CHANNEL.ECOM) && !DELIVERY_METHODS.includes(seller.defaultDeliveryMethod)) {
+    throw httpError(400, 'Choose your default delivery method (Easy Ship, Self Delivery or Fulfilled by Bulkimart) before submitting. If you are using the seller app, update it to the latest version.', { code: 'DEFAULT_DELIVERY_METHOD_REQUIRED' });
+  }
 
   seller.status = 'pending';
   await seller.save();
@@ -345,6 +387,45 @@ export const submitApplication = asyncHandler(async (req, res) => {
 // @desc    Get current seller profile status
 // @route   GET /api/sellers/me
 // @access  Private
+const deliveryDefaultFor = async (seller) => {
+  try {
+    let readiness;
+    if (seller.defaultDeliveryMethod === DELIVERY_METHOD.FBB) {
+      const { fbbReadiness } = await import('../services/warehouse.service.js');
+      readiness = await fbbReadiness({ seller });
+    }
+    return sellerDeliveryDefaultView(seller, { readiness, selfDeliveryAreaSet: selfDeliveryAreaConfigured(seller) });
+  } catch (error) {
+    console.error('[DELIVERY METHOD] default view unavailable:', error.message);
+    return null;
+  }
+};
+
+// @desc    The delivery methods a registering Shop All seller chooses from, with COD rules, duties and FBB charges
+// @route   GET /api/sellers/registration/delivery-methods
+// @access  Private (any signed-in seller account, before approval)
+export const getRegistrationDeliveryMethods = asyncHandler(async (req, res) => {
+  const fbbOpen = fbbAvailable();
+  let fbbCharges = null;
+  if (fbbOpen) {
+    const { chargePreview } = await import('../services/fbbCharges.service.js');
+    fbbCharges = await chargePreview();
+  }
+  res.status(200).json({ success: true, data: {
+    options: DELIVERY_METHODS.map((value) => ({
+      value,
+      label: DELIVERY_METHOD_LABELS[value],
+      ...DELIVERY_METHOD_DETAILS[value],
+      available: value === DELIVERY_METHOD.EASY_SHIP || (deliveryMethodsEnabled() && (value !== DELIVERY_METHOD.FBB || fbbOpen)),
+      prepaidOnly: value === DELIVERY_METHOD.SELF_DELIVERY,
+      requiresApproval: value === DELIVERY_METHOD.FBB,
+      requiresChargeAcceptance: value === DELIVERY_METHOD.FBB,
+    })),
+    fbbCharges,
+    changeableLater: false,
+  } });
+});
+
 export const getMySellerProfile = asyncHandler(async (req, res) => {
   const seller = await Seller.findOne({ userId: req.user._id }).populate('userId', 'name phone email avatar');
   if (!seller) {
@@ -355,6 +436,8 @@ export const getMySellerProfile = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     seller,
+    // Read-only: the registered default delivery method and what it still needs (e.g. FBB awaiting approval).
+    deliveryDefault: await deliveryDefaultFor(seller),
     /**
      * The platform's ceilings, sent rather than hardcoded in the panel.
      *

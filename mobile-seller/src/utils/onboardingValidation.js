@@ -1,3 +1,4 @@
+import { registrationDeliveryIssues } from './deliveryMethod';
 // Port of frontend/src/modules/Seller/utils/onboardingValidation.js and components/gst/gstApi.js::gstDecisionValid.
 // The server re-validates every step; these give the same messages earlier.
 
@@ -42,7 +43,7 @@ export function sellerDocumentIssues({ docs = {}, panNumber = '', gst = {} }) {
  */
 export function sectionIssues(section, r) {
   switch (section) {
-    case 'channels': return r.channels.length ? [] : ['Choose at least one sales channel.'];
+    case 'channels': return r.channels.length ? registrationDeliveryIssues(r.channels, r.deliveryChoice) : ['Choose at least one sales channel.'];
     case 'identity': return /^[0-9]{12}$/.test(r.aadhaarNo) ? [] : ['Enter a valid 12-digit Aadhaar number.'];
     case 'business': return r.biz.storeName?.trim() ? [] : ['Store name is required.'];
     case 'address': {

@@ -26,6 +26,7 @@ import {
   verifySellerFbbPayment,
   createSellerFbbShipment,
   cancelSellerFbbShipment,
+  getRegistrationDeliveryMethods,
 } from '../controllers/seller.controller.js';
 import { listSellerReturns, getSellerReturn, sellerDecideReturnCtrl, assignRiderForReturn, sellerConfirmReturnReceived, selectReturnPickup, refreshReturnCourier, cancelReturnPickup, getReturnPickupOptions } from '../controllers/return.controller.js';
 import {
@@ -40,6 +41,7 @@ import {
   getSellerFinanceSummary, listSellerLedger, getSellerOrderFinance, requestSellerPayout, getSellerTaxStatement,
 } from '../controllers/sellerFinance.controller.js';
 import { uploadFields, uploadSingle } from '../middlewares/upload.middleware.js';
+import { bulkUpdateOrderStatus, getPicklist, createPicklistPrintLink } from '../controllers/sellerBulkOrders.controller.js';
 import Seller from '../models/Seller.js';
 
 const router = express.Router();
@@ -87,6 +89,8 @@ router.get('/account-profile', getProfile);
 router.put('/account-profile', uploadSingle('avatar'), updateProfile);
 
 router.post('/start', startOnboarding);
+// Registration: the default delivery methods (with COD rules, duties and FBB charges) a Shop All seller picks from.
+router.get('/registration/delivery-methods', getRegistrationDeliveryMethods);
 router.put('/step/1', submitStep1);
 
 router.put('/step/2', uploadFields([
@@ -123,6 +127,10 @@ router.get('/orders/:id/shiprocket-fee', requireApprovedSeller, getQuickShiprock
 router.post('/orders/:id/shiprocket-fee', requireApprovedSeller, initiateQuickShiprocketFee);
 router.get('/dashboard', requireApprovedSeller, getDashboard);
 router.get('/orders', requireApprovedSeller, getSellerOrders);
+// Shop All bulk processing: accept / start preparing several orders, and a read-only pick list with packing slips.
+router.post('/orders/bulk-status', requireApprovedSeller, bulkUpdateOrderStatus);
+router.post('/orders/picklist', requireApprovedSeller, getPicklist);
+router.post('/orders/picklist/print-link', requireApprovedSeller, createPicklistPrintLink);
 router.get('/orders/:id', requireApprovedSeller, getSellerOrders);
 // Campaign participation: a deal applies to a product only after the seller accepts it.
 router.get('/campaigns', requireApprovedSeller, listCampaignsForSeller);

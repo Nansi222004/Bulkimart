@@ -1,4 +1,5 @@
 import React,{useContext,useEffect,useRef,useState} from 'react';
+import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import {CustomerSessionContext} from '../../utils/customerSession';
 import { parcelRequest as request,parcelMoney as money,parcelHeaders } from './parcelApi';
 import { apiUrl } from '../../utils/api';
@@ -50,6 +51,7 @@ export function ParcelAddress({prefix,title,addresses,onLocationChange}) {
   </fieldset>;
 }
 export default function ParcelDelivery() {
+  const dialog = useFeedback();
   const session = useContext(CustomerSessionContext);
   const [justBooked, setJustBooked] = useState(false);
   const [checkoutActive,setCheckoutActive]=useState(false);
@@ -122,9 +124,9 @@ export default function ParcelDelivery() {
   // Fare boost. Cash bookings add it to the cash due; online bookings pay it from the Bulkimart
   // wallet, and if the balance is short the shortfall can be added with Razorpay first. One request
   // key per tap, so a retry after the top-up never boosts twice.
-  const boostFare=(b,amountPaise)=>{
+  const boostFare=async(b,amountPaise)=>{
     const wallet=b.boost?.funding==='wallet';
-    if(!window.confirm(`Add ${money(amountPaise)} to the fare? Your new fare will be ${money(b.feePaise+amountPaise)}${wallet?'. The extra amount is paid from your Bulkimart wallet.':', paid in cash.'}`))return;
+    if(!await dialog.ask({title:`Add ${money(amountPaise)} to the fare?`,message:`Your new fare will be ${money(b.feePaise+amountPaise)}${wallet?'. The extra amount is paid from your Bulkimart wallet.':', paid in cash.'}`,confirmLabel:'Add to fare'}))return;
     run(async()=>{
       const body=JSON.stringify({amountPaise,version:b.version,key:crypto.randomUUID()});
       const send=()=>request('customer',`/bookings/${b._id}/boost`,{method:'POST',body});
@@ -132,7 +134,7 @@ export default function ParcelDelivery() {
       catch(e){
         if(e.meta?.code!=='WALLET_BALANCE_SHORT')throw e;
         const rupees=Math.max(1,Math.ceil(e.meta.shortPaise/100));
-        if(!window.confirm(`${e.message}\n\nAdd ₹${rupees} to your Bulkimart wallet with Razorpay now?`))return;
+        if(!await dialog.ask({title:`Add ₹${rupees} to your wallet?`,message:`${e.message} Pay ₹${rupees} with Razorpay now to add it to your Bulkimart wallet.`,confirmLabel:'Add money'}))return;
         const headers={...parcelHeaders('customer'),'Content-Type':'application/json'};
         const r=await boundedFetch(apiUrl('/api/wallet/topup/initiate'),{method:'POST',headers,body:JSON.stringify({amount:rupees})});
         const topup=await r.json().catch(()=>({}));

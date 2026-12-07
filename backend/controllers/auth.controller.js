@@ -7,7 +7,8 @@ import { asyncHandler } from "../middlewares/error.middleware.js";
 import { httpError } from "../utils/response.js";
 import { sendOTP, verifyOTP } from "../services/sms.service.js";
 import { revokeSessionToken } from "../services/sessionRevocation.service.js";
-import { signSessionToken } from "../config/jwt.js";
+import { signSessionToken, verifySessionToken } from "../config/jwt.js";
+import { createAdminSession, revokeAdminSession, writeAudit, requestMeta } from "../services/adminSecurity.service.js";
 import { isMockIntegrationEnabled } from "../config/runtime.js";
 import { normalizePhone, phoneLookupCandidates } from "../utils/phone.js";
 
@@ -52,8 +53,8 @@ const checkCustomerEntry = (user, isLogin) => {
  * without re-deriving it from a client-supplied hint. Each entry point verifies
  * membership for its own portal.
  */
-const generateToken = (id, type, role) => {
-  return signSessionToken({ id, type, ...(role ? { role } : {}) });
+const generateToken = (id, type, role, extra = {}) => {
+  return signSessionToken({ id, type, ...(role ? { role } : {}), ...extra });
 };
 
 /** Public, non-secret OTP parameters the apps use for their input and timers. */
@@ -401,7 +402,14 @@ export const adminLogin = asyncHandler(async (req, res) => {
     admin.lastLogin = new Date();
     await admin.save();
 
-    const token = generateToken(admin._id, "admin");
+    // RBAC Phase 0: the token carries the account's session epoch, and the sign-in is recorded as a session.
+    const token = generateToken(admin._id, "admin", undefined, { se: Number(admin.sessionEpoch) || 0 });
+    try {
+      await createAdminSession({ admin, token, req });
+      void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'auth', action: 'auth.login', outcome: 'success', status: 200, ...requestMeta(req) });
+    } catch (error) {
+      console.error('[ADMIN SESSION] could not record sign-in:', error.message);
+    }
 
     res.status(200).json({
       success: true,
@@ -414,6 +422,9 @@ export const adminLogin = asyncHandler(async (req, res) => {
       }
     });
   } else {
+    // Failed sign-ins are recorded with the account when it exists (never the password or the typed email).
+    void writeAudit({ ...(admin ? { actorId: admin._id, actorRole: admin.role } : {}), category: 'auth', action: 'auth.login_failed', outcome: 'failed', status: 401,
+      detail: admin ? 'Wrong password' : 'Unknown account', ...requestMeta(req) });
     res.status(401);
     throw new Error("Invalid admin credentials");
   }
@@ -453,6 +464,13 @@ export const logout = asyncHandler(async (req, res) => {
   // Same Bearer syntax protect() accepts.
   const bearer = typeof req.headers.authorization === 'string' && /^Bearer[\t ]+([^\s,]+)[\t ]*$/i.exec(req.headers.authorization);
   const result = bearer ? await revokeSessionToken(bearer[1]) : { revoked: false };
+  // An admin session is also closed in the session list (login history keeps it).
+  if (bearer) {
+    try {
+      const decoded = verifySessionToken(bearer[1]);
+      if (decoded?.type === 'admin' && decoded.jti) await revokeAdminSession({ sessionId: decoded.jti, by: decoded.id, reason: 'logout' });
+    } catch { /* an invalid token has no session to close */ }
+  }
   res.status(200).json({
     success: true,
     data: { sessionRevoked: result.revoked },

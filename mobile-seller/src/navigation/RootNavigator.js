@@ -36,6 +36,7 @@ import PickupSyncScreen from '../screens/profile/PickupSyncScreen';
 import ProductDetailScreen from '../screens/products/ProductDetailScreen';
 import ProductFormScreen from '../screens/products/ProductFormScreen';
 import BulkUploadScreen from '../screens/products/BulkUploadScreen';
+import ChangeDeliveryMethodScreen from '../screens/products/ChangeDeliveryMethodScreen';
 import StockScreen from '../screens/inventory/StockScreen';
 import FbbScreen from '../screens/fbb/FbbScreen';
 import FulfillmentScreen from '../screens/orders/FulfillmentScreen';
@@ -114,6 +115,7 @@ export default function RootNavigator() {
       <Stack.Screen name="ProductDetail" component={ProductDetailScreen} options={{ title: 'Product' }} />
       <Stack.Screen name="ProductForm" component={ProductFormScreen} options={{ title: 'Product' }} />
       <Stack.Screen name="BulkUpload" component={BulkUploadScreen} options={{ title: 'Bulk upload' }} />
+      <Stack.Screen name="ChangeDeliveryMethod" component={ChangeDeliveryMethodScreen} options={{ title: 'Change delivery method' }} />
       <Stack.Screen name="Stock" component={StockScreen} options={{ title: 'Stock' }} />
       <Stack.Screen name="Fbb" component={FbbScreen} options={{ title: 'Fulfilled by Bulkimart' }} />
       <Stack.Screen name="Fulfillment" component={FulfillmentScreen} options={{ title: 'Choose delivery method' }} />

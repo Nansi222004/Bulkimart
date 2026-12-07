@@ -12,8 +12,12 @@ const multipart = (onProgress) => ({
 });
 const file = (doc) => ({ uri: doc.uri, name: doc.name, type: doc.type });
 
-// POST /api/sellers/start { salesChannels: ['ecommerce'|'grocery', ...] }
-export const startOnboarding = (salesChannels) => api.post('/api/sellers/start', { salesChannels });
+// POST /api/sellers/start { salesChannels: ['ecommerce'|'grocery', ...], defaultDeliveryMethod?, fbbChargesAccepted? }
+// The default delivery method (Shop All) is stored once at registration and cannot be changed later.
+export const startOnboarding = (body) => api.post('/api/sellers/start', Array.isArray(body) ? { salesChannels: body } : body);
+
+// GET /api/sellers/registration/delivery-methods → { options:[{ value, label, summary, cod, charges, responsibilities, available }], fbbCharges }
+export const getRegistrationDeliveryMethods = () => api.get('/api/sellers/registration/delivery-methods').then((body) => body?.data || null);
 
 // PUT /api/sellers/step/1 { businessName, businessType, storeDetails{ name, description, address, landmark, city, state, pincode, phone, email } }
 export const submitBusinessStep = (payload) => api.put('/api/sellers/step/1', payload);

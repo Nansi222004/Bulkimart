@@ -24,9 +24,19 @@ export function sellerBankErrors(bank = {}) {
 }
 
 // Keep Continue checks and the final preflight on the same registration rules.
-export function sellerStepIssues(step, { aadhaarNo = '', bizForm = {}, addressForm = {}, bankForm = {}, userProfile = {}, ...documents } = {}) {
+const DEFAULT_DELIVERY_METHODS = ['easy_ship', 'self_delivery', 'fbb'];
+
+export function sellerStepIssues(step, { aadhaarNo = '', bizForm = {}, addressForm = {}, bankForm = {}, userProfile = {}, selectedTypes, deliveryChoice, ...documents } = {}) {
   if (step === 3) return /^[0-9]{12}$/.test(aadhaarNo) ? [] : ['Enter a valid 12-digit Aadhaar number.'];
-  if (step === 4) return bizForm.storeName?.trim() ? [] : ['Store name is required.'];
+  if (step === 4) {
+    const issues = bizForm.storeName?.trim() ? [] : ['Store name is required.'];
+    // Shop All sellers choose exactly one default delivery method at registration.
+    if (Array.isArray(selectedTypes) && selectedTypes.includes('ecommerce')) {
+      if (!DEFAULT_DELIVERY_METHODS.includes(deliveryChoice?.method)) issues.push('Choose your default delivery method for Shop All products.');
+      else if (deliveryChoice.method === 'fbb' && !deliveryChoice.fbbChargesAccepted) issues.push('Accept the Fulfilled by Bulkimart charges to choose FBB.');
+    }
+    return issues;
+  }
   if (step === 5) {
     const issues = [];
     const present = value => value !== undefined && value !== null && value !== '';

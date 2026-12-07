@@ -15,7 +15,8 @@ const deliveryMethodChangeSchema = new Schema({
   to: { type: String, enum: DELIVERY_METHODS, required: true, immutable: true },
   actorType: { type: String, enum: ['seller', 'admin', 'system'], required: true, immutable: true },
   actorId: { type: Schema.Types.ObjectId, immutable: true },
-  source: { type: String, enum: ['product_create', 'product_edit', 'bulk_upload'], required: true, immutable: true },
+  // method_change / bulk_method_change: the product list's "Change Delivery Method" action (one product / several).
+  source: { type: String, enum: ['product_create', 'product_edit', 'bulk_upload', 'method_change', 'bulk_method_change'], required: true, immutable: true },
 }, { timestamps: { createdAt: true, updatedAt: false } });
 
 deliveryMethodChangeSchema.index({ productId: 1, createdAt: -1 });

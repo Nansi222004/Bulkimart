@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch, qs } from '../../../utils/adminApi';
 import { authPut, authDelete } from '../../../utils/adminApi';
+import DateInput from '../../../components/DateInput';
 
 /**
  * Coupon management.
@@ -472,16 +473,14 @@ export const CouponsTab = () => {
 
               <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                 <Field label="Starts On">
-                  <input
-                    type="date"
+                  <DateInput
                     style={inputStyle}
                     value={form.startsAt}
                     onChange={set('startsAt')}
                   />
                 </Field>
                 <Field label="Ends On (Expiry Date)" hint="Must be tomorrow or later; blank = never expires">
-                  <input
-                    type="date"
+                  <DateInput
                     min={tomorrowStr}
                     style={inputStyle}
                     value={form.expiresAt}

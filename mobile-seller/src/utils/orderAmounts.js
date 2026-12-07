@@ -42,20 +42,30 @@ export const ORDER_LABEL = {
   return_requested: 'Return requested', returned: 'Returned', refunded: 'Refunded',
 };
 
+// Stages: New → Accepted → Preparing → Ready to ship → Shipped → Delivered (and Cancelled / Returns).
 export const ORDER_TABS = [
   { label: 'All', value: 'all' },
   { label: 'Pending', value: 'pending' },
   { label: 'New', value: 'placed' },
-  { label: 'Confirmed', value: 'confirmed' },
-  { label: 'Dispatched', value: 'dispatched' },
+  { label: 'Accepted', value: 'confirmed' },
+  { label: 'Preparing', value: 'preparing' },
+  { label: 'Ready to ship', value: 'ready' },
+  { label: 'Shipped', value: 'dispatched' },
   { label: 'Delivered', value: 'delivered' },
   { label: 'Cancelled', value: 'cancelled' },
   { label: 'Returns', value: 'returns' },
 ];
 
+/** Packed and waiting for its pickup: marked ready, delivery chosen, or a courier waybill booked. */
+export const isReadyToShip = (order) => order.status === 'preparing' && Boolean(order.fulfillment?.readyAt || order.fulfillment?.method || order.shiprocket?.awb);
+
 // Same tab matching as web OrdersTab.
-export const matchesOrderTab = (order, tab) =>
-  tab === 'all' ? true
-    : tab === 'pending' ? ['placed', 'confirmed', 'preparing'].includes(order.status)
-      : tab === 'returns' ? ['return_requested', 'returned', 'refunded'].includes(order.status)
-        : order.status === tab || (tab === 'confirmed' && order.status === 'preparing') || (tab === 'dispatched' && order.status === 'out_for_delivery');
+export const matchesOrderTab = (order, tab) => {
+  if (tab === 'all') return true;
+  if (tab === 'pending') return ['placed', 'confirmed', 'preparing'].includes(order.status);
+  if (tab === 'returns') return ['return_requested', 'returned', 'refunded'].includes(order.status);
+  if (tab === 'preparing') return order.status === 'preparing' && !isReadyToShip(order);
+  if (tab === 'ready') return isReadyToShip(order);
+  if (tab === 'dispatched') return ['dispatched', 'out_for_delivery'].includes(order.status);
+  return order.status === tab;
+};

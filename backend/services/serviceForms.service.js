@@ -1,4 +1,13 @@
 import { SERVICE_TEXT_CHARS, SERVICE_ANSWER_BYTES, serializedAnswerBytes } from '../shared/serviceLimits.mjs';
+
+const normalizeServiceDate = (raw) => {
+  const text = String(raw ?? '').trim();
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(text) ? text
+    : /^(\d{2})-(\d{2})-(\d{4})$/.test(text) ? text.replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$3-$2-$1') : null;
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
+};
 export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox', 'email', 'phone', 'file'];
 export const fail = (message, status = 400, meta = {}) => { throw Object.assign(new Error(message), { status, meta }); };
 export const text = (value, label, max = 2000, required = false) => {
@@ -80,7 +89,11 @@ export function validateAnswers(fields, answers, files = []) {
     if (['select', 'radio'].includes(f.type) && !f.options.includes(value)) errors[f.id] = 'Choose an allowed option';
     if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) errors[f.id] = 'Enter a valid email';
     if (f.type === 'phone' && !/^\+?[0-9 ()-]{7,20}$/.test(value)) errors[f.id] = 'Enter a valid phone number';
-    if (f.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) errors[f.id] = 'Enter a valid date';
+    if (f.type === 'date') {
+      const iso = normalizeServiceDate(value);
+      if (!iso) errors[f.id] = 'Enter a valid date (DD-MM-YYYY)';
+      else answers[f.id] = iso;
+    }
   }
   if (Object.keys(errors).length) fail('Please correct the application fields', 400, { fields: errors });
   return answers;

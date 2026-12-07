@@ -176,6 +176,10 @@ export const SellerProvider = ({ children }) => {
 
   const [panNumber, setPanNumber] = useState(() => initialSessionDraft?.panNumber || '');
   const [gstDecision, setGstDecision] = useState(() => ({ choice: '', gstin: '', contactName: '', message: '', consent: false, ...initialSessionDraft?.gstDecision }));
+  // Default delivery method for Shop All products, chosen once at registration (Easy Ship / Self Delivery / FBB).
+  // The registered default delivery method, read-only, with what it still needs (GET /api/sellers/me → deliveryDefault).
+  const [sellerDeliveryDefault, setSellerDeliveryDefault] = useState(null);
+  const [deliveryChoice, setDeliveryChoice] = useState(() => ({ method: '', fbbChargesAccepted: false, ...initialSessionDraft?.deliveryChoice }));
 
   // Live application state returned by the backend
   const [submitting, setSubmitting] = useState(false);
@@ -215,6 +219,7 @@ export const SellerProvider = ({ children }) => {
         setUploadedDocs({ aadhaarFront: null, aadhaarBack: null, pan: null, passbook: null, businessCert: null });
         setPanNumber('');
         setGstDecision({ choice: '', gstin: '', contactName: '', message: '', consent: false });
+        setDeliveryChoice({ method: '', fbbChargesAccepted: false });
         setSubmittedSeller(null);
       }
       setDraftIdentityKey(draftKey);
@@ -227,8 +232,8 @@ export const SellerProvider = ({ children }) => {
       return;
     }
     writeSellerDraft(getBrowserStorage(), draftKey, { step: onboardingStep, selectedTypes, bizForm });
-    writeSellerSessionDraft(draftKey, { step: onboardingStep, selectedTypes, bizForm, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision });
-  }, [draftKey, draftIdentityKey, onboardingStep, selectedTypes, bizForm, submittedSeller, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision]);
+    writeSellerSessionDraft(draftKey, { step: onboardingStep, selectedTypes, bizForm, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, deliveryChoice: { ...deliveryChoice } });
+  }, [draftKey, draftIdentityKey, onboardingStep, selectedTypes, bizForm, submittedSeller, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, deliveryChoice]);
 
   // ACTIVE SELLER PANEL DATA STATES
   const [searchQuery, setSearchQuery] = useState('');
@@ -505,12 +510,8 @@ export const SellerProvider = ({ children }) => {
         ));
       }
 
-      // Delivery method (Shop All, physical): sent only when the seller changed it, so an
-      // untouched edit's request is exactly what it was before this feature.
-      if (form.fulfillmentType !== 'digital' && (editingProduct?.type || activeChannel) === 'ecommerce'
-        && form.deliveryMethod && form.deliveryMethod !== (editingProduct?.deliveryMethod || 'easy_ship')) {
-        fd.append('deliveryMethod', form.deliveryMethod);
-      }
+      // Delivery method is never sent from the edit form: it changes only through "Change Delivery Method"
+      // on the product list (POST /api/products/:id/delivery-method).
 
       // Quick Commerce only — the backend ignores this for any other
       // channel, but it's kept off the request entirely here too, so an
@@ -629,6 +630,7 @@ export const SellerProvider = ({ children }) => {
         localStorage.setItem('sellerUserProfile', JSON.stringify(seller.userId));
       }
       setSellerProfile(seller);
+      setSellerDeliveryDefault(body.deliveryDefault || null);
       // Platform ceilings come from the server so the form cannot disagree with
       // the validation that actually enforces them.
       if (body.limits) setPlatformLimits(body.limits);
@@ -748,13 +750,13 @@ export const SellerProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
-    if (activeTab !== 'dashboard' || sellerProfile?.status !== 'approved') return;
+    if (activeTab !== 'dashboard' || sellerProfile?.status !== 'approved' || profileLoading || profileError) return;
     const refresh = () => { void fetchSellerKpis(); };
     refresh();
     window.addEventListener('focus', refresh);
     socket.on('new_order', refresh); socket.on('notification_new', refresh);
     return () => { window.removeEventListener('focus', refresh); socket.off('new_order', refresh); socket.off('notification_new', refresh); };
-  }, [activeTab, sellerProfile?.status, fetchSellerKpis]);
+  }, [activeTab, sellerProfile?.status, profileLoading, profileError, fetchSellerKpis]);
 
   useEffect(() => {
     if (localStorage.getItem('sellerToken')) {
@@ -765,8 +767,8 @@ export const SellerProvider = ({ children }) => {
   useEffect(() => {
     if (sellerProfile?.status !== 'approved' || profileLoading || profileError) return;
     fetchMyProducts();
-    fetchSellerKpis();
-  }, [sellerProfile?._id, sellerProfile?.status, profileLoading, profileError, fetchMyProducts, fetchSellerKpis]);
+    if (activeTab !== 'dashboard') fetchSellerKpis();
+  }, [sellerProfile?._id, sellerProfile?.status, profileLoading, profileError, fetchMyProducts, fetchSellerKpis]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Orders — live from GET /api/sellers/orders.
@@ -1334,7 +1336,7 @@ export const SellerProvider = ({ children }) => {
 
     try {
       const salesChannels = selectedModesToChannels(selectedTypes);
-      const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile: profile };
+      const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile: profile, selectedTypes, deliveryChoice };
       for (const step of [3, 4, 5, 6, 7]) {
         const issues = sellerStepIssues(step, registration);
         if (issues.length) {
@@ -1344,7 +1346,11 @@ export const SellerProvider = ({ children }) => {
       await call('/api/sellers/start', {
         method: 'POST',
         headers: JSON_H,
-        body: JSON.stringify({ salesChannels }),
+        // The default delivery method is sent only for Shop All; the server stores it once and never lets it change.
+        body: JSON.stringify({
+          salesChannels,
+          ...(salesChannels.includes('ecommerce') ? { defaultDeliveryMethod: deliveryChoice.method, ...(deliveryChoice.method === 'fbb' ? { fbbChargesAccepted: deliveryChoice.fbbChargesAccepted === true } : {}) } : {}),
+        }),
       }, 'Start');
 
       await call('/api/sellers/step/1', {
@@ -1510,12 +1516,11 @@ export const SellerProvider = ({ children }) => {
         }));
       }
 
-      // Delivery method (Shop All, physical). Easy Ship is the default and is not sent.
+      // Delivery method is not sent: the server applies the seller's registered default. When that default is
+      // FBB the form carries the charge version the seller accepted (the server refuses a missing or stale one).
       if (!form.sellingChannels?.includes('wholesale') && form.fulfillmentType !== 'digital' && activeChannel === 'ecommerce'
-        && form.deliveryMethod && form.deliveryMethod !== 'easy_ship') {
-        fd.append('deliveryMethod', form.deliveryMethod);
-        // A new FBB listing carries the charge version the seller accepted (the server refuses a stale one).
-        if (form.deliveryMethod === 'fbb' && form.fbbChargeVersion) fd.append('fbbChargeVersion', String(form.fbbChargeVersion));
+        && form.deliveryMethod === 'fbb' && form.fbbChargeVersion != null) {
+        fd.append('fbbChargeVersion', String(form.fbbChargeVersion));
       }
 
       // Quick Commerce only — see the identical guard in submitProductEdit.
@@ -1748,6 +1753,9 @@ export const SellerProvider = ({ children }) => {
         setOnboardingStep,
         selectedTypes,
         setSelectedTypes,
+        deliveryChoice,
+        setDeliveryChoice,
+        sellerDeliveryDefault,
         activeMode,
         activeChannel,
         setActiveMode,

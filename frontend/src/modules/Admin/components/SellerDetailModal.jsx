@@ -267,6 +267,12 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                 <div style={{ fontSize: 12, color: '#334155', marginBottom: 10 }}>
                   {(d.salesChannels || ['ecommerce']).map((channel) => channel === 'grocery' ? 'Quick Commerce' : channel === 'ecommerce' ? 'E-Commerce' : channel === 'wholesale' ? 'Wholesale' : channel).join(' · ')}
                 </div>
+                {(d.salesChannels || ['ecommerce']).includes('ecommerce') && (
+                  <div style={{ fontSize: 12, color: '#475569', marginBottom: 10 }}>
+                    Default delivery method: <strong>{{ easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart' }[d.defaultDeliveryMethod] || 'Easy Ship (none registered)'}</strong>
+                    {d.defaultDeliveryMethod === 'fbb' && !d.fbbApproved && <> · FBB waiting for approval (FBB → Pilot sellers)</>}
+                  </div>
+                )}
                 <div style={{ fontSize: 12, color: '#475569', marginBottom: 10 }}>
                   Wholesale request: <strong>{prettyStatus(d.wholesaleChannel?.status || 'not requested')}</strong>
                 </div>

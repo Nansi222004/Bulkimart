@@ -144,6 +144,8 @@ export const deliveryMethodOptions = (seller) => {
   return ({
   enabled: deliveryMethodsEnabled(),
   default: DELIVERY_METHOD.EASY_SHIP,
+  // What every new product of this seller is created under (read-only; set at registration).
+  sellerDefault: seller === undefined ? undefined : sellerDefaultDeliveryMethod(seller),
   options: DELIVERY_METHODS.map((value) => ({
     value,
     label: LABELS[value],
@@ -153,6 +155,99 @@ export const deliveryMethodOptions = (seller) => {
     oneWay: value === DELIVERY_METHOD.FBB,
   })),
   });
+};
+
+/* ---------------------------------------------------------------- seller default ----------------------------- */
+
+/**
+ * The seller's registered default delivery method (Seller.defaultDeliveryMethod), chosen once at registration.
+ * Sellers registered before this existed have none and default to Easy Ship; their existing products keep
+ * whatever method each already has. Every NEW physical Shop All product inherits this value on the server.
+ */
+export const sellerDefaultDeliveryMethod = (seller) => (DELIVERY_METHODS.includes(seller?.defaultDeliveryMethod)
+  ? seller.defaultDeliveryMethod
+  : DELIVERY_METHOD.EASY_SHIP);
+
+/** What each method means for a seller choosing it at registration. Shown on web and in the seller app. */
+export const DELIVERY_METHOD_DETAILS = {
+  [DELIVERY_METHOD.EASY_SHIP]: {
+    summary: 'You pack each order at your store; Shiprocket picks it up and delivers it.',
+    responsibilities: ['Keep stock at your store and update it', 'Pack orders and keep them ready for pickup'],
+    cod: 'Prepaid orders, and Cash on Delivery where the courier offers it.',
+    charges: 'No extra Bulkimart service charge. The customer pays the usual delivery charge.',
+  },
+  [DELIVERY_METHOD.SELF_DELIVERY]: {
+    summary: 'You pack and deliver each order yourself, with a Bulkimart rider or your own courier.',
+    responsibilities: ['Keep stock at your store and update it', 'Deliver every order within your declared delivery area',
+      'Add the pincodes or states you deliver to (Store profile → Self Delivery area) before adding products'],
+    cod: 'Prepaid (online payment) orders only. Cash on Delivery is not available.',
+    charges: 'No extra Bulkimart service charge.',
+  },
+  [DELIVERY_METHOD.FBB]: {
+    summary: 'You send stock to the Bulkimart warehouse; Bulkimart stores, packs and delivers every order.',
+    responsibilities: ['Wait for Bulkimart to approve FBB for your store', 'Accept the FBB charges for each product',
+      'Send stock to the Bulkimart warehouse. Products go on sale only after the warehouse receives and verifies it'],
+    cod: 'Prepaid orders, and Cash on Delivery where available.',
+    charges: 'Paid service: storage, packaging and fulfilment charges are taken from your earnings before payout. A product moved to FBB cannot go back to Easy Ship or Self Delivery.',
+  },
+};
+
+/**
+ * Read and check the default delivery method a registering seller chose. Required whenever the seller sells
+ * physical products on Shop All; never stored for a Quick Commerce-only store. FBB needs the charges accepted,
+ * but selecting it never grants FBB (Seller.fbbPilot stays the admin's decision).
+ * @returns {{ method, fbbRegistration? } | undefined} undefined when the request did not send one
+ */
+export const parseRegistrationDeliveryMethod = (body = {}, { salesChannels = [], chargeVersion = null, now = new Date() } = {}) => {
+  const raw = body.defaultDeliveryMethod;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return undefined;
+  if (!salesChannels.includes(CHANNEL.ECOM)) throw httpError(400, 'A default delivery method applies only to stores selling on Shop All (E-Commerce)');
+  const method = String(raw).trim().toLowerCase();
+  if (!DELIVERY_METHODS.includes(method)) throw httpError(400, 'Choose Easy Ship, Self Delivery or Fulfilled by Bulkimart as your default delivery method');
+  if (method !== DELIVERY_METHOD.EASY_SHIP && !deliveryMethodsEnabled()) throw httpError(409, 'Only Easy Ship can be chosen right now', { code: 'DELIVERY_METHODS_PAUSED' });
+  if (method === DELIVERY_METHOD.FBB) {
+    if (!fbbAvailable()) throw httpError(409, 'Fulfilled by Bulkimart cannot be chosen right now', { code: 'FBB_PAUSED' });
+    if (body.fbbChargesAccepted !== true && body.fbbChargesAccepted !== 'true') {
+      throw httpError(400, 'Accept the Fulfilled by Bulkimart charges to choose FBB', { code: 'FBB_CHARGES_NOT_ACCEPTED' });
+    }
+    return { method, fbbRegistration: { requestedAt: now, chargesAcceptedAt: now, ...(chargeVersion != null ? { chargeVersionAccepted: chargeVersion } : {}) } };
+  }
+  return { method };
+};
+
+/**
+ * The seller's default, read-only, with what it needs before new products can be added under it.
+ * `readiness` is services/warehouse.service.js::fbbReadiness({ seller }) (only read for FBB).
+ */
+export const sellerDeliveryDefaultView = (seller, { readiness, selfDeliveryAreaSet } = {}) => {
+  if (!seller?.salesChannels?.includes(CHANNEL.ECOM)) return null;
+  const method = sellerDefaultDeliveryMethod(seller);
+  const view = {
+    method,
+    label: LABELS[method],
+    registered: DELIVERY_METHODS.includes(seller.defaultDeliveryMethod),
+    changeable: false,
+    status: 'active',
+    nextSteps: [],
+  };
+  if (method === DELIVERY_METHOD.SELF_DELIVERY && !selfDeliveryAreaSet) {
+    view.status = 'area_required';
+    view.nextSteps.push('Add the pincodes or states you deliver to (Store profile → Self Delivery area). Products can be added after that.');
+  }
+  if (method === DELIVERY_METHOD.FBB) {
+    const eligible = fbbSellerEligible(seller);
+    if (seller.status !== 'approved') view.nextSteps.push('Bulkimart reviews and approves your seller application.');
+    if (!eligible) {
+      view.status = 'pending_approval';
+      view.nextSteps.push('Bulkimart approves Fulfilled by Bulkimart for your store. Until then new products cannot be added.');
+    } else if (readiness && !readiness.ready) {
+      view.status = 'setup_pending';
+      view.nextSteps.push(`Bulkimart is finishing FBB setup: ${readiness.blockers.join('; ')}.`);
+    }
+    view.nextSteps.push('Add products. Each new product shows the current FBB charges for you to accept.');
+    view.nextSteps.push('Send stock to the Bulkimart warehouse (Seller → FBB). Products go on sale only after the warehouse receives and verifies your stock.');
+  }
+  return view;
 };
 
 /* ---------------------------------------------------------------- COD ---------------------------------------- */

@@ -6,6 +6,7 @@ import Screen from '../../components/Screen';
 import Card from '../../components/Card';
 import Icon from '../../components/Icon';
 import KeyValueRow from '../../components/KeyValueRow';
+import DeliveryDefaultCard from '../../components/DeliveryDefaultCard';
 import { useAuth } from '../../context/AuthContext';
 import usePinnedAddress from '../../hooks/usePinnedAddress';
 import { deleteSellerAccount } from '../../services/settings.api';
@@ -143,6 +144,8 @@ export default function ProfileScreen({ navigation }) {
         <KeyValueRow label="Sales channels" value={(seller.salesChannels || []).map((c) => (c === 'grocery' ? 'Quick Commerce' : c === 'ecommerce' ? 'Shop All' : c)).join(', ') || 'Unavailable'} />
         <Text style={type.small}>Account identity and approval cannot be changed through store profile editing.</Text>
       </Card>
+
+      <DeliveryDefaultCard />
 
       <Card>
         <SectionTitle icon="settings" title="Account" />

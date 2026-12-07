@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { errorCodes, isErrorWithCode, pick, types } from '@react-native-documents/picker';
 import { Text } from '../../components/AppText';
@@ -11,6 +11,10 @@ import { InlineNotice } from '../../components/StateViews';
 import useSellerChannel, { CHANNEL_LABEL } from '../../hooks/useSellerChannel';
 import { API_BASE_URL } from '../../config/env';
 import { getBulkTemplateLink, uploadBulkProducts } from '../../services/product.api';
+import { describeFbbRates, getFbbChargePreview } from '../../services/fbb.api';
+import { useAuth } from '../../context/AuthContext';
+import SwitchRow from '../../components/SwitchRow';
+import { DELIVERY_LABELS } from '../../utils/deliveryMethod';
 import { colors, spacing, type } from '../../theme';
 
 // Port of frontend/src/modules/Seller/components/BulkUploadModal.jsx. Same server endpoints and rules:
@@ -82,12 +86,27 @@ export default function BulkUploadScreen({ navigation, route }) {
     if (file) (kind === SHEET ? setSheet : setZip)(file);
   };
 
+  // Shop All uploads inherit the registered default delivery method (the sheet has no such column; an older
+  // template's column is ignored). An FBB default needs the current FBB charges accepted for this upload.
+  const { deliveryDefault } = useAuth();
+  const inheritedMethod = mode !== 'quick' && mode !== 'grocery' ? (deliveryDefault?.method || null) : null;
+  const [fbbPreview, setFbbPreview] = useState(null);
+  const [fbbAccepted, setFbbAccepted] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (inheritedMethod === 'fbb') getFbbChargePreview().then((data) => { if (live) setFbbPreview(data); }).catch(() => {});
+    return () => { live = false; };
+  }, [inheritedMethod]);
+  const fbbBlocked = inheritedMethod === 'fbb' && fbbPreview?.readiness && !fbbPreview.readiness.ready;
+  const fbbMissing = inheritedMethod === 'fbb' && (fbbBlocked || !fbbAccepted || !fbbPreview);
+
   const upload = async () => {
     if (!sheet) { setError('Choose the filled product sheet first.'); return; }
+    if (fbbMissing) { setError(fbbBlocked ? 'Fulfilled by Bulkimart is not available for your store yet.' : 'Accept the FBB charges first.'); return; }
     setError(''); setRowErrors([]); setResult(null); setProgress(0);
     setBusy(true);
     try {
-      const body = await uploadBulkProducts(mode, sheet, zip, setProgress);
+      const body = await uploadBulkProducts(mode, sheet, zip, setProgress, inheritedMethod === 'fbb' ? { fbbChargeVersion: fbbPreview?.current?.version ?? null } : {});
       setResult(body);
       setSheet(null); setZip(null);
     } catch (e) {
@@ -149,6 +168,21 @@ export default function BulkUploadScreen({ navigation, route }) {
             <Text style={type.small}>• Images: type the photo's file name (e.g. amul-milk.jpg) and add the photo to a ZIP, or paste a full https:// image link.</Text>
           </Step>
 
+          {inheritedMethod ? (
+            <Card title="Delivery method">
+              <Text style={type.small}>Every product in this upload uses your default delivery method: {DELIVERY_LABELS[inheritedMethod]}. A "Delivery Method" column from an older template is ignored.</Text>
+              {inheritedMethod === 'fbb' ? (fbbBlocked ? (
+                <InlineNotice tone="error">Fulfilled by Bulkimart is not available for your store yet: {(fbbPreview.readiness.blockers || []).join('; ')}. You can upload products once it is approved.</InlineNotice>
+              ) : (
+                <>
+                  <Text style={type.small}>{fbbPreview ? describeFbbRates(fbbPreview) : 'Loading FBB charges…'}</Text>
+                  <Text style={type.small}>Stock in the sheet is ignored: it stays 0 until the Bulkimart warehouse receives and verifies your units.</Text>
+                  <SwitchRow label="I accept these FBB charges for this upload" value={fbbAccepted} onValueChange={setFbbAccepted} disabled={!fbbPreview || busy} />
+                </>
+              )) : null}
+            </Card>
+          ) : null}
+
           <Step number="3" title="Upload the sheet and photos">
             <AppButton title={sheet ? 'Change product sheet' : 'Choose product sheet (.xlsx / .csv)'} variant="outline" disabled={busy} onPress={() => choose(SHEET)} />
             {sheet ? <Text style={styles.picked}>✓ {sheet.name}{sheet.size ? ` (${sizeText(sheet.size)})` : ''}</Text> : null}
@@ -161,7 +195,7 @@ export default function BulkUploadScreen({ navigation, route }) {
             ) : null}
             <Text style={type.small}>Sheet up to 10 MB, ZIP up to 50 MB. If any row has a problem, nothing is imported and the rows to fix are listed.</Text>
             {busy ? <UploadProgress progress={progress} label={progress >= 1 ? 'Creating products' : 'Uploading'} /> : null}
-            <AppButton title="Upload & import products" loading={busy} disabled={!sheet} onPress={upload} />
+            <AppButton title="Upload & import products" loading={busy} disabled={!sheet || fbbMissing} onPress={upload} />
           </Step>
         </>
       )}

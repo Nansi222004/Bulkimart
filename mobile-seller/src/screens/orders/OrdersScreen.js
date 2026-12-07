@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import AppInput from '../../components/AppInput';
@@ -10,6 +10,9 @@ import usePagedSellerOrders from '../../hooks/usePagedSellerOrders';
 import { useAuth } from '../../context/AuthContext';
 import { ORDER_LABEL, ORDER_TABS, matchesOrderTab, sellerOrderTotal } from '../../utils/orderAmounts';
 import { dateTime, orderMoney } from '../../utils/format';
+import { bulkSelectable, canBulkAccept, canBulkPrepare, canPick, describeBulkResult, selectAllOrders } from '../../utils/bulkOrders';
+import { bulkUpdateOrderStatus, getPicklist, getPicklistPrintLink } from '../../services/seller.api';
+import { API_BASE_URL } from '../../config/env';
 import { colors, radius, spacing, type } from '../../theme';
 
 // Port of frontend/src/modules/Seller/components/OrdersTab.jsx (list part).
@@ -28,13 +31,15 @@ const Chip = ({ label, active, onPress, count }) => (
   </Pressable>
 );
 
-function OrderCard({ order, onPress }) {
+function OrderCard({ order, onPress, selecting, selected, selectable }) {
   const total = sellerOrderTotal(order);
   const returnReason = order.returnReason || order.returnRequest?.reason;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Order ${order.orderNo}`} onPress={onPress}
-      android_ripple={{ color: 'rgba(0,0,0,0.05)' }} style={styles.card}>
+    <Pressable accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityLabel={`Order ${order.orderNo}`}
+      accessibilityState={selecting ? { checked: selected, disabled: !selectable } : undefined} disabled={selecting && !selectable} onPress={onPress}
+      android_ripple={{ color: 'rgba(0,0,0,0.05)' }} style={[styles.card, selected && styles.cardSelected, selecting && !selectable && styles.cardLocked]}>
       <View style={styles.rowBetween}>
+        {selecting ? <View style={[styles.check, selected && styles.checkOn]}><Text style={styles.checkMark}>{selected ? '✓' : ''}</Text></View> : null}
         <Text style={styles.orderNo}>{order.orderNo}{order.salesChannel === 'wholesale' ? ' · Wholesale' : ''}</Text>
         <StatusPill status={order.status} label={order.displayStatus || ORDER_LABEL[order.status] || order.status} />
       </View>
@@ -68,6 +73,10 @@ export default function OrdersScreen({ navigation, route }) {
   const [tab, setTab] = useState(route.params?.tab || 'all');
   const [scope, setScope] = useState('all');
   const [search, setSearch] = useState('');
+  // Shop All bulk processing (Accept / Start preparing / Pick list). Quick Commerce keeps its one-by-one flow.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // The dashboard deep-links here with a tab.
   useEffect(() => { if (route.params?.tab) setTab(route.params.tab); }, [route.params?.tab]);
@@ -93,6 +102,51 @@ export default function OrdersScreen({ navigation, route }) {
       && (!query || (o.orderNo || '').toLowerCase().includes(query) || (o.customer?.name || '').toLowerCase().includes(query)));
   }, [list, tab, search]);
 
+  // Ticked orders that disappear (refresh, tab, search) or stop being selectable drop out.
+  useEffect(() => { setSelected((ids) => ids.filter((id) => shown.some((o) => String(o._id) === id && bulkSelectable(o)))); }, [shown]);
+  const canSelect = salesChannels.includes('ecommerce') && scope !== 'grocery';
+  const selectedOrders = shown.filter((o) => selected.includes(String(o._id)));
+  const toAccept = selectedOrders.filter(canBulkAccept);
+  const toPrepare = selectedOrders.filter(canBulkPrepare);
+  const toPick = selectedOrders.filter(canPick);
+  const toggle = (id) => setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const stopSelecting = () => { setSelecting(false); setSelected([]); };
+
+  const runBulk = (chosen, status) => {
+    const accept = status === 'confirmed';
+    Alert.alert(accept ? `Accept ${chosen.length} order${chosen.length === 1 ? '' : 's'}?` : `Start preparing ${chosen.length} order${chosen.length === 1 ? '' : 's'}?`,
+      'Each order is checked on its own. Orders that cannot change are listed afterwards. Nothing is packed or shipped.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: accept ? 'Accept' : 'Start preparing', onPress: async () => {
+          setBulkBusy(true);
+          try {
+            const body = await bulkUpdateOrderStatus(chosen.map((o) => String(o._id)), status);
+            Alert.alert('Done', describeBulkResult(body?.data, accept ? 'accepted' : 'moved to Preparing'));
+            setSelected([]);
+            refresh();
+          } catch (e) { Alert.alert('Not changed', e.message || 'Try again.'); } finally { setBulkBusy(false); }
+        } },
+      ]);
+  };
+  const openPicklist = async () => {
+    setBulkBusy(true);
+    try {
+      const body = await getPicklist(toPick.map((o) => String(o._id)));
+      const data = body?.data || {};
+      const lines = (data.lines || []).map((l) => `• ${l.name}${l.variantName ? ` (${l.variantName})` : ''} × ${l.quantity}`).join('\n');
+      const skipped = (data.skipped || []).length ? `\n\nNot included:\n${data.skipped.map((s) => `• ${s.orderNo || 'Unknown'}: ${s.reason}`).join('\n')}` : '';
+      Alert.alert(`Pick list — ${data.slips?.length || 0} orders, ${data.totalUnits || 0} units`, `${lines || 'Nothing to pick.'}${skipped}`, [
+        { text: 'Close', style: 'cancel' },
+        ...(data.slips?.length ? [{ text: 'Print / Save PDF', onPress: async () => {
+          try {
+            const link = await getPicklistPrintLink(data.slips.map((s) => String(s.orderId)));
+            await Linking.openURL(`${API_BASE_URL}${link?.data?.path}`);
+          } catch (e) { Alert.alert('Could not open', e.message || 'Try again.'); }
+        } }] : []),
+      ]);
+    } catch (e) { Alert.alert('Pick list', e.message || 'Try again.'); } finally { setBulkBusy(false); }
+  };
+
   const header = (
     <View style={styles.header}>
       <View style={styles.summary}>
@@ -109,6 +163,30 @@ export default function OrdersScreen({ navigation, route }) {
         {ORDER_TABS.map((t) => <Chip key={t.value} label={t.label} active={tab === t.value} onPress={() => setTab(t.value)} />)}
       </ScrollView>
       <AppInput placeholder="Search order number or customer" value={search} onChangeText={setSearch} returnKeyType="search" autoCorrect={false} />
+      {canSelect ? (selecting ? (
+        <View style={styles.bulkBar}>
+          <Text style={type.label}>{selected.length} selected</Text>
+          <View style={styles.bulkRow}>
+            <Chip label={`Select all ${shown.filter(bulkSelectable).length} shown`} onPress={() => setSelected((ids) => selectAllOrders(shown, ids))} />
+            <Chip label="Clear" onPress={() => setSelected([])} />
+            <Chip label="Done" onPress={stopSelecting} />
+          </View>
+          <View style={styles.bulkRow}>
+            <Pressable accessibilityRole="button" disabled={bulkBusy || !toAccept.length} onPress={() => runBulk(toAccept, 'confirmed')} style={[styles.bulkBtn, (!toAccept.length || bulkBusy) && styles.bulkBtnOff]}>
+              <Text style={styles.bulkBtnText}>Accept ({toAccept.length})</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={bulkBusy || !toPrepare.length} onPress={() => runBulk(toPrepare, 'preparing')} style={[styles.bulkBtn, (!toPrepare.length || bulkBusy) && styles.bulkBtnOff]}>
+              <Text style={styles.bulkBtnText}>Start preparing ({toPrepare.length})</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={bulkBusy || !toPick.length} onPress={openPicklist} style={[styles.bulkBtn, (!toPick.length || bulkBusy) && styles.bulkBtnOff]}>
+              <Text style={styles.bulkBtnText}>Pick list ({toPick.length})</Text>
+            </Pressable>
+          </View>
+          <Text style={type.small}>Shop All orders only. "Select all" covers the orders shown (loaded, and matching the tab and search). FBB orders and orders waiting for payment cannot be selected.</Text>
+        </View>
+      ) : (
+        <Chip label="☑ Select orders (accept · prepare · pick list)" onPress={() => setSelecting(true)} />
+      )) : null}
     </View>
   );
 
@@ -119,7 +197,11 @@ export default function OrdersScreen({ navigation, route }) {
     <FlatList
       data={shown}
       keyExtractor={(item) => String(item._id)}
-      renderItem={({ item }) => <OrderCard order={item} onPress={() => navigation.navigate('OrderDetail', { id: item._id, orderNo: item.orderNo })} />}
+      renderItem={({ item }) => (
+        <OrderCard order={item} selecting={selecting} selected={selected.includes(String(item._id))} selectable={bulkSelectable(item)}
+          onPress={() => (selecting ? toggle(String(item._id)) : navigation.navigate('OrderDetail', { id: item._id, orderNo: item.orderNo }))} />
+      )}
+      extraData={[selecting, selected]}
       ListHeaderComponent={header}
       ListFooterComponent={<LoadOlderOrders paged={paged} note={search || tab !== 'all' ? '(search and tabs cover loaded orders)' : ''} />}
       ListEmptyComponent={<EmptyView title="No orders" message={list.length ? 'No orders match this filter.' : 'New orders will appear here.'} />}
@@ -146,6 +228,16 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, color: colors.textSecondary, fontWeight: '600' },
   chipTextActive: { color: colors.primaryDark },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.sm },
+  cardSelected: { borderColor: colors.primaryDark, backgroundColor: colors.aquaLight },
+  cardLocked: { opacity: 0.55 },
+  check: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  checkOn: { borderColor: colors.primaryDark, backgroundColor: colors.primaryDark },
+  checkMark: { color: colors.white, fontWeight: '900', fontSize: 14 },
+  bulkBar: { gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, backgroundColor: colors.card },
+  bulkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  bulkBtn: { backgroundColor: colors.primaryDark, borderRadius: radius.pill, minHeight: 40, paddingHorizontal: spacing.lg, justifyContent: 'center' },
+  bulkBtnOff: { opacity: 0.45 },
+  bulkBtnText: { color: colors.white, fontWeight: '800', fontSize: 13 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: spacing.sm },
   flex: { flex: 1 },
   orderNo: { fontSize: 14, fontWeight: '800', color: colors.deepBlue, flexShrink: 1 },

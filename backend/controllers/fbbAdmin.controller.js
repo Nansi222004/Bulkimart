@@ -15,7 +15,7 @@ import { listShipmentsAdmin, linkShipmentToReceipt, unlinkShipmentFromReceipt } 
 import { fbbEnabled, fbbChargesEnabled, warehouseOperationsEnabled, deliveryMethodsEnabled, fbbAllSellersEnabled } from '../services/deliveryMethod.service.js';
 import { fbbServiceabilityStrict } from '../services/fbbServiceability.service.js';
 import { fbbReadiness, saveWarehouse, createReceipt, postReceipt, cancelDraftReceipt, requestAdjustment, decideAdjustment, inventoryReconciliation, resyncMirror } from '../services/warehouse.service.js';
-import { acceptFbbOrder, startFbbPicking, markFbbPacked, confirmFbbCourierHandoff, cancelFbbOrder, listFbbOrders, inspectFbbReturnedOrder } from '../services/fbbFulfillment.service.js';
+import { acceptFbbOrder, bulkAcceptFbbOrders, startFbbPicking, markFbbPacked, confirmFbbCourierHandoff, cancelFbbOrder, listFbbOrders, inspectFbbReturnedOrder } from '../services/fbbFulfillment.service.js';
 import { saveChargeConfig, listChargeConfigs, listCharges, reverseCharge, settleFbbObligations, sellersWithFbbObligations, chargeReconciliation, fbbObligationSummary } from '../services/fbbCharges.service.js';
 import { originSeller } from '../services/fulfilmentOrigin.service.js';
 import { getFulfillmentOptions, selectManualFulfillment, createShiprocketShipment } from './fulfillment.controller.js';
@@ -45,15 +45,20 @@ export const createWarehouse = asyncHandler(async (req, res) => created(res, awa
 export const updateWarehouse = asyncHandler(async (req, res) => ok(res, await saveWarehouse({ id: oid(req.params.id, 'warehouse'), input: req.body, adminId: req.user._id }), 'Warehouse updated'));
 
 /* ---- pilot sellers --------------------------------------------------------------------------------------------- */
-const pilotView = (s) => ({ _id: s._id, businessName: s.businessName, storeName: s.storeDetails?.name, status: s.status, fbbPilot: s.fbbPilot || { enabled: false } });
+const pilotView = (s) => ({ _id: s._id, businessName: s.businessName, storeName: s.storeDetails?.name, status: s.status, fbbPilot: s.fbbPilot || { enabled: false },
+  defaultDeliveryMethod: s.defaultDeliveryMethod || null, fbbRegistration: s.fbbRegistration || null });
+const PILOT_FIELDS = 'businessName storeDetails.name status fbbPilot defaultDeliveryMethod fbbRegistration';
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Sellers in the FBB pilot, or (with ?q=) sellers matching a name, to add one. */
 export const listFbbPilotSellers = asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 60);
   const match = q ? new RegExp(escapeRegex(q), 'i') : null;
   const filter = match ? { $or: [{ businessName: match }, { 'storeDetails.name': match }] } : { 'fbbPilot.enabled': true };
-  const rows = await Seller.find(filter).select('businessName storeDetails.name status fbbPilot').sort({ businessName: 1 }).limit(match ? 20 : 200).lean();
-  return ok(res, { allSellers: fbbAllSellersEnabled(), rows: rows.map(pilotView) });
+  const rows = await Seller.find(filter).select(PILOT_FIELDS).sort({ businessName: 1 }).limit(match ? 20 : 200).lean();
+  // Sellers who chose FBB as their default at registration and still wait for FBB approval (the same pilot switch).
+  const requested = match ? [] : await Seller.find({ defaultDeliveryMethod: 'fbb', 'fbbPilot.enabled': { $ne: true }, status: { $in: ['pending', 'approved'] } })
+    .select(PILOT_FIELDS).sort({ 'fbbRegistration.requestedAt': 1 }).limit(200).lean();
+  return ok(res, { allSellers: fbbAllSellersEnabled(), rows: rows.map(pilotView), requested: requested.map(pilotView) });
 });
 /**
  * Add a seller to, or remove one from, the FBB pilot. A reason is required and kept with who and when.
@@ -73,7 +78,7 @@ export const setFbbPilotSeller = asyncHandler(async (req, res) => {
   const updated = await Seller.findByIdAndUpdate(sellerId, { $set: {
     'fbbPilot.enabled': enabled, 'fbbPilot.note': note, 'fbbPilot.changedAt': now, 'fbbPilot.changedBy': req.user._id,
     ...(enabled ? { 'fbbPilot.enabledAt': now, 'fbbPilot.enabledBy': req.user._id } : {}),
-  } }, { returnDocument: 'after', runValidators: true }).select('businessName storeDetails.name status fbbPilot').lean();
+  } }, { returnDocument: 'after', runValidators: true }).select(PILOT_FIELDS).lean();
   return ok(res, pilotView(updated), enabled ? 'Seller added to the FBB pilot' : 'Seller removed from the FBB pilot; existing FBB orders continue');
 });
 
@@ -154,7 +159,25 @@ export const getInventoryReconciliation = asyncHandler(async (_req, res) => ok(r
 export const resyncMirrorAdmin = asyncHandler(async (req, res) => ok(res, await resyncMirror(oid(req.params.productId, 'product')), 'Listing stock re-derived from the warehouse'));
 
 /* ---- FBB orders ------------------------------------------------------------------------------------------------ */
-export const listFbbOrdersAdmin = asyncHandler(async (req, res) => ok(res, await listFbbOrders({ stage: req.query.stage, ...page(req) })));
+export const listFbbOrdersAdmin = asyncHandler(async (req, res) => ok(res, await listFbbOrders({
+  stage: req.query.stage,
+  sellerId: req.query.sellerId ? oid(req.query.sellerId, 'seller') : null,
+  ...page(req),
+})));
+export const bulkAcceptFbbOrdersAdmin = asyncHandler(async (req, res) => {
+  const result = await bulkAcceptFbbOrders({
+    orderIds: req.body?.orderIds,
+    allAwaiting: req.body?.allAwaiting === true,
+    afterId: req.body?.afterId || null,
+    sellerId: req.body?.sellerId ? oid(req.body.sellerId, 'seller') : null,
+    adminId: req.user._id,
+  });
+  const count = result.requested;
+  const message = count === 0
+    ? 'No awaiting FBB orders to accept.'
+    : `${result.succeeded.length} of ${count} FBB order${count === 1 ? '' : 's'} accepted${result.failed.length ? `; ${result.failed.length} not changed` : ''}.`;
+  return ok(res, result, message);
+});
 export const acceptFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await acceptFbbOrder({ orderId: req.params.id, adminId: req.user._id }), 'Order accepted'));
 export const pickFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await startFbbPicking({ orderId: req.params.id, adminId: req.user._id }), 'Picking started'));
 export const packFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await markFbbPacked({ orderId: req.params.id, adminId: req.user._id }), 'Packed and ready for a delivery partner'));

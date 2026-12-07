@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import useWebSupportChat from '../../utils/useWebSupportChat';
 import { deliveryState, STATUS_LABEL } from '../../utils/supportChatCore';
 import './LiveChatPanel.css';
@@ -60,6 +61,7 @@ function AvailabilityBadge({ availability }) {
 }
 
 export default function LiveChatPanel({ relatedOrders = [], initialRelatedOrderId = '', onCreateTicket, autoOpen = true }) {
+  const dialog = useFeedback();
   const chat = useWebSupportChat();
   const [topic, setTopic] = useState('');
   const [orderId, setOrderId] = useState(initialRelatedOrderId);
@@ -132,7 +134,7 @@ export default function LiveChatPanel({ relatedOrders = [], initialRelatedOrderI
             </span>
           </div>
           <span className={`lc-status lc-status--${active.status.toLowerCase()}`}>{STATUS_LABEL[active.status]}</span>
-          {open ? <button type="button" className="lc-link-btn" onClick={() => window.confirm('End this chat?') && chat.closeChat().catch((err) => setNotice(err.message))}>End chat</button> : null}
+          {open ? <button type="button" className="lc-link-btn" onClick={async () => { if (await dialog.ask({ title: 'End this chat?', message: 'You can start a new chat any time.', confirmLabel: 'End chat', destructive: true })) chat.closeChat().catch((err) => setNotice(err.message)); }}>End chat</button> : null}
         </header>
 
         {active.status === 'WAITING' ? (

@@ -204,7 +204,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
   };
   const fieldNote = (f) => {
     const typeText = {
-      text: 'Text', longtext: 'Text', number: 'Whole number', decimal: 'Number', date: 'Date (YYYY-MM-DD)', boolean: 'Yes or No',
+      text: 'Text', longtext: 'Text', number: 'Whole number', decimal: 'Number', date: 'Date (DD-MM-YYYY)', boolean: 'Yes or No',
       select: 'Pick one option', multiselect: 'One or more options, separated by commas',
     }[f.fieldType] || f.fieldType;
     const lines = [`${f.label}: ${typeText}${f.unit ? ` (${f.unit})` : ''}`];

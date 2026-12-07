@@ -3,6 +3,7 @@ import Category from '../models/Category.js';
 import CatalogAttribute, { OPTION_FIELD_TYPES } from '../models/CatalogAttribute.js';
 import CategoryAttribute from '../models/CategoryAttribute.js';
 import { httpError } from '../utils/response.js';
+import { normalizeDateInput } from '../utils/dateFormat.js';
 
 /**
  * Dynamic category attributes: the fields a category asks for, and validation of the values a seller
@@ -112,11 +113,9 @@ export function normalizeFieldValue(field, raw) {
       return { value: [...new Set(list)] };
     }
     case 'date': {
-      const text = String(raw).trim();
-      // Round-trip check: JavaScript would silently turn 2027-02-30 into 2 March.
-      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
-      if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text) return { error: `${label} must be a real date (YYYY-MM-DD)` };
-      return { value: text };
+      const iso = normalizeDateInput(raw);
+      if (!iso) return { error: `${label} must be a real date (DD-MM-YYYY)` };
+      return { value: iso };
     }
     case 'boolean': {
       if (raw === true || raw === 'true' || raw === 'yes' || raw === 1) return { value: true };

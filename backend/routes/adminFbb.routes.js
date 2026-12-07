@@ -47,6 +47,7 @@ router.get('/reconciliation', fbb.getInventoryReconciliation);
 router.post('/reconciliation/:productId/resync', fbb.resyncMirrorAdmin);
 
 router.get('/orders', fbb.listFbbOrdersAdmin);
+router.post('/orders/bulk-accept', fbb.bulkAcceptFbbOrdersAdmin);
 router.post('/orders/:id/accept', fbb.acceptFbbOrderAdmin);
 router.post('/orders/:id/pick', fbb.pickFbbOrderAdmin);
 router.post('/orders/:id/pack', fbb.packFbbOrderAdmin);

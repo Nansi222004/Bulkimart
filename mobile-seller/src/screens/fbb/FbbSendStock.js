@@ -82,7 +82,7 @@ function SentStockForm({ products, warehouses, onDone, onClose }) {
                 <OptionPicker label="Variant" required value={l.variantId} disabled={busy} onChange={(v) => setLine(i, 'variantId', v)}
                   options={product.variantOptions.map((v) => ({ value: String(v._id), label: v.name }))} />
               ) : null}
-              <AppInput label="Quantity sent" required keyboardType="number-pad" placeholder="50" value={l.qty} editable={!busy} onChangeText={(t) => setLine(i, 'qty', t.replace(/\D/g, ''))} />
+              <AppInput label="Quantity sent" required keyboardType="number-pad" placeholder="Type how many units" value={l.qty} editable={!busy} onChangeText={(t) => setLine(i, 'qty', t.replace(/\D/g, ''))} />
               {form.lines.length > 1 ? <AppButton title="Remove product" variant="outline" small disabled={busy} onPress={() => set('lines', form.lines.filter((_, j) => j !== i))} /> : null}
             </View>
           );

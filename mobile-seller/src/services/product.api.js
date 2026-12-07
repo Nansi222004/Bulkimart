@@ -78,9 +78,11 @@ export async function getBulkTemplateLink(mode) {
 
 // POST /api/products/bulk/upload (excelFile, optional zipFile) →
 // { successCount, failedCount, pendingCount, totalRows, products, errors }. A 400 carries body.meta.errors per row.
-export function uploadBulkProducts(mode, sheet, zip, onProgress) {
+// Products inherit the registered default delivery method; an FBB default sends the accepted fbbChargeVersion.
+export function uploadBulkProducts(mode, sheet, zip, onProgress, { fbbChargeVersion } = {}) {
   const fd = new FormData();
   fd.append('mode', mode);
+  if (fbbChargeVersion != null) fd.append('fbbChargeVersion', String(fbbChargeVersion));
   fd.append('excelFile', { uri: sheet.uri, name: sheet.name, type: sheet.type });
   if (zip) fd.append('zipFile', { uri: zip.uri, name: zip.name, type: zip.type });
   return api.post(`/api/products/bulk/upload?mode=${encodeURIComponent(mode)}`, fd, multipart(onProgress));
@@ -95,6 +97,15 @@ export const deleteProduct = (id) => api.delete(`/api/products/${requireId(id)}`
 // Which delivery methods the product form may offer (Easy Ship / Self Delivery / FBB). null = not shown.
 export const getDeliveryMethodOptions = () => api.get('/api/products/seller/delivery-methods')
   .then((body) => body?.data || null).catch(() => null);
+
+// Change Delivery Method (product list). One product: POST /api/products/:id/delivery-method.
+// Several: POST /api/products/delivery-method/bulk → { requested, updated:[…], skipped:[{ productId, name, reason }] }.
+// FBB needs { confirm: true, acceptedChargeVersion }. The seller's registered default never changes.
+export const changeDeliveryMethod = (id, body) => api.post(`/api/products/${requireId(id)}/delivery-method`, body);
+export const bulkChangeDeliveryMethod = (productIds, body) => {
+  if (!Array.isArray(productIds) || !productIds.length || productIds.some((id) => !isObjectId(id))) throw new Error('Select valid products');
+  return api.post('/api/products/delivery-method/bulk', { ...body, productIds });
+};
 
 // GET /api/products/:id/stock-history → { data: [{ reason, delta, stockAfter, variantName, createdAt }] }
 export const getStockHistory = (id) => api.get(`/api/products/${requireId(id)}/stock-history`).then((body) => (Array.isArray(body?.data) ? body.data : []));

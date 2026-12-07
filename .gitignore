@@ -97,6 +97,7 @@ PASSWORDS-README.txt
 !/backend/__tests__/api/fbb.http.test.js
 !/backend/__tests__/api/fbb-closure.http.test.js
 !/backend/__tests__/api/fbb-shipment.http.test.js
+!/backend/__tests__/api/delivery-method-defaults.http.test.js
 !/backend/__tests__/services/
 /backend/__tests__/services/*
 !/backend/__tests__/services/delivery-method.test.js
@@ -112,3 +113,17 @@ PASSWORDS-README.txt
 /mobile-seller/__tests__/*
 !/mobile-seller/__tests__/deliveryMethod.test.js
 !/docs/delivery-methods/*.md
+# Delivery method selection flow (web): its UI regression test and the harness it runs on.
+!/frontend/verification/
+/frontend/verification/*
+!/frontend/verification/delivery-method-selection-ui.test.mjs
+!/frontend/tests/
+/frontend/tests/*
+!/frontend/tests/service-hookHarness.mjs
+# Shop All bulk order processing: its regression tests.
+!/backend/__tests__/api/seller-bulk-orders.http.test.js
+!/frontend/verification/seller-bulk-orders-ui.test.mjs
+!/mobile-seller/__tests__/bulkOrders.test.js
+# RBAC Phase 0: route registry, sessions, audit log.
+!/backend/__tests__/api/admin-route-registry.http.test.js
+!/frontend/verification/admin-access-security-ui.test.mjs

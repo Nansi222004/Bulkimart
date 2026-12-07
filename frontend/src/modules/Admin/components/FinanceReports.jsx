@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { adminGet, adminGetBlob } from '../../../utils/adminApi';
 import { hint, rupeesFromPaise as money } from './financeText';
+import DateInput from '../../../components/DateInput';
 
 const istToday = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 const download = async path => {
@@ -42,8 +43,8 @@ export function AccountingExportPanel() {
     <p>Every marketplace money event as a balanced debit/credit entry, ready to import into your accounting software (for example Tally or Zoho Books). The trial balance always adds up; “Customer payments clearing” shows prepaid customer money still due from the payment gateway.</p>
     {error && <p role="alert">{error}</p>}
     <form className="finance-panel finance-grid" onSubmit={event => { event.preventDefault(); run(async () => setResult((await adminGet(`/finance/trial-balance?${query}`)).data)); }}>
-      <label>From<input type="date" required value={from} onChange={e => setFrom(e.target.value)} />{hint('First day included (India time).')}</label>
-      <label>To<input type="date" required value={to} onChange={e => setTo(e.target.value)} />{hint('Last day included. At most one year.')}</label>
+      <label>From<DateInput required value={from} onChange={e => setFrom(e.target.value)} />{hint('First day included (India time).')}</label>
+      <label>To<DateInput required value={to} onChange={e => setTo(e.target.value)} />{hint('Last day included. At most one year.')}</label>
       <div><button disabled={busy}>Show trial balance</button><button type="button" disabled={busy} onClick={() => run(() => download(`/finance/trial-balance?${query}&format=csv`))}>Download trial balance</button><button type="button" disabled={busy} onClick={() => run(() => download(`/finance/journal?${query}&format=csv`))}>Download journal</button></div>
     </form>
     {result && <div className="finance-panel">

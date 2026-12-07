@@ -2,24 +2,24 @@ import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 
 /**
- * Delivery method for a physical Shop All product: Easy Ship (Shiprocket), Self Delivery
- * (the seller delivers; prepaid orders only) or Fulfilled by Bulkimart (Bulkimart's warehouse).
+ * Delivery method on the product form — read-only.
  *
- * The server decides what is on offer (GET /api/products/seller/delivery-methods). While the
- * feature is switched off nothing is rendered, so the form looks exactly as it did before.
- * The server also enforces every rule shown here (FBB is one-way; Quick and e-books have none).
+ * A new physical Shop All product always uses the seller's registered default delivery method (chosen once at
+ * registration). The server decides it; the form never sends one. When the default is Fulfilled by Bulkimart
+ * the form shows the current FBB charges for the seller to accept (the accepted version travels with the
+ * request), and says plainly when FBB is still waiting for Bulkimart's approval.
  *
- * Choosing FBB first shows the service charges and asks the seller to accept that the change is
- * permanent. A new listing then saves as FBB with the accepted charge version; an existing listing
- * is converted straight away (POST /api/products/:id/fbb-conversion), separately from the edit form.
+ * An existing product's method is changed from the product list ("Change Delivery Method"), never here.
+ * Quick Commerce, e-books and Wholesale-only listings have no delivery method (the form does not render this).
  */
-const HINTS = {
-  easy_ship: 'You pack the order; Shiprocket picks it up and delivers it.',
+export const DELIVERY_METHOD_LABELS = { easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart' };
+export const DELIVERY_METHOD_HINTS = {
+  easy_ship: 'You pack the order; Shiprocket picks it up and delivers it. Prepaid and Cash on Delivery where available.',
   self_delivery: 'You pack and deliver the order yourself — with a Bulkimart rider or your own courier. Customers can pay online only (no Cash on Delivery).',
-  fbb: 'Send stock to the Bulkimart warehouse; Bulkimart packs and delivers. Paid service. Once chosen it cannot be changed back.',
+  fbb: 'Send stock to the Bulkimart warehouse; Bulkimart packs and delivers. Paid service. Once a product is FBB it cannot go back.',
 };
 const BASIS = { per_unit: 'per unit', per_order: 'per order' };
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sellerToken') || ''}` });
+export const sellerAuthHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sellerToken') || ''}` });
 const money = (n) => `₹${Number(n || 0).toFixed(2)}`;
 
 export function FbbChargeSummary({ preview }) {
@@ -40,110 +40,99 @@ export function FbbChargeSummary({ preview }) {
   );
 }
 
-export default function DeliveryMethodField({ value, onChange, savedMethod, disabled, productId, onConverted }) {
+/** Loads the current FBB charges and this seller's FBB readiness (pilot approval, warehouse, rates). */
+export function useFbbChargePreview(active) {
+  const [state, setState] = useState({ preview: null, error: '' });
+  useEffect(() => {
+    if (!active) return undefined;
+    const controller = new AbortController();
+    fetch(apiUrl('/api/products/seller/fbb-charges'), { headers: sellerAuthHeaders(), signal: controller.signal })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.message || 'Could not load the FBB charges');
+        setState({ preview: body.data, error: '' });
+      })
+      .catch((e) => { if (e.name !== 'AbortError') setState({ preview: null, error: e.message }); });
+    return () => controller.abort();
+  }, [active]);
+  return state;
+}
+
+export default function DeliveryMethodField({ isEditing, savedMethod, value, disabled, onDefaultLoaded, onChargeAccepted }) {
   const [config, setConfig] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [fbbOpen, setFbbOpen] = useState(false);
   const [accepted, setAccepted] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(apiUrl('/api/products/seller/delivery-methods'), { headers: authHeaders(), signal: controller.signal })
+    fetch(apiUrl('/api/products/seller/delivery-methods'), { headers: sellerAuthHeaders(), signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => { if (body?.data) setConfig(body.data); })
-      .catch(() => { /* Unavailable = not shown; the product keeps its current method. */ });
+      .catch(() => { /* Unavailable: the server still applies the registered default. */ });
     return () => controller.abort();
   }, []);
 
-  if (!config?.enabled) return null;
-  const current = value || 'easy_ship';
-  const lockedToFbb = savedMethod === 'fbb';
-  const converting = Boolean(productId) && !lockedToFbb;
+  const method = isEditing ? (savedMethod || 'easy_ship') : (config?.sellerDefault || null);
+  // Keep the form's (display-only) method in step with the registered default, also after the form is reset.
+  useEffect(() => {
+    if (!isEditing && method && value !== method) onDefaultLoaded?.(method);
+  }, [isEditing, method, value]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openFbb = async () => {
-    setFbbOpen(true); setAccepted(false); setError('');
-    try {
-      const res = await fetch(apiUrl('/api/products/seller/fbb-charges'), { headers: authHeaders() });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.message || 'Could not load the FBB charges');
-      setPreview(body.data);
-      if (body.data?.readiness && !body.data.readiness.ready) setError(`Fulfilled by Bulkimart is not ready yet: ${(body.data.readiness.blockers || []).join('; ')}`);
-    } catch (e) { setError(e.message); }
-  };
+  const needsCharges = !isEditing && method === 'fbb';
+  const { preview, error } = useFbbChargePreview(needsCharges);
+  const notReady = preview?.readiness && !preview.readiness.ready;
 
-  const choose = (method) => {
-    if (method === 'fbb' && !lockedToFbb) return openFbb();
-    setFbbOpen(false);
-    return onChange(method);
-  };
-
-  const confirmFbb = async () => {
-    const version = preview?.current?.version ?? null;
-    if (!converting) { onChange('fbb', { fbbChargeVersion: version }); setFbbOpen(false); return; }
-    setBusy(true); setError('');
-    try {
-      const res = await fetch(apiUrl(`/api/products/${productId}/fbb-conversion`), {
-        method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: true, acceptedChargeVersion: version }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.message || 'The conversion did not go through');
-      setFbbOpen(false);
-      onConverted?.(body.data);
-    } catch (e) { setError(e.message); } finally { setBusy(false); }
-  };
-
-  return (
-    <div className="onboarding-form-group" role="radiogroup" aria-label="Delivery method"
-      style={{ border: '1.5px solid var(--border-color)', borderRadius: 10, padding: 12 }}>
-      <span className="onboarding-label">🚚 Delivery Method</span>
-      <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
-        {config.options.map((option) => {
-          const selectable = option.available && !disabled && (!lockedToFbb || option.value === 'fbb');
-          return (
-            <label key={option.value} style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: selectable ? 'pointer' : 'not-allowed', opacity: selectable || current === option.value ? 1 : 0.55 }}>
-              <input type="radio" name="deliveryMethod" value={option.value} checked={current === option.value || (option.value === 'fbb' && fbbOpen)}
-                disabled={!selectable} onChange={() => choose(option.value)} />
-              <span>
-                <strong style={{ fontSize: 12.5 }}>{option.label}</strong>
-                {option.reason && <em style={{ fontSize: 11, marginLeft: 6 }}>({option.reason})</em>}
-                <span style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)' }}>{HINTS[option.value]}</span>
-              </span>
-            </label>
-          );
-        })}
+  const box = { border: '1.5px solid var(--border-color)', borderRadius: 10, padding: 12 };
+  if (!method) {
+    return (
+      <div className="onboarding-form-group" style={box}>
+        <span className="onboarding-label">🚚 Delivery Method</span>
+        <p style={{ fontSize: 11.5, marginTop: 4 }}>New products use your registered default delivery method.</p>
       </div>
-
-      {fbbOpen && (
-        <div role="dialog" aria-label="Fulfilled by Bulkimart charges" style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'var(--bg-secondary, #f7f7f7)' }}>
-          <strong style={{ fontSize: 12.5 }}>Fulfilled by Bulkimart — charges</strong>
-          {preview ? <FbbChargeSummary preview={preview} /> : !error && <p style={{ fontSize: 11.5 }}>Loading charges…</p>}
-          <p role="alert" style={{ fontSize: 11.5, marginTop: 8, fontWeight: 600 }}>
-            This change is permanent: the product cannot go back to Easy Ship or Self Delivery.
-            {converting ? ' Its stock becomes 0 here and is set only by what the Bulkimart warehouse receives and verifies. You cannot convert while it has open orders you are delivering.' : ' Its stock is set only by what the Bulkimart warehouse receives and verifies.'}
-          </p>
-          <label style={{ display: 'flex', gap: 8, fontSize: 11.5, marginTop: 6 }}>
-            <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} disabled={busy} />
-            I accept these charges and understand the change cannot be undone.
-          </label>
+    );
+  }
+  return (
+    <div className="onboarding-form-group" style={box} aria-label="Delivery method">
+      <span className="onboarding-label">🚚 Delivery Method</span>
+      <p style={{ fontSize: 12.5, marginTop: 4 }}>
+        <strong>{DELIVERY_METHOD_LABELS[method]}</strong>
+        {!isEditing && <span style={{ color: 'var(--text-secondary)' }}> — your registered default. Every new product uses it.</span>}
+      </p>
+      <p style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{DELIVERY_METHOD_HINTS[method]}</p>
+      {isEditing && (
+        <p role="note" style={{ fontSize: 11, marginTop: 6 }}>
+          {method === 'fbb'
+            ? 'Stock for this product is managed by the Bulkimart warehouse. See Seller → FBB for stock, receipts and charges.'
+            : 'To change it, use "Change Delivery Method" on this product in your Products list. Orders already placed keep their original delivery method.'}
+        </p>
+      )}
+      {!isEditing && config && !config.enabled && method !== 'easy_ship' && (
+        <p role="alert" style={{ fontSize: 11.5, color: '#b42318', marginTop: 6 }}>Delivery methods are paused right now, so new {DELIVERY_METHOD_LABELS[method]} products cannot be saved. Try again later.</p>
+      )}
+      {!isEditing && method === 'self_delivery' && (
+        <p role="note" style={{ fontSize: 11, marginTop: 6 }}>Self Delivery needs your delivery area (Store profile → Self Delivery area) before a product can be saved.</p>
+      )}
+      {needsCharges && (
+        <div role="group" aria-label="Fulfilled by Bulkimart charges" style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'var(--bg-secondary, #f7f7f7)' }}>
+          {notReady ? (
+            <p role="alert" style={{ fontSize: 11.5, color: '#b42318', fontWeight: 600 }}>
+              {(preview.readiness.blockers || []).some((b) => /not enabled for this store/i.test(b))
+                ? 'Fulfilled by Bulkimart is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.'
+                : `Fulfilled by Bulkimart is not ready yet: ${(preview.readiness.blockers || []).join('; ')}`}
+            </p>
+          ) : (
+            <>
+              <strong style={{ fontSize: 12.5 }}>Fulfilled by Bulkimart — charges</strong>
+              {preview ? <FbbChargeSummary preview={preview} /> : !error && <p style={{ fontSize: 11.5 }}>Loading charges…</p>}
+              <p style={{ fontSize: 11.5, marginTop: 6 }}>This product&apos;s stock is set only by what the Bulkimart warehouse receives and verifies. It cannot be moved to Easy Ship or Self Delivery later.</p>
+              <label style={{ display: 'flex', gap: 8, fontSize: 11.5, marginTop: 6 }}>
+                <input type="checkbox" checked={accepted} disabled={disabled || !preview}
+                  onChange={(e) => { setAccepted(e.target.checked); onChargeAccepted?.(e.target.checked ? (preview?.current?.version ?? null) : undefined); }} />
+                I accept these charges for this product.
+              </label>
+            </>
+          )}
           {error && <p role="alert" style={{ fontSize: 11.5, color: '#b42318', marginTop: 6 }}>{error}</p>}
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <button type="button" className="seller-products-button" onClick={() => setFbbOpen(false)} disabled={busy}>Cancel</button>
-            <button type="button" className="seller-products-button seller-products-primary" onClick={confirmFbb}
-              disabled={busy || !accepted || !preview || (preview.readiness && !preview.readiness.ready)}>
-              {busy ? 'Converting…' : converting ? 'Convert to Fulfilled by Bulkimart' : 'Use Fulfilled by Bulkimart'}
-            </button>
-          </div>
         </div>
-      )}
-
-      {lockedToFbb && (
-        <p role="status" style={{ fontSize: 11, marginTop: 8 }}>Stock for this product is managed by the Bulkimart warehouse. See Seller → FBB for stock, receipts and charges.</p>
-      )}
-      {savedMethod && current !== savedMethod && (
-        <p role="status" style={{ fontSize: 11, marginTop: 8 }}>Orders already placed keep their original delivery method. The change applies to new orders.</p>
       )}
     </div>
   );

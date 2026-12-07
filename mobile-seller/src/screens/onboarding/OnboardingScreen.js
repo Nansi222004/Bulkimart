@@ -11,8 +11,10 @@ import UploadProgress from '../../components/UploadProgress';
 import KeyValueRow from '../../components/KeyValueRow';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
+import { DELIVERY_LABELS, startOnboardingBody } from '../../utils/deliveryMethod';
+import { describeFbbRates } from '../../services/fbb.api';
 import {
-  getGstAssistanceCapabilities, startOnboarding, submitAadhaarStep, submitApplication, submitBankStep,
+  getGstAssistanceCapabilities, getRegistrationDeliveryMethods, startOnboarding, submitAadhaarStep, submitApplication, submitBankStep,
   submitBusinessStep, submitLegalStep,
 } from '../../services/onboarding.api';
 import { sectionIssues, sellerBankErrors } from '../../utils/onboardingValidation';
@@ -25,7 +27,7 @@ import { colors, radius, spacing, type } from '../../theme';
  * (a typed address with pincode is accepted by the backend instead).
  */
 const SECTIONS = [
-  { id: 'channels', title: 'Sales channels' },
+  { id: 'channels', title: 'Sales channels & delivery' },
   { id: 'identity', title: 'Identity' },
   { id: 'business', title: 'Business profile' },
   { id: 'address', title: 'Store address' },
@@ -51,6 +53,9 @@ export default function OnboardingScreen() {
   const [index, setIndex] = useState(0);
   const [showIssues, setShowIssues] = useState(false);
   const [channels, setChannels] = useState(() => (seller?.salesChannels || []).filter((c) => c === 'ecommerce' || c === 'grocery'));
+  // Default delivery method for Shop All products — chosen once here, never changeable later.
+  const [deliveryChoice, setDeliveryChoice] = useState(() => ({ method: seller?.defaultDeliveryMethod || '', fbbChargesAccepted: Boolean(seller?.fbbRegistration) }));
+  const [deliveryInfo, setDeliveryInfo] = useState({ state: 'idle', data: null });
   const [aadhaarNo, setAadhaarNo] = useState('');
   const [biz, setBiz] = useState({ storeName: store.name || seller?.businessName || '', description: store.description || '', pickupEmail: store.email || identity?.email || '' });
   const [address, setAddress] = useState({ street: store.address || '', landmark: store.landmark || '', district: store.city || '', state: store.state || '', pincode: store.pincode || '' });
@@ -65,16 +70,25 @@ export default function OnboardingScreen() {
   const [failure, setFailure] = useState(null);
   const lock = useRef(false);
 
-  const registration = { channels, aadhaarNo, biz, address, bank, docs, panNumber, gst };
+  const registration = { channels, deliveryChoice, aadhaarNo, biz, address, bank, docs, panNumber, gst };
   const section = SECTIONS[index];
   const issues = section.id === 'review' ? [] : sectionIssues(section.id, registration);
   const allIssues = useMemo(() => SECTIONS.slice(0, -1).flatMap((s) => sectionIssues(s.id, registration).map((m) => `${s.title}: ${m}`)),
-    [channels, aadhaarNo, biz, address, bank, docs, panNumber, gst]); // eslint-disable-line react-hooks/exhaustive-deps
+    [channels, deliveryChoice, aadhaarNo, biz, address, bank, docs, panNumber, gst]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Editing a section means its server call must be sent again, and the final submit too.
   const touch = (sectionId) => setDone((d) => ({ ...d, [SECTION_STAGE[sectionId]]: false, submit: false }));
   const edit = (sectionId, setter) => (value) => { touch(sectionId); setter(value); };
   const setDoc = (key, sectionId) => (value) => { touch(sectionId); setDocs((d) => ({ ...d, [key]: value })); };
+
+  // Delivery methods, COD rules, duties and FBB charges (server-provided), loaded once Shop All is chosen.
+  useEffect(() => {
+    if (!channels.includes('ecommerce') || deliveryInfo.state !== 'idle') return;
+    setDeliveryInfo({ state: 'loading', data: null });
+    getRegistrationDeliveryMethods()
+      .then((data) => setDeliveryInfo({ state: data ? 'ready' : 'error', data }))
+      .catch(() => setDeliveryInfo({ state: 'error', data: null }));
+  }, [channels, deliveryInfo.state]);
 
   // GST assistance fee details (shown, never charged here).
   useEffect(() => {
@@ -95,7 +109,7 @@ export default function OnboardingScreen() {
 
   const runStage = async (stage) => {
     setProgress(null);
-    if (stage === 'start') return startOnboarding(channels);
+    if (stage === 'start') return startOnboarding(startOnboardingBody(channels, deliveryChoice));
     if (stage === 'step1') {
       return submitBusinessStep({
         businessName: biz.storeName.trim(),
@@ -156,6 +170,39 @@ export default function OnboardingScreen() {
             );
           })}
           {seller && seller.status !== 'incomplete' ? <Text style={type.small}>Sales channels can only be chosen during initial onboarding.</Text> : null}
+        </Card>
+      ) : null}
+
+      {section.id === 'channels' && channels.includes('ecommerce') ? (
+        <Card title="Default delivery method (Shop All)">
+          <Text style={type.small}>Choose one. Every new product you add uses it automatically. You cannot change this default later, but you can change individual products from Products.</Text>
+          {deliveryInfo.state === 'loading' ? <Text style={type.small}>Loading delivery methods…</Text> : null}
+          {deliveryInfo.state === 'error' ? (
+            <InlineNotice tone="error">Could not load the delivery methods. <Text style={styles.on} onPress={() => setDeliveryInfo({ state: 'idle', data: null })}>Try again</Text></InlineNotice>
+          ) : null}
+          {(deliveryInfo.data?.options || []).map((o) => {
+            const active = deliveryChoice.method === o.value;
+            return (
+              <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: active, disabled: !o.available }} disabled={!o.available}
+                onPress={() => edit('channels', setDeliveryChoice)({ method: o.value, fbbChargesAccepted: false })}
+                style={[styles.choice, active && styles.choiceOn, !o.available && styles.choiceOff]}>
+                <Text style={[type.label, active && styles.on]}>{o.label}{o.available ? '' : ' (not available right now)'}</Text>
+                <Text style={type.small}>{o.summary}</Text>
+                <Text style={type.small}>Payments: {o.cod}</Text>
+                <Text style={type.small}>Charges: {o.charges}</Text>
+                <Text style={type.small}>You will: {(o.responsibilities || []).join('; ')}.</Text>
+              </Pressable>
+            );
+          })}
+          {deliveryChoice.method === 'fbb' ? (
+            <View style={styles.fbbBox}>
+              <Text style={type.label}>Fulfilled by Bulkimart — charges</Text>
+              <Text style={type.small}>{describeFbbRates(deliveryInfo.data?.fbbCharges)}</Text>
+              <InlineNotice tone="info">Choosing FBB does not switch it on straight away. Bulkimart reviews and approves FBB for your store; until then you cannot add products. Products go on sale only after the Bulkimart warehouse receives and verifies your stock.</InlineNotice>
+              <SwitchRow label="I accept the Fulfilled by Bulkimart charges" hint="FBB starts only after Bulkimart approves it." value={deliveryChoice.fbbChargesAccepted}
+                onValueChange={(v) => edit('channels', setDeliveryChoice)({ method: 'fbb', fbbChargesAccepted: v })} />
+            </View>
+          ) : null}
         </Card>
       ) : null}
 
@@ -266,6 +313,9 @@ export default function OnboardingScreen() {
       {section.id === 'review' ? (
         <Card title="Review & submit">
           <KeyValueRow label="Sales channels" value={channels.map((c) => (c === 'grocery' ? 'Quick Commerce' : 'Shop All')).join(' + ') || '—'} />
+          {channels.includes('ecommerce') ? (
+            <KeyValueRow label="Default delivery method" value={DELIVERY_LABELS[deliveryChoice.method] ? `${DELIVERY_LABELS[deliveryChoice.method]}${deliveryChoice.method === 'fbb' ? ' (awaiting Bulkimart approval)' : ''}` : '—'} />
+          ) : null}
           <KeyValueRow label="Store name" value={biz.storeName || '—'} />
           <KeyValueRow label="Address" value={[address.street, address.landmark, address.district, address.state, address.pincode].filter(Boolean).join(', ') || '—'} />
           <KeyValueRow label="Pickup email" value={biz.pickupEmail || '—'} />
@@ -306,6 +356,8 @@ const styles = StyleSheet.create({
   dotOn: { backgroundColor: colors.primaryDark },
   choice: { borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: 2 },
   choiceOn: { borderColor: colors.primaryDark, backgroundColor: colors.aquaLight },
+  choiceOff: { opacity: 0.55 },
+  fbbBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   on: { color: colors.primaryDark },
   gst: { gap: spacing.sm, marginTop: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.sm },

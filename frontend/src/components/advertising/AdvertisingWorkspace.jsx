@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import { advertisingApi, advertisingMoney, blankPackageForm, campaignLabel, campaignStatusClass, packageFormFromRow, packagePayload, plainStatus } from './advertisingApi';
 import './advertising.css';
 import AdvertisingBillingPanel from './AdvertisingBillingPanel';
@@ -39,6 +40,7 @@ function timingText(c) {
 }
 
 export default function AdvertisingWorkspace({ admin = false }) {
+  const dialog = useFeedback();
   const [cap, setCap] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [capabilityRetry, setCapabilityRetry] = useState(0);
   const [financeOpen, setFinanceOpen] = useState(false);
@@ -156,8 +158,8 @@ export default function AdvertisingWorkspace({ admin = false }) {
     showUpdate(b.data);
   });
 
-  const handleDeletePackage = (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete the package "${name}"?`)) return;
+  const handleDeletePackage = async (id, name) => {
+    if (!await dialog.ask({ title: `Delete package “${name}”?`, message: 'Sellers can no longer choose it. This cannot be undone.', confirmLabel: 'Delete package', destructive: true })) return;
     perform(async () => {
       await advertisingApi(true, `/packages/${id}`, { method: 'DELETE' });
     });

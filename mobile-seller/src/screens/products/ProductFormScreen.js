@@ -16,13 +16,9 @@ import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { CHANNEL_LABEL } from '../../hooks/useSellerChannel';
 import { createProduct, getCategoryFields, getCategoryReturnPolicy, getCategoryTree, getDeliveryMethodOptions, updateProduct } from '../../services/product.api';
-import { convertToFbb, describeFbbRates, getFbbChargePreview } from '../../services/fbb.api';
+import { describeFbbRates, getFbbChargePreview } from '../../services/fbb.api';
+import { DELIVERY_HINTS, DELIVERY_LABELS } from '../../utils/deliveryMethod';
 
-const DELIVERY_HINTS = {
-  easy_ship: 'You pack the order; Shiprocket picks it up and delivers it.',
-  self_delivery: 'You pack and deliver it yourself — with a Bulkimart rider or your own courier. Online payment only (no Cash on Delivery).',
-  fbb: 'Bulkimart stores, packs and delivers from its warehouse. Paid service; cannot be changed back.',
-};
 import {
   GST_RATES, applyFieldDefaults, defaultEasyReturnsPolicy, MAX_PRODUCT_IMAGES, UNITS, blankVariant, buildCreateFormData, buildUpdateFormData,
   effectiveCategory, emptyForm, formFromProduct, picksForCategory, validateCategoryFields, validateProductForm,
@@ -48,32 +44,30 @@ export default function ProductFormScreen({ route, navigation }) {
   const [showEasyPolicy, setShowEasyPolicy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [saveError, setSaveError] = useState('');
-  // Delivery methods on offer (server-controlled); null = feature off or unreachable → not shown.
+  // Delivery method (read-only). A new Shop All product uses the seller's registered default — the server decides,
+  // the app only shows it. An existing product changes method from its product page ("Change delivery method").
   const [deliveryOptions, setDeliveryOptions] = useState(null);
+  const [fbbPreview, setFbbPreview] = useState(null);
   useEffect(() => {
     let live = true;
     if (channel === 'ecommerce') getDeliveryMethodOptions().then((data) => { if (live) setDeliveryOptions(data); });
     return () => { live = false; };
   }, [channel]);
-  const chooseFbb = async () => {
-    let preview;
-    try { preview = await getFbbChargePreview(); } catch (e) { Alert.alert('Fulfilled by Bulkimart', e.message || 'Could not load the FBB charges'); return; }
-    if (preview?.readiness && !preview.readiness.ready) { Alert.alert('Fulfilled by Bulkimart is not ready yet', (preview.readiness.blockers || []).join('\n')); return; }
-    const version = preview?.current?.version ?? null;
-    const warning = isEditing
-      ? 'This is permanent: the product cannot go back to Easy Ship or Self Delivery. Its stock becomes 0 here and is set only by what the Bulkimart warehouse receives and verifies. You cannot convert while it has open orders you are delivering.'
-      : 'This is permanent: the product cannot go back to Easy Ship or Self Delivery. Its stock is set only by what the Bulkimart warehouse receives and verifies.';
-    Alert.alert('Fulfilled by Bulkimart — charges', `${describeFbbRates(preview)}\n\n${warning}`, [
+  const inheritedMethod = !isEditing && channel === 'ecommerce' ? (deliveryOptions?.sellerDefault || null) : null;
+  useEffect(() => {
+    if (inheritedMethod && form.deliveryMethod !== inheritedMethod) setForm((f) => ({ ...f, deliveryMethod: inheritedMethod, fbbChargeVersion: undefined }));
+  }, [inheritedMethod]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let live = true;
+    if (inheritedMethod === 'fbb') getFbbChargePreview().then((data) => { if (live) setFbbPreview(data); }).catch(() => {});
+    return () => { live = false; };
+  }, [inheritedMethod]);
+  const fbbBlocked = inheritedMethod === 'fbb' && fbbPreview?.readiness && !fbbPreview.readiness.ready;
+  const acceptFbbCharges = () => {
+    if (!fbbPreview) { Alert.alert('Fulfilled by Bulkimart', 'The FBB charges are still loading. Try again in a moment.'); return; }
+    Alert.alert('Fulfilled by Bulkimart — charges', `${describeFbbRates(fbbPreview)}\n\nThis product's stock is set only by what the Bulkimart warehouse receives and verifies. It cannot be moved to Easy Ship or Self Delivery later.`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: isEditing ? 'Accept & convert' : 'Accept', style: 'destructive', onPress: async () => {
-        if (!isEditing) { touch(); setForm((f) => ({ ...f, deliveryMethod: 'fbb', fbbChargeVersion: version })); return; }
-        try {
-          await convertToFbb(product._id, version);
-          savedRef.current = true;
-          Alert.alert('Converted', 'This product is now Fulfilled by Bulkimart. Send stock to the warehouse; it goes on sale once received and verified.');
-          navigation.goBack();
-        } catch (e) { Alert.alert('Conversion did not go through', e.message || 'Try again.'); }
-      } },
+      { text: 'Accept', onPress: () => { touch(); setForm((f) => ({ ...f, fbbChargeVersion: fbbPreview?.current?.version ?? null })); } },
     ]);
   };
   const savingRef = useRef(false);
@@ -281,20 +275,23 @@ export default function ProductFormScreen({ route, navigation }) {
           })}
         </View>
 
-        {channel === 'ecommerce' && deliveryOptions?.enabled ? (
+        {channel === 'ecommerce' && (isEditing || inheritedMethod) ? (
           <View style={styles.box}>
-            <OptionPicker label="🚚 Delivery method" disabled={saving} value={form.deliveryMethod || 'easy_ship'}
-              options={deliveryOptions.options
-                .filter((o) => o.available || o.value === (form.deliveryMethod || 'easy_ship'))
-                .filter((o) => form.savedDeliveryMethod !== 'fbb' || o.value === 'fbb')
-                .map((o) => ({ value: o.value, label: o.label }))}
-              onChange={(v) => (v === 'fbb' && form.savedDeliveryMethod !== 'fbb' ? chooseFbb() : set('deliveryMethod', v))} />
+            <Text style={type.label}>🚚 Delivery method: {DELIVERY_LABELS[form.deliveryMethod || 'easy_ship']}</Text>
+            {!isEditing ? <Text style={type.small}>Your registered default. Every new product uses it automatically.</Text> : null}
             <Text style={type.small}>{DELIVERY_HINTS[form.deliveryMethod || 'easy_ship']}</Text>
             {form.savedDeliveryMethod === 'fbb' ? <Text style={type.small}>Stock for this product is managed by the Bulkimart warehouse (menu → FBB warehouse).</Text> : null}
+            {isEditing && form.savedDeliveryMethod !== 'fbb' ? <Text style={type.small}>To change it, use "Change delivery method" on the product page. Orders already placed keep their original delivery method.</Text> : null}
+            {!isEditing && inheritedMethod === 'self_delivery' ? <Text style={type.small}>Self Delivery needs your delivery area (Profile → Self Delivery area) before a product can be saved.</Text> : null}
+            {!isEditing && deliveryOptions && !deliveryOptions.enabled && inheritedMethod !== 'easy_ship' ? <InlineNotice tone="error">Delivery methods are paused right now, so new {DELIVERY_LABELS[inheritedMethod]} products cannot be saved. Try again later.</InlineNotice> : null}
+            {inheritedMethod === 'fbb' ? (fbbBlocked ? (
+              <InlineNotice tone="error">{(fbbPreview.readiness.blockers || []).some((b) => /not enabled for this store/i.test(b))
+                ? 'Fulfilled by Bulkimart is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.'
+                : `Fulfilled by Bulkimart is not ready yet: ${(fbbPreview.readiness.blockers || []).join('; ')}`}</InlineNotice>
+            ) : (
+              <AppButton title={form.fbbChargeVersion != null ? 'FBB charges accepted ✓' : 'Review & accept FBB charges'} variant="outline" disabled={saving} onPress={acceptFbbCharges} />
+            )) : null}
             {isFbbNew ? <InlineNotice tone="info">Stock is not entered here. It stays 0 until the Bulkimart warehouse receives and checks your units. After saving, open menu → FBB warehouse for the address and send your stock there with an invoice or challan.</InlineNotice> : null}
-            {isEditing && form.deliveryMethod !== form.savedDeliveryMethod ? (
-              <Text style={type.small}>Orders already placed keep their original delivery method. The change applies to new orders.</Text>
-            ) : null}
           </View>
         ) : null}
 

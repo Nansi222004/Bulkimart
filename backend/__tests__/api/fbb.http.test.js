@@ -377,3 +377,92 @@ test('Quick Commerce is untouched with every delivery switch on: no method, orig
   expect(await WarehouseStock.countDocuments({ productId: grocery._id })).toBe(0);
   expect((await Product.findById(grocery._id).lean()).variants[0].stock).toBe(4);
 });
+
+test('FBB bulk-accept accepts selected and all-awaiting orders, skips ineligible ones with reasons, and enforces warehouse permission', async () => {
+  const fbb = await fbbProduct(10);
+  const easy = await makeProduct({ name: 'Easy' });
+  await Seller.updateOne({ _id: sellerDoc._id }, { $unset: { serviceRadiusKm: 1 } });
+
+  await fill([fbb, 1]);
+  const codId = (await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id;
+  await fill([fbb, 1]);
+  const paidId = (await checkout('/orders/unified', { paymentMethod: 'online' }).expect(201)).body.data.orders[0]._id;
+  await Payment.updateOne({ _id: (await Order.findById(paidId)).paymentId }, { $set: { status: 'paid' } });
+  await fill([fbb, 1]);
+  const unpaidId = (await checkout('/orders/unified', { paymentMethod: 'online' }).expect(201)).body.data.orders[0]._id;
+  await fill([easy, 1]);
+  const easyId = (await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id;
+
+  // Non-warehouse admin is refused
+  await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept'), plainAdmin).send({ orderIds: [codId] }).expect(403);
+  await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept')).send({ orderIds: [] }).expect(400);
+
+  // Selected IDs: COD + paid succeed; unpaid + easy_ship + unknown fail with clear reasons
+  const missingId = String(id());
+  const selected = await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept'))
+    .send({ orderIds: [codId, paidId, unpaidId, easyId, missingId, codId] }).expect(200);
+  expect(selected.body.data.requested).toBe(5);
+  expect(selected.body.data.succeeded.map((s) => String(s.orderId)).sort()).toEqual([String(codId), String(paidId)].sort());
+  const reasons = Object.fromEntries(selected.body.data.failed.map((f) => [String(f.orderId), f.reason]));
+  expect(reasons[String(unpaidId)]).toMatch(/Payment is not verified/);
+  expect(reasons[String(easyId)]).toMatch(/Not a Fulfilled by Bulkimart|not a Fulfilled by Bulkimart/i);
+  expect(reasons[missingId]).toMatch(/not found/i);
+
+  for (const okId of [codId, paidId]) {
+    expect((await Order.findById(okId).lean())).toMatchObject({ status: 'confirmed', fbb: { status: 'accepted' } });
+  }
+  expect((await Order.findById(unpaidId).lean()).status).toBe('placed');
+
+  // Repeating on already-accepted order reports Already accepted
+  const repeat = await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept')).send({ orderIds: [codId] }).expect(200);
+  expect(repeat.body.data.succeeded).toHaveLength(0);
+  expect(repeat.body.data.failed[0].reason).toMatch(/Already accepted/);
+
+  // Create one more COD order and test allAwaiting: true
+  await fill([fbb, 1]);
+  const cod2Id = (await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id;
+  const listBefore = (await asAdmin(request(app).get('/api/admin/fbb/orders?stage=open')).expect(200)).body.data;
+  expect(listBefore.awaitingAcceptanceCount).toBe(2); // unpaidId + cod2Id
+
+  const allRes = await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept')).send({ allAwaiting: true }).expect(200);
+  expect(allRes.body.data.succeeded.map((s) => String(s.orderId))).toEqual([String(cod2Id)]);
+  expect(allRes.body.data.failed).toHaveLength(1);
+  expect(String(allRes.body.data.failed[0].orderId)).toBe(String(unpaidId));
+});
+
+test('FBB orders seller filter scopes list rows, awaitingAcceptanceCount, sellers dropdown, and bulk-accept allAwaiting', async () => {
+  const fbb1 = await fbbProduct(5);
+  const seller2User = await User.create({ name: 'Second Seller', phone: '9876500002', roles: ['buyer', 'seller'], isActive: true });
+  const seller2Id = id();
+  await Seller.collection.insertOne({
+    _id: seller2Id, userId: seller2User._id, businessName: 'Beta FBB Store', status: 'approved', serviceRadiusKm: 5,
+    storeDetails: { name: 'Beta FBB Store', pincode: '452001', city: 'Indore', state: 'Madhya Pradesh', lat: 22.7, lng: 75.85 },
+    fbbPilot: { enabled: true },
+  });
+  const seller2Doc = await Seller.findById(seller2Id);
+  const fbb2 = await makeProduct({ name: 'Beta Lamp', sellerId: seller2Doc._id });
+  await warehouseSvc.convertProductToFbb({ productId: fbb2._id, seller: seller2Doc, userId: seller2User._id, acceptedChargeVersion: 1 });
+  const { receipt } = await warehouseSvc.createReceipt({ warehouseId: warehouse._id, sellerId: seller2Doc._id, idempotencyKey: `K-${id()}`, adminId: admin._id, lines: [{ productId: fbb2._id, variantId: fbb2.variants[0]._id, acceptedQty: 5 }] });
+  await warehouseSvc.postReceipt({ receiptId: receipt._id, adminId: admin._id });
+  const fbb2Live = await Product.findById(fbb2._id).lean();
+
+  await fill([fbb1, 1]);
+  const order1Id = (await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id;
+  await fill([fbb2Live, 1]);
+  const order2Id = (await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id;
+
+  // Invalid sellerId is rejected
+  await asAdmin(request(app).get('/api/admin/fbb/orders?stage=open&sellerId=bad-id')).expect(400);
+
+  // Filter by seller 1
+  const res1 = (await asAdmin(request(app).get(`/api/admin/fbb/orders?stage=open&sellerId=${sellerDoc._id}`)).expect(200)).body.data;
+  expect(res1.rows.map((r) => String(r._id))).toEqual([String(order1Id)]);
+  expect(res1.awaitingAcceptanceCount).toBe(1);
+  expect(res1.sellers.map((s) => String(s._id)).sort()).toEqual([String(sellerDoc._id), String(seller2Doc._id)].sort());
+
+  // Bulk-accept allAwaiting scoped to seller 1 leaves seller 2's order untouched
+  const bulk1 = await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept')).send({ allAwaiting: true, sellerId: String(sellerDoc._id) }).expect(200);
+  expect(bulk1.body.data.succeeded.map((s) => String(s.orderId))).toEqual([String(order1Id)]);
+  expect((await Order.findById(order1Id).lean()).status).toBe('confirmed');
+  expect((await Order.findById(order2Id).lean()).status).toBe('placed');
+});

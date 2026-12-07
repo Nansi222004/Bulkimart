@@ -21,7 +21,7 @@ import { deregisterPush } from '../services/push';
 
 const AuthContext = createContext(null);
 
-const SIGNED_OUT = { gate: 'signedOut', seller: null, identity: null, limits: null, errorMessage: null };
+const SIGNED_OUT = { gate: 'signedOut', seller: null, identity: null, limits: null, deliveryDefault: null, errorMessage: null };
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ ...SIGNED_OUT, gate: 'loading' });
@@ -76,7 +76,8 @@ export function AuthProvider({ children }) {
       const gate = status === 'approved' ? 'approved'
         : status === 'none' || status === 'incomplete' ? 'onboarding'
           : 'status';
-      setState({ gate, seller, identity: identity.profile, limits: body.limits || null, errorMessage: null });
+      // deliveryDefault: the registered default delivery method (read-only) and what it still needs, e.g. FBB approval.
+      setState({ gate, seller, identity: identity.profile, limits: body.limits || null, deliveryDefault: body.deliveryDefault || null, errorMessage: null });
     } catch (error) {
       if (!stillCurrent()) return;
       const message = error?.message || 'Unable to verify your seller session. Check your connection.';

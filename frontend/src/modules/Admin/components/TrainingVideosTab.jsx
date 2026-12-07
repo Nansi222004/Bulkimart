@@ -104,7 +104,7 @@ export default function TrainingVideosTab() {
     catch (e) { ui.notify(e.message || 'Could not update', { type: 'error' }); }
   };
   const remove = async (v) => {
-    if (!window.confirm(`Delete "${v.title}"? ${v.source === 'upload' ? 'The video file is removed from the server too.' : ''}`)) return;
+    if (!await ui.ask({ title: `Delete “${v.title}”?`, message: v.source === 'upload' ? 'The video file is removed from the server too.' : 'This cannot be undone.', confirmLabel: 'Delete video', destructive: true })) return;
     try { await adminDelete(`/training-videos/${v._id}`); ui.notify('Deleted.', { type: 'success' }); load(); }
     catch (e) { ui.notify(e.message || 'Could not delete', { type: 'error' }); }
   };

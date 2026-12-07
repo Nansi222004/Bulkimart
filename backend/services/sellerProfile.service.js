@@ -2,7 +2,9 @@ import { httpError } from '../utils/response.js';
 
 // Account identity and approval never pass through the store-profile editor.
 export function parseStoreProfile(body) {
-  for (const field of ['status', 'wholesaleChannel', 'salesChannels', 'userId', '_id', 'businessName', 'approvedAt', 'approvedBy', 'rejectionReason', 'bankDetails', 'aadhaar']) {
+  // The default delivery method is chosen once at registration and is never editable by the seller.
+  for (const field of ['status', 'wholesaleChannel', 'salesChannels', 'userId', '_id', 'businessName', 'approvedAt', 'approvedBy', 'rejectionReason', 'bankDetails', 'aadhaar',
+    'defaultDeliveryMethod', 'defaultDeliveryMethodSetAt', 'fbbRegistration', 'fbbPilot']) {
     if (Object.hasOwn(body, field)) throw httpError(400, `${field} cannot be changed through profile editing`);
   }
   const result = {};

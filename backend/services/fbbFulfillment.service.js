@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
+import Seller from '../models/Seller.js';
 import { ORDER_STATUS } from '../constants/enums.js';
 import { httpError } from '../utils/response.js';
 import { orderPaymentReady } from './orderPaymentEligibility.service.js';
@@ -62,6 +63,94 @@ export const acceptFbbOrder = async ({ orderId, adminId }) => {
     extraSet: (now) => ({ 'fbb.acceptedAt': now, 'fbb.acceptedBy': adminId, vendorDecision: { status: 'accepted', sellerId: order.items[0]?.sellerId, decidedAt: now } }) });
   if (!result.alreadyDone) tell(result.order, `Order ${result.order.orderNo} was accepted and is being prepared at the Bulkimart warehouse.`);
   return result.order;
+};
+
+export const FBB_BULK_ACCEPT_LIMIT = 100;
+const fbbBulkRunning = new Set();
+const awaitingFbbFilter = ({ afterId = null, sellerId = null } = {}) => ({
+  deliveryMethod: 'fbb',
+  fulfillmentOwner: 'bulkimart',
+  status: ORDER_STATUS.PLACED,
+  $or: [{ 'fbb.status': 'awaiting_acceptance' }, { 'fbb.status': { $exists: false } }, { 'fbb.status': null }],
+  ...(sellerId && mongoose.isValidObjectId(sellerId) ? { 'items.sellerId': new mongoose.Types.ObjectId(String(sellerId)) } : {}),
+  ...(afterId && mongoose.isValidObjectId(afterId) ? { _id: { $gt: new mongoose.Types.ObjectId(String(afterId)) } } : {}),
+});
+
+/**
+ * Accept multiple FBB orders in one run (selected IDs or all awaiting orders in batches of up to 100).
+ * Every order runs through `acceptFbbOrder`, so payment verification, atomic status/version checks,
+ * customer notification and timeline are preserved; one failure never stops the others.
+ */
+export const bulkAcceptFbbOrders = async ({ orderIds, allAwaiting = false, afterId = null, sellerId = null, adminId }) => {
+  let ids;
+  let hasMore = false;
+  let lastId = null;
+
+  if (allAwaiting) {
+    if (afterId && !mongoose.isValidObjectId(afterId)) throw httpError(400, 'Invalid cursor');
+    if (sellerId && !mongoose.isValidObjectId(sellerId)) throw httpError(400, 'Invalid seller');
+    const pending = await Order.find(awaitingFbbFilter({ afterId, sellerId }))
+      .sort({ _id: 1 })
+      .limit(FBB_BULK_ACCEPT_LIMIT + 1)
+      .select('_id')
+      .lean();
+    hasMore = pending.length > FBB_BULK_ACCEPT_LIMIT;
+    const slice = hasMore ? pending.slice(0, FBB_BULK_ACCEPT_LIMIT) : pending;
+    ids = slice.map((o) => String(o._id));
+    lastId = ids.length ? ids[ids.length - 1] : null;
+    if (!ids.length) return { requested: 0, succeeded: [], failed: [], hasMore: false, lastId: null };
+  } else {
+    if (!Array.isArray(orderIds) || orderIds.length === 0) throw httpError(400, 'Select at least one order');
+    ids = [...new Set(orderIds.map((value) => String(value ?? '').trim()).filter(Boolean))];
+    if (!ids.length) throw httpError(400, 'Select at least one order');
+    if (ids.length > FBB_BULK_ACCEPT_LIMIT) throw httpError(400, `Select at most ${FBB_BULK_ACCEPT_LIMIT} orders at a time`);
+  }
+
+  const lockKey = 'fbb_bulk_accept';
+  if (fbbBulkRunning.has(lockKey)) {
+    throw httpError(409, 'A bulk FBB order acceptance is already running. Wait for it to finish.', { code: 'FBB_BULK_ACCEPT_RUNNING' });
+  }
+  fbbBulkRunning.add(lockKey);
+  try {
+    const valid = ids.filter((id) => mongoose.isValidObjectId(id));
+    const orders = await Order.find({ _id: { $in: valid } })
+      .select('orderNo status deliveryMethod fulfillmentOwner fbb.status')
+      .lean();
+    const byId = new Map(orders.map((o) => [String(o._id), o]));
+    const succeeded = [];
+    const failed = [];
+
+    for (const orderId of ids) {
+      const order = byId.get(orderId);
+      if (!order) {
+        failed.push({ orderId, orderNo: null, reason: 'Order not found' });
+        continue;
+      }
+      if (order.deliveryMethod !== 'fbb' || order.fulfillmentOwner !== 'bulkimart') {
+        failed.push({ orderId, orderNo: order.orderNo, reason: 'This is not a Fulfilled by Bulkimart order' });
+        continue;
+      }
+      if (order.status === ORDER_STATUS.CONFIRMED && order.fbb?.status === 'accepted') {
+        failed.push({ orderId, orderNo: order.orderNo, reason: 'Already accepted' });
+        continue;
+      }
+      try {
+        const updated = await acceptFbbOrder({ orderId, adminId });
+        succeeded.push({ orderId: updated._id, orderNo: updated.orderNo });
+      } catch (error) {
+        if (!error?.status || error.status >= 500) console.error('[FBB BULK ACCEPT] failed for', orderId, error?.message);
+        failed.push({
+          orderId,
+          orderNo: order.orderNo,
+          reason: error?.status && error.status < 500 ? error.message : 'Could not accept this order. Try again.',
+        });
+      }
+    }
+
+    return { requested: ids.length, succeeded, failed, hasMore, lastId };
+  } finally {
+    fbbBulkRunning.delete(lockKey);
+  }
 };
 
 export const startFbbPicking = async ({ orderId, adminId }) => (await step({ orderId, from: ORDER_STATUS.CONFIRMED, to: ORDER_STATUS.PREPARING, fbbFrom: ['accepted'], fbbTo: 'picking', adminId,
@@ -178,21 +267,41 @@ export const inspectFbbReturnedOrder = async ({ orderId, adminId, lines, note })
 });
 
 /** Warehouse work queue. */
-export const listFbbOrders = async ({ stage = 'open', page = 1, limit = 30 } = {}) => {
+export const listFbbOrders = async ({ stage = 'open', sellerId = null, page = 1, limit = 30 } = {}) => {
+  if (sellerId && !mongoose.isValidObjectId(sellerId)) throw httpError(400, 'Invalid seller');
+  const sellerObjectId = sellerId ? new mongoose.Types.ObjectId(String(sellerId)) : null;
   const stages = {
     open: { status: { $in: [ORDER_STATUS.PLACED, ORDER_STATUS.CONFIRMED, ORDER_STATUS.PREPARING] } },
     inspection: { 'fbb.returnInspection.status': 'pending' },
     in_transit: { status: { $in: [ORDER_STATUS.DISPATCHED, ORDER_STATUS.OUT_FOR_DELIVERY] } },
     done: { status: { $in: [ORDER_STATUS.DELIVERED, ORDER_STATUS.CANCELLED, 'returned', 'refunded'] } },
   };
-  const filter = { deliveryMethod: 'fbb', ...(Object.hasOwn(stages, stage) ? stages[stage] : stages.open) };
-  const [rows, total] = await Promise.all([
+  const filter = {
+    deliveryMethod: 'fbb',
+    ...(Object.hasOwn(stages, stage) ? stages[stage] : stages.open),
+    ...(sellerObjectId ? { 'items.sellerId': sellerObjectId } : {}),
+  };
+  const [rows, total, awaitingAcceptanceCount, sellerIds] = await Promise.all([
     Order.find(filter).sort({ createdAt: 1 }).skip((page - 1) * limit).limit(limit)
       .select('orderNo status paymentMethod pricing.totalAmount items.name items.qty items.variantName items.sellerId items.productId items.variantId shippingAddress.city shippingAddress.pincode fbb deliveryType shiprocket.awb shiprocket.status shiprocket.courier deliveryPartnerId needsManualAssignment origin createdAt')
       .populate('items.sellerId', 'businessName storeDetails.name').lean(),
     Order.countDocuments(filter),
+    Order.countDocuments(awaitingFbbFilter({ sellerId })),
+    Order.distinct('items.sellerId', { deliveryMethod: 'fbb' }),
   ]);
-  return { rows, total, page, limit };
+  const validSellerIds = sellerIds.filter(Boolean);
+  const sellerDocs = validSellerIds.length
+    ? await Seller.find({ _id: { $in: validSellerIds } }).select('businessName storeDetails.name').lean()
+    : [];
+  const sellers = sellerDocs
+    .map((s) => ({
+      _id: s._id,
+      name: s.storeDetails?.name || s.businessName || 'Unnamed seller',
+      businessName: s.businessName || null,
+      storeName: s.storeDetails?.name || null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { rows, total, page, limit, awaitingAcceptanceCount, sellers };
 };
 
 /** Alert admins when a hand-off could not be recorded automatically (they can confirm it by hand). */

@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { CHANNEL, SELLER_SALES_CHANNELS, WHOLESALE_REQUEST_STATUSES } from "../constants/enums.js";
+import { CHANNEL, DELIVERY_METHODS, SELLER_SALES_CHANNELS, WHOLESALE_REQUEST_STATUSES } from "../constants/enums.js";
 import { RADIUS_HARD_SAFETY_CEILING_KM } from "./RadiusSetting.js";
 import geoPointSchema from "./geoPoint.schema.js";
 
@@ -257,6 +257,26 @@ const sellerSchema = new Schema(
         pincodes: { type: [String], default: undefined },
         states: { type: [String], default: undefined },
         updatedAt: Date,
+      }, { _id: false }),
+      default: undefined,
+    },
+
+    /**
+     * Default delivery method for physical Shop All products, chosen once at registration
+     * (services/deliveryMethod.service.js::sellerDefaultDeliveryMethod). Every new physical E-Commerce product
+     * inherits it — the server decides, never the product form. Sellers cannot change it afterwards (profile
+     * editing refuses the field) and changing a product's own method never touches it.
+     * Absent = Easy Ship: every seller registered before this existed, with no data migration.
+     * Choosing FBB does not grant FBB: fbbPilot (admin approval) and warehouse/charge readiness still apply.
+     */
+    defaultDeliveryMethod: { type: String, enum: DELIVERY_METHODS },
+    defaultDeliveryMethodSetAt: Date,
+    /** FBB chosen at registration: when, and the charge version shown and accepted (absent when none was set). */
+    fbbRegistration: {
+      type: new Schema({
+        requestedAt: Date,
+        chargesAcceptedAt: Date,
+        chargeVersionAccepted: Number,
       }, { _id: false }),
       default: undefined,
     },

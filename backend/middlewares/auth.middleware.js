@@ -5,6 +5,7 @@ import { verifySessionToken } from '../config/jwt.js';
 import { authFailure } from '../utils/authFailure.js';
 import { normalizeMediaInput } from '../services/mediaUrl.service.js';
 import { isSessionRevoked } from '../services/sessionRevocation.service.js';
+import { enforceAdminRequest } from '../services/adminSecurity.service.js';
 
 export const protect = asyncHandler(async (req, res, next) => {
   const header = req.headers.authorization;
@@ -59,6 +60,9 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw authFailure(req, 'AUTH_ACCOUNT_INACTIVE', 'Access denied — account is deactivated', 403);
   }
 
+  // RBAC Phase 0: admin sessions must be live, and admin tokens may only reach routes declared for admins.
+  if (req.userType === 'admin') await enforceAdminRequest(req, res, decoded);
+
   // Media values echoed back by clients become stable references owned by this caller.
   await normalizeMediaInput(req);
 
@@ -73,8 +77,11 @@ export const requireAdmin = (req, res, next) => {
 };
 
 export const requireRole = (...roles) => (req, res, next) => {
+  // Admins pass only where the route explicitly lists 'admin' (they used to bypass every role check, which let
+  // any admin token act through seller, customer and rider endpoints).
   if (req.userType === 'admin') {
-    return next(); // Admins bypass role checks
+    if (roles.includes('admin')) return next();
+    throw authFailure(req, 'AUTH_ROLE_REQUIRED', `Forbidden — requires one of these roles: ${roles.join(', ')}`, 403);
   }
 
   const hasRole = roles.some(role => req.user.roles && req.user.roles.includes(role));

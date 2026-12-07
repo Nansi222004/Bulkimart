@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
+import DateInput from '../../../components/DateInput';
 
 /**
  * Admin-configured category fields on the seller website (Developer Guide §3): loaded for the chosen category
@@ -57,7 +58,7 @@ export function validateCategoryDetails(form, fields) {
     const v = form.specs?.[f.code];
     if (blank(v)) { if (f.required) errs.push(`${f.label} is required`); continue; }
     if (['number', 'decimal'].includes(f.fieldType) && !Number.isFinite(Number(v))) errs.push(`${f.label} must be a number`);
-    if (f.fieldType === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) errs.push(`${f.label} must be a date`);
+    if (f.fieldType === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(v)) && !/^\d{2}-\d{2}-\d{4}$/.test(String(v))) errs.push(`${f.label} must be a date (DD-MM-YYYY)`);
   }
   const variantFields = fields.filter((x) => x.isVariant);
   const seen = new Set();
@@ -167,7 +168,7 @@ export function CategoryFieldInput({ field: f, value, onChange, disabled, idPref
       control = <input {...common} type="number" step={f.fieldType === 'number' ? 1 : 'any'} min={f.validation?.min} max={f.validation?.max} placeholder={f.placeholder || ''} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;
       break;
     case 'date':
-      control = <input {...common} type="date" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;
+      control = <DateInput {...common} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;
       break;
     case 'longtext':
       control = <textarea {...common} rows={3} maxLength={f.validation?.maxLength || 5000} placeholder={f.placeholder || ''} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;

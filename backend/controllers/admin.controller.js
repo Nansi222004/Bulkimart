@@ -143,6 +143,9 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
     serviceRadiusKm: seller.serviceRadiusKm,
     salesChannels: seller.salesChannels || [CHANNEL.ECOM],
     wholesaleChannel: seller.wholesaleChannel || { status: WHOLESALE_REQUEST_STATUS.NOT_REQUESTED },
+    // Registered default delivery method (read-only; absent = Easy Ship) and whether FBB is approved (pilot).
+    defaultDeliveryMethod: seller.defaultDeliveryMethod || null,
+    fbbApproved: seller.fbbPilot?.enabled === true,
     thirdPartyFulfillment: seller.thirdPartyFulfillment || { enabled: false },
 
     // --- account (login identity) --------------------------------------

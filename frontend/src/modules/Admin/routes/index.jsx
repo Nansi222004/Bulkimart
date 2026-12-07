@@ -51,6 +51,7 @@ import AdvertisingWorkspace from '../../../components/advertising/AdvertisingWor
 import ReturnsTab from '../components/ReturnsTab';
 import ShipmentExceptionsTab from '../components/ShipmentExceptionsTab';
 import FbbTab from '../components/FbbTab';
+import AccessSecurityTab from '../components/AccessSecurityTab';
 import ReturnPolicySettingsTab from '../components/ReturnPolicySettingsTab';
 import RadiusSettingsTab from '../components/RadiusSettingsTab';
 import NotificationBroadcasterTab from '../components/NotificationBroadcasterTab';
@@ -122,6 +123,8 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'returns':            return <ReturnsTab />;
       case 'shipment-exceptions': return <ShipmentExceptionsTab />;
       case 'fbb':                return <PageErrorBoundary name="admin-fbb"><FbbTab /></PageErrorBoundary>;
+      // RBAC Phase 0 — Super Admin only (the server refuses everyone else).
+      case 'access-security':    return <PageErrorBoundary name="admin-access-security"><AccessSecurityTab /></PageErrorBoundary>;
       case 'return-policies':    return <ReturnPolicySettingsTab />;
       case 'radius-settings':    return <RadiusSettingsTab />;
       case 'helpline-settings':  return <HelplineSettingsTab />;

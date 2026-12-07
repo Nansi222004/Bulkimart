@@ -1,4 +1,5 @@
 import PrivacyPolicy from "../models/PrivacyPolicy.js";
+import { normalizeDateInput } from "../utils/dateFormat.js";
 
 const ROLE_SLUG_MAP = {
   user: "user-policy",
@@ -132,7 +133,15 @@ export const updatePolicy = async (req, res) => {
     if (summary !== undefined && typeof summary !== 'string') return invalid('Policy summary must be text');
     if (version !== undefined && (typeof version !== 'string' || !version.trim())) return invalid('Policy version is required');
     if (isPublished !== undefined && typeof isPublished !== 'boolean') return invalid('Published status must be true or false');
-    if (effectiveDate !== undefined && (!effectiveDate || Number.isNaN(new Date(effectiveDate).getTime()) || (typeof effectiveDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) && new Date(effectiveDate).toISOString().slice(0,10) !== effectiveDate))) return invalid('Enter a valid effective date');
+    let normalizedEffectiveDate = effectiveDate;
+    if (effectiveDate !== undefined) {
+      if (typeof effectiveDate === 'string' && /^\d{2}-\d{2}-\d{4}$|^\d{4}-\d{2}-\d{2}$/.test(effectiveDate.trim())) {
+        normalizedEffectiveDate = normalizeDateInput(effectiveDate);
+        if (!normalizedEffectiveDate) return invalid('Enter a valid effective date');
+      } else if (!effectiveDate || Number.isNaN(new Date(effectiveDate).getTime())) {
+        return invalid('Enter a valid effective date');
+      }
+    }
     if (sections !== undefined) {
       if (!Array.isArray(sections)) return invalid('Policy sections must be a list');
       for (let index = 0; index < sections.length; index++) {
@@ -152,7 +161,7 @@ export const updatePolicy = async (req, res) => {
       summary: summary !== undefined ? summary : policy?.summary || "",
       sections: Array.isArray(sections) ? sections.map((section, index) => ({ ...section, title: section.title.trim(), content: section.content.trim(), order: index + 1 })) : policy?.sections || [],
       version: version || policy?.version || "1.0.0",
-      effectiveDate: effectiveDate !== undefined ? effectiveDate : policy?.effectiveDate || Date.now(),
+      effectiveDate: effectiveDate !== undefined ? normalizedEffectiveDate : policy?.effectiveDate || Date.now(),
       lastUpdatedBy: req.admin?._id || req.user?._id || null,
       isPublished: isPublished !== undefined ? isPublished : policy?.isPublished ?? true,
     };

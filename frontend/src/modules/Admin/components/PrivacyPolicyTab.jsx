@@ -4,6 +4,7 @@ import { apiUrl } from "../../../utils/api";
 import { useAdmin } from "../context/AdminContext";
 import { boundedFetch } from '../../../utils/portalRequests';
 import { privacyPolicyError } from '../utils/privacyPolicy';
+import DateInput from '../../../components/DateInput';
 
 const ROLE_TABS = [
   {

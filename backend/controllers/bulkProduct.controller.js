@@ -10,7 +10,10 @@ import { mediaContext } from '../services/media.service.js';
 import { recordStockMovements } from '../services/inventory.service.js';
 import { resolveCategoryFields, categoryRequiresApproval } from '../services/catalogAttribute.service.js';
 import { APPROVAL, DELIVERY_METHOD } from '../constants/enums.js';
-import { deliveryMethodsEnabled, parseDeliveryMethodText, resolveDeliveryMethodInput } from '../services/deliveryMethod.service.js';
+import { deliveryMethodsEnabled, sellerDefaultDeliveryMethod, fbbSellerEligible, LABELS } from '../services/deliveryMethod.service.js';
+import { fbbReadiness, currentChargeConfig } from '../services/warehouse.service.js';
+import { alertAdminsNewFbbProduct } from '../services/fbbAdminAlerts.service.js';
+import DeliveryMethodChange from '../models/DeliveryMethodChange.js';
 import { selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
 import { JWT_SECRET, JWT_ALGORITHM } from '../config/jwt.js';
 import jwt from 'jsonwebtoken';
@@ -100,8 +103,8 @@ async function sendTemplate(res, rawMode) {
   });
 
   const fieldColumns = await templateFieldColumns(categories);
-  // Shop All templates gain a Delivery Method column once the feature is switched on.
-  const excelBuffer = await generateBulkTemplateExcelJS(categoriesTree, mode, categoryHierarchy, fieldColumns, { deliveryMethodColumn: !isQuick && deliveryMethodsEnabled() });
+  // No Delivery Method column: new products inherit the seller's registered default delivery method.
+  const excelBuffer = await generateBulkTemplateExcelJS(categoriesTree, mode, categoryHierarchy, fieldColumns, { deliveryMethodColumn: false });
   const filename = isQuick ? 'Bulkimart_Quick_Commerce_Bulk_Product_Template.xlsx' : 'Bulkimart_Ecommerce_Bulk_Product_Template.xlsx';
 
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -190,20 +193,26 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
     if (!fieldCache.has(key)) fieldCache.set(key, resolveCategoryFields(categoryId, subCategoryId));
     return fieldCache.get(key);
   };
-  const { products, errors } = await validateBulkRows(rows, categories, imageMap, { getFields });
-  // Delivery Method column: the same rules as the Add Product form (services/deliveryMethod.service.js).
-  for (const product of products) {
-    try {
-      product.deliveryMethod = resolveDeliveryMethodInput(parseDeliveryMethodText(product.deliveryMethodText), { type, fulfillmentType: 'physical' }, { isNew: true });
-      if (product.deliveryMethod === DELIVERY_METHOD.EASY_SHIP) product.deliveryMethod = undefined;
-      if (product.deliveryMethod === DELIVERY_METHOD.FBB) throw httpError(400, 'Fulfilled by Bulkimart listings are created one at a time (the charges must be accepted)');
-      if (product.deliveryMethod === DELIVERY_METHOD.SELF_DELIVERY && !selfDeliveryAreaConfigured(seller)) {
-        throw httpError(409, 'Add the pincodes or states you deliver to (Store profile → Self Delivery area) before choosing Self Delivery');
-      }
-    } catch (error) {
-      errors.push({ row: product.row, rows: product.rows, name: product.data.name, reason: `Delivery Method: ${error.message}` });
-    }
+  // Delivery method: every new Shop All product inherits the seller's registered default, as in Add Product.
+  // Checked for the whole upload before any row, so nothing is imported under the wrong method.
+  const inheritedMethod = type === 'ecommerce' ? sellerDefaultDeliveryMethod(seller) : undefined;
+  let fbbAccepted;
+  if (inheritedMethod && inheritedMethod !== DELIVERY_METHOD.EASY_SHIP && !deliveryMethodsEnabled()) {
+    throw httpError(409, `New ${LABELS[inheritedMethod]} products cannot be added while delivery methods are paused. Try again later.`, { code: 'DELIVERY_METHODS_PAUSED' });
   }
+  if (inheritedMethod === DELIVERY_METHOD.SELF_DELIVERY && !selfDeliveryAreaConfigured(seller)) {
+    throw httpError(409, 'Your products use Self Delivery. Add the pincodes or states you deliver to (Store profile → Self Delivery area) before uploading.', { code: 'SELF_DELIVERY_AREA_REQUIRED' });
+  }
+  if (inheritedMethod === DELIVERY_METHOD.FBB) {
+    if (!fbbSellerEligible(seller)) throw httpError(403, 'Your default delivery method is Fulfilled by Bulkimart, which is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.', { code: 'FBB_APPROVAL_PENDING' });
+    const readiness = await fbbReadiness({ seller });
+    if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
+    const config = await currentChargeConfig();
+    if (config && Number(req.body?.fbbChargeVersion) !== config.version) throw httpError(409, 'Your products use Fulfilled by Bulkimart. Review and accept the current FBB charges on the upload screen, then upload again.', { code: 'FBB_CHARGES_CHANGED' });
+    fbbAccepted = { version: config?.version };
+  }
+
+  const { products, errors } = await validateBulkRows(rows, categories, imageMap, { getFields });
   if (errors.length) throw httpError(400, 'Product sheet validation failed. Fix the listed rows and upload again. No products were imported.', { errors });
   if (!products.length) throw httpError(400, 'The sheet contains only examples or comments. Add your product rows.');
 
@@ -236,13 +245,22 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
       }
       // Categories where Admin switched on "Require admin approval" start in Pending review, as in the form.
       const needsApproval = await categoryRequiresApproval(product.data.category, product.data.subCategory);
+      const isFbb = inheritedMethod === DELIVERY_METHOD.FBB;
       const row = await Product.create({
-        ...product.data, variants, type, sellerId, ...(sellerName ? { sellerName } : {}), images,
-        ...(product.deliveryMethod ? { deliveryMethod: product.deliveryMethod } : {}),
+        ...product.data, type, sellerId, ...(sellerName ? { sellerName } : {}), images,
+        // FBB stock comes only from verified warehouse receipts, exactly as in Add Product.
+        variants: isFbb ? variants.map((v) => ({ ...v, stock: 0 })) : variants,
+        ...(inheritedMethod && inheritedMethod !== DELIVERY_METHOD.EASY_SHIP ? { deliveryMethod: inheritedMethod } : {}),
+        ...(isFbb ? { sameDay: undefined, fbb: { convertedAt: new Date(), convertedBy: req.user._id, chargeConfigVersionAccepted: fbbAccepted?.version, fromMethod: 'new_listing', sellerHeldAtConversion: [] } } : {}),
         status: needsApproval ? APPROVAL.PENDING : APPROVAL.APPROVED,
         isActive: !needsApproval,
       });
       if (needsApproval) pendingCount += 1;
+      if (row.deliveryMethod) {
+        await DeliveryMethodChange.create({ productId: row._id, sellerId: row.sellerId, from: DELIVERY_METHOD.EASY_SHIP, to: row.deliveryMethod, actorType: req.userType === 'admin' ? 'admin' : 'seller', actorId: req.user._id, source: 'bulk_upload' })
+          .catch((error) => console.error('[DELIVERY METHOD] history write failed:', error.message));
+      }
+      if (isFbb) void alertAdminsNewFbbProduct(row, { sellerName });
       await recordStockMovements((row.variants || []).map((v) => ({
         productId: row._id, variantId: v._id, variantName: v.name, delta: Number(v.stock) || 0, reason: 'product_created',
         actorType: req.userType === 'admin' ? 'admin' : 'seller', actorId: req.user._id,

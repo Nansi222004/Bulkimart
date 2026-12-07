@@ -14,6 +14,7 @@ import { moneyPaise } from '../utils/financeMoney.js';
 import { httpError } from '../utils/response.js';
 import { newMetric, addPostedCommission } from './adminDashboardMetrics.service.js';
 import { riderCodCashBalances } from './riderCashEligibility.service.js';
+import { normalizeDateInput } from '../utils/dateFormat.js';
 
 /**
  * Admin Reports — read-only, period-scoped reports over the live collections.
@@ -33,7 +34,10 @@ const id = value => String(value ?? '');
 const istDay = date => new Date(new Date(date).getTime() + IST_MS).toISOString().slice(0, 10);
 const dayStart = day => new Date(`${day}T00:00:00+05:30`);
 const addDays = (day, n) => istDay(dayStart(day).getTime() + n * DAY_MS);
-const isDay = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && istDay(dayStart(value)) === value;
+const isDay = value => {
+  const iso = normalizeDateInput(value);
+  return Boolean(iso && istDay(dayStart(iso)) === iso);
+};
 
 // ---- query validation -------------------------------------------------------
 const TABLES = {
@@ -53,10 +57,12 @@ export function resolveRange({ range = 'last30', from, to } = {}, now = Date.now
   else if (range === 'last30') fromDay = addDays(today, -29);
   else if (range === 'month') fromDay = `${today.slice(0, 7)}-01`;
   else if (range === 'custom') {
-    if (!isDay(from) || !isDay(to)) throw httpError(400, 'Choose a valid start and end date (YYYY-MM-DD)');
-    if (to < from) throw httpError(400, 'The end date must be on or after the start date');
-    if (to > today) throw httpError(400, 'The end date cannot be in the future');
-    fromDay = from; toDay = to;
+    const normFrom = normalizeDateInput(from);
+    const normTo = normalizeDateInput(to);
+    if (!normFrom || !normTo || !isDay(normFrom) || !isDay(normTo)) throw httpError(400, 'Choose a valid start and end date (DD-MM-YYYY)');
+    if (normTo < normFrom) throw httpError(400, 'The end date must be on or after the start date');
+    if (normTo > today) throw httpError(400, 'The end date cannot be in the future');
+    fromDay = normFrom; toDay = normTo;
   }
   const days = Math.round((dayStart(toDay) - dayStart(fromDay)) / DAY_MS) + 1;
   if (days > MAX_DAYS) throw httpError(400, `Choose a range of at most ${MAX_DAYS} days`);
