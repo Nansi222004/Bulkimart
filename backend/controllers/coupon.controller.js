@@ -8,6 +8,8 @@ import { evaluateCoupon, applyCouponCode, buildEvaluationContext } from '../serv
 import { priceOrder } from '../services/pricing.service.js';
 import { CHANNEL, CHANNELS } from '../constants/enums.js';
 import { escapeRegex } from "../utils/regex.js";
+import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
 
 /* ==========================================================================
    SHOPPER SIDE
@@ -211,15 +213,17 @@ export const listCoupons = asyncHandler(async (req, res) => {
   const { status, search, channel } = req.query;
   const now = new Date();
 
-  const filter = {};
-  if (channel && channel !== 'all') filter.channel = { $in: [channel, 'all'] };
-  if (search) filter.$or = [
+  const baseFilter = {};
+  if (channel && channel !== 'all') baseFilter.channel = { $in: [channel, 'all'] };
+  if (search) baseFilter.$or = [
     { code: new RegExp(escapeRegex(search), 'i') },
     { title: new RegExp(escapeRegex(search), 'i') },
   ];
-  if (status === 'active') Object.assign(filter, { isActive: true, $or: [{ expiresAt: { $gte: now } }, { expiresAt: null }] });
-  if (status === 'expired') Object.assign(filter, { expiresAt: { $lt: now } });
-  if (status === 'inactive') filter.isActive = false;
+  if (status === 'active') Object.assign(baseFilter, { isActive: true, $or: [{ expiresAt: { $gte: now } }, { expiresAt: null }] });
+  if (status === 'expired') Object.assign(baseFilter, { expiresAt: { $lt: now } });
+  if (status === 'inactive') baseFilter.isActive = false;
+
+  const { filter } = await buildScopedMongoFilter(req, 'marketing', baseFilter, { supportsCreatedBy: true });
 
   const [rows, total] = await Promise.all([
     Coupon.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
@@ -257,6 +261,7 @@ export const createCoupon = asyncHandler(async (req, res) => {
 export const updateCoupon = asyncHandler(async (req, res) => {
   const coupon = await Coupon.findById(req.params.id);
   if (!coupon) throw httpError(404, 'Coupon not found');
+  await assertRecordAccess(req, 'marketing', coupon._id, { recordDoc: coupon, supportsCreatedBy: true });
 
   const patch = parseCouponBody(req.body);
   if (patch.code && patch.code !== coupon.code) {
@@ -278,6 +283,7 @@ export const updateCoupon = asyncHandler(async (req, res) => {
 export const toggleCoupon = asyncHandler(async (req, res) => {
   const coupon = await Coupon.findById(req.params.id);
   if (!coupon) throw httpError(404, 'Coupon not found');
+  await assertRecordAccess(req, 'marketing', coupon._id, { recordDoc: coupon, supportsCreatedBy: true });
 
   coupon.isActive = req.body.isActive !== undefined ? !!req.body.isActive : !coupon.isActive;
   await coupon.save();
@@ -292,6 +298,7 @@ export const toggleCoupon = asyncHandler(async (req, res) => {
 export const deleteCoupon = asyncHandler(async (req, res) => {
   const coupon = await Coupon.findById(req.params.id);
   if (!coupon) throw httpError(404, 'Coupon not found');
+  await assertRecordAccess(req, 'marketing', coupon._id, { recordDoc: coupon, supportsCreatedBy: true });
 
   // A used coupon is part of order history — deactivate instead of erasing it.
   const uses = await CouponRedemption.countDocuments({ couponId: coupon._id });
@@ -310,6 +317,9 @@ export const deleteCoupon = asyncHandler(async (req, res) => {
 // @route   GET /api/admin/coupons/:id/redemptions
 // @access  Private/Admin
 export const getCouponRedemptions = asyncHandler(async (req, res) => {
+  const coupon = await Coupon.findById(req.params.id).select('_id createdBy').lean();
+  if (!coupon) throw httpError(404, 'Coupon not found');
+  await assertRecordAccess(req, 'marketing', coupon._id, { recordDoc: coupon, supportsCreatedBy: true });
   const { page, limit, skip } = getPagination(req.query);
 
   const [rows, total, agg] = await Promise.all([
@@ -325,5 +335,5 @@ export const getCouponRedemptions = asyncHandler(async (req, res) => {
   ]);
 
   const totals = agg[0] || { totalDiscount: 0, revenue: 0 };
-  return paginated(res, rows, { page, limit, total, ...totals });
+  return paginated(res, await maskPayloadForRequest(req, 'orders', rows), { page, limit, total, ...totals });
 });

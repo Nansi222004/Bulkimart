@@ -624,6 +624,31 @@ const releaseRefundLock = async (returnId, lockedAt) => {
 };
 
 /**
+ * Read-only check that processReturnRefund could run now, with the same rules it applies. Used before a refund is
+ * sent for Maker-Checker approval, so an approver never approves a refund that is bound to fail. Changes nothing.
+ */
+export const assertReturnRefundable = async (returnId) => {
+  if (!mongoose.Types.ObjectId.isValid(returnId)) throw httpError(400, 'Invalid return id');
+  const ret = await Return.findById(returnId).lean();
+  if (!ret) throw httpError(404, 'Return not found');
+  if (ret.resolution === RETURN_RESOLUTION.EXCHANGE) throw httpError(409, 'This is an exchange: a replacement is sent instead of a refund.', { code: 'RETURN_IS_EXCHANGE' });
+  if (ret.status === RETURN_STATUS.REFUNDED) throw httpError(409, 'This return is already refunded.', { code: 'RETURN_ALREADY_REFUNDED' });
+  if (![RETURN_STATUS.RETURN_RECEIVED, RETURN_STATUS.REFUND_PENDING, RETURN_STATUS.REFUND_FAILED].includes(ret.status)) {
+    throw httpError(409, 'Only a received return (or a pending / failed refund) can be refunded.', { code: 'RETURN_NOT_REFUNDABLE' });
+  }
+  if (!ret.receivedAt || ![RESTOCK_STATUS.RESTOCKED, RESTOCK_STATUS.NOT_RESTOCKED].includes(ret.restockStatus)) {
+    throw httpError(409, 'Receipt and completed inspection are required before refund', { code: 'RETURN_INSPECTION_PENDING' });
+  }
+  const order = await Order.findById(ret.orderId).select('paymentId').lean();
+  if (!order) throw httpError(404, 'Order not found for this return');
+  const amount = Number(ret.refundBreakdown?.refundAmount ?? ret.refundAmount ?? 0);
+  if (amount !== 0 && !(order.paymentId && await Payment.exists({ _id: order.paymentId }))) {
+    throw httpError(400, 'No payment record found for this order — cannot refund', { code: 'RETURN_PAYMENT_MISSING' });
+  }
+  return ret;
+};
+
+/**
  * Processes (or safely retries) one return's refund. Callable from
  * RETURN_RECEIVED, REFUND_PENDING (a stuck/in-flight retry) or REFUND_FAILED.
  * Idempotent: a second concurrent/duplicate call either finds the lock held
@@ -675,6 +700,11 @@ export const processReturnRefund = async ({ returnId, adminId }) => {
       ? ret.refundBreakdown.toObject?.() || ret.refundBreakdown
       : calculateReturnRefund(ret, order);
 
+    // Check the payment exists before the return is marked "refund processing", so a refund that can never run
+    // fails cleanly instead of leaving the return stuck in REFUND_PENDING.
+    const payment = breakdown.refundAmount === 0 ? null : await Payment.findById(order.paymentId);
+    if (breakdown.refundAmount !== 0 && !payment) throw httpError(400, 'No payment record found for this order — cannot refund');
+
     const now = new Date();
     if (ret.status === RETURN_STATUS.RETURN_RECEIVED || ret.status === RETURN_STATUS.REFUND_FAILED) {
       const fromStatus = ret.status;
@@ -699,9 +729,6 @@ export const processReturnRefund = async ({ returnId, adminId }) => {
     if (breakdown.refundAmount === 0) {
       return await completeRefund(ret, { refundReference: null, refundStatus: RETURN_REFUND_STATUS.COMPLETED, adminId, note: 'Zero-value refund — fully covered by discounts, no gateway transfer needed.' });
     }
-
-    const payment = await Payment.findById(order.paymentId);
-    if (!payment) throw httpError(400, 'No payment record found for this order — cannot refund');
 
     if ([PAYMENT_METHOD.COD, PAYMENT_METHOD.WALLET].includes(payment.method)) {
       const credit = await creditReturnWallet(ret, order);

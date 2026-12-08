@@ -1,52 +1,33 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
-import { adminGet, adminPost, qs } from '../../../utils/adminApi';
+import { adminPost, qs } from '../../../utils/adminApi';
+import { Badge, Btn, CardHead, Refused, Table, useLoad, when, who } from './accessUi';
+import { Departments, Roles, Staff } from './AccessStaffRoles';
+import RecordAssignmentsTab from './RecordAssignmentsTab';
+import { ApprovalConfigAndDashboardPanel, MaskingPolicyPanel, SecurityActivityPanel, SessionSettingsPanel } from './AccessPoliciesPanels';
 import './FbbTab.css';
 
 /**
- * Access & Security (RBAC Phase 0) — Super Admin only (/api/admin/access, enforced by the server).
- *   Account review   every admin account, what it holds explicitly, what it reaches only through today's broad
- *                    "Legacy Admin" access, its use over the last 30 days, and the owner's review (Phase 1 role).
- *   Sessions         live sign-ins; end one, or all of an account's sessions.
- *   Login history    sign-ins and failed attempts.
- *   Activity log     every admin change, export and access action (never request bodies).
- *   Permissions      modules, actions and the route → permission rules every API is declared under.
- * Phase 0 shows, logs and ends sessions; it does not change what any account may do.
+ * Access & Security (RBAC Phase 0 – Phase 4) — Super Admin only (/api/admin/access, enforced by the server).
  */
-const SECTIONS = [['accounts', 'Account review'], ['sessions', 'Sessions'], ['logins', 'Login history'], ['activity', 'Activity log'], ['permissions', 'Permissions']];
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-const who = (a) => (a ? `${a.name || '—'}${a.email ? ` (${a.email})` : ''}` : '—');
-
-function Badge({ tone = 'is-info', children }) { return <span className={`fbb-badge ${tone}`}>{children}</span>; }
-const Btn = ({ primary, className = '', ...props }) => <button type="button" className={`fbb-btn${primary ? ' is-primary' : ''} ${className}`.trim()} {...props} />;
-const CardHead = ({ title, children, action }) => (
-  <div className="fbb-card-head"><div><h3>{title}</h3>{children && <p>{children}</p>}</div>{action && <div className="fbb-card-action">{action}</div>}</div>
-);
-function Table({ columns, rows, empty = 'Nothing here.' }) {
-  if (!rows?.length) return <p className="fbb-empty">{empty}</p>;
-  return (
-    <div className="fbb-table-wrap">
-      <table className="fbb-table">
-        <thead><tr>{columns.map(([label], i) => <th key={label || `c${i}`}>{label}</th>)}</tr></thead>
-        <tbody>{rows.map((row, i) => <tr key={row._id || i}>{columns.map(([label, render], c) => <td key={label || `c${c}`}>{render(row)}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  );
-}
-function useLoad(path) {
-  const [state, setState] = useState({ data: null, meta: {}, error: '' });
-  const reload = useCallback(async () => {
-    try { const res = await adminGet(path); setState({ data: res.data, meta: res.meta || {}, error: '' }); }
-    catch (e) { setState({ data: null, meta: {}, error: e.message || 'Could not load' }); }
-  }, [path]);
-  useEffect(() => { reload(); }, [reload]);
-  return { ...state, reload };
-}
-const Refused = ({ error }) => (error ? <p role="alert" className="fbb-empty" style={{ color: '#b42318' }}>{error}</p> : null);
-
+const SECTIONS = [
+  ['staff', 'Staff'],
+  ['roles', 'Roles'],
+  ['departments', 'Departments'],
+  ['accounts', 'Account review'],
+  ['assignments', 'Record assignment'],
+  ['masking', 'Data masking'],
+  ['approvals', 'Approvals'],
+  ['sessions', 'Active sessions'],
+  ['logins', 'Login history'],
+  ['security', 'Security activity'],
+  ['session-settings', 'Session settings'],
+  ['activity', 'Activity log'],
+  ['permissions', 'Permissions'],
+];
 /* ------------------------------------------------------------------ account review ----------------------------- */
-const MIGRATION = { owner: ['is-good', 'Owner'], pending: ['is-warn', 'Review pending'], reviewed: ['is-info', 'Reviewed — role in Phase 1'], migrated: ['is-good', 'Migrated'] };
+const MIGRATION = { owner: ['is-good', 'Owner'], pending: ['is-warn', 'Review pending'], reviewed: ['is-info', 'Reviewed — move it to a role under Staff'], migrated: ['is-good', 'On a role'] };
 export function Accounts() {
   const ui = useFeedback();
   const { triggerToast } = useAdmin();
@@ -68,8 +49,8 @@ export function Accounts() {
   return (
     <section className="fbb-card">
       <CardHead title="Account review (Legacy Admin migration)">
-        Today almost every active admin can reach almost every admin screen. Every account keeps that access for now, but it is temporary:
-        review each one here. Their new role is approved in Phase 1, and nobody receives new permissions silently.
+        Accounts that still have their old access can reach almost every admin screen. They keep it until you move them to a role under
+        Staff → Move to a role. Use the 30-day usage here to choose the role; any access the role would add must be confirmed, never granted silently.
         {data ? ` ${data.pendingMigration} account(s) still need review.` : ''}
       </CardHead>
       <Refused error={error} />
@@ -171,12 +152,12 @@ function Permissions() {
   const { data, error } = useLoad('/access/catalogue');
   return (
     <section className="fbb-card">
-      <CardHead title="Permissions">Every API is declared under one module and one action (View, Create, Edit, Delete, Approve, Export, Assign, Manage). Undeclared APIs are refused for admin accounts. Roles built from these arrive in Phase 1.</CardHead>
+      <CardHead title="Permissions">Every API is declared under one module and one action (View, Create, Edit, Delete, Approve, Export, Assign, Manage). Undeclared APIs are refused for admin accounts. Roles (under Roles) are built from these; staff on a role reach only what it grants.</CardHead>
       <Refused error={error} />
       {data && <>
         <Table rows={data.modules.map((m) => ({ ...m, _id: m.key }))} columns={[
           ['Module', (m) => <><strong>{m.label}</strong><div className="fbb-sub">{m.key}</div></>],
-          ['Department (Phase 1)', (m) => (m.owner ? m.owner.replace(/_/g, ' ') : 'Everyone signed in')],
+          ['Department', (m) => (m.owner ? m.owner.replace(/_/g, ' ') : 'Everyone signed in')],
           ['Reachable through Legacy Admin', (m) => (data.legacyBroadModules.includes(m.key) ? <Badge tone="is-warn">Yes, temporarily</Badge> : 'Needs an explicit permission')],
         ]} />
         <h4 className="fbb-subhead">Route rules ({data.rules.length})</h4>
@@ -190,16 +171,30 @@ function Permissions() {
   );
 }
 
-const VIEWS = { accounts: Accounts, sessions: Sessions, logins: Logins, activity: Activity, permissions: Permissions };
+const VIEWS = {
+  staff: Staff,
+  roles: Roles,
+  departments: Departments,
+  accounts: Accounts,
+  assignments: RecordAssignmentsTab,
+  masking: MaskingPolicyPanel,
+  approvals: ApprovalConfigAndDashboardPanel,
+  sessions: Sessions,
+  logins: Logins,
+  security: SecurityActivityPanel,
+  'session-settings': SessionSettingsPanel,
+  activity: Activity,
+  permissions: Permissions,
+};
 
 export default function AccessSecurityTab() {
-  const [section, setSection] = useState('accounts');
+  const [section, setSection] = useState('staff');
   const View = VIEWS[section];
   return (
     <div className="fbb-ws">
       <div className="fbb-ws-head">
         <h2 className="fbb-ws-title">Access &amp; Security</h2>
-        <p className="fbb-ws-subtitle">Admin accounts, sessions, sign-ins and the activity log. Super Admin only.</p>
+        <p className="fbb-ws-subtitle">Staff accounts, roles, departments, record assignments, masking, approvals, sessions and security activity. Super Admin only.</p>
       </div>
       <nav aria-label="Access & Security sections" className="fbb-tabs">
         {SECTIONS.map(([id, label]) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined} className={`fbb-tab${section === id ? ' is-active' : ''}`} onClick={() => setSection(id)}>{label}</button>)}

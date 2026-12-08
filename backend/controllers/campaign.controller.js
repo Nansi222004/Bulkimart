@@ -14,6 +14,7 @@ import {
   resolveCampaignPricesForProducts,
   isEligibleProduct, campaignUnitPrice,
 } from '../services/campaign.service.js';
+import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
 
 const isEligibleCategory = (c) => !!c && c.isActive;
 
@@ -141,9 +142,10 @@ const cancelStaleParticipation = async (campaign) => {
 /** @route GET /api/admin/campaigns */
 export const listCampaignsForAdmin = asyncHandler(async (req, res) => {
   const { search, status } = req.query;
-  const filter = {};
-  if (search) filter.name = new RegExp(escapeRegex(search), 'i');
+  const baseFilter = {};
+  if (search) baseFilter.name = new RegExp(escapeRegex(search), 'i');
 
+  const { filter } = await buildScopedMongoFilter(req, 'marketing', baseFilter, { supportsCreatedBy: true });
   let campaigns = await Campaign.find(filter).sort({ createdAt: -1 })
     .populate('targetCategory', 'name').lean();
 
@@ -184,6 +186,7 @@ export const listCampaignsForAdmin = asyncHandler(async (req, res) => {
 export const getCampaignForAdmin = asyncHandler(async (req, res) => {
   const campaign = await Campaign.findById(req.params.id).populate('targetCategory', 'name').lean();
   if (!campaign) throw httpError(404, 'Campaign not found');
+  await assertRecordAccess(req, 'marketing', campaign._id, { recordDoc: campaign, supportsCreatedBy: true });
 
   const rows = await CampaignParticipation.find({ campaignId: campaign._id })
     .populate('sellerId', 'businessName storeDetails.name')
@@ -254,6 +257,7 @@ export const createCampaign = asyncHandler(async (req, res) => {
 export const updateCampaign = asyncHandler(async (req, res) => {
   const campaign = await Campaign.findById(req.params.id);
   if (!campaign) throw httpError(404, 'Campaign not found');
+  await assertRecordAccess(req, 'marketing', campaign._id, { recordDoc: campaign, supportsCreatedBy: true });
 
   const lifecycle = campaignLifecycle(campaign);
   let {
@@ -341,6 +345,7 @@ export const updateCampaign = asyncHandler(async (req, res) => {
 export const deleteCampaign = asyncHandler(async (req, res) => {
   const campaign = await Campaign.findById(req.params.id);
   if (!campaign) throw httpError(404, 'Campaign not found');
+  await assertRecordAccess(req, 'marketing', campaign._id, { recordDoc: campaign, supportsCreatedBy: true });
 
   const anyParticipation = await CampaignParticipation.exists({ campaignId: campaign._id });
   if (anyParticipation) {

@@ -34,12 +34,15 @@ const PATH_ALIASES = {
 const TAB_PATHS = { 'delivery-dashboard': 'deliverypartner' };
 
 const DEFAULT_TAB = 'overview';
+const SIGN_IN_PATHS = ['login', 'signin', 'sign-in'];
 
 /** '/admin/reviews' → 'user-reviews'; '/admin' → 'overview'. */
 const tabFromPath = () => {
   const segment = window.location.pathname.replace(/^\/admin\/?/, '').split('/')[0];
   if (!segment) return DEFAULT_TAB;
   const decoded = decodeURIComponent(segment);
+  // After signing in on /admin/login the address still says "login": open the dashboard, not a "login" tab.
+  if (SIGN_IN_PATHS.includes(decoded)) return DEFAULT_TAB;
   if (isRetiredAdminTab(decoded)) return DEFAULT_TAB;
   if (decoded === 'shg' || decoded.startsWith('shg-') || decoded === 'subscriptions' || decoded.startsWith('sub-') || decoded === 'donation-settings') return DEFAULT_TAB;
   return PATH_ALIASES[decoded] || TAB_ALIASES[decoded] || decoded;
@@ -67,7 +70,7 @@ export const AdminProvider = ({ children }) => {
   useEffect(() => {
     const redirectRetiredPath = () => {
       const segment = decodeURIComponent(window.location.pathname.replace(/^\/admin\/?/, '').split('/')[0]);
-      if (isRetiredAdminTab(segment)) window.history.replaceState(null, '', '/admin');
+      if (isRetiredAdminTab(segment) || SIGN_IN_PATHS.includes(segment)) window.history.replaceState(null, '', '/admin');
       else if (['delivery-dashboard', 'delivery-partners'].includes(segment)) {
         const path = window.location.pathname.replace(/^\/admin\/[^/]+/, '/admin/deliverypartner');
         window.history.replaceState(null, '', path + window.location.search + (window.location.hash || ''));

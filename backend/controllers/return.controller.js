@@ -21,6 +21,9 @@ import { exchangeOptionsFor, createExchangeReplacement } from '../services/retur
 import {
   RETURN_REASONS, RETURN_STATUSES, RETURN_MAX_ATTACHMENTS, RETURN_STATUS, RETURN_RESOLUTION, RETURN_RESOLUTIONS,
 } from '../constants/enums.js';
+import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
+import { assertDirectExecutionAllowed } from '../services/approval.service.js';
 
 /**
  * NHCONE Return & Refund — Phase 4 (item-level core backend). Business
@@ -393,14 +396,16 @@ export const listReturnsAdmin = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
   const { status, search } = req.query;
 
-  const filter = {};
-  if (status && RETURN_STATUSES.includes(status)) filter.status = status;
+  const baseFilter = {};
+  if (status && RETURN_STATUSES.includes(status)) baseFilter.status = status;
   if (search) {
-    filter.$or = [
+    baseFilter.$or = [
       { returnNumber: new RegExp(escapeRegex(search), 'i') },
       { productName: new RegExp(escapeRegex(search), 'i') },
     ];
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'returns', baseFilter);
 
   const [rows, total] = await Promise.all([
     Return.find(filter)
@@ -413,7 +418,7 @@ export const listReturnsAdmin = asyncHandler(async (req, res) => {
     Return.countDocuments(filter),
   ]);
 
-  return paginated(res, rows, { page, limit, total });
+  return paginated(res, await maskPayloadForRequest(req, 'returns', rows), { page, limit, total });
 });
 
 /**
@@ -456,7 +461,8 @@ const buildReturnDetail = async (returnId) => {
 // @route   GET /api/admin/returns/:id
 // @access  Private/Admin
 export const getReturnAdmin = asyncHandler(async (req, res) => {
-  return ok(res, await buildReturnDetail(req.params.id));
+  await assertRecordAccess(req, 'returns', req.params.id);
+  return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(req.params.id)));
 });
 
 // @desc    Start (or safely retry) this return's real refund
@@ -468,18 +474,23 @@ export const getReturnAdmin = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const sendExchangeReplacementAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
+  await assertRecordAccess(req, 'returns', req.params.id);
   const result = await createExchangeReplacement(req.params.id);
   const message = result.converted ? `Replacement could not be sent (${result.reason}); the exchange is now a refund`
     : result.alreadyCreated ? 'Replacement order already placed' : 'Replacement order placed';
-  return ok(res, await buildReturnDetail(req.params.id), message);
+  return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(req.params.id)), message);
 });
 
 export const processReturnRefundAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
+  await assertRecordAccess(req, 'returns', req.params.id);
+  const existing = await Return.findById(req.params.id).select('refundAmount refundBreakdown.refundAmount').lean();
+  if (!existing) throw httpError(404, 'Return not found');
+  await assertDirectExecutionAllowed({ operation: 'customer_refund', amount: existing.refundAmount ?? existing.refundBreakdown?.refundAmount ?? 0, req });
   const ret = await processReturnRefund({ returnId: req.params.id, adminId: req.user._id });
   // Re-read through the shared builder so the panel keeps its customer,
   // seller and order context instead of blanking out after the action.
-  return ok(res, await buildReturnDetail(ret._id), `Return ${ret.returnNumber} refund is now ${ret.refundStatus || ret.status}`);
+  return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(ret._id)), `Return ${ret.returnNumber} refund is now ${ret.refundStatus || ret.status}`);
 });
 
 // @desc    Read-only compatibility for an already-settled historical COD refund
@@ -487,8 +498,12 @@ export const processReturnRefundAdmin = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const codSettleReturnAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
+  await assertRecordAccess(req, 'returns', req.params.id);
+  const existing = await Return.findById(req.params.id).select('refundAmount refundBreakdown.refundAmount').lean();
+  if (!existing) throw httpError(404, 'Return not found');
+  await assertDirectExecutionAllowed({ operation: 'cod_settlement', amount: existing.refundAmount ?? existing.refundBreakdown?.refundAmount ?? 0, req });
   const ret = await markCodRefundSettled({ returnId: req.params.id, adminId: req.user._id, note: req.body.note });
-  return ok(res, await buildReturnDetail(ret._id), `Return ${ret.returnNumber} marked as manually refunded`);
+  return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(ret._id)), `Return ${ret.returnNumber} marked as manually refunded`);
 });
 
 // @desc    Move a return to a validated next status
@@ -497,10 +512,11 @@ export const codSettleReturnAdmin = asyncHandler(async (req, res) => {
 export const updateReturnStatusAdmin = asyncHandler(async (req, res) => {
   const { status, comment, rejectionReason, restockDecision } = req.body;
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
+  await assertRecordAccess(req, 'returns', req.params.id);
 
   const ret = await transitionReturnStatus({
     returnId: req.params.id, toStatus: status, adminId: req.user._id, comment, rejectionReason, restockDecision,
   });
 
-  return ok(res, await buildReturnDetail(ret._id), `Return ${ret.returnNumber} is now ${ret.status}`);
+  return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(ret._id)), `Return ${ret.returnNumber} is now ${ret.status}`);
 });

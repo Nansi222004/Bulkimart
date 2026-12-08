@@ -27,12 +27,20 @@ const authHeaders = (json = true) => {
  */
 const isFormData = (payload) => typeof FormData !== 'undefined' && payload instanceof FormData;
 
+/** Keeps why a signed-in session ended (revoked, timed out) so the sign-in page can say so once. */
+const rememberSignedOutReason = (message) => {
+  if (!localStorage.getItem('adminToken')) return;
+  const text = String(message || 'Your session ended. Please sign in again.').replace(/^Not authorized\s*[—-]\s*/i, '');
+  try { sessionStorage.setItem('adminSignedOutReason', text.charAt(0).toUpperCase() + text.slice(1)); } catch { /* storage unavailable */ }
+};
+
 const handle = async (response) => {
   const body = await response.json().catch(() => ({}));
 
   if (response.status === 401) {
     void disablePushSession('admin');
     clearPortalRequests('admin');
+    rememberSignedOutReason(body.message);
     // token expired or invalid — force a re-login
     localStorage.removeItem('adminToken');
     localStorage.removeItem('adminUser');
@@ -41,7 +49,10 @@ const handle = async (response) => {
   }
 
   if (!response.ok || body.success === false) {
-    throw new Error(body.message || `Request failed (${response.status})`);
+    const err = new Error(body.message || `Request failed (${response.status})`);
+    err.code = body.meta?.code || body.code;
+    err.status = response.status;
+    throw err;
   }
 
   // Newer endpoints use the { success, data, message, meta } envelope, but the
@@ -69,10 +80,14 @@ export const adminGetBlob = async (path) => {
     const body = await response.json().catch(() => ({}));
     if (response.status === 401) {
       void disablePushSession('admin');
+      rememberSignedOutReason(body.message);
       localStorage.removeItem('adminToken');
       localStorage.removeItem('adminUser');
     }
-    throw new Error(body.message || `File request failed (${response.status})`);
+    const err = new Error(body.message || `File request failed (${response.status})`);
+    err.code = body.meta?.code || body.code;
+    err.status = response.status;
+    throw err;
   }
   const disposition = response.headers.get('content-disposition') || '';
   const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'ebook.pdf';

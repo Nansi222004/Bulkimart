@@ -241,6 +241,10 @@ export const postReceipt = async ({ receiptId, adminId }) => {
     const { chargeStorageForReceipt } = await import('./fbbCharges.service.js');
     const storageCharged = await chargeStorageForReceipt(receipt, session);
     if (storageCharged) await WarehouseReceipt.updateOne({ _id: receipt._id }, { $set: { storageCharged: true } }, { session });
+    // A seller shipment / Bulkimart pickup counted into this receipt is received only now, with the stock.
+    // Same transaction: if posting fails, the shipment stays in transit.
+    const { markShipmentReceivedForReceipt } = await import('./fbbShipment.service.js');
+    await markShipmentReceivedForReceipt(receipt, session);
     return { receipt: { ...receipt.toObject(), storageCharged }, alreadyPosted: false };
   });
 };

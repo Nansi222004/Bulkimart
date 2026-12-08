@@ -1,11 +1,20 @@
 import { dashboardMoney, dashboardStatusLabels, dashboardChannelLabels } from '../utils/dashboardRead';
 import React, { useEffect } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 import { FinancialOverviewChart, OrderAnalyticsCharts } from '../components/DashboardCharts';
 import './RecentOrders.css';
 
 export const SuperAdminDashboard = () => {
   const { triggerToast, setActiveTab, dashboardOverviewLoading, dashboardOverviewError, dashboardFinance, dashboardFinanceError, dashboardOverview, fetchDashboardOverview } = useAdmin();
+  const access = useAdminAccess();
+  const canFinance = canDo(access, 'finance.view');
+  const canOrders = canDo(access, 'orders.view');
+  const canCustomers = canDo(access, 'customers.view');
+  const canSellers = canDo(access, 'sellers.view');
+  const canProducts = canDo(access, 'products.view') || canDo(access, 'inventory_fbb.view');
+  const canCatalog = canDo(access, 'catalog.view');
 
   useEffect(() => {
     fetchDashboardOverview();
@@ -59,7 +68,8 @@ export const SuperAdminDashboard = () => {
           Refresh Dashboard
         </button>
       </div>
-      {dashboardFinanceError && <div className="sa-finance-notice" role="alert">{dashboardFinanceError} <button className="sa-refresh-button" onClick={fetchDashboardOverview}>Retry financial metrics</button></div>}
+      {canFinance && dashboardFinanceError && <div className="sa-finance-notice" role="alert">{dashboardFinanceError} <button className="sa-refresh-button" onClick={fetchDashboardOverview}>Retry financial metrics</button></div>}
+      {canFinance && (
       <section className="sa-overview-section" aria-labelledby="sa-financial-heading">
       <div className="sa-section-heading"><h3 id="sa-financial-heading">Financial overview</h3><p>Collections are not bank settlement.</p></div>
       <div className="sa-kpi-grid sa-financial-grid">
@@ -88,59 +98,73 @@ export const SuperAdminDashboard = () => {
         })}
       </div>
       </section>
+      )}
+      {(canOrders || canCustomers || canSellers) && (
       <section className="sa-overview-section" aria-labelledby="sa-activity-heading">
       <div className="sa-section-heading"><h3 id="sa-activity-heading">Platform activity</h3><p>Orders, customers and sellers</p></div>
       <div className="sa-kpi-grid sa-activity-grid">
-        {/* Bug #189: made clickable -> navigates to all orders */}
-        <button type="button" className="sa-kpi-card sa-kpi-link" onClick={() => setActiveTab('user-orders')}>
+        {canOrders && (
+        <button type="button" className="sa-kpi-card sa-kpi-link" onClick={() => setActiveTab(canCustomers ? 'user-orders' : 'ecom-orders')}>
           <span className="sa-kpi-title">Total Orders</span>
           <span className="sa-kpi-value">{ov?.totalOrders || 0}</span>
           <span className="sa-kpi-trend" style={{ color: 'var(--sa-text-muted)' }}>View all orders →</span>
         </button>
+        )}
 
-        {/* Bug #189: made clickable → navigates to ecom orders */}
+        {canOrders && (
         <button type="button" className="sa-kpi-card sa-kpi-link" onClick={() => setActiveTab('ecom-orders')}>
           <span className="sa-kpi-title">E-Commerce</span>
           <span className="sa-kpi-value" style={{ color: 'var(--sa-ecom)' }}>{ov?.ecommerceOrders || 0}</span>
           <span className="sa-kpi-trend" style={{ color: 'var(--sa-text-muted)' }}>Orders →</span>
         </button>
+        )}
 
-        {/* Bug #189: made clickable → navigates to qcom orders */}
+        {canOrders && (
         <button type="button" className="sa-kpi-card sa-kpi-link" onClick={() => setActiveTab('qcom-orders')}>
           <span className="sa-kpi-title">Quick Commerce</span>
           <span className="sa-kpi-value" style={{ color: 'var(--sa-success)' }}>{ov?.groceryOrders || 0}</span>
           <span className="sa-kpi-trend" style={{ color: 'var(--sa-text-muted)' }}>Orders →</span>
         </button>
+        )}
 
+        {canCustomers && (
         <button type="button" className="sa-kpi-card sa-kpi-link" onClick={() => setActiveTab('users')}>
           <span className="sa-kpi-title">Total Users</span>
           <span className="sa-kpi-value">{ov?.totalUsers || 0}</span>
           <span className="sa-kpi-trend" style={{ color: 'var(--sa-text-muted)' }}>View customers →</span>
         </button>
+        )}
 
+        {canSellers && (
         <button type="button" className="sa-kpi-card sa-kpi-link" onClick={() => setActiveTab('sellers')}>
           <span className="sa-kpi-title">Total Sellers</span>
           <span className="sa-kpi-value">{totalSellersCount}</span>
           <span className="sa-kpi-trend" style={{ color: 'var(--sa-text-muted)' }}>Approved · {ov.pendingSellers} pending →</span>
         </button>
+        )}
 
       </div>
       </section>
+      )}
 
       {/* All-time comparisons/distributions; no invented temporal series. */}
+      {(canFinance || canOrders) && (
       <div className="sa-charts-row">
-        <FinancialOverviewChart finance={dashboardFinance} error={dashboardFinanceError} loading={dashboardOverviewLoading} onRetry={fetchDashboardOverview} />
-        <OrderAnalyticsCharts />
+        {canFinance && <FinancialOverviewChart finance={dashboardFinance} error={dashboardFinanceError} loading={dashboardOverviewLoading} onRetry={fetchDashboardOverview} />}
+        {canOrders && <OrderAnalyticsCharts />}
       </div>
+      )}
 
       {/* Double columns activity grids */}
+      {(canOrders || canProducts || canSellers) && (
       <div className="sa-double-row sa-activity-widgets">
 
         {/* Column 1: Recent Orders List */}
+        {canOrders && (
         <section className="sa-widget-card sa-recent-orders-card" aria-labelledby="sa-recent-orders-heading">
           <div className="sa-card-header">
             <h3 id="sa-recent-orders-heading" className="sa-card-title">Recent Orders</h3>
-            <button type="button" className="sa-collapse-btn" onClick={() => setActiveTab('user-orders')}>View All Orders</button>
+            <button type="button" className="sa-collapse-btn" onClick={() => setActiveTab(canCustomers ? 'user-orders' : 'ecom-orders')}>View All Orders</button>
           </div>
           {recentOrders.length === 0 ? <p className="sa-recent-orders-empty">No recent orders.</p> : (
             <ul className="sa-recent-orders-list" tabIndex={0} aria-label="Recent orders">
@@ -161,8 +185,10 @@ export const SuperAdminDashboard = () => {
             </ul>
           )}
         </section>
+        )}
 
         {/* Column 2: Low Stock Warning alerts */}
+        {canProducts && (
         <div className="sa-widget-card">
           <div className="sa-card-header">
             <h3 className="sa-card-title">Low Stock Alert</h3>
@@ -187,8 +213,10 @@ export const SuperAdminDashboard = () => {
             ))}
           </div>
         </div>
+        )}
 
         {/* Column 3: Recent Seller Registrations list */}
+        {canSellers && (
         <div className="sa-widget-card">
           <div className="sa-card-header">
             <h3 className="sa-card-title">Sellers Registered</h3>
@@ -216,11 +244,14 @@ export const SuperAdminDashboard = () => {
             ))}
           </div>
         </div>
+        )}
 
       </div>
+      )}
 
       {/* Top Categories comparison & Subscription Plans metrics — no
           category-wise sales or subscription-plan endpoint exists yet. */}
+      {(canCatalog || canOrders) && (
       <div className="sa-categories-row">
 
         <div className="sa-widget-card" style={{ maxHeight: 'none' }}>
@@ -265,21 +296,25 @@ export const SuperAdminDashboard = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Bottom Horizontal Quick Actions deck */}
+      {(() => {
+        const quickActions = [
+          { id: 'act1', label: 'Add Banner', icon: '➕', tab: 'banners', perm: 'marketing.create' },
+          { id: 'act2', label: 'Add Category', icon: '📁', tab: 'categories-all', perm: 'catalog.create' },
+          { id: 'act3', label: 'Add Product', icon: '📦', tab: 'products', perm: 'products.create' },
+          { id: 'act4', label: 'Approve Sellers', icon: '✓', tab: 'sellers', perm: 'sellers.approve' },
+          { id: 'act6', label: 'Create Promo', icon: '🔥', tab: 'campaigns', perm: 'marketing.create' },
+          { id: 'act7', label: 'Send Notice', icon: '✉', tab: 'notifications', perm: 'marketing.create' },
+          { id: 'act8', label: 'View Reports', icon: '📊', tab: 'reports', perm: 'reports.view' },
+        ].filter((act) => canDo(access, act.perm));
+        if (!quickActions.length) return null;
+        return (
       <div className="sa-quick-actions-bar">
         <h4 className="sa-card-title" style={{ fontSize: 10.5, marginBottom: 4 }}>Platform Quick Actions</h4>
         <div className="sa-quick-actions-grid">
-          {/* Bug #191: quick action buttons now navigate to real admin tabs */}
-          {[
-            { id: 'act1', label: 'Add Banner', icon: '➕', tab: 'banners' },
-            { id: 'act2', label: 'Add Category', icon: '📁', tab: 'categories-all' },
-            { id: 'act3', label: 'Add Product', icon: '📦', tab: 'products' },
-            { id: 'act4', label: 'Approve Sellers', icon: '✓', tab: 'sellers' },
-            { id: 'act6', label: 'Create Promo', icon: '🔥', tab: 'campaigns' },
-            { id: 'act7', label: 'Send Notice', icon: '✉', tab: 'notifications' },
-            { id: 'act8', label: 'View Reports', icon: '📊', tab: 'reports' }
-          ].map(act => (
+          {quickActions.map(act => (
             <button key={act.id} className="sa-action-btn" onClick={() => setActiveTab(act.tab)}>
               <span style={{ fontSize: 14 }}>{act.icon}</span>
               <span>{act.label}</span>
@@ -287,6 +322,8 @@ export const SuperAdminDashboard = () => {
           ))}
         </div>
       </div>
+        );
+      })()}
 
     </div>
   );

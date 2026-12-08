@@ -15,6 +15,8 @@ import { payoutModeOf, rateSnapshotFor } from '../services/riderPay.service.js';
 import { requireOrderPickup, pickupCoordinates } from '../services/storePickup.service.js';
 import { notifyRider, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { emitToRider } from '../socket/rooms.js';
+import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
 
 const pickupFor = async (order) => {
   const { seller, shop } = await requireOrderPickup(order);
@@ -46,12 +48,12 @@ const isRiderEligible = async (partner, pickup, order, { session = null, checkCa
   return !checkCapacity || (await canTakeAnother(partner._id, { session })).ok;
 };
 
-export const getManualAssignmentQueue = asyncHandler(async (_req, res) => {
-  const orders = await Order.find({
-    deliveryType: 'internal', status: 'dispatched',
-  }).sort({ createdAt: 1 }).lean();
+export const getManualAssignmentQueue = asyncHandler(async (req, res) => {
+  const { filter: orderFilter } = await buildScopedMongoFilter(req, 'orders', { deliveryType: 'internal', status: 'dispatched' });
+  const { filter: partnerFilter } = await buildScopedMongoFilter(req, 'delivery', { status: 'approved', isAvailable: true });
+  const orders = await Order.find(orderFilter).sort({ createdAt: 1 }).lean();
 
-  const partners = await DeliveryPartner.find({ status: 'approved', isAvailable: true })
+  const partners = await DeliveryPartner.find(partnerFilter)
     .populate('userId', 'name phone').lean();
   const formattedOrders = [];
   for (const order of orders) {
@@ -80,13 +82,14 @@ export const getManualAssignmentQueue = asyncHandler(async (_req, res) => {
       createdAt: order.createdAt,
     });
   }
+  const maskedPartners = await maskPayloadForRequest(req, 'delivery', partners.map((partner) => ({
+    _id: partner._id, name: partner.userId?.name || 'Delivery partner', phone: partner.userId?.phone,
+    zones: partner.zones || [], status: partner.isAvailable ? 'Available' : 'Offline',
+    deliveryRadiusKm: partner.deliveryRadiusKm,
+  })));
   return ok(res, {
     orders: formattedOrders,
-    partners: partners.map((partner) => ({
-      _id: partner._id, name: partner.userId?.name || 'Delivery partner', phone: partner.userId?.phone,
-      zones: partner.zones || [], status: partner.isAvailable ? 'Available' : 'Offline',
-      deliveryRadiusKm: partner.deliveryRadiusKm,
-    })),
+    partners: maskedPartners,
   }, 'Manual assignment queue loaded');
 });
 
@@ -94,6 +97,8 @@ export const assignDeliveryPartner = asyncHandler(async (req, res) => {
   const { partnerId, reason = 'Manual admin assignment' } = req.body || {};
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'A valid order is required');
   if (!mongoose.isValidObjectId(partnerId)) throw httpError(400, 'A valid delivery partner is required');
+  await assertRecordAccess(req, 'orders', req.params.id);
+  await assertRecordAccess(req, 'delivery', partnerId);
   const [order, partner] = await Promise.all([
     Order.findById(req.params.id), DeliveryPartner.findById(partnerId),
   ]);
@@ -189,6 +194,7 @@ export const assignDeliveryPartner = asyncHandler(async (req, res) => {
 
 export const setStorePickupLocation = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'A valid seller is required');
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const { lat, lng } = req.body || {};
   if (!pickupCoordinates({lat,lng})) throw httpError(400, 'Enter finite numeric latitude (-90 to 90) and longitude (-180 to 180)');
   const seller = await Seller.findOneAndUpdate({ _id: req.params.id }, { $set: {

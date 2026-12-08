@@ -18,7 +18,7 @@ const adminSessionSchema = new Schema({
   device: { type: String, maxlength: 80 },
   revokedAt: Date,
   revokedBy: { type: Schema.Types.ObjectId, ref: 'Admin' },
-  revokeReason: { type: String, enum: ['logout', 'revoked_by_admin', 'all_sessions_ended'] },
+  revokeReason: { type: String, enum: ['logout', 'revoked_by_admin', 'revoked_by_self', 'other_sessions_ended', 'all_sessions_ended', 'idle_timeout', 'max_lifetime', 'password_reset', 'account_disabled'] },
 }, { versionKey: false });
 
 adminSessionSchema.index({ adminId: 1, createdAt: -1 });

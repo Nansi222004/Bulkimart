@@ -142,7 +142,7 @@ const unattributedCompleted = () => Order.countDocuments({ status: 'delivered', 
 // (any refund method, incl. COD and wallet). Whole-order (cancellation) refunds:
 // verified processed online refund obligations without a returnId, by verifiedAt,
 // counted once per provider refund id. Pending refunds are reported separately.
-const ORDER_PAYMENT_EXCLUSIONS = ['advertising', 'parcelDeliveryId', 'serviceApplicationId', 'quickFeeSnapshotId', 'subscriptionId', 'shgSubscriptionId', 'premiumMembershipId', 'sellerPromotionId', 'packagingOrderId', 'fbbObligationSellerId'];
+const ORDER_PAYMENT_EXCLUSIONS = ['advertising', 'parcelDeliveryId', 'serviceApplicationId', 'quickFeeSnapshotId', 'subscriptionId', 'shgSubscriptionId', 'premiumMembershipId', 'sellerPromotionId', 'packagingOrderId', 'fbbObligationSellerId', 'fbbSubscriptionId'];
 const orderPaymentMatch = () => ({ $or: [{ orderId: { $exists: true } }, { groupRef: { $exists: true } }], isWalletTopup: { $ne: true }, ...Object.fromEntries(ORDER_PAYMENT_EXCLUSIONS.map(key => [key, { $exists: false }])) });
 async function completedRefunds(range) {
   const rows = [];
@@ -269,9 +269,16 @@ export async function overviewReport({ range }) {
   });
 }
 
+const allowedSetFor = (scopeCtx) => {
+  if (!scopeCtx || scopeCtx.scope === 'all') return null;
+  return new Set((scopeCtx.allowedIds || []).map((v) => String(v)));
+};
+
 // ---- Consumer Users ---------------------------------------------------------
 export async function customersReport(params, { all = false } = {}) {
   const { range } = params;
+  const reportsSet = allowedSetFor(params._scope?.reports);
+  const targetSet = allowedSetFor(params._scope?.target);
   const buyer = { roles: 'buyer' };
   const [registered, newcomers] = await Promise.all([User.countDocuments(buyer), User.find({ ...buyer, createdAt: { $gte: range.from, $lt: range.to } }).select('createdAt').lean()]);
   const series = new Map(range.days.map(day => [day, { day, registrations: 0, activeCustomers: 0 }]));
@@ -279,11 +286,17 @@ export async function customersReport(params, { all = false } = {}) {
   const rows = new Map(), activeByDay = new Map(range.days.map(day => [day, new Set()]));
   const row = key => { if (!rows.has(key)) rows.set(key, { id: key, ordersPlaced: 0, completedOrders: 0, spend: measure(), lastOrderAt: null }); return rows.get(key); };
   for await (const order of placedOrders(range, { userId: 1, createdAt: 1 }).cursor()) {
-    const r = row(id(order.userId)); r.ordersPlaced++;
+    const uid = id(order.userId);
+    if ((reportsSet && !reportsSet.has(uid) && !reportsSet.has(id(order._id))) || (targetSet && !targetSet.has(uid))) continue;
+    const r = row(uid); r.ordersPlaced++;
     if (!r.lastOrderAt || order.createdAt > r.lastOrderAt) r.lastOrderAt = order.createdAt;
-    activeByDay.get(istDay(order.createdAt)).add(id(order.userId));
+    activeByDay.get(istDay(order.createdAt)).add(uid);
   }
-  for await (const order of completedOrders(range, { userId: 1, 'pricing.totalAmount': 1 }).cursor()) { const r = row(id(order.userId)); r.completedOrders++; addMoney(r.spend, order.pricing?.totalAmount); }
+  for await (const order of completedOrders(range, { userId: 1, 'pricing.totalAmount': 1 }).cursor()) {
+    const uid = id(order.userId);
+    if ((reportsSet && !reportsSet.has(uid) && !reportsSet.has(id(order._id))) || (targetSet && !targetSet.has(uid))) continue;
+    const r = row(uid); r.completedOrders++; addMoney(r.spend, order.pricing?.totalAmount);
+  }
   for (const [day, set] of activeByDay) series.get(day).activeCustomers = set.size;
   const users = await User.find({ _id: { $in: [...rows.keys()].filter(key => mongoose.isValidObjectId(key)) } }).select('name phone createdAt isActive').lean();
   const info = new Map(users.map(user => [id(user._id), user]));
@@ -299,7 +312,11 @@ export async function customersReport(params, { all = false } = {}) {
   if (params.status === 'completed') list = list.filter(r => r.completedOrders > 0);
   if (params.status === 'repeat') list = list.filter(r => r.ordersPlaced >= 2);
   if (params.status === 'new') list = list.filter(r => r.isNew);
-  if (params.search) { const rx = new RegExp(escapeRegex(params.search), 'i'), digits = params.search.replace(/\D/g, ''); list = list.filter(r => rx.test(r.name) || (digits.length >= 4 && r._phone.includes(digits))); }
+  if (params.search) {
+    const rx = new RegExp(escapeRegex(params.search), 'i');
+    const digits = params._maskedSet?.has('customer_phone') ? '' : params.search.replace(/\D/g, '');
+    list = list.filter(r => rx.test(r.name) || (digits.length >= 4 && r._phone.includes(digits)));
+  }
   const key = { spend: 'spendPaise', orders: 'ordersPlaced', completed: 'completedOrders', lastOrder: 'lastOrderAt', name: 'name' }[params.sort];
   list.sort(sorter(key, params.dir));
   list = list.map(({ _phone, ...rest }) => rest);
@@ -332,7 +349,9 @@ export async function vendorsReport(params, { all = false } = {}) {
   for await (const entry of Ledger.find({ ...earningMatch(range), sellerId: { $exists: true } }).select('sellerId amount direction').lean().cursor()) { const s = stat(id(entry.sellerId)); try { s.earnings.subtotal += signedPaise(entry); } catch { s.earnings.invalid++; } }
   for (const payout of await SellerPayout.find({ status: 'APPROVED', processedAt: { $gte: range.from, $lt: range.to } }).select('sellerId amount').lean()) addMoney(stat(id(payout.sellerId)).paid, payout.amount);
   for (const payout of await SellerPayout.find({ status: 'PENDING' }).select('sellerId amount').lean()) addMoney(stat(id(payout.sellerId)).pending, payout.amount);
+  const targetSet = allowedSetFor(params._scope?.target);
   const filter = params.status && params.status !== 'all' ? { status: params.status } : {};
+  if (targetSet) filter._id = { $in: [...targetSet].filter(key => mongoose.isValidObjectId(key)).map(key => new mongoose.Types.ObjectId(key)) };
   if (params.search) { const rx = new RegExp(escapeRegex(params.search), 'i'); filter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }]; }
   const [sellers, totalVendors, activeVendors] = await Promise.all([Seller.find(filter).select('businessName storeDetails.name status createdAt').lean(), Seller.countDocuments({}), Seller.countDocuments({ status: 'approved' })]);
   const money = m => m.invalid ? null : m.subtotal;
@@ -389,11 +408,14 @@ export async function deliveryReport(params, { all = false } = {}) {
   const reported = measure();
   for (const order of await Order.find({ paymentMethod: 'cod', 'codFinance.status': 'remittance_reported' }).select('codFinance.reportedPaise').lean()) addPaise(reported, order.codFinance.reportedPaise);
   const discrepancies = await Order.countDocuments({ paymentMethod: 'cod', 'codFinance.status': { $in: ['disputed', 'discrepancy'] } });
+  const targetSet = allowedSetFor(params._scope?.target);
   const filter = params.status && params.status !== 'all' ? { status: params.status } : {};
+  if (targetSet) filter._id = { $in: [...targetSet].filter(key => mongoose.isValidObjectId(key)).map(key => new mongoose.Types.ObjectId(key)) };
   // Search runs in the database (audit P1). Rows stay sorted in memory because the sort keys (delivered, success
   // rate, cash) are period statistics computed above; the rider roster is small and the export needs every row.
   if (params.search) {
-    const rx = new RegExp(escapeRegex(params.search), 'i'), digits = params.search.replace(/\D/g, '');
+    const rx = new RegExp(escapeRegex(params.search), 'i');
+    const digits = params._maskedSet?.has('delivery_contact') ? '' : params.search.replace(/\D/g, '');
     const users = await User.find({ $or: [{ name: rx }, ...(digits.length >= 4 ? [{ phone: { $regex: escapeRegex(digits) } }] : [])] }).select('_id').lean();
     filter.userId = { $in: users.map(u => u._id) };
   }
@@ -435,9 +457,14 @@ async function inBatches(ids, size, load) { const out = []; for (let i = 0; i < 
 
 export async function ordersReport(params, { all = false } = {}) {
   const { range } = params;
+  const reportsSet = allowedSetFor(params._scope?.reports);
+  const targetSet = allowedSetFor(params._scope?.target);
   const orders = [];
   for await (const order of placedOrders(range, { orderNo: 1, createdAt: 1, status: 1, paymentMethod: 1, userId: 1, pricing: 1, items: { _id: 1, sellerId: 1, name: 1, qty: 1, price: 1 },
-    financialSnapshot: 1, financialPosting: 1, paymentId: 1, 'delivery.riderPayoutQuoted': 1, 'codFinance.status': 1 }).cursor()) orders.push(order);
+    financialSnapshot: 1, financialPosting: 1, paymentId: 1, 'delivery.riderPayoutQuoted': 1, 'codFinance.status': 1 }).cursor()) {
+    if ((reportsSet && !reportsSet.has(id(order._id))) || (targetSet && !targetSet.has(id(order._id)))) continue;
+    orders.push(order);
+  }
   const ids = orders.map(order => order._id);
 
   // Ledger nets per order and account (signed; held→eligible moves cancel out).

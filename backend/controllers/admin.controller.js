@@ -50,6 +50,9 @@ import Return from '../models/Return.js';
 import SellerLedgerEntry, { SELLER_COURIER_OBLIGATION_TYPES } from '../models/SellerLedgerEntry.js';
 import { sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
 import { ORDER_STATUS } from '../constants/enums.js';
+import { assertRecordAccess, buildScopedMongoFilter, getRecordScopeContext } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest, resolveMaskedFieldsForRequest } from '../services/masking.service.js';
+import { assertDirectExecutionAllowed } from '../services/approval.service.js';
 
 /* ============================================================================
  * SELLER (GENERAL VENDOR) MANAGEMENT — BRD §6 Seller Management
@@ -62,13 +65,15 @@ export const listSellers = asyncHandler(async (req, res) => {
   const { status, search } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const filter = {};
-  if (status && status !== 'all') filter.status = status;
+  const baseFilter = {};
+  if (status && status !== 'all') baseFilter.status = status;
 
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }, { 'storeDetails.city': rx }];
+    baseFilter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }, { 'storeDetails.city': rx }];
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'sellers', baseFilter);
 
   const [sellers, total] = await Promise.all([
     Seller.find(filter)
@@ -80,7 +85,7 @@ export const listSellers = asyncHandler(async (req, res) => {
   ]);
 
   // Flatten into the shape the admin table needs
-  const rows = sellers.map((s) => {
+  const rows = await maskPayloadForRequest(req, 'sellers', sellers.map((s) => {
     return {
       _id: s._id,
       businessName: s.businessName,
@@ -102,7 +107,7 @@ export const listSellers = asyncHandler(async (req, res) => {
       approvedAt: s.approvedAt,
       rejectionReason: s.rejectionReason,
     };
-  });
+  }));
 
   return paginated(res, rows, { page, limit, total });
 });
@@ -111,6 +116,7 @@ export const listSellers = asyncHandler(async (req, res) => {
 // @route   GET /api/admin/sellers/:id
 // @access  Private/Admin
 export const getSellerDetail = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const seller = await Seller.findById(req.params.id).populate('userId', 'phone name email avatar createdAt isActive');
   if (!seller) throw httpError(404, 'Seller not found');
 
@@ -131,7 +137,7 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
       revenuePaise: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, '$grossPaise', 0] } } } },
   ]);
 
-  return ok(res, {
+  return ok(res, await maskPayloadForRequest(req, 'sellers', {
     _id: seller._id,
     status: seller.status,
     onboardingStep: seller.onboardingStep,
@@ -209,7 +215,7 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
     },
 
     promoRequests: seller.promoRequests,
-  });
+  }));
 });
 
 /**
@@ -223,6 +229,7 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
  * this value is read.
  */
 export const setSellerRadius = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const { radiusKm } = req.body;
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
@@ -246,6 +253,7 @@ export const setSellerRadius = asyncHandler(async (req, res) => {
 });
 
 export const setSellerThirdPartyFulfillment = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
   const enabled = req.body?.enabled === true;
@@ -270,6 +278,7 @@ export const setSellerThirdPartyFulfillment = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/sellers/:id/approve
 // @access  Private/Admin
 export const approveSeller = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
   if (seller.status === VENDOR_STATUS.APPROVED) throw httpError(400, 'Seller is already approved');
@@ -293,6 +302,7 @@ export const approveSeller = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/sellers/:id/wholesale
 // @access  Private/Admin
 export const decideSellerWholesaleChannel = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const { status, rejectionReason, suspensionReason } = req.body || {};
   if (![WHOLESALE_REQUEST_STATUS.APPROVED, WHOLESALE_REQUEST_STATUS.REJECTED, WHOLESALE_REQUEST_STATUS.SUSPENDED].includes(status)) {
     throw httpError(400, 'status must be approved, rejected, or suspended');
@@ -333,12 +343,12 @@ export const decideSellerWholesaleChannel = asyncHandler(async (req, res) => {
   const updated = await saveWholesaleTransition(seller, { salesChannels: [...channels], wholesaleChannel }, req.body.version);
   try { await notifySeller(seller._id, { event: 'SYSTEM', title: `Wholesale access ${status}`, message: rejectionReason || suspensionReason || `Your Wholesale access is ${status}.`, route: '/seller/dashboard' }); } catch { /* decision is already durable */ }
 
-  return ok(res, {
+  return ok(res, await maskPayloadForRequest(req, 'sellers', {
     _id: seller._id,
     status: updated.wholesaleChannel.status,
     salesChannels: updated.salesChannels,
     version: updated.__v,
-  }, status === WHOLESALE_REQUEST_STATUS.APPROVED ? 'Wholesale channel approved/restored' : status === WHOLESALE_REQUEST_STATUS.SUSPENDED ? 'Wholesale channel suspended' : 'Wholesale channel rejected/revoked');
+  }), status === WHOLESALE_REQUEST_STATUS.APPROVED ? 'Wholesale channel approved/restored' : status === WHOLESALE_REQUEST_STATUS.SUSPENDED ? 'Wholesale channel suspended' : 'Wholesale channel rejected/revoked');
 });
 
 // @desc    Live Wholesale requests and eligible offer counts for admins
@@ -390,6 +400,7 @@ export const getCaptureRefundObligations = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/sellers/:id/reject
 // @access  Private/Admin
 export const rejectSeller = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const { reason } = req.body;
   if (!reason) throw httpError(400, 'A rejection reason is required');
 
@@ -407,6 +418,7 @@ export const rejectSeller = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/sellers/:id/suspend
 // @access  Private/Admin
 export const suspendSeller = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'sellers', req.params.id);
   const { reason } = req.body;
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
@@ -459,11 +471,13 @@ export const listProducts = asyncHandler(async (req, res) => {
   const { status, type, sellerId, search } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const filter = { isDeleted: false };
-  if (status && status !== 'all') filter.status = status;
-  if (type) filter.type = type;
-  if (sellerId) filter.sellerId = sellerId;
-  if (search) filter.name = new RegExp(escapeRegex(search), 'i');
+  const baseFilter = { isDeleted: false };
+  if (status && status !== 'all') baseFilter.status = status;
+  if (type) baseFilter.type = type;
+  if (sellerId) baseFilter.sellerId = sellerId;
+  if (search) baseFilter.name = new RegExp(escapeRegex(search), 'i');
+
+  const { filter } = await buildScopedMongoFilter(req, 'products', baseFilter);
 
   const [products, total] = await Promise.all([
     Product.find(filter)
@@ -482,6 +496,7 @@ export const listProducts = asyncHandler(async (req, res) => {
 // references, checksums, signed links or private PDF bytes.
 export const getProductDetailAdmin = asyncHandler(async (req, res) => {
   if (!/^[a-f\d]{24}$/i.test(String(req.params.id))) throw httpError(400, 'Invalid product reference');
+  await assertRecordAccess(req, 'products', req.params.id);
   const product = await Product.findById(req.params.id).populate('category', 'name').populate('sellerId', 'businessName storeDetails.name').lean();
   if (!product || product.isDeleted) throw httpError(404, 'Product unavailable');
   const keys = ['_id','name','description','type','fulfillmentType','images','sellerId','sellerName','category','price','mrp','stock','unit','sku','variants','status','isActive','isFeatured','isSponsored','sponsoredRank','rejectionReason','createdAt','updatedAt'];
@@ -497,6 +512,7 @@ export const getProductDetailAdmin = asyncHandler(async (req, res) => {
 // @route   GET /api/admin/products/:id/digital-file?download=true
 // @access  Private/Admin
 export const reviewDigitalProductFile = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'products', req.params.id);
   const product = await Product.findById(req.params.id).select('+digital.file.fileId');
   if (!product || product.isDeleted || product.fulfillmentType !== 'digital') {
     throw httpError(404, 'E-book listing not found');
@@ -533,6 +549,7 @@ export const reviewDigitalProductFile = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/products/:id/approve
 // @access  Private/Admin
 export const approveProduct = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'products', req.params.id);
   const query = Product.findById(req.params.id);
   const product = typeof query.select === 'function' ? await query.select('+digital.file.fileId') : await query;
   if (!product) throw httpError(404, 'Product not found');
@@ -563,6 +580,7 @@ export const approveProduct = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/products/:id/reject
 // @access  Private/Admin
 export const rejectProduct = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'products', req.params.id);
   const { reason } = req.body;
   if (!reason) throw httpError(400, 'A rejection reason is required');
 
@@ -581,6 +599,7 @@ export const rejectProduct = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/products/:id/feature
 // @access  Private/Admin
 export const featureProduct = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'products', req.params.id);
   const product = await Product.findById(req.params.id);
   if (!product) throw httpError(404, 'Product not found');
 
@@ -594,6 +613,7 @@ export const featureProduct = asyncHandler(async (req, res) => {
 // @route   DELETE /api/admin/products/:id
 // @access  Private/Admin
 export const deleteProductAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'products', req.params.id);
   const product = await Product.findById(req.params.id);
   if (!product || product.isDeleted) throw httpError(404, 'Product not found');
 
@@ -622,68 +642,51 @@ const escapeRegexForUserFilter = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g,
 export const listUsers = asyncHandler(async (req, res) => {
   const { search, role, status, state, district } = req.query;
   const { page, limit, skip } = getPagination(req.query);
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
 
-  const filter = {};
+  const baseFilter = {};
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ phone: rx }, { name: rx }, { email: rx }];
+    const searchOr = [{ name: rx }];
+    if (!maskedSet.has('customer_phone')) searchOr.push({ phone: rx });
+    if (!maskedSet.has('customer_email')) searchOr.push({ email: rx });
+    baseFilter.$or = searchOr;
   }
   if (role) {
-    // Bug #198/#199: 'customer' is a convenience alias for users who are
-    // ONLY buyers — excludes delivery partners, sellers, and SHG accounts
-    // that may otherwise show up under "Inactive Customers".
     if (role === 'customer') {
-      // Only pure buyers — exclude anyone who also holds delivery/seller/shg role.
-      filter.$and = [
+      baseFilter.$and = [
         { roles: { $elemMatch: { $eq: 'buyer' } } },
         { roles: { $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } } },
       ];
     } else {
-      filter.roles = role;
+      baseFilter.roles = role;
     }
   }
 
-  /**
-   * State/District filter — geographic breakdown for the Consumer Users
-   * directory. There is no dedicated `district` field on `User.addresses`
-   * (only `city`), so `city` doubles as the district value here — the same
-   * approximation this directory has always used elsewhere.
-   *
-   * Matched against ONLY the user's DEFAULT address (`isDefault: true`),
-   * never any of their other saved addresses — a user with addresses in
-   * three states is filed under the one they themselves marked as
-   * default, exactly like checkout does. Every user with at least one
-   * saved address has exactly one `isDefault: true` entry (enforced by
-   * addAddress/deleteAddress in user.controller.js), so this never
-   * silently misses someone who has an address at all.
-   */
   if (state || district) {
     const elemMatch = { isDefault: true };
     if (state) elemMatch.state = new RegExp(`^${escapeRegexForUserFilter(state)}$`, 'i');
     if (district) elemMatch.city = new RegExp(`^${escapeRegexForUserFilter(district)}$`, 'i');
-    filter.addresses = { $elemMatch: elemMatch };
+    baseFilter.addresses = { $elemMatch: elemMatch };
   }
 
-  /**
-   * Consumer directory status filter — "blocked" is an account flag,
-   * "active"/"inactive" is behavioural (has this buyer ordered in the last
-   * 30 days), never a stored field. `status=all` is the same as omitting it.
-   */
   if (status === 'blocked') {
-    filter.isActive = false;
+    baseFilter.isActive = false;
   } else if (status === 'active' || status === 'inactive') {
-    filter.isActive = true;
+    baseFilter.isActive = true;
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const recentBuyerIds = await Order.distinct('userId', { createdAt: { $gte: thirtyDaysAgo } });
-    filter._id = status === 'active' ? { $in: recentBuyerIds } : { $nin: recentBuyerIds };
+    baseFilter._id = status === 'active' ? { $in: recentBuyerIds } : { $nin: recentBuyerIds };
   }
 
+  const { filter } = await buildScopedMongoFilter(req, 'customers', baseFilter);
+
   const [users, total] = await Promise.all([
-    User.find(filter).select('-wallet.transactions').sort({ createdAt: -1 }).skip(skip).limit(limit),
+    User.find(filter).select('-wallet.transactions').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     User.countDocuments(filter),
   ]);
 
-  return paginated(res, users, { page, limit, total });
+  return paginated(res, await maskPayloadForRequest(req, 'users', users), { page, limit, total });
 });
 
 /**
@@ -765,13 +768,14 @@ export const getConsumerOrdersSummary = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/users/:id/status
 // @access  Private/Admin
 export const setUserStatus = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'customers', req.params.id);
   const { isActive } = req.body;
   if (isActive === undefined) throw httpError(400, 'isActive is required');
 
-  const user = await User.findByIdAndUpdate(req.params.id, { isActive: !!isActive }, { returnDocument: 'after' }).select('phone name isActive');
+  const user = await User.findByIdAndUpdate(req.params.id, { isActive: !!isActive }, { returnDocument: 'after' }).select('phone name isActive').lean();
   if (!user) throw httpError(404, 'User not found');
 
-  return ok(res, user, `User ${user.isActive ? 'activated' : 'deactivated'}`);
+  return ok(res, await maskPayloadForRequest(req, 'users', user), `User ${user.isActive ? 'activated' : 'deactivated'}`);
 });
 
 /* ============================================================================
@@ -813,17 +817,16 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
   const { status, search, state, city } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const filter = {};
-  if (status && status !== 'all') filter.status = status;
-  // Where the rider actually works from. `baseLocation` is the only place a
-  // rider's own town is recorded — `zones` holds bare pincodes with no city
-  // or state attached, so it cannot answer "show me everyone in Pune".
-  if (state) filter['baseLocation.state'] = state;
-  if (city) filter['baseLocation.city'] = city;
+  const baseFilter = {};
+  if (status && status !== 'all') baseFilter.status = status;
+  if (state) baseFilter['baseLocation.state'] = state;
+  if (city) baseFilter['baseLocation.city'] = city;
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ vehicleNo: rx }, { 'drivingLicense.no': rx }, { zones: rx }];
+    baseFilter.$or = [{ vehicleNo: rx }, { 'drivingLicense.no': rx }, { zones: rx }];
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'delivery', baseFilter);
 
   const [partners, total, states, cities] = await Promise.all([
     DeliveryPartner.find(filter)
@@ -832,18 +835,11 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
       .skip(skip)
       .limit(limit),
     DeliveryPartner.countDocuments(filter),
-    /**
-     * Options are drawn from every rider on record, not from the filtered
-     * result — a state filter that narrowed its own dropdown to the one
-     * state already chosen would leave no way back to the others.
-     */
     DeliveryPartner.distinct('baseLocation.state'),
-    // Cities do narrow to the chosen state, which is what makes the pair
-    // usable rather than listing every city in the country.
     DeliveryPartner.distinct('baseLocation.city', state ? { 'baseLocation.state': state } : {}),
   ]);
 
-  const rows = partners.map((p) => ({
+  const rows = await maskPayloadForRequest(req, 'delivery', partners.map((p) => ({
     _id: p._id,
     name: p.userId?.name || p.bankDetails?.holderName || '—',
     phone: p.userId?.phone,
@@ -861,29 +857,19 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
     rejectionReason: p.rejectionReason,
     city: p.baseLocation?.city || null,
     state: p.baseLocation?.state || null,
-  }));
+  })));
 
   return paginated(res, rows, {
     page, limit, total,
     filters: {
-      // distinct() returns nulls for riders who never set a base location;
-      // they would render as a blank, unselectable option.
       states: states.filter(Boolean).sort(),
       cities: cities.filter(Boolean).sort(),
     },
   });
 });
 
-/**
- * @desc    A delivery partner's own pickup radius.
- * @route   PATCH /api/admin/delivery-partners/:id/radius
- * @access  Private/Admin
- *
- * `radiusKm: null` clears it back to unrestricted, same convention as
- * the seller radius endpoint above — dispatch then falls back to the
- * existing global `PICKUP_RADIUS_METERS` search exactly as before.
- */
 export const setDeliveryPartnerRadius = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
   const { radiusKm } = req.body;
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
@@ -910,6 +896,7 @@ export const setDeliveryPartnerRadius = asyncHandler(async (req, res) => {
 // @route   GET /api/admin/delivery-partners/:id
 // @access  Private/Admin
 export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
   const p = await DeliveryPartner.findById(req.params.id)
     .populate('userId', 'phone name email isActive createdAt');
   if (!p) throw httpError(404, 'Delivery partner not found');
@@ -918,7 +905,7 @@ export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
     p.drivingLicense?.expiryDate && new Date(p.drivingLicense.expiryDate) < new Date()
   );
 
-  return ok(res, {
+  return ok(res, await maskPayloadForRequest(req, 'delivery', {
     _id: p._id,
     status: p.status,
     onboardingStep: p.onboardingStep,
@@ -989,13 +976,14 @@ export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
     },
     // Ledger balances (authoritative) for riders on the finance workflow.
     finance: await riderFinancialSummary(p),
-  });
+  }));
 });
 
 // @desc    Approve a rider — this is what unlocks the rider app
 // @route   PATCH /api/admin/delivery-partners/:id/approve
 // @access  Private/Admin
 export const approveDeliveryPartner = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
   if (partner.status === VENDOR_STATUS.APPROVED) throw httpError(400, 'This rider is already approved');
@@ -1024,6 +1012,7 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/delivery-partners/:id/reject
 // @access  Private/Admin
 export const rejectDeliveryPartner = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
   const { reason } = req.body;
   if (!reason) throw httpError(400, 'A rejection reason is required');
 
@@ -1044,6 +1033,7 @@ export const rejectDeliveryPartner = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/delivery-partners/:id/suspend
 // @access  Private/Admin
 export const suspendDeliveryPartner = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
 
@@ -1639,6 +1629,19 @@ export const getCustomerActivityLog = asyncHandler(async (req, res) => {
     if (allowedIds.length === 0) return ok(res, []); // nobody matches this state/district — nothing further to query
   }
 
+  const customerScope = await getRecordScopeContext(req, 'customers');
+  if (customerScope.scope === 'none') return ok(res, []);
+  if (customerScope.scope !== 'all') {
+    const allowedSet = new Set((customerScope.allowedIds || []).map(String));
+    if (allowedIds) {
+      allowedIds = allowedIds.filter((id) => allowedSet.has(String(id)));
+      if (allowedIds.length === 0) return ok(res, []);
+    } else {
+      allowedIds = customerScope.allowedIds;
+      if (allowedIds.length === 0) return ok(res, []);
+    }
+  }
+
   const walletMatch = { roles: 'buyer', 'wallet.transactions.0': { $exists: true }, ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
   const accountFilter = { roles: 'buyer', ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
 
@@ -1698,7 +1701,7 @@ export const getCustomerActivityLog = asyncHandler(async (req, res) => {
 
   merged = merged.map((r) => ({ ...r, location: locationByUserId.get(String(r.userId)) || null }));
 
-  return ok(res, merged);
+  return ok(res, await maskPayloadForRequest(req, 'customers', merged));
 });
 
 /**
@@ -1722,29 +1725,27 @@ export const getCustomerOrders = asyncHandler(async (req, res) => {
   if (salesChannel !== undefined && !['retail', 'wholesale'].includes(salesChannel)) throw httpError(400, 'Sales channel must be retail or wholesale');
   const { page, limit, skip } = getPagination(req.query);
 
-  const filter = {};
-  if (userId) filter.userId = userId;
-  if (type) filter.type = type;
-  if (status) filter.status = status;
-  if (salesChannel === 'wholesale') filter.salesChannel = 'wholesale';
-  else if (salesChannel === 'retail') filter.salesChannel = { $ne: 'wholesale' };
+  const baseFilter = {};
+  if (userId) baseFilter.userId = userId;
+  if (type) baseFilter.type = type;
+  if (status) baseFilter.status = status;
+  if (salesChannel === 'wholesale') baseFilter.salesChannel = 'wholesale';
+  else if (salesChannel === 'retail') baseFilter.salesChannel = { $ne: 'wholesale' };
 
   if (search) {
+    const maskedSet = await resolveMaskedFieldsForRequest(req);
     const rx = new RegExp(escapeRegexForUserFilter(search), 'i');
-    const matchingUsers = await User.find({ $or: [{ name: rx }, { phone: rx }] }).select('_id').lean();
-    filter.$or = [{ orderNo: rx }, { userId: { $in: matchingUsers.map((u) => u._id) } }];
+    const userSearchOr = [{ name: rx }, ...(maskedSet.has('customer_phone') ? [] : [{ phone: rx }])];
+    const matchingUsers = await User.find({ $or: userSearchOr }).select('_id').lean();
+    baseFilter.$or = [{ orderNo: rx }, { userId: { $in: matchingUsers.map((u) => u._id) } }];
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'orders', baseFilter);
 
   const [orders, total] = await Promise.all([
     Order.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit)
       .populate('userId', 'name phone')
-      // Seller/SHG shop name — whichever fulfilled this order's item(s).
-      // An order's items all belong to the same fulfilment group (see
-      // Order.js's own `groupRef` comment), so the first item's vendor is
-      // the order's vendor.
       .populate('items.sellerId', 'businessName storeDetails.name storeDetails.address storeDetails.city storeDetails.phone')
-      // Delivery partner — vehicle details live on DeliveryPartner itself;
-      // name/phone live on the User behind it, one level further in.
       .populate({
         path: 'deliveryPartnerId',
         select: 'vehicleType vehicleNo userId',
@@ -1756,7 +1757,7 @@ export const getCustomerOrders = asyncHandler(async (req, res) => {
     Order.countDocuments(filter),
   ]);
 
-  return paginated(res, orders, { page, limit, total });
+  return paginated(res, await maskPayloadForRequest(req, 'orders', orders), { page, limit, total });
 });
 
 // @desc    Every product review, flattened across the catalogue, newest first
@@ -1801,12 +1802,19 @@ export const getCustomerReviews = asyncHandler(async (req, res) => {
     pipeline.push({ $match: { $or: [{ productName: rx }, { userName: rx }, { comment: rx }] } });
   }
 
+  const customerScope = await getRecordScopeContext(req, 'customers');
+  if (customerScope.scope === 'none') return paginated(res, [], { page, limit, total: 0 });
+  if (customerScope.scope !== 'all') {
+    if (!customerScope.allowedIds.length) return paginated(res, [], { page, limit, total: 0 });
+    pipeline.unshift({ $match: { 'ratings.reviews.userId': { $in: customerScope.allowedIds } } });
+  }
+
   const [rows, countRows] = await Promise.all([
     Product.aggregate([...pipeline, { $skip: skip }, { $limit: limit }]),
     Product.aggregate([...pipeline, { $count: 'total' }]),
   ]);
 
-  return paginated(res, rows, { page, limit, total: countRows[0]?.total || 0 });
+  return paginated(res, await maskPayloadForRequest(req, 'customers', rows), { page, limit, total: countRows[0]?.total || 0 });
 });
 
 /**
@@ -1995,15 +2003,23 @@ const uploadAdminAttachments = async (files = [], req = null) => {
 export const getTickets = asyncHandler(async (req, res) => {
   const { status, category, requesterRole, search } = req.query;
   const { page, limit, skip } = getPagination(req.query);
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
 
-  const filter = {};
-  if (status && status !== 'all') filter.status = status;
-  if (category && category !== 'all') filter.category = category;
-  if (requesterRole && requesterRole !== 'all') filter.requesterRole = requesterRole;
+  const baseFilter = {};
+  if (status && status !== 'all') baseFilter.status = status;
+  if (category && category !== 'all') baseFilter.category = category;
+  if (requesterRole && requesterRole !== 'all') baseFilter.requesterRole = requesterRole;
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
-    filter.$or = [{ subject: rx }, { userName: rx }, { userEmail: rx }, { ticketNumber: rx }];
+    baseFilter.$or = [
+      { subject: rx },
+      { userName: rx },
+      { ticketNumber: rx },
+      ...(maskedSet.has('customer_email') ? [] : [{ userEmail: rx }]),
+    ];
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'support', baseFilter);
 
   const [tickets, total] = await Promise.all([
     Ticket.find(filter)
@@ -2026,7 +2042,7 @@ export const getTickets = asyncHandler(async (req, res) => {
     return mapped;
   };
 
-  return paginated(res, tickets.map(normalizeTicket), { page, limit, total });
+  return paginated(res, await maskPayloadForRequest(req, 'support', tickets.map(normalizeTicket)), { page, limit, total });
 });
 
 // @desc    Ticket detail — requester, related entities, full conversation
@@ -2035,6 +2051,7 @@ export const getTickets = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const getTicketDetailAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid ticket id');
+  await assertRecordAccess(req, 'support', req.params.id);
   const ticket = await Ticket.findById(req.params.id)
     .populate('userId', 'name email role phone')
     .populate('assignedAdmin', 'name email')
@@ -2055,7 +2072,7 @@ export const getTicketDetailAdmin = asyncHandler(async (req, res) => {
     // Live chats linked to this ticket (create-ticket-from-chat / link-ticket).
     chatsForTicket(ticket._id),
   ]);
-  return ok(res, { ticket: ticketObj, messages, relatedChats });
+  return ok(res, { ticket: await maskPayloadForRequest(req, 'support', ticketObj), messages, relatedChats });
 });
 
 // @desc    Admin reply — visible to the requester, notifies them.
@@ -2063,6 +2080,7 @@ export const getTicketDetailAdmin = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const replyToTicket = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid ticket id');
+  await assertRecordAccess(req, 'support', req.params.id);
   const { message } = req.body;
   if (!message || !message.trim()) throw httpError(400, 'Message is required');
 
@@ -2104,6 +2122,7 @@ export const replyToTicket = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const addInternalNote = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid ticket id');
+  await assertRecordAccess(req, 'support', req.params.id);
   const { message } = req.body;
   if (!message || !message.trim()) throw httpError(400, 'Note is required');
 
@@ -2129,6 +2148,7 @@ export const addInternalNote = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const assignTicket = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid ticket id');
+  await assertRecordAccess(req, 'support', req.params.id);
   const { adminId } = req.body;
   if (adminId && !mongoose.isValidObjectId(adminId)) throw httpError(400, 'Invalid admin id');
 
@@ -2155,6 +2175,7 @@ export const assignTicket = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const changeTicketStatus = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid ticket id');
+  await assertRecordAccess(req, 'support', req.params.id);
   const { status } = req.body;
 
   const ticket = await Ticket.findById(req.params.id);
@@ -2193,6 +2214,7 @@ export const changeTicketStatus = asyncHandler(async (req, res) => {
 export const resolveTicket = asyncHandler(async (req, res) => {
   const { reply } = req.body;
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid ticket id');
+  await assertRecordAccess(req, 'support', req.params.id);
 
   const ticket = await Ticket.findById(req.params.id);
   if (!ticket) throw httpError(404, 'Ticket not found');
@@ -2770,13 +2792,15 @@ export const listRiderPayouts = asyncHandler(async (req, res) => {
   const { search } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const filter = { status: VENDOR_STATUS.APPROVED };
+  const baseFilter = { status: VENDOR_STATUS.APPROVED };
   if (search) {
     // A rider's name lives on their linked User doc, not on DeliveryPartner.
     const rx = new RegExp(escapeRegex(search), 'i');
     const matchingUserIds = await User.find({ name: rx }).distinct('_id');
-    filter.userId = { $in: matchingUserIds };
+    baseFilter.userId = { $in: matchingUserIds };
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'finance', baseFilter);
 
   const [partners, total] = await Promise.all([
     DeliveryPartner.find(filter)
@@ -2834,8 +2858,10 @@ export const listDeliveryPayoutRequests = asyncHandler(async (req, res) => {
   const { status } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const filter = {};
-  if (status && DELIVERY_PAYOUT_STATUS[status.toUpperCase()]) filter.status = status;
+  const baseFilter = {};
+  if (status && DELIVERY_PAYOUT_STATUS[status.toUpperCase()]) baseFilter.status = status;
+
+  const { filter } = await buildScopedMongoFilter(req, 'finance', baseFilter);
 
   const [rows, total] = await Promise.all([
     DeliveryPayout.find(filter)
@@ -2847,13 +2873,16 @@ export const listDeliveryPayoutRequests = asyncHandler(async (req, res) => {
     DeliveryPayout.countDocuments(filter),
   ]);
 
-  return paginated(res, rows, { page, limit, total });
+  return paginated(res, await maskPayloadForRequest(req, 'payouts', rows), { page, limit, total });
 });
 
 // @desc    Mark a pending payout request as paid out (money moved out-of-band)
 // @route   PATCH /api/admin/delivery-payouts/:id/complete
 // @access  Private/Admin
 export const completeDeliveryPayoutRequest = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'finance', req.params.id);
+  const existing = await DeliveryPayout.findById(req.params.id).select('amount').lean();
+  await assertDirectExecutionAllowed({ operation: 'rider_payout', amount: existing?.amount || 0, req });
   const payout = await resolveVerifiedRiderPayout({ payoutId: req.params.id, actorId: req.user._id, complete: true, input: req.body });
   return ok(res, payout, 'Verified payout reconciliation recorded');
 });
@@ -2862,6 +2891,7 @@ export const completeDeliveryPayoutRequest = asyncHandler(async (req, res) => {
 // @route   PATCH /api/admin/delivery-payouts/:id/reject
 // @access  Private/Admin
 export const rejectDeliveryPayoutRequest = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'finance', req.params.id);
   const payout = await resolveVerifiedRiderPayout({ payoutId: req.params.id, actorId: req.user._id, complete: false, input: req.body });
   return ok(res, payout, 'Payout reservation returned to verified payable balance');
 });
@@ -2872,27 +2902,27 @@ export const rejectDeliveryPayoutRequest = asyncHandler(async (req, res) => {
 export const getVendorOrdersAdmin = asyncHandler(async (req, res) => {
   const { mode = 'active', status, search, sellerId } = req.query;
   const { page, limit, skip } = getPagination(req.query);
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
 
   const ACTIVE_STATUSES = ['pending', 'placed', 'confirmed', 'preparing', 'dispatched', 'accepted', 'processing', 'packing', 'ready_for_pickup', 'out_for_delivery', 'in_transit', 'dispatch'];
   const HISTORY_STATUSES = ['delivered', 'completed', 'cancelled', 'rejected', 'refunded'];
 
-  const filter = {};
+  const baseFilter = {};
 
   if (status && status !== 'all') {
-    filter.status = status;
+    baseFilter.status = status;
   } else if (mode === 'active') {
-    filter.status = { $in: ACTIVE_STATUSES };
+    baseFilter.status = { $in: ACTIVE_STATUSES };
   } else if (mode === 'history') {
-    filter.status = { $in: HISTORY_STATUSES };
+    baseFilter.status = { $in: HISTORY_STATUSES };
   }
 
-  if (sellerId) filter['items.sellerId'] = sellerId;
+  if (sellerId) baseFilter['items.sellerId'] = sellerId;
 
-  // Delivery method filter. Easy Ship includes every Shop All order placed before methods existed.
   const { deliveryMethod } = req.query;
   if (deliveryMethod && deliveryMethod !== 'all') {
     if (!DELIVERY_METHODS.includes(deliveryMethod)) throw httpError(400, 'Unknown delivery method');
-    filter.$and = [...(filter.$and || []), deliveryMethod === DELIVERY_METHOD.EASY_SHIP
+    baseFilter.$and = [...(baseFilter.$and || []), deliveryMethod === DELIVERY_METHOD.EASY_SHIP
       ? { type: CHANNEL.ECOM, $or: [{ deliveryMethod }, { deliveryMethod: { $exists: false } }] }
       : { deliveryMethod }];
   }
@@ -2902,11 +2932,13 @@ export const getVendorOrdersAdmin = asyncHandler(async (req, res) => {
     const searchConditions = [
       { orderNo: rx },
       { 'shippingAddress.name': rx },
-      { 'shippingAddress.phone': rx },
+      ...(maskedSet.has('customer_phone') ? [] : [{ 'shippingAddress.phone': rx }]),
       { 'shippingAddress.city': rx },
     ];
-    filter.$or = searchConditions;
+    baseFilter.$or = searchConditions;
   }
+
+  const { filter } = await buildScopedMongoFilter(req, 'orders', baseFilter);
 
   const [orders, total] = await Promise.all([
     Order.find(filter)
@@ -2920,7 +2952,7 @@ export const getVendorOrdersAdmin = asyncHandler(async (req, res) => {
     Order.countDocuments(filter),
   ]);
 
-  const rows = orders.map((o) => {
+  const rows = await maskPayloadForRequest(req, 'orders', orders.map((o) => {
     const storeNamesSet = new Set();
     (o.items || []).forEach((item) => {
       if (item.sellerId) {
@@ -2963,7 +2995,7 @@ export const getVendorOrdersAdmin = asyncHandler(async (req, res) => {
       shippingAddress: o.shippingAddress,
       timeline: o.timeline || [],
     };
-  });
+  }));
 
   return paginated(res, rows, { page, limit, total });
 });
@@ -2978,7 +3010,15 @@ export const getVendorSalesAdmin = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query, 15, 100);
   const status = typeof req.query.status === 'string' && req.query.status && req.query.status !== 'all' ? req.query.status : null;
   const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
-  const match = { exchange: { $exists: false }, 'items.sellerId': { $exists: true }, status: status || { $ne: ORDER_STATUS.CANCELLED } };
+  const sellersScope = await getRecordScopeContext(req, 'sellers');
+  const allowedSellerSet = sellersScope.scope !== 'all' ? new Set((sellersScope.allowedIds || []).map(String)) : null;
+  if (sellersScope.scope === 'none' || (allowedSellerSet && allowedSellerSet.size === 0)) {
+    return ok(res, [], 'Vendor sales', {
+      summary: { totalGrossSales: 0, grossSalesVolume: 0, totalCommission: 0, totalTcs: 0, totalTds: 0, expectedSellerNet: 0, totalOrders: 0, deliveredOrders: 0, ordersWithoutCommissionRule: 0 },
+      page, limit, total: 0, pages: 1,
+    });
+  }
+  const match = { exchange: { $exists: false }, 'items.sellerId': allowedSellerSet ? { $in: sellersScope.allowedIds } : { $exists: true }, status: status || { $ne: ORDER_STATUS.CANCELLED } };
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
     const sellerIds = (await Seller.find({ $or: [{ businessName: rx }, { 'storeDetails.name': rx }] }).select('_id').limit(500).lean()).map((s) => s._id);
@@ -3011,7 +3051,7 @@ export const getVendorSalesAdmin = asyncHandler(async (req, res) => {
   const rows = [];
   for (const o of orders) {
     const bySeller = new Map();
-    for (const item of o.items) if (item.sellerId) bySeller.set(String(item.sellerId), [...(bySeller.get(String(item.sellerId)) || []), item]);
+    for (const item of o.items) if (item.sellerId && (!allowedSellerSet || allowedSellerSet.has(String(item.sellerId)))) bySeller.set(String(item.sellerId), [...(bySeller.get(String(item.sellerId)) || []), item]);
     for (const [sellerId, items] of bySeller) {
       const s = sellers.get(sellerId);
       const grossPaise = items.reduce((sum, item) => sum + itemGrossPaise(item), 0);
@@ -3042,7 +3082,7 @@ export const getVendorSalesAdmin = asyncHandler(async (req, res) => {
     }
   }
   const total = counts?.orders || 0;
-  return ok(res, rows, 'Vendor sales', {
+  return ok(res, await maskPayloadForRequest(req, 'sellers', rows), 'Vendor sales', {
     summary: {
       totalGrossSales: rupees(grossTotals?.gross || 0), grossSalesVolume: rupees(grossTotals?.gross || 0),
       totalCommission: rupees(snapshotTotals?.commission || 0), totalTcs: rupees(snapshotTotals?.tcs || 0), totalTds: rupees(snapshotTotals?.tds || 0),
@@ -3066,8 +3106,9 @@ export const getVendorEarningsAdmin = asyncHandler(async (req, res) => {
   // balance query per seller, database pagination, and the fields the Vendor Earnings tab renders.
   const { page, limit, skip } = getPagination(req.query, 15, 100);
   const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
-  const filter = { status: 'approved' };
-  if (search) { const rx = new RegExp(escapeRegex(search), 'i'); filter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }]; }
+  const baseFilter = { status: 'approved' };
+  if (search) { const rx = new RegExp(escapeRegex(search), 'i'); baseFilter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }]; }
+  const { filter } = await buildScopedMongoFilter(req, 'sellers', baseFilter);
   const allIds = (await Seller.find(filter).select('_id').sort({ businessName: 1, _id: 1 }).lean()).map((s) => s._id);
   const pageIds = allIds.slice(skip, skip + limit);
   const paise = { $round: [{ $multiply: ['$amount', 100] }, 0] };
@@ -3115,7 +3156,7 @@ export const getVendorEarningsAdmin = asyncHandler(async (req, res) => {
       definitions: { grossSales: 'Posted merchandise gross net of return reversals', platformCommission: 'Posted commission plus GST on commission, net of reversals', totalVendorPayable: 'Eligible (withdrawable) seller balance' },
   };
   // `summary` stays in data too for existing readers; the tab reads meta.summary with the page meta.
-  return ok(res, { rows, coverage: { historicalOrdersIncluded: false, source: 'seller_ledger_entries' }, summary }, 'Vendor earnings',
+  return ok(res, { rows: await maskPayloadForRequest(req, 'sellers', rows), coverage: { historicalOrdersIncluded: false, source: 'seller_ledger_entries' }, summary }, 'Vendor earnings',
     { summary, page, limit, total, pages: Math.ceil(total / limit) || 1 });
 });
 

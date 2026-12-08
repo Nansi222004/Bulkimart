@@ -14,7 +14,7 @@ import { money } from '../../utils/format';
 import { spacing, type } from '../../theme';
 import FbbSendStock from './FbbSendStock';
 
-// Native port of frontend/src/modules/Seller/components/FbbTab.jsx: the seller's read-only view of Fulfilled by
+// Native port of frontend/src/modules/Seller/components/FbbTab.jsx: Bulkimart Pickup (FbbSendStock) plus the read-only view of Fulfilled by
 // Bulkimart — warehouse stock, receipts with discrepancies, charges and what is owed (payable in advance).
 const CHARGE_LABEL = { storage: 'Storage', packaging: 'Packaging', fulfillment: 'Fulfilment' };
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
@@ -60,7 +60,7 @@ export default function FbbScreen() {
           <KeyValueRow label="Outstanding" value={money(obligation.outstanding)} />
           <KeyValueRow label="Advance credit" value={money(obligation.advanceCredit)} />
         </View>
-        <Text style={type.small}>Anything outstanding is deducted from your eligible earnings before your next payout. You can also pay it now.</Text>
+        <Text style={type.small}>Anything outstanding is deducted from your eligible earnings before your next payout. You can also pay it now. Pickup package fees are paid separately and are not included here.</Text>
         {outstanding > 0 ? (
           <View style={styles.rows}>
             <AppInput label="Amount (₹)" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} editable={!busy} />

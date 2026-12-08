@@ -1168,19 +1168,29 @@ export const getSellerFbb = asyncHandler(async (req, res) => {
   for (const sh of shipments.filter((x) => x.status === 'in_transit')) for (const l of sh.lines) onTheWay.set(String(l.productId), (onTheWay.get(String(l.productId)) || 0) + l.qty);
   const checking = new Set(warehouse.receipts.filter((r) => r.status === 'draft').flatMap((r) => r.lines.map((l) => String(l.productId))));
   const received = new Set(warehouse.receipts.filter((r) => r.status === 'posted').flatMap((r) => r.lines.map((l) => String(l.productId))));
+  // Products on an open Bulkimart pickup (requested or scheduled, not collected yet).
+  const pickupBooked = new Set(shipments.filter((x) => ['pickup_requested', 'pickup_scheduled'].includes(x.status)).flatMap((x) => x.lines.map((l) => String(l.productId))));
   const products = fbbProducts.map((p) => {
     const rows = warehouse.stock.filter((s) => String(s.productId) === String(p._id));
     const forSale = rows.reduce((n, s) => n + (s.sellable || 0), 0);
     const reserved = rows.reduce((n, s) => n + (s.reserved || 0), 0);
     const inTransit = onTheWay.get(String(p._id)) || 0;
     const stage = checking.has(String(p._id)) ? 'being_checked' : forSale > 0 ? 'on_sale' : inTransit > 0 ? 'on_the_way'
-      : received.has(String(p._id)) || reserved > 0 ? 'out_of_stock' : 'waiting_for_stock';
+      : pickupBooked.has(String(p._id)) ? 'pickup_booked'
+        : received.has(String(p._id)) || reserved > 0 ? 'out_of_stock' : 'waiting_for_stock';
     return { _id: p._id, name: p.name, image: p.images?.[0] || null, variants: (p.variants || []).map((v) => v.name).filter(Boolean),
       variantOptions: (p.variants || []).map((v) => ({ _id: v._id, name: v.name || 'Default' })),
       listing: p.isDraft ? 'draft' : p.status, isActive: p.isActive, addedAt: p.fbb?.convertedAt || p.createdAt, forSale, reserved, onTheWay: inTransit, stage };
   });
   const active = available || products.length > 0 || warehouse.stock.length > 0 || warehouse.receipts.length > 0 || charges.total > 0;
-  res.status(200).json({ success: true, data: { available, active, ...warehouse, products, warehouses, shipments, sellerName: seller.storeDetails?.name || seller.businessName, obligation: summary, charges, rates: preview } });
+  // Bulkimart Pickup: packages, the seller's subscription, and the address the rider will collect from.
+  const { sellerSubscriptionOverview } = await import('../services/fbbSubscription.service.js');
+  const { pickupAddressFor, PICKUP_SLOTS, PICKUP_SLOT_LABELS } = await import('../services/fbbShipment.service.js');
+  const subscription = await sellerSubscriptionOverview(seller);
+  const address = pickupAddressFor(seller, { contactName: req.user?.name, contactPhone: req.user?.phone });
+  const pickup = { ...subscription, address: address.address, addressComplete: address.complete, addressMissing: address.missing,
+    slots: PICKUP_SLOTS.map((value) => ({ value, label: PICKUP_SLOT_LABELS[value] })) };
+  res.status(200).json({ success: true, data: { available, active, ...warehouse, products, warehouses, shipments, sellerName: seller.storeDetails?.name || seller.businessName, obligation: summary, charges, rates: preview, pickup } });
 });
 
 // @desc    Tell Bulkimart that FBB stock is on its way to a warehouse (information only; stock comes from the receipt)

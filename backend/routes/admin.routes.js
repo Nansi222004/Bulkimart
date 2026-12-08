@@ -73,6 +73,9 @@ import {
 } from '../controllers/helpline.controller.js';
 import { protect, requireAdmin } from '../middlewares/auth.middleware.js';
 import adminAccessRoutes from './adminAccess.routes.js';
+import adminAssignmentRoutes from './adminAssignment.routes.js';
+import adminApprovalRoutes from './adminApproval.routes.js';
+import adminSelfSecurityRoutes from './adminSelfSecurity.routes.js';
 import { uploadSingle, uploadMultiple } from '../middlewares/upload.middleware.js';
 import {
   deleteCustomerAccount, deleteSellerAccount, deleteDeliveryAccount,
@@ -95,6 +98,9 @@ const router = express.Router();
 router.use(protect, requireAdmin);
 // Access & Security (RBAC Phase 0): accounts, sessions, login history, activity log. Super Admin only.
 router.use('/access', adminAccessRoutes);
+router.use('/security', adminSelfSecurityRoutes);
+router.use('/assignments', adminAssignmentRoutes);
+router.use('/approvals', adminApprovalRoutes);
 router.use('/campaigns', marketingPermission);
 // Fulfilled by Bulkimart: warehouse (manage_warehouse) and FBB charges (manage_finance). See routes/adminFbb.routes.js.
 router.use('/fbb', adminFbbRoutes);

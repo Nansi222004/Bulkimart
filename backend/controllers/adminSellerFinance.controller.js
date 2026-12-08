@@ -16,6 +16,10 @@ import { requireFinanceOperation, financeFlags, financialTransaction } from '../
 import { getFinancePolicy, BANK_VERIFICATION_PROCESS_ID } from '../services/financePolicy.service.js';
 import { sellerDashboardMetrics } from '../services/sellerDashboard.service.js';
 import { notifySeller, NOTIFICATION_EVENT } from '../services/notification.service.js';
+import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
+import { assertDirectExecutionAllowed } from '../services/approval.service.js';
+import { executeSellerPayoutSettlement } from '../services/sellerPayoutAdmin.service.js';
 
 export const getQuickCommerceDeliveryConfigAdmin = asyncHandler(async (req, res) => {
   return ok(res, await getQuickCommerceConfig(), 'Quick Commerce third-party configuration');
@@ -55,10 +59,11 @@ export const updateQuickCommerceDeliveryConfigAdmin = asyncHandler(async (req, r
 export const listSellerLedgerAdmin = asyncHandler(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
-  const query = { sellerId: { $exists: true }, advertisingCampaignId: { $exists: false } };
-  if (mongoose.Types.ObjectId.isValid(req.query.sellerId)) query.sellerId = req.query.sellerId;
-  if (req.query.bucket) query.bucket = req.query.bucket;
-  if (req.query.type) query.type = req.query.type;
+  const baseQuery = { sellerId: { $exists: true }, advertisingCampaignId: { $exists: false } };
+  if (mongoose.Types.ObjectId.isValid(req.query.sellerId)) baseQuery.sellerId = req.query.sellerId;
+  if (req.query.bucket) baseQuery.bucket = req.query.bucket;
+  if (req.query.type) baseQuery.type = req.query.type;
+  const { filter: query } = await buildScopedMongoFilter(req, 'finance', baseQuery, { idField: 'payoutId' });
   const [rows, total] = await Promise.all([
     SellerLedgerEntry.find(query).populate('sellerId', 'businessName storeDetails.name').sort({ createdAt: -1 })
       .skip((page - 1) * limit).limit(limit).lean(),
@@ -68,7 +73,8 @@ export const listSellerLedgerAdmin = asyncHandler(async (req, res) => {
 });
 
 export const getSellerBalancesAdmin = asyncHandler(async (req, res) => {
-  const sellers = await Seller.find({ status: 'approved' }).select('businessName storeDetails.name').lean();
+  const { filter: sellerFilter } = await buildScopedMongoFilter(req, 'sellers', { status: 'approved' });
+  const sellers = await Seller.find(sellerFilter).select('businessName storeDetails.name').lean();
   const { sellerPayoutCoverage } = await import('../services/sellerPayoutCoverage.service.js');
   const coverage = new Map((await sellerPayoutCoverage(sellers.map(seller => seller._id))).map(row => [String(row.sellerId), row]));
   const rows = await Promise.all(sellers.map(async seller => {
@@ -84,6 +90,7 @@ export const getSellerBalancesAdmin = asyncHandler(async (req, res) => {
 });
 
 export const getOrderFinanceAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'orders', req.params.id);
   const order = await Order.findById(req.params.id).select('_id orderNo groupRef type pricing fulfillment shiprocket financialSnapshot financialPosting codFinance').lean();
   if (!order) throw httpError(404, 'Order not found');
   const [snapshot, entries] = await Promise.all([
@@ -117,15 +124,16 @@ export const listSellerPayoutsLedgerAdmin = asyncHandler(async (req, res) => {
   // page/limit/status/search and reads the summary below. UI status words map to the stored statuses.
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 15));
-  const filter = {};
+  const baseFilter = {};
   const statusMap = { pending: 'PENDING', paid: 'APPROVED', approved: 'APPROVED', rejected: 'REJECTED' };
-  if (typeof req.query.status === 'string' && statusMap[req.query.status.toLowerCase()]) filter.status = statusMap[req.query.status.toLowerCase()];
+  if (typeof req.query.status === 'string' && statusMap[req.query.status.toLowerCase()]) baseFilter.status = statusMap[req.query.status.toLowerCase()];
   const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
   if (search) {
     const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     const sellerIds = (await Seller.find({ $or: [{ businessName: rx }, { 'storeDetails.name': rx }] }).select('_id').limit(500).lean()).map((s) => s._id);
-    filter.$or = [{ payoutNo: rx }, { sellerId: { $in: sellerIds } }];
+    baseFilter.$or = [{ payoutNo: rx }, { sellerId: { $in: sellerIds } }];
   }
+  const { filter } = await buildScopedMongoFilter(req, 'finance', baseFilter);
   const [payouts, total, byStatus] = await Promise.all([
     SellerPayout.find(filter).populate('sellerId', 'businessName storeDetails.name').sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
     SellerPayout.countDocuments(filter),
@@ -154,7 +162,7 @@ export const listSellerPayoutsLedgerAdmin = asyncHandler(async (req, res) => {
     });
   }
   const stat = (status) => byStatus.find((row) => row._id === status) || { count: 0, paise: 0 };
-  return ok(res, rows, '', {
+  return ok(res, await maskPayloadForRequest(req, 'payouts', rows), '', {
     summary: { pendingAmount: stat('PENDING').paise / 100, paidAmount: stat('APPROVED').paise / 100, rejectedAmount: stat('REJECTED').paise / 100,
       pendingRequests: stat('PENDING').count, totalPayouts: total },
     page, limit, total, pages: Math.ceil(total / limit) || 1,
@@ -162,80 +170,25 @@ export const listSellerPayoutsLedgerAdmin = asyncHandler(async (req, res) => {
 });
 
 export const settleSellerPayoutLedgerAdmin = asyncHandler(async (req, res) => {
-  requireFinanceOperation('payouts');
-  const reconciliationReason = String(req.body?.reason || '').trim();
-  if (req.body?.verified !== true || reconciliationReason.length < 5) throw httpError(400, 'Verified bank transfer evidence and reconciliation reason are required');
-  const transactionRef = String(req.body?.transactionRef || '').trim();
-  if (transactionRef.length < 4 || transactionRef.length > 200) throw httpError(400, 'Confirmed bank transaction reference is required');
-  const { requireIndependentPayoutReviewer: requireIndependent } = await getFinancePolicy();
-  const session = await mongoose.startSession();
-  let payout;
-  try {
-    await session.withTransaction(async () => {
-      payout = await SellerPayout.findOne({ _id: req.params.id, status: 'PENDING' }).session(session);
-      if (!payout) {
-        const existing = await SellerPayout.findById(req.params.id).session(session);
-        if (existing?.status === 'APPROVED' && existing.transactionRef?.toUpperCase() === transactionRef.toUpperCase() && existing.reconciliationReason === reconciliationReason && String(existing.processedBy) === String(req.user._id)) { payout = existing; return; }
-        throw httpError(409, 'Payout is not pending');
-      }
-      assertBeneficiaryReview(payout, req.user._id, { requireIndependent });
-      const process = await approvedBeneficiaryProcess(mongoose.connection, payout.beneficiaryVerification.approvalReference, session);
-      if (process.version !== payout.beneficiaryVerification.processVersion) throw httpError(409, 'Beneficiary verification process changed; renewed review is required');
-      if ((payout.currency || 'INR') !== 'INR') throw httpError(409, 'Payout currency requires reconciliation');
-      const normalizedRef = transactionRef.toUpperCase();
-      const duplicate = await SellerPayout.aggregate([{ $match: { _id: { $ne: payout._id }, status: 'APPROVED' } }, { $match: { $expr: { $eq: [{ $toUpper: { $trim: { input: { $ifNull: ['$transactionRef', ''] } } } }, normalizedRef] } } }]).session(session);
-      if (duplicate.length) throw httpError(409, 'Transfer reference already belongs to another payout');
-      // Built-in _id uniqueness supplies the atomic cross-seller receipt claim;
-      // no deployment-time secondary index creation is required.
-      const receiptId = crypto.createHash('sha256').update(normalizedRef).digest('hex');
-      const receipts = mongoose.connection.collection('seller_payout_receipts');
-      const claimed = await receipts.findOne({ _id: receiptId }, { session });
-      if (claimed && String(claimed.payoutId) !== String(payout._id)) throw httpError(409, 'Transfer reference already allocated');
-      // One bank transfer pays one payout: also refuse a reference already used to pay a rider.
-      if (await mongoose.connection.collection('rider_payout_receipts').findOne({ _id: receiptId }, { session })) throw httpError(409, 'Transfer reference already allocated to a rider payout');
-      if (!claimed) await receipts.insertOne({ _id: receiptId, payoutId: payout._id, sellerId: payout.sellerId, amount: payout.amount, currency: payout.currency || 'INR', destinationFingerprint: destinationFingerprint(payout.bankDetails), actorId: req.user._id, at: new Date() }, { session });
-      const reservation = await SellerLedgerEntry.findOne({
-        payoutId: payout._id, sellerId: payout.sellerId?._id || payout.sellerId, account: 'seller_payable', currency: 'INR', type: 'payout_reservation', direction: 'credit', bucket: 'reserved', amount: payout.amount,
-      }).session(session);
-      if (!reservation) throw httpError(409, 'Payout has no matching ledger reservation and cannot be marked paid');
-      await Seller.updateOne({ _id: payout.sellerId }, { $inc: { financialLedgerVersion: 1 } }, { session });
-      const balances = await sellerBalances(payout.sellerId, { session });
-      if (balances.reserved < payout.amount) throw httpError(409, 'Reserved funds require reconciliation');
-      if (balances.held < 0) throw httpError(409, 'Seller refund debt requires reconciliation before payout');
-      await assertSellerSettlementClear(payout.sellerId, session);
-      const out = await postLedgerEntry({
-        idempotencyKey: `PAYOUT:${payout._id}:SETTLE_OUT`, sellerId: payout.sellerId, payoutId: payout._id,
-        type: 'payout_settlement', direction: 'debit', bucket: 'reserved', amount: payout.amount,
-        reference: transactionRef, description: `Payout ${payout.payoutNo} sent`, postedBy: req.user._id, postedByRole: 'admin',
-      }, { session });
-      const paid = await postLedgerEntry({
-        idempotencyKey: `PAYOUT:${payout._id}:SETTLED`, sellerId: payout.sellerId, payoutId: payout._id,
-        type: 'payout_settlement', direction: 'credit', bucket: 'settled', amount: payout.amount,
-        reference: transactionRef, description: `Payout ${payout.payoutNo} confirmed`, postedBy: req.user._id, postedByRole: 'admin',
-      }, { session });
-      payout.status = 'APPROVED'; payout.transactionRef = transactionRef;
-      payout.reconciliationReason = reconciliationReason;
-      payout.processedAt = new Date(); payout.processedBy = req.user._id;
-      payout.ledgerEntryIds.push(out.entry._id, paid.entry._id);
-      await payout.save({ session });
-    });
-  } finally { await session.endSession(); }
-
-  if (payout?.status === 'APPROVED') {
-    const amountText = `₹${Number(payout.amount).toFixed(2)}`;
-    notifySeller(payout.sellerId, {
-      event: NOTIFICATION_EVENT.PAYOUT_COMPLETED,
-      title: 'Payout Processed',
-      message: `Your payout of ${amountText} has been transferred to your bank account. Ref: ${transactionRef}.`,
-      metadata: { payoutId: payout._id, transactionRef },
-      route: '/seller/earnings',
-    }).catch((err) => console.error('[NOTIFICATION] notifySeller (payout settled) failed:', err.message));
+  await assertRecordAccess(req, 'finance', req.params.id);
+  const existingPayout = await SellerPayout.findById(req.params.id).select('amount').lean();
+  if (existingPayout) {
+    await assertDirectExecutionAllowed({ operation: 'seller_payout', amount: existingPayout.amount, req });
+  } else {
+    await assertDirectExecutionAllowed({ operation: 'seller_payout', amount: 0, req });
   }
-
-  return ok(res, payoutPublic(payout), 'External transfer evidence reconciled; no transfer initiated by this application');
+  const settled = await executeSellerPayoutSettlement({
+    payoutId: req.params.id,
+    actorId: req.user._id,
+    transactionRef: req.body?.transactionRef,
+    reason: req.body?.reason,
+    verified: req.body?.verified,
+  });
+  return ok(res, settled, 'External transfer evidence reconciled; no transfer initiated by this application');
 });
 
 export const rejectSellerPayoutLedgerAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'finance', req.params.id);
   requireFinanceOperation('payouts');
   const reason = String(req.body?.reason || '').trim();
   if (reason.length < 5 || reason.length > 1000) throw httpError(400, 'A rejection reason of 5–1000 characters is required');
@@ -274,6 +227,7 @@ export const rejectSellerPayoutLedgerAdmin = asyncHandler(async (req, res) => {
 });
 
 export const verifySellerPayoutBeneficiaryAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'finance', req.params.id);
   requireFinanceOperation('payouts');
   const { evidenceReference, reason, fingerprint } = req.body || {};
   // The bank-verification method saved in Finance Settings is the default process.

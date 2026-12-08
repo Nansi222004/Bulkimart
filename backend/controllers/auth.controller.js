@@ -9,6 +9,9 @@ import { sendOTP, verifyOTP } from "../services/sms.service.js";
 import { revokeSessionToken } from "../services/sessionRevocation.service.js";
 import { signSessionToken, verifySessionToken } from "../config/jwt.js";
 import { createAdminSession, revokeAdminSession, writeAudit, requestMeta } from "../services/adminSecurity.service.js";
+import { getSecurityConfig, sendAdminSecurityAlert } from "../services/adminSecurityAlert.service.js";
+import { accessSummary } from "../services/adminRbac.service.js";
+import { checkPasswordLink, completePasswordLink } from "../services/adminStaff.service.js";
 import { isMockIntegrationEnabled } from "../config/runtime.js";
 import { normalizePhone, phoneLookupCandidates } from "../utils/phone.js";
 
@@ -399,14 +402,26 @@ export const adminLogin = asyncHandler(async (req, res) => {
       throw new Error("Invalid admin credentials");
     }
 
-    admin.lastLogin = new Date();
+    const meta = requestMeta(req); const prevKnown = Array.isArray(admin.knownDevices) ? admin.knownDevices : []; const isNewDevice = Boolean(meta.device && prevKnown.length > 0 && !prevKnown.includes(meta.device)); admin.lastLogin = new Date(); admin.consecutiveFailedLogins = 0; if (meta.device && !prevKnown.includes(meta.device)) { admin.knownDevices = [...prevKnown, meta.device].slice(-20); }
     await admin.save();
 
     // RBAC Phase 0: the token carries the account's session epoch, and the sign-in is recorded as a session.
     const token = generateToken(admin._id, "admin", undefined, { se: Number(admin.sessionEpoch) || 0 });
     try {
       await createAdminSession({ admin, token, req });
-      void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'auth', action: 'auth.login', outcome: 'success', status: 200, ...requestMeta(req) });
+      void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'auth', action: 'auth.login', outcome: 'success', status: 200, ...meta });
+      if (isNewDevice) {
+        void (async () => {
+          try {
+            const secCfg = await getSecurityConfig();
+            if (!secCfg.loginAlertsEnabled || !secCfg.alertOnNewDevice) return;
+            void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'security', action: 'security.new_device_login', outcome: 'success', status: 200, detail: `New browser/device sign-in: ${meta.device}`, ...meta });
+            await sendAdminSecurityAlert({ to: admin.email, name: admin.name, subject: 'New browser or device sign-in on Bulkimart Admin', heading: 'New sign-in detected', intro: 'Your Bulkimart Admin account was just signed into from a browser or device we have not seen before.', rows: [['Device / Browser', meta.device || 'Unknown'], ['IP Address', meta.ip || 'Unknown'], ['Time (IST)', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })]] });
+          } catch (alertErr) {
+            console.error('[ADMIN SECURITY ALERT] new-device alert error:', alertErr.message);
+          }
+        })();
+      }
     } catch (error) {
       console.error('[ADMIN SESSION] could not record sign-in:', error.message);
     }
@@ -419,12 +434,30 @@ export const adminLogin = asyncHandler(async (req, res) => {
         name: admin.name,
         email: admin.email,
         role: admin.role
-      }
+      },
+      // RBAC Phase 1: what this account may open (the server checks every request regardless).
+      access: await accessSummary(admin)
     });
   } else {
     // Failed sign-ins are recorded with the account when it exists (never the password or the typed email).
     void writeAudit({ ...(admin ? { actorId: admin._id, actorRole: admin.role } : {}), category: 'auth', action: 'auth.login_failed', outcome: 'failed', status: 401,
       detail: admin ? 'Wrong password' : 'Unknown account', ...requestMeta(req) });
+    if (admin && typeof Admin.findByIdAndUpdate === 'function') {
+      try {
+        const failMeta = requestMeta(req);
+        const updatedFail = await Admin.findByIdAndUpdate(admin._id, { $inc: { consecutiveFailedLogins: 1 }, $set: { lastFailedLoginAt: new Date() } }, { returnDocument: 'after' }).select('consecutiveFailedLogins lastFailedAlertAt email name role').lean();
+        const secCfg = await getSecurityConfig();
+        const cooldownMs = (Number(secCfg.alertCooldownMinutes) || 15) * 60000;
+        const canAlert = !updatedFail?.lastFailedAlertAt || (Date.now() - new Date(updatedFail.lastFailedAlertAt).getTime() >= cooldownMs);
+        if (secCfg.loginAlertsEnabled && updatedFail && updatedFail.consecutiveFailedLogins >= secCfg.failedLoginThreshold && canAlert) {
+          await Admin.updateOne({ _id: admin._id }, { $set: { lastFailedAlertAt: new Date() } });
+          void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'security', action: 'security.failed_login_alert', outcome: 'failed', status: 401, detail: `${updatedFail.consecutiveFailedLogins} consecutive failed login attempts`, ...failMeta });
+          void sendAdminSecurityAlert({ to: admin.email, name: admin.name, subject: 'Multiple failed login attempts on your Bulkimart Admin account', heading: 'Failed sign-in alert', intro: `There have been ${updatedFail.consecutiveFailedLogins} consecutive failed sign-in attempts on your Bulkimart Admin account.`, rows: [['Attempts', String(updatedFail.consecutiveFailedLogins)], ['Device / Browser', failMeta.device || 'Unknown'], ['IP Address', failMeta.ip || 'Unknown'], ['Time (IST)', new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })]] });
+        }
+      } catch (alertErr) {
+        console.error('[ADMIN SECURITY ALERT] failed-login tracking error:', alertErr.message);
+      }
+    }
     res.status(401);
     throw new Error("Invalid admin credentials");
   }
@@ -443,7 +476,8 @@ export const getMe = asyncHandler(async (req, res) => {
     return res.status(200).json({
       success: true,
       userType: 'admin',
-      profile: req.user
+      profile: req.user,
+      access: await accessSummary(req.user)
     });
   }
 
@@ -476,4 +510,20 @@ export const logout = asyncHandler(async (req, res) => {
     data: { sessionRevoked: result.revoked },
     message: "Logged out successfully"
   });
+});
+
+
+// @desc    Check an emailed admin set-password link (RBAC Phase 1)
+// @route   POST /api/auth/admin/password-link/check
+// @access  Public (the one-time token is the proof)
+export const checkAdminPasswordLink = asyncHandler(async (req, res) => {
+  res.status(200).json({ success: true, data: await checkPasswordLink(req.body?.token) });
+});
+
+// @desc    Choose a password through an emailed admin set-password link (RBAC Phase 1)
+// @route   POST /api/auth/admin/password-link
+// @access  Public (the one-time token is the proof). Ends every existing session of the account.
+export const completeAdminPasswordLink = asyncHandler(async (req, res) => {
+  await completePasswordLink({ token: req.body?.token, password: req.body?.password, meta: requestMeta(req) });
+  res.status(200).json({ success: true, message: 'Password saved. Sign in with your email and new password.' });
 });

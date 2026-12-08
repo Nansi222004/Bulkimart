@@ -3,32 +3,18 @@ import { apiUrl } from '../../../utils/api';
 import BrandLogo from '../../../components/BrandLogo';
 import './AdminLoginPage.css';
 
-const DEFAULT_ADMIN_EMAIL = 'admin@admin.com';
-const DEFAULT_ADMIN_PASSWORD = 'Admin123';
+// Why the last admin session ended (set by the API layer on a 401: revoked, expired, idle). Shown once.
+const takeSignedOutReason = () => {
+  try { const r = sessionStorage.getItem('adminSignedOutReason'); sessionStorage.removeItem('adminSignedOutReason'); return r || ''; } catch { return ''; }
+};
 
 export const AdminLoginPage = ({ onLoginSuccess }) => {
-  const [email, setEmail] = useState(DEFAULT_ADMIN_EMAIL);
-  const [password, setPassword] = useState(DEFAULT_ADMIN_PASSWORD);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [copyStatus, setCopyStatus] = useState('');
-
-  const handleQuickFill = () => {
-    setEmail(DEFAULT_ADMIN_EMAIL);
-    setPassword(DEFAULT_ADMIN_PASSWORD);
-    setError('');
-    setCopyStatus('filled');
-    setTimeout(() => setCopyStatus(''), 2000);
-  };
-
-  const handleCopy = (text, type) => {
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(text);
-      setCopyStatus(type);
-      setTimeout(() => setCopyStatus(''), 2000);
-    }
-  };
+  const [notice] = useState(takeSignedOutReason);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -90,68 +76,9 @@ export const AdminLoginPage = ({ onLoginSuccess }) => {
           <h2 style={styles.title}>Admin sign in</h2>
         </div>
 
-        {/* Demo / Admin Credentials Box */}
-        <div style={styles.credentialBox}>
-          <div style={styles.credentialHeader}>
-            <div style={styles.credentialTitleWrap}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0284c7" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              <span style={styles.credentialTitle}>Credentials</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleQuickFill}
-              style={styles.quickFillButton}
-              title="Auto-fill credentials"
-            >
-              {copyStatus === 'filled' ? '✓ Filled!' : '⚡ Auto-fill'}
-            </button>
-          </div>
-
-          <div style={styles.credentialBody}>
-            <div style={styles.credentialRow}>
-              <span style={styles.credLabel}>Email:</span>
-              <div style={styles.credValueWrapper}>
-                <code style={styles.credCode}>{DEFAULT_ADMIN_EMAIL}</code>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(DEFAULT_ADMIN_EMAIL, 'email')}
-                  style={styles.copyBtn}
-                  title="Copy email"
-                >
-                  {copyStatus === 'email' ? '✓' : (
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div style={styles.credentialRow}>
-              <span style={styles.credLabel}>Password:</span>
-              <div style={styles.credValueWrapper}>
-                <code style={styles.credCode}>{DEFAULT_ADMIN_PASSWORD}</code>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(DEFAULT_ADMIN_PASSWORD, 'password')}
-                  style={styles.copyBtn}
-                  title="Copy password"
-                >
-                  {copyStatus === 'password' ? '✓' : (
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        {notice && !error && (
+          <div role="status" style={styles.noticeAlert}>{notice}</div>
+        )}
 
         {error && (
           <div role="alert" style={styles.errorAlert}>
@@ -408,6 +335,16 @@ const styles = {
     borderRadius: '10px',
     padding: '12px 16px',
     color: '#dc2626',
+    fontSize: '13px',
+    marginBottom: '14px',
+    lineHeight: 1.4
+  },
+  noticeAlert: {
+    backgroundColor: '#eff6ff',
+    border: '1px solid #bfdbfe',
+    borderRadius: '10px',
+    padding: '12px 16px',
+    color: '#1e3a8a',
     fontSize: '13px',
     marginBottom: '14px',
     lineHeight: 1.4

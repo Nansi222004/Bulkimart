@@ -13,6 +13,7 @@ import { advertisingCapabilities, advertisingPermission, requireAdvertisingManag
 import { advertisingCampaign, campaignDTO, createAdvertisingCampaign, changeAdvertisingCampaign, requestAdvertisingPayment, listAdvertisingCampaigns, campaignViews, packageDTO, saveAdvertisingPackage, advertisingPagination } from '../services/advertising.service.js';
 import * as billing from '../services/advertisingBilling.service.js';
 import { advertisingEventSummary, campaignRun } from '../services/advertisingTelemetry.service.js';
+import { assertRecordAccess, getRecordScopeContext } from '../services/recordAccess.service.js';
 
 export function advertisingRouter(admin = false) {
   const router = express.Router();
@@ -30,26 +31,35 @@ export function advertisingRouter(admin = false) {
     ? ['advertising_review', 'advertising_configure', 'advertising_finance', 'advertising_reconcile','advertising_refund'].filter(p => req.user.role === 'superAdmin' || req.user.permissions?.includes(p)) : [] }));
   // Financial evidence/reconciliation stays reachable after new sales are disabled.
   const financeRead=admin?[advertisingPermission('advertising_finance','advertising_reconcile','advertising_refund')]:[];
-  router.get('/campaigns/:id/billing',...financeRead,asyncHandler(async(req,res)=>ok(res,await billing.advertisingBillingStatus(req.params.id,admin?undefined:req.seller._id))));
-  router.get('/campaigns/:id/analytics',...(admin?[advertisingPermission('advertising_review')]:[]),asyncHandler(async(req,res)=>{
+  const guardCampaignAccess = admin ? [asyncHandler(async (req, _res, next) => { await assertRecordAccess(req, 'advertising', req.params.id); next(); })] : [];
+  router.get('/campaigns/:id/billing',...financeRead,...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.advertisingBillingStatus(req.params.id,admin?undefined:req.seller._id))));
+  router.get('/campaigns/:id/analytics',...(admin?[advertisingPermission('advertising_review')]:[]),...guardCampaignAccess,asyncHandler(async(req,res)=>{
     const c=await advertisingCampaign(req.params.id,admin?undefined:req.seller._id);
     return ok(res,await advertisingEventSummary(c._id,req.query.from,req.query.to,campaignRun(c)));
   }));
   if(admin){
-    router.post('/campaigns/:id/refund',advertisingPermission('advertising_refund'),asyncHandler(async(req,res)=>ok(res,await billing.requestAdvertisingRefund(req.params.id,req.user._id,req.body))));
+    router.post('/campaigns/:id/refund',advertisingPermission('advertising_refund'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.requestAdvertisingRefund(req.params.id,req.user._id,req.body))));
     router.get('/finance',...financeRead,asyncHandler(async(req,res)=>ok(res,await billing.advertisingFinanceReport(req.query))));
     router.get('/reconciliation',advertisingPermission('advertising_reconcile'),asyncHandler(async(req,res)=>ok(res,await billing.advertisingFinanceReport(req.query))));
-    router.post('/campaigns/:id/reconcile',advertisingPermission('advertising_reconcile'),asyncHandler(async(req,res)=>ok(res,await billing.reconcileAdvertisingPayment(req.params.id,req.user._id,req.body))));
-    router.post('/campaigns/:id/refund-reconcile',advertisingPermission('advertising_reconcile'),asyncHandler(async(req,res)=>ok(res,await billing.reconcileAdvertisingRefund(req.params.id,req.user._id,req.body))));
+    router.post('/campaigns/:id/reconcile',advertisingPermission('advertising_reconcile'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.reconcileAdvertisingPayment(req.params.id,req.user._id,req.body))));
+    router.post('/campaigns/:id/refund-reconcile',advertisingPermission('advertising_reconcile'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.reconcileAdvertisingRefund(req.params.id,req.user._id,req.body))));
   }
   router.use(requireAdvertisingManagement);
   const scope = req => admin ? undefined : req.seller._id;
   const review = admin ? [advertisingPermission('advertising_review')] : [];
   const config = admin ? [advertisingPermission('advertising_configure')] : [];
   router.get('/campaigns', ...review, asyncHandler(async (req, res) => {
-    const { rows, ...meta } = await listAdvertisingCampaigns(scope(req), req.query); return paginated(res, rows, meta);
+    const adScope = admin ? await getRecordScopeContext(req, 'advertising') : { scope: 'all' };
+    if (adScope.scope === 'none') return paginated(res, [], { page: Number(req.query.page) || 1, limit: Number(req.query.limit) || 20, total: 0 });
+    const { rows, ...meta } = await listAdvertisingCampaigns(scope(req), req.query);
+    if (adScope.scope !== 'all') {
+      const allowed = new Set((adScope.allowedIds || []).map(String));
+      const filtered = (rows || []).filter((c) => allowed.has(String(c._id || c.id)));
+      return paginated(res, filtered, { ...meta, total: filtered.length });
+    }
+    return paginated(res, rows, meta);
   }));
-  router.get('/campaigns/:id', ...review, asyncHandler(async (req, res) => {
+  router.get('/campaigns/:id', ...review, ...guardCampaignAccess, asyncHandler(async (req, res) => {
     const row = await advertisingCampaign(req.params.id, scope(req));
     return ok(res, (await campaignViews([row], { admin }))[0]);
   }));
@@ -67,10 +77,10 @@ export function advertisingRouter(admin = false) {
   }));
   // Rate limits are an additional process-local control, never a financial lock.
   if (admin) {
-    router.post('/campaigns/:id/request-payment', advertisingPermission('advertising_review'), asyncHandler(async(req,res)=>ok(res, await requestAdvertisingPayment(req.params.id, req.body))));
-    router.post('/campaigns/:id/billing-authorize',advertisingPermission('advertising_finance'),asyncHandler(async(req,res)=>ok(res,await billing.authorizeAdvertisingBilling(req.params.id,req.user._id,req.body))));
-    router.post('/campaigns/:id/recognize',advertisingPermission('advertising_finance'),asyncHandler(async(req,res)=>ok(res,await billing.recognizeAdvertisingRevenue(req.params.id,req.user._id,req.body))));
-    router.post('/campaigns/:id/cancel',advertisingPermission('advertising_review'),asyncHandler(async(req,res)=>ok(res,await billing.cancelAdvertisingCampaign(req.params.id,undefined,req.user._id,req.body))));
+    router.post('/campaigns/:id/request-payment', advertisingPermission('advertising_review'), ...guardCampaignAccess, asyncHandler(async(req,res)=>ok(res, await requestAdvertisingPayment(req.params.id, req.body))));
+    router.post('/campaigns/:id/billing-authorize',advertisingPermission('advertising_finance'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.authorizeAdvertisingBilling(req.params.id,req.user._id,req.body))));
+    router.post('/campaigns/:id/recognize',advertisingPermission('advertising_finance'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.recognizeAdvertisingRevenue(req.params.id,req.user._id,req.body))));
+    router.post('/campaigns/:id/cancel',advertisingPermission('advertising_review'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.cancelAdvertisingCampaign(req.params.id,undefined,req.user._id,req.body))));
     router.post('/packages', ...config, asyncHandler(async (req, res) => created(res, await saveAdvertisingPackage(req.user._id, req.body))));
     router.patch('/packages/:id', ...config, asyncHandler(async (req, res) => ok(res, await saveAdvertisingPackage(req.user._id, req.body, req.params.id))));
     router.delete('/packages/:id', ...config, asyncHandler(async (req, res) => {
@@ -87,7 +97,7 @@ export function advertisingRouter(admin = false) {
       await PromotionPackage.deleteOne({ _id: row._id });
       return ok(res, { action: 'deleted' }, 'Package permanently deleted.');
     }));
-    for (const action of ['approve', 'request-changes', 'reject', 'suspend', 'pilot']) router.post(`/campaigns/:id/${action}`, ...review, asyncHandler(async (req, res) => ok(res, await changeAdvertisingCampaign({ id: req.params.id, actorId: req.user._id, admin: true, input: req.body, action }))));
+    for (const action of ['approve', 'request-changes', 'reject', 'suspend', 'pilot']) router.post(`/campaigns/:id/${action}`, ...review, ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await changeAdvertisingCampaign({ id: req.params.id, actorId: req.user._id, admin: true, input: req.body, action }))));
   } else {
     router.post('/payment-verification',asyncHandler(async(req,res)=>ok(res,await billing.verifyAdvertisingPayment(req.body.orderId,req.seller._id,req.body))));
     router.post('/campaigns/:id/cancel',asyncHandler(async(req,res)=>ok(res,await billing.cancelAdvertisingCampaign(req.params.id,req.seller._id,req.user._id,req.body))));

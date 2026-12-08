@@ -19,6 +19,7 @@ import { applicantCancellation } from '../services/serviceWorkflow.service.js';
 import { refundServiceFeeToWallet } from '../services/serviceRefund.service.js';
 import { notifyAllAdmins } from '../services/notification.service.js';
 import { emailServiceConfirmation } from '../services/email.service.js';
+import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
 
 export const send = (res, data, meta = {}) => res.json({ success: true, data, meta });
 const visibility = { status: 'published', audiences: 'customer' };
@@ -105,15 +106,18 @@ export async function submit(req, res) {
   send(res.status(201), requestDTO(a));
 }
 export async function loadRequest(req) {
+  if (req.legalMode === 'admin') await assertRecordAccess(req, 'services', oid(req.params.id));
   const match = { _id: oid(req.params.id), applicantType: 'customer' };
   if (req.legalMode === 'customer') match.user = req.user._id;
   if (req.legalMode === 'provider') { match.provider = req.legalProvider._id; match.service = { $in: req.legalProvider.services }; }
   const a = await Application.findOne(match); if (!a) fail('Request not found', 404); return a;
 }
 export async function requests(req, res) {
-  const { page: p, limit } = page(req), match = { applicantType: 'customer' };
+  const { page: p, limit } = page(req);
+  let match = { applicantType: 'customer' };
   if (req.legalMode === 'customer') match.user = req.user._id;
   if (req.legalMode === 'provider') { match.provider = req.legalProvider._id; match.service = { $in: req.legalProvider.services }; }
+  if (req.legalMode === 'admin') ({ filter: match } = await buildScopedMongoFilter(req, 'services', match));
   const [items, total] = await Promise.all([Application.find(match).sort({ createdAt: -1, _id: -1 }).skip((p - 1) * limit).limit(limit), Application.countDocuments(match)]);
   send(res, items.map(a => req.legalMode === 'admin' ? { ...requestDTO(a), providerId: a.provider, customerId: a.user } : requestDTO(a, req.legalMode)), { total, page: p, limit });
 }
@@ -201,6 +205,7 @@ async function cancelFixedPriceRequest(owned, req, res) {
   send(res, requestDTO(owned));
 }
 export async function adminAct(req, res) {
+  await assertRecordAccess(req, 'services', oid(req.params.id));
   const actor = { id: req.user._id, type: 'admin' };
   await mutateLegal(req.params.id, req.body.version, actor, (a, s) => req.body.action === 'approve_refund' ? approveLegalRefund(a, req.body, actor, s) : adminAction(a, req.body, actor, s));
   return requestDetail(req, res);

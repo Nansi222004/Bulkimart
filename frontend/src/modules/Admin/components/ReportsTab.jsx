@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import useUrlState from '../../../utils/useUrlState';
-import { adminGet, adminGetBlob, qs } from '../../../utils/adminApi';
+import { adminGet, adminGetBlob, adminPost, qs } from '../../../utils/adminApi';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 import { rupeesFromPaise as money } from './financeText';
 import { DashboardBars } from './DashboardCharts';
 import DateInput from '../../../components/DateInput';
@@ -400,12 +402,31 @@ export default function ReportsTab() {
   const runExport = async () => {
     if (exporting || !rangeQuery) return;
     setExporting(true); setExportMessage(null);
+    const queryObj = { ...rangeQuery, ...(params ? { search: params.search, status: params.status, sort: params.sort, dir: params.dir } : {}) };
     try {
-      const filename = await download(`/reports/export${qs({ report: tab, ...rangeQuery, ...(params ? { search: params.search, status: params.status, sort: params.sort, dir: params.dir } : {}) })}`);
+      const filename = await download(`/reports/export${qs({ report: tab, ...queryObj })}`);
       setExportMessage({ ok: true, text: `Downloaded ${filename}` });
-    } catch (err) { setExportMessage({ ok: false, text: err.message || 'Export failed. Please retry.' }); }
+    } catch (err) {
+      if (err.code === 'APPROVAL_REQUIRED') {
+        try {
+          const sub = await adminPost('/approvals', {
+            operation: 'sensitive_export',
+            reason: `Export ${tab} report (${rangeQuery.range || 'custom'})`,
+            payload: { exportType: 'reports', report: tab, query: queryObj },
+            submit: true,
+          });
+          setExportMessage({ ok: true, text: `Export submitted for Maker-Checker approval (${sub.data?.requestNo || 'request created'}). Download it from Approvals once approved.` });
+        } catch (subErr) {
+          setExportMessage({ ok: false, text: subErr.message || 'Could not submit export for approval.' });
+        }
+      } else {
+        setExportMessage({ ok: false, text: err.message || 'Export failed. Please retry.' });
+      }
+    }
     finally { setExporting(false); }
   };
+  const access = useAdminAccess();
+  const canExport = canDo(access, 'reports.export');
   const tableProps = { params, onChange: changeTable, loading };
   const current = data && data.report === tab ? data : null;
 
@@ -421,7 +442,7 @@ export default function ReportsTab() {
       </div>
       <div className="sa-report-actions">
         <button type="button" className="sa-report-secondary" disabled={loading || !rangeQuery} onClick={() => setReload(n => n + 1)}>{loading ? 'Loading…' : 'Refresh'}</button>
-        <button type="button" className="sa-report-primary" disabled={exporting || !rangeQuery || loading} aria-busy={exporting} onClick={runExport}>{exporting ? 'Preparing CSV…' : 'Export CSV'}</button>
+        {canExport && <button type="button" className="sa-report-primary" disabled={exporting || !rangeQuery || loading} aria-busy={exporting} onClick={runExport}>{exporting ? 'Preparing CSV…' : 'Export CSV'}</button>}
       </div>
     </div>
     {preset === 'custom' && <form className="sa-report-custom" onSubmit={applyCustom} noValidate>

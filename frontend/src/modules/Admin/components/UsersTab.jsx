@@ -2,9 +2,13 @@ import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 
 export const UsersTab = ({ defaultStatusFilter }) => {
   const ui = useFeedback();
+  const access = useAdminAccess();
+  const canDeleteCustomer = canDo(access, 'customers.delete');
   const {
     users,
     usersLoading,
@@ -188,20 +192,22 @@ export const UsersTab = ({ defaultStatusFilter }) => {
 
               <div className="admin-item-actions">
                 <button className="admin-btn-sm details" style={{ flex: 'none' }} onClick={() => setSelectedUser(user)}>View Profile</button>
-                <button
-                  className="admin-btn-sm reject"
-                  style={{ flex: 'none' }}
-                  onClick={() => {
-                    ui.perform(
-                      `Remove customer account for "${user.name || user.phone}"? If it has no references it will be permanently deleted. If historical orders or financial records exist it will only be deactivated. Active orders, balances, or unresolved obligations will block the action.`,
-                      async () => {
-                        await removeCustomerAccount(user.id);
-                      }
-                    );
-                  }}
-                >
-                  Delete
-                </button>
+                {canDeleteCustomer && (
+                  <button
+                    className="admin-btn-sm reject"
+                    style={{ flex: 'none' }}
+                    onClick={() => {
+                      ui.perform(
+                        `Remove customer account for "${user.name || user.phone}"? If it has no references it will be permanently deleted. If historical orders or financial records exist it will only be deactivated. Active orders, balances, or unresolved obligations will block the action.`,
+                        async () => {
+                          await removeCustomerAccount(user.id);
+                        }
+                      );
+                    }}
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -312,14 +318,16 @@ export const UsersTab = ({ defaultStatusFilter }) => {
                 </div>
               )}
 
-              <div style={{ borderTop: '1px solid var(--admin-border-color)', paddingTop: 14, marginTop: 4 }}>
-                <div style={{ fontSize: 11, color: 'var(--admin-text-muted)', marginBottom: 8 }}>
-                  Permanent deletion is used only for a standalone account with no history. Otherwise the account is deactivated and historical records stay intact.
+              {canDeleteCustomer && (
+                <div style={{ borderTop: '1px solid var(--admin-border-color)', paddingTop: 14, marginTop: 4 }}>
+                  <div style={{ fontSize: 11, color: 'var(--admin-text-muted)', marginBottom: 8 }}>
+                    Permanent deletion is used only for a standalone account with no history. Otherwise the account is deactivated and historical records stay intact.
+                  </div>
+                  <button className="admin-btn-sm reject" onClick={removeSelected} disabled={removing}>
+                    {removing ? 'Checking account…' : 'Delete / Deactivate Customer'}
+                  </button>
                 </div>
-                <button className="admin-btn-sm reject" onClick={removeSelected} disabled={removing}>
-                  {removing ? 'Checking account…' : 'Delete / Deactivate Customer'}
-                </button>
-              </div>
+              )}
 
             </div>
           </div>

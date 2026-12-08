@@ -7,7 +7,7 @@ import User from '../models/User.js';
 import EmailLog from '../models/EmailLog.js';
 
 let transport;
-function mailer() {
+export function mailer() {
   if (transport !== undefined) return transport;
   const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS } = process.env;
   transport = SMTP_HOST && SMTP_USER && SMTP_PASS
@@ -20,11 +20,11 @@ function mailer() {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const rupees = amount => `₹${(Math.round(Number(amount || 0) * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const siteUrl = path => `${(process.env.APP_BASE_URL || process.env.FRONTEND_URL || 'https://bulkimart.in').replace(/\/+$/, '')}${path}`;
+export const siteUrl = path => `${(process.env.APP_BASE_URL || process.env.FRONTEND_URL || 'https://bulkimart.in').replace(/\/+$/, '')}${path}`;
 const PAYMENT_LABEL = { cod: 'Cash on delivery', online: 'Paid online', wallet: 'Bulkimart wallet', pay_driver: 'Pay the delivery partner in cash' };
 
 /** A simple branded layout. `rows` are [label, value] pairs; `table` is an optional pre-built HTML block. */
-function layout({ name, heading, intro, rows = [], table = '', button, footer }) {
+export function layout({ name, heading, intro, rows = [], table = '', button, footer }) {
   const detail = rows.map(([label, value]) => `<tr><td style="padding:6px 0;color:#64748b">${esc(label)}</td><td style="padding:6px 0;text-align:right;font-weight:600;color:#0f172a">${esc(value)}</td></tr>`).join('');
   return `<!doctype html><html><body style="margin:0;background:#f6f7fb;font-family:Arial,Helvetica,sans-serif;color:#172b4d">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6f7fb;padding:24px 12px"><tr><td align="center">

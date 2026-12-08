@@ -4,6 +4,8 @@ import Order from '../models/Order.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, httpError } from '../utils/response.js';
 import { sellerDecideReturnCtrl, getReturnPickupOptions, selectReturnPickup, refreshReturnCourier, sellerConfirmReturnReceived } from './return.controller.js';
+import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
 
 /**
  * FBB returns, handled by Bulkimart (warehouse permission): approve/reject, arrange the reverse pickup back to
@@ -23,6 +25,7 @@ const fbbReturn = async (returnId) => {
 };
 
 const asBulkimart = (handler) => asyncHandler(async (req, res, next) => {
+  await assertRecordAccess(req, 'returns', req.params.returnId);
   const ret = await fbbReturn(req.params.returnId);
   req.seller = { _id: ret.sellerId };
   req.fbbAdmin = true;
@@ -39,7 +42,8 @@ export const markFbbReturnReceived = asBulkimart(sellerConfirmReturnReceived);
 export const listFbbReturns = asyncHandler(async (req, res) => {
   const orderIds = await Order.find({ fulfillmentOwner: 'bulkimart' }).distinct('_id');
   const statuses = String(req.query.status || 'RETURN_REQUESTED,UNDER_REVIEW,APPROVED,AWAITING_RETURN,RETURN_RECEIVED').split(',');
-  const rows = await Return.find({ orderId: { $in: orderIds }, status: { $in: statuses } }).sort({ requestedAt: -1 }).limit(200)
+  const { filter } = await buildScopedMongoFilter(req, 'returns', { orderId: { $in: orderIds }, status: { $in: statuses } });
+  const rows = await Return.find(filter).sort({ requestedAt: -1 }).limit(200)
     .select('-requestKey -reverseBooking.operationToken -refundLockedAt -pickup.offerAttempts').lean();
-  return ok(res, rows);
+  return ok(res, await maskPayloadForRequest(req, 'returns', rows));
 });

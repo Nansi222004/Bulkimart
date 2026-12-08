@@ -9,6 +9,32 @@ import { httpError, ok } from '../utils/response.js';
 import Fee from '../models/GstAssistanceFee.js';
 import { currentGstFee, validateGstFee } from '../services/gstFee.service.js';
 import { initiateGstPayment, verifyGstPayment } from '../services/gstPayment.service.js';
+import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
+import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskEmailValue, maskAddressValue } from '../services/masking.service.js';
+
+const maskGstDto = async (req, dtoOrList) => {
+  if (!isAdmin(req)) return dtoOrList;
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
+  if (!maskedSet.size || dtoOrList == null) return dtoOrList;
+  const policy = await getMaskingPolicy();
+  const cDigits = policy?.rules?.customer_phone?.showLastDigits ?? 4;
+  const maskOne = (d) => {
+    if (!d || typeof d !== 'object') return d;
+    const out = { ...d };
+    if (maskedSet.has('seller_contact') || maskedSet.has('customer_phone')) {
+      if (out.phone) out.phone = maskPhoneValue(out.phone, cDigits);
+      if (out.mobile) out.mobile = maskPhoneValue(out.mobile, cDigits);
+    }
+    if (maskedSet.has('customer_email') || maskedSet.has('seller_contact')) {
+      if (out.email) out.email = maskEmailValue(out.email);
+    }
+    if (maskedSet.has('customer_address') || maskedSet.has('seller_contact')) {
+      if (out.address) out.address = maskAddressValue(out.address);
+    }
+    return out;
+  };
+  return Array.isArray(dtoOrList) ? dtoOrList.map(maskOne) : maskOne(dtoOrList);
+};
 const isAdmin = req => req.userType === 'admin';
 async function identity(req) {
   if (isAdmin(req)) {
@@ -20,15 +46,18 @@ async function identity(req) {
   return seller._id;
 }
 async function owned(req, session = null) {
-  const row = await Request.findById(await identity(req)).session(session);
+  const id = await identity(req);
+  if (isAdmin(req)) await assertRecordAccess(req, 'services', id);
+  const row = await Request.findById(id).session(session);
   if (!row || (!isAdmin(req) && String(row.userId) !== String(req.user._id))) throw httpError(404, 'GST assistance request not found');
   return row;
 }
 export async function list(req, res) {
   if (req.query.status && !GST_ASSISTANCE_STATUSES.includes(req.query.status)) throw httpError(400, 'Invalid status filter');
   const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
-  const rows = await Request.find(req.query.status ? { status: req.query.status } : {}).sort({ submittedAt: -1, _id: -1 }).skip((page - 1) * 30).limit(30);
-  return ok(res, { requests: rows.map(r => gstRequestDTO(r, true)), page });
+  const { filter } = await buildScopedMongoFilter(req, 'services', req.query.status ? { status: req.query.status } : {});
+  const rows = await Request.find(filter).sort({ submittedAt: -1, _id: -1 }).skip((page - 1) * 30).limit(30);
+  return ok(res, { requests: await maskGstDto(req, rows.map(r => gstRequestDTO(r, true))), page });
 }
 export async function detail(req, res) {
   let row;
@@ -42,7 +71,7 @@ export async function detail(req, res) {
   }
   const dto = gstRequestDTO(row, isAdmin(req));
   if (!dto.billing) { const fee = await currentGstFee(); if (fee) dto.billing = { ...fee, status: 'unpaid' }; }
-  return ok(res, dto);
+  return ok(res, await maskGstDto(req, dto));
 }
 export async function feePolicy(_req, res) { return ok(res, await currentGstFee()); }
 export async function saveFeePolicy(req, res) {
@@ -128,7 +157,7 @@ export async function act(req, res) {
   try { if (admin) await notifySeller(saved.vendorId, notification);
     else if (!admin) await notifyAllAdmins({ ...notification, message: 'A GST assistance request needs review.', route: '/admin' });
   } catch { /* committed state is authoritative; notifications are best effort */ }
-  return ok(res, gstRequestDTO(saved, admin));
+  return ok(res, await maskGstDto(req, gstRequestDTO(saved, admin)));
 }
 export async function download(req, res) {
   const row = await owned(req), file = row.files.find(f => f.fileId === req.params.fileId);

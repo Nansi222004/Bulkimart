@@ -19,6 +19,9 @@ export const SELLER_LEDGER_TYPES = [
   'fbb_storage_fee', 'fbb_packaging_fee', 'fbb_fulfillment_fee', 'fbb_fee_reversal', 'fbb_fee_payment', 'fbb_fee_settlement',
   // Rider wallet (COD parcels): earning kept from cash, cash owed to Bulkimart, and the rider's payments of it.
   'parcel_earning', 'parcel_cash_due', 'rider_cash_payment',
+  // FBB pickup subscription fee collected by Bulkimart (account fbb_subscription_collections) and its reversal.
+  // Never a seller earning or an FBB obligation: these entries carry no sellerId.
+  'fbb_subscription_fee', 'fbb_subscription_reversal',
 ];
 // Quick Shiprocket charges a seller prepays. They are a seller obligation with
 // its own payment, never part of the seller's earnings buckets.
@@ -31,12 +34,13 @@ const sellerLedgerEntrySchema = new Schema({
   sellerId: { type: Schema.Types.ObjectId, ref: 'Seller', index: true, immutable: true },
   partnerId: { type: Schema.Types.ObjectId, ref: 'DeliveryPartner', immutable: true },
   deliveryId: { type: Schema.Types.ObjectId, ref: 'Delivery', immutable: true },
-  account: { type: String, enum: ['service_collections', 'gst_assistance_collections', 'advertising_cash', 'advertising_liability', 'advertising_tax', 'advertising_revenue', 'seller_payable', 'rider_payable', 'commission_revenue', 'tax_liability', 'tcs_liability', 'tds_liability', 'platform_discount_expense', 'cod_shortage_expense', 'customer_delivery', 'customer_cod_fee', 'cod_custody', 'cod_excess_liability', 'merchandise_gross', 'legal_provider_payable', 'legal_collections', 'parcel_collections', 'parcel_cash_custody', 'parcel_driver_payable', 'parcel_revenue', 'seller_courier_obligation', 'courier_expense', 'seller_fbb_obligation'], default: 'seller_payable', immutable: true },
+  account: { type: String, enum: ['service_collections', 'gst_assistance_collections', 'advertising_cash', 'advertising_liability', 'advertising_tax', 'advertising_revenue', 'seller_payable', 'rider_payable', 'commission_revenue', 'tax_liability', 'tcs_liability', 'tds_liability', 'platform_discount_expense', 'cod_shortage_expense', 'customer_delivery', 'customer_cod_fee', 'cod_custody', 'cod_excess_liability', 'merchandise_gross', 'legal_provider_payable', 'legal_collections', 'parcel_collections', 'parcel_cash_custody', 'parcel_driver_payable', 'parcel_revenue', 'seller_courier_obligation', 'courier_expense', 'seller_fbb_obligation', 'fbb_subscription_collections'], default: 'seller_payable', immutable: true },
   advertisingCampaignId: { type: Schema.Types.ObjectId, ref: 'SellerPromotion', immutable: true },
   advertiserSellerId: { type: Schema.Types.ObjectId, ref: 'Seller', immutable: true },
   advertisingRevision: { type: Number, immutable: true },
   parcelDeliveryId: { type: Schema.Types.ObjectId, ref: 'ParcelDelivery', immutable: true },
   gstAssistanceRequestId: { type: Schema.Types.ObjectId, ref: 'GstAssistanceRequest', immutable: true },
+  fbbSubscriptionId: { type: Schema.Types.ObjectId, ref: 'SellerFbbSubscription', immutable: true },
   orderId: { type: Schema.Types.ObjectId, ref: 'Order', index: true, immutable: true },
   payoutId: { type: Schema.Types.ObjectId, ref: 'SellerPayout', index: true, immutable: true },
   deliveryPayoutId: { type: Schema.Types.ObjectId, ref: 'DeliveryPayout', immutable: true },
@@ -76,6 +80,11 @@ sellerLedgerEntrySchema.pre('validate', function () {
   if (this.account === 'service_collections' && (!this.serviceApplicationId || !this.paymentId || this.bucket !== 'held' || ['sellerId','partnerId','orderId','parcelDeliveryId','gstAssistanceRequestId','providerId','advertisingCampaignId','snapshotId'].some(k => this[k]))) throw new Error('Service collections require exclusive held application and payment references');
   if (this.gstAssistanceRequestId && (this.account !== 'gst_assistance_collections' || this.bucket !== 'held' || !this.paymentId || ['sellerId','partnerId','orderId','parcelDeliveryId','serviceApplicationId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k=>this[k]))) throw new Error('GST service collections require exclusive held service references');
   if (this.account === 'gst_assistance_collections' && !this.gstAssistanceRequestId) throw new Error('GST service collections require a GST assistance request');
+  if ((this.account === 'fbb_subscription_collections' || this.fbbSubscriptionId || ['fbb_subscription_fee', 'fbb_subscription_reversal'].includes(this.type))
+    && (this.account !== 'fbb_subscription_collections' || !this.fbbSubscriptionId || !this.paymentId || this.bucket !== 'held' || !['fbb_subscription_fee', 'fbb_subscription_reversal'].includes(this.type)
+      || ['sellerId','partnerId','orderId','payoutId','deliveryId','deliveryPayoutId','parcelDeliveryId','serviceApplicationId','gstAssistanceRequestId','providerId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k => this[k]))) {
+    throw new Error('FBB subscription collections require exclusive held subscription and payment references and no seller balance');
+  }
   moneyPaise(this.amount);
   if (this.currency !== 'INR') throw new Error('Only INR ledger entries are supported');
   if (this.advertisingCampaignId || this.account?.startsWith('advertising_')) {

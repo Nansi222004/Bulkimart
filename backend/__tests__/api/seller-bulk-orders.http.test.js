@@ -34,6 +34,7 @@ const sellers = express.Router(); sellers.use(protect, requireSellerSession);
 sellers.post('/orders/bulk-status', requireApprovedSeller, bulkCtl.bulkUpdateOrderStatus);
 sellers.post('/orders/picklist', requireApprovedSeller, bulkCtl.getPicklist);
 sellers.post('/orders/picklist/print-link', requireApprovedSeller, bulkCtl.createPicklistPrintLink);
+sellers.post('/orders/labels', requireApprovedSeller, bulkCtl.getShippingLabels);
 app.use('/api/sellers', sellers);
 app.get('/api/picklist-print/:token', bulkCtl.renderPicklistPrintPage);
 app.use(errorHandler);
@@ -210,4 +211,46 @@ test('accept-all scope accepts all pending Shop All orders for this seller while
   expect((await Order.findById(quick._id).lean()).status).toBe('placed');
   expect((await Order.findById(fbb._id).lean()).status).toBe('placed');
   expect((await Order.findById(foreign._id).lean()).status).toBe('placed');
+});
+
+test('print labels: one label file for the selected Shiprocket orders; FBB, unbooked, delivered and foreign orders are skipped; orders do not change', async () => {
+  const { seller, headers } = await makeSeller();
+  const other = await makeSeller();
+  const booked = (n) => ({ status: 'preparing', shiprocket: { orderId: `SR-${n}`, shipmentId: `SH-${n}`, awb: `AWB${n}`, courier: 'Delhivery', status: 'awb_assigned' } });
+  const a = await makeOrder(seller, booked(1)), b = await makeOrder(seller, booked(2));
+  const unbooked = await makeOrder(seller, { status: 'preparing' });
+  const delivered = await makeOrder(seller, { ...booked(3), status: 'delivered' });
+  const fbb = await makeOrder(seller, { ...booked(4), deliveryMethod: 'fbb', fulfillmentOwner: 'bulkimart' });
+  const foreign = await makeOrder(other.seller, booked(5));
+  const before = await Order.findById(a._id).lean();
+
+  const res = await request(app).post('/api/sellers/orders/labels').set(headers)
+    .send({ orderIds: [a, b, unbooked, delivered, fbb, foreign].map((o) => String(o._id)) }).expect(200);
+  const { files, included, skipped } = res.body.data;
+  expect(files).toHaveLength(1);
+  expect(files[0].url).toMatch(/^https:\/\//);
+  expect(files[0].orderNos.sort()).toEqual([a.orderNo, b.orderNo].sort());
+  expect(included.map((o) => o.awb).sort()).toEqual(['AWB1', 'AWB2']);
+  expect(included[0].shipmentId).toBeUndefined();
+  const reason = Object.fromEntries(skipped.map((x) => [x.orderNo || x.orderId, x.reason]));
+  expect(reason[unbooked.orderNo]).toMatch(/No Shiprocket shipment/);
+  expect(reason[delivered.orderNo]).toMatch(/delivered/);
+  expect(reason[fbb.orderNo]).toMatch(/Bulkimart prints labels/);
+  expect(reason[String(foreign._id)]).toMatch(/not found/);
+  expect(res.body.message).toMatch(/2 labels ready in 1 file; 4 skipped/);
+
+  const after = await Order.findById(a._id).lean();
+  expect(after.status).toBe(before.status);
+  expect(after.__v).toBe(before.__v);
+  const log = await SellerBulkAction.findOne({ sellerId: seller._id, action: 'labels' }).lean();
+  expect(log.succeeded).toHaveLength(2);
+  expect(log.failed).toHaveLength(4);
+
+  const none = await request(app).post('/api/sellers/orders/labels').set(headers).send({ orderIds: [String(unbooked._id)] }).expect(200);
+  expect(none.body.data.files).toHaveLength(0);
+  expect(none.body.message).toMatch(/None of the selected orders/);
+  await request(app).post('/api/sellers/orders/labels').set(headers).send({ orderIds: [] }).expect(400);
+  await request(app).post('/api/sellers/orders/labels').set(headers)
+    .send({ orderIds: Array.from({ length: 101 }, () => String(id())) }).expect(400);
+  await request(app).post('/api/sellers/orders/labels').send({ orderIds: [String(a._id)] }).expect(401);
 });

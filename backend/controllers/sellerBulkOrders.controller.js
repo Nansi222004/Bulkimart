@@ -8,6 +8,7 @@ import { httpError, ok } from '../utils/response.js';
 import { CHANNEL, ORDER_STATUS } from '../constants/enums.js';
 import { JWT_SECRET, JWT_ALGORITHM } from '../config/jwt.js';
 import { updateOrderStatus } from './seller.controller.js';
+import { readLabelOrderIds, buildShippingLabels, labelsMessage } from '../services/shippingLabels.service.js';
 
 /**
  * Bulk order processing for Shop All (E-Commerce) orders in the seller panel.
@@ -181,6 +182,34 @@ export const getPicklist = asyncHandler(async (req, res) => {
       .catch((error) => console.error('[BULK ORDERS] activity log write failed:', error.message));
   }
   return ok(res, picklist);
+});
+
+// @desc    One printable Shiprocket PDF with the shipping labels of several of the seller's own Shop All orders.
+//          Read-only: nothing about the orders changes, so it can be printed again at any time.
+// @route   POST /api/sellers/orders/labels   { orderIds } → { files: [{ url, orderNos }], included, skipped }
+export const getShippingLabels = asyncHandler(async (req, res) => {
+  const seller = await approvedSeller(req);
+  const ids = readLabelOrderIds(req.body?.orderIds);
+  const valid = ids.filter((id) => mongoose.isValidObjectId(id));
+  const orders = await Order.find({ _id: { $in: valid }, 'items.sellerId': seller._id }).select('orderNo type status fulfillmentOwner items.sellerId shiprocket.shipmentId shiprocket.awb').lean();
+  const byId = new Map(orders.map((o) => [String(o._id), o]));
+  const mine = [];
+  const skipped = [];
+  for (const id of ids) {
+    const order = byId.get(id);
+    if (!order) skipped.push({ orderId: id, orderNo: null, reason: 'Order not found in your store' });
+    else if (order.type !== CHANNEL.ECOM) skipped.push({ orderId: id, orderNo: order.orderNo, reason: 'Not a Shop All order' });
+    else if (order.fulfillmentOwner === 'bulkimart') skipped.push({ orderId: id, orderNo: order.orderNo, reason: 'Bulkimart prints labels for FBB orders' });
+    else if (!order.items.every((item) => String(item.sellerId) === String(seller._id))) skipped.push({ orderId: id, orderNo: order.orderNo, reason: 'Shared with another store; contact support' });
+    else mine.push(order);
+  }
+  const result = await buildShippingLabels({ orders: mine, skipped });
+  if (result.included.length) {
+    await SellerBulkAction.create({ sellerId: seller._id, actorId: req.user._id, action: 'labels', requested: ids.length,
+      succeeded: result.included.map((o) => ({ orderId: o.orderId, orderNo: o.orderNo })), failed: result.skipped })
+      .catch((error) => console.error('[BULK ORDERS] activity log write failed:', error.message));
+  }
+  return ok(res, result, labelsMessage(result));
 });
 
 // @route   POST /api/sellers/orders/picklist/print-link   { orderIds } → { path, expiresInSeconds }

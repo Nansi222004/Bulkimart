@@ -181,9 +181,11 @@ export const assignCourier = async (shipmentId, courierId, { isReturn = false } 
   }
 };
 
-export const generateLabel = async (shipmentId) => {
+/** One shipment id, or several: Shiprocket then returns a single PDF holding every label, one per page. */
+export const generateLabel = async (shipmentIdOrIds) => {
   if (isMockIntegrationEnabled('SHIPROCKET_MODE')) return { label_url: 'https://example.invalid/mock-label.pdf' };
-  const response = await axios.post(`${baseUrl()}/v1/external/courier/generate/label`, { shipment_id: [shipmentId] }, await authenticated());
+  const shipmentIds = Array.isArray(shipmentIdOrIds) ? shipmentIdOrIds : [shipmentIdOrIds];
+  const response = await axios.post(`${baseUrl()}/v1/external/courier/generate/label`, { shipment_id: shipmentIds }, await authenticated());
   return { label_url: typeof response.data?.label_url === 'string' ? response.data.label_url : undefined };
 };
 

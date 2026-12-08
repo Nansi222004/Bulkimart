@@ -2,7 +2,10 @@ import EasyReturnBadge from '../../../components/EasyReturnBadge';
 import ModalPortal from '../../../components/ModalPortal';
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 import { adminGet, adminPatch, adminPost } from '../../../utils/adminApi';
+import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 
 /** Item returns, inspection, and refunds backed by server evidence. */
 
@@ -18,6 +21,11 @@ const STATUS_BADGE = {
 
 export const ReturnsTab = () => {
   const { triggerToast } = useAdmin();
+  const ui = useFeedback();
+  const access = useAdminAccess();
+  const canEditReturn = canDo(access, 'returns.edit');
+  const canApproveReturn = canDo(access, 'returns.approve');
+  const canRefundFinance = canDo(access, 'finance.approve');
   const [returns, setReturns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -81,7 +89,24 @@ export const ReturnsTab = () => {
       setDetail(res.data);
       load();
     } catch (err) {
-      triggerToast(err.message || 'Could not process this refund', {type:'error'});
+      if (err.code === 'APPROVAL_REQUIRED') {
+        const reason = await ui.collect('Refunds require two-person Maker-Checker approval. Enter a reason to submit this refund for approval.', {
+          title: 'Submit refund for approval',
+          inputLabel: 'Approval reason',
+          required: true,
+          confirmLabel: 'Submit for approval',
+        });
+        if (reason) {
+          try {
+            const sub = await adminPost('/approvals', { operation: 'customer_refund', recordId: id, reason, submit: true });
+            triggerToast(sub.message || 'Refund submitted for approval');
+          } catch (subErr) {
+            triggerToast(subErr.message || 'Could not submit approval request', { type: 'error' });
+          }
+        }
+      } else {
+        triggerToast(err.message || 'Could not process this refund', {type:'error'});
+      }
       openDetail(id);
       load();
     } finally {
@@ -285,22 +310,22 @@ export const ReturnsTab = () => {
               </div>
 
               {/* Actions — exactly the transitions the current status allows. */}
-              {detail.status === 'RETURN_REQUESTED' && (
+              {detail.status === 'RETURN_REQUESTED' && (canEditReturn || canApproveReturn) && (
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="sa-btn-primary" onClick={() => doTransition(detail._id, 'UNDER_REVIEW')}>Start Review</button>
-                  <button className="sa-action-btn" style={{ width: 'auto', padding: '8px 16px' }} onClick={() => setShowRejectFor(detail._id)}>Reject</button>
+                  {canEditReturn && <button className="sa-btn-primary" onClick={() => doTransition(detail._id, 'UNDER_REVIEW')}>Start Review</button>}
+                  {canApproveReturn && <button className="sa-action-btn" style={{ width: 'auto', padding: '8px 16px' }} onClick={() => setShowRejectFor(detail._id)}>Reject</button>}
                 </div>
               )}
-              {detail.status === 'UNDER_REVIEW' && (
+              {detail.status === 'UNDER_REVIEW' && canApproveReturn && (
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button className="sa-btn-primary" onClick={() => doTransition(detail._id, 'APPROVED')}>Approve</button>
                   <button className="sa-action-btn" style={{ width: 'auto', padding: '8px 16px' }} onClick={() => setShowRejectFor(detail._id)}>Reject</button>
                 </div>
               )}
-              {detail.status === 'APPROVED' && (
+              {detail.status === 'APPROVED' && canEditReturn && (
                 <button className="sa-btn-primary" onClick={() => doTransition(detail._id, 'AWAITING_RETURN')}>Move to Awaiting Return</button>
               )}
-              {detail.status === 'AWAITING_RETURN' && (
+              {detail.status === 'AWAITING_RETURN' && canEditReturn && (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <select className="sa-select" value={restockChoice} onChange={(e) => setRestockChoice(e.target.value)}>
                     <option value="RESTOCKABLE">Restockable</option>
@@ -311,12 +336,12 @@ export const ReturnsTab = () => {
                   </button>
                 </div>
               )}
-              {detail.status === 'RETURN_RECEIVED' && detail.resolution === 'EXCHANGE' && (
+              {detail.status === 'RETURN_RECEIVED' && detail.resolution === 'EXCHANGE' && canEditReturn && (
                 <button className="sa-btn-primary" disabled={processing} onClick={() => sendReplacement(detail._id)}>
                   {processing ? 'Sending…' : 'Send Replacement'}
                 </button>
               )}
-              {detail.status === 'RETURN_RECEIVED' && detail.resolution !== 'EXCHANGE' && (
+              {detail.status === 'RETURN_RECEIVED' && detail.resolution !== 'EXCHANGE' && canRefundFinance && (
                 <button className="sa-btn-primary" disabled={processing} onClick={() => processRefund(detail._id)}>
                   {processing ? 'Processing…' : 'Process Refund'}
                 </button>
@@ -324,13 +349,13 @@ export const ReturnsTab = () => {
               {detail.refundStatus === 'manual_pending' && (
                 <p>Historical offline refund requires reconciliation of any cash already paid. New COD refunds credit Bulkimart Wallet.</p>
               )}
-              {detail.status === 'REFUND_PENDING' && detail.refundStatus !== 'manual_pending' && (
+              {detail.status === 'REFUND_PENDING' && detail.refundStatus !== 'manual_pending' && canRefundFinance && (
                 <p style={{ margin: 0, fontSize: 11.5, color: 'var(--sa-text-muted)' }}>
                   Refund confirmation is pending. Check the recorded destination and refresh its status.
                   {' '}<button className="sa-action-btn" style={{ width: 'auto', padding: '6px 12px', marginLeft: 6 }} disabled={processing} onClick={() => processRefund(detail._id)}>Check / Retry</button>
                 </p>
               )}
-              {detail.status === 'REFUND_FAILED' && (
+              {detail.status === 'REFUND_FAILED' && canRefundFinance && (
                 <button className="sa-btn-primary" disabled={processing} onClick={() => processRefund(detail._id)}>
                   {processing ? 'Retrying…' : 'Retry Refund'}
                 </button>

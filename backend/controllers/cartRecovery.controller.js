@@ -6,6 +6,8 @@ import {
   listAbandonedCarts, abandonedCartDetail, cartRecoveryStats, sendCartReminders, abandonedCartUserIds,
   getCartReminderSetting, validateCartReminderSetting,
 } from '../services/cartRecovery.service.js';
+import { assertRecordAccess, getRecordScopeContext } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
 
 const filtersFrom = (src = {}) => ({
   inactiveHours: src.inactiveHours, channel: src.channel || undefined, minValue: src.minValue,
@@ -14,7 +16,21 @@ const filtersFrom = (src = {}) => ({
 
 // GET /api/admin/abandoned-carts?inactiveHours&channel&minValue&reminded&q&page&limit
 export const listAbandonedCartsAdmin = asyncHandler(async (req, res) => {
-  return ok(res, await listAbandonedCarts({ ...filtersFrom(req.query), page: req.query.page, limit: req.query.limit }));
+  const customerScope = await getRecordScopeContext(req, 'customers');
+  if (customerScope.scope === 'none') {
+    return ok(res, { rows: [], totals: { customers: 0, value: 0, items: 0 }, page: 1, limit: 20, totalPages: 1 });
+  }
+  const data = await listAbandonedCarts({ ...filtersFrom(req.query), page: req.query.page, limit: req.query.limit });
+  let rows = data.rows || [];
+  if (customerScope.scope !== 'all') {
+    const allowed = new Set((customerScope.allowedIds || []).map(String));
+    rows = rows.filter((r) => allowed.has(String(r.userId)));
+  }
+  return ok(res, {
+    ...data,
+    rows: await maskPayloadForRequest(req, 'customers', rows),
+    ...(customerScope.scope !== 'all' ? { totals: { ...data.totals, customers: rows.length } } : {}),
+  });
 });
 
 // GET /api/admin/abandoned-carts/stats?inactiveHours
@@ -23,7 +39,11 @@ export const abandonedCartStatsAdmin = asyncHandler(async (req, res) => {
 });
 
 // GET /api/admin/abandoned-carts/:userId -> cart items, add/remove history, reminders, recent orders
-export const abandonedCartDetailAdmin = asyncHandler(async (req, res) => ok(res, await abandonedCartDetail(req.params.userId)));
+export const abandonedCartDetailAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'customers', req.params.userId);
+  const data = await abandonedCartDetail(req.params.userId);
+  return ok(res, { ...data, customer: await maskPayloadForRequest(req, 'customers', data.customer) });
+});
 
 // POST /api/admin/abandoned-carts/remind { userIds:[...] | filters:{...}, title?, message? }
 export const remindAbandonedCartsAdmin = asyncHandler(async (req, res) => {

@@ -12,7 +12,7 @@ const adminAuditLogSchema = new Schema({
   at: { type: Date, default: Date.now, immutable: true },
   actorId: { type: Schema.Types.ObjectId, ref: 'Admin', immutable: true },
   actorRole: { type: String, immutable: true },
-  category: { type: String, enum: ['request', 'auth', 'access'], required: true, immutable: true },
+  category: { type: String, enum: ['request', 'auth', 'access', 'assignment', 'masking', 'approval', 'security'], required: true, immutable: true },
   action: { type: String, required: true, immutable: true },  // e.g. 'orders.edit', 'auth.login_failed', 'access.sessions_ended'
   method: { type: String, immutable: true },
   route: { type: String, maxlength: 300, immutable: true },    // path with ids replaced by :id
@@ -23,6 +23,10 @@ const adminAuditLogSchema = new Schema({
   outcome: { type: String, enum: ['success', 'denied', 'failed'], immutable: true },
   coverage: { type: String, enum: ['explicit', 'legacy_broad', 'existing_check', 'none'], immutable: true },
   detail: { type: String, maxlength: 500, immutable: true },
+  reason: { type: String, maxlength: 500, immutable: true },
+  // RBAC Phase 1: for staff, role, department and permission changes — a summary of what changed (never secrets).
+  before: { type: Schema.Types.Mixed, immutable: true },
+  after: { type: Schema.Types.Mixed, immutable: true },
   ip: { type: String, maxlength: 64, immutable: true },
   userAgent: { type: String, maxlength: 300, immutable: true },
 }, { versionKey: false });

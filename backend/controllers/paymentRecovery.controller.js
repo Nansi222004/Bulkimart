@@ -6,6 +6,8 @@ import { processRefundObligation, reconcileCreationAttempt } from '../services/p
 import { settle } from './payment.controller.js';
 import { getRazorpayPaymentStatus } from '../services/razorpay.service.js';
 import { settleRazorpayRefundWebhook } from '../services/return.service.js';
+import { assertRecordAccess } from '../services/recordAccess.service.js';
+import { assertDirectExecutionAllowed } from '../services/approval.service.js';
 
 const id = req => {
   if (!mongoose.isValidObjectId(req.params.paymentId)) throw httpError(400, 'Invalid payment ID');
@@ -17,7 +19,9 @@ const body = (req, allowed) => {
   return req.body;
 };
 export const getPaymentRecovery = asyncHandler(async (req, res) => {
-  const payment = await Payment.findById(id(req)).select('orderId groupRef amount status gatewayAttempts captures refundObligations refundOperation').lean();
+  const paymentId = id(req);
+  await assertRecordAccess(req, 'finance', paymentId);
+  const payment = await Payment.findById(paymentId).select('orderId groupRef amount status gatewayAttempts captures refundObligations refundOperation').lean();
   if (!payment) throw httpError(404, 'Payment not found');
   // Lease tokens are internal capabilities, never part of the admin response.
   delete payment.refundOperation;
@@ -39,8 +43,12 @@ export const listUnresolvedPaymentAttempts = asyncHandler(async (req, res) => {
   return ok(res, result?.data || [], 'Unresolved attempts block new initialization', { page,limit,total:result?.count[0]?.total || 0 });
 });
 export const processRefundRecovery = asyncHandler(async (req, res) => {
+  const paymentId = id(req);
+  await assertRecordAccess(req, 'finance', paymentId);
+  const paymentDoc = await Payment.findById(paymentId).select('amount').lean();
+  await assertDirectExecutionAllowed({ operation: 'refund_recovery', amount: paymentDoc?.amount || 0, req });
   const { key, providerRefundId } = body(req, ['key', 'providerRefundId']);
-  const result = await processRefundObligation({ paymentId: id(req), key, actor: req.user._id, reconcile: req.path.endsWith('/reconcile'), providerRefundId });
+  const result = await processRefundObligation({ paymentId, key, actor: req.user._id, reconcile: req.path.endsWith('/reconcile'), providerRefundId });
   // Existing Return completion (including allocated Coins) remains centralized.
   if (result.providerRefundId && ['processed', 'failed'].includes(result.status)) await settleRazorpayRefundWebhook({ refundId: result.providerRefundId, state: result.status === 'processed' ? 'COMPLETED' : 'FAILED' });
   return ok(res, result, result.status === 'processed' ? 'Provider-verified refund completed' : 'Refund outcome recorded; inspect status before further action');
@@ -48,6 +56,7 @@ export const processRefundRecovery = asyncHandler(async (req, res) => {
 export const reconcilePaymentCreation = asyncHandler(async (req, res) => {
   const { key, gatewayOrderId } = body(req, ['key', 'gatewayOrderId']);
   const paymentId = id(req);
+  await assertRecordAccess(req, 'finance', paymentId);
   const result = await reconcileCreationAttempt({ paymentId, key, gatewayOrderId, actor: req.user._id });
   const payment = await Payment.findById(paymentId);
   const live = await getRazorpayPaymentStatus({ orderId: result.gatewayOrderId });

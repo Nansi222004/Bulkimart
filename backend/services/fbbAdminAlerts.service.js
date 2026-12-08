@@ -1,5 +1,5 @@
 import Notification from '../models/Notification.js';
-import { notifyAllAdmins, notifySeller, NOTIFICATION_EVENT } from './notification.service.js';
+import { notifyAllAdmins, notifySeller, notifyRider, NOTIFICATION_EVENT } from './notification.service.js';
 
 /**
  * Bell + push alerts for the Bulkimart warehouse team (FBB). Each alert has a dedupe key, so a retry or the
@@ -74,3 +74,101 @@ export const alertAdminsShipmentSent = (shipment, { sellerName, warehouseName } 
     route: route('receiving'),
   }).catch(logFailure('shipment'));
 };
+
+/* ------------------------------------------------------------------ Bulkimart Pickup -------------------------- */
+// Pickup requests (models/FbbShipment.js, pickupMode bulkimart_pickup) and pickup subscriptions. Each alert
+// is best effort and deduped; a status that can repeat (rescheduling) keys on the time it happened.
+const SLOT = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-18': '3 PM – 6 PM', '18-21': '6 PM – 9 PM' };
+const unitCount = (shipment) => (shipment.lines || []).reduce((n, l) => n + (Number(l.qty) || 0), 0);
+const stamp = (d) => new Date(d || Date.now()).getTime();
+const dispatchText = (d) => (d ? `${d.method === 'rider' ? 'Rider' : 'Driver'} ${d.driverName}${d.driverPhone ? ` (${d.driverPhone})` : ''}${d.vehicleNo ? `, vehicle ${d.vehicleNo}` : ''}` : '');
+
+/** A seller asked Bulkimart to collect stock: the warehouse team must schedule it. */
+export const alertAdminsPickupRequested = (shipment, { sellerName, warehouseName } = {}) => notifyAllAdmins({
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-requested:${shipment._id}`,
+  title: 'New stock pickup request',
+  message: `${sellerName || 'A seller'} requested a pickup of ${unitCount(shipment)} units (${shipment.packageDetails?.boxes || '?'} boxes, about ${shipment.packageDetails?.totalWeightKg || '?'} kg) for ${warehouseName || 'the warehouse'}, preferred ${shipment.preferredPickupDate} ${SLOT[shipment.preferredSlot] || ''}. Pickup ${shipment.shipmentNo}.`,
+  metadata: { sellerId: shipment.sellerId, shipmentId: shipment._id },
+  route: route('pickups'),
+}).catch(logFailure('pickup request'));
+
+export const alertSellerPickupRequested = (shipment) => notifySeller(shipment.sellerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-submitted:${shipment._id}`,
+  title: 'Pickup requested',
+  message: `We received pickup request ${shipment.shipmentNo}. Bulkimart will schedule the collection and tell you the date, time and rider.`,
+  route: sellerRoute,
+}).catch(logFailure('seller pickup request'));
+
+export const alertSellerPickupScheduled = (shipment, { changed = false } = {}) => notifySeller(shipment.sellerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-scheduled:${shipment._id}:${stamp(shipment.scheduledAt)}`,
+  title: changed ? 'Pickup schedule changed' : 'Pickup scheduled',
+  message: `Pickup ${shipment.shipmentNo}: ${shipment.pickupDispatch?.pickupDate} ${SLOT[shipment.pickupDispatch?.slot] || ''}. ${dispatchText(shipment.pickupDispatch)} will collect it. Keep the boxes and invoice ready.`,
+  route: sellerRoute,
+}).catch(logFailure('seller pickup scheduled'));
+
+export const alertSellerPickupCollected = (shipment) => notifySeller(shipment.sellerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-collected:${shipment._id}`,
+  title: 'Stock collected',
+  message: `Pickup ${shipment.shipmentNo}: your stock was collected and is on its way to the warehouse. You will be told when it is counted.`,
+  route: sellerRoute,
+}).catch(logFailure('seller pickup collected'));
+
+export const alertSellerPickupCancelled = (shipment, { byAdmin = false, restored = false } = {}) => notifySeller(shipment.sellerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-cancelled:${shipment._id}`,
+  title: 'Pickup cancelled',
+  message: `Pickup ${shipment.shipmentNo} was cancelled${byAdmin ? ' by Bulkimart' : ''}${shipment.cancellation?.reason ? `: ${shipment.cancellation.reason}` : ''}.${restored ? ' The pickup was added back to your package.' : ''}`,
+  route: sellerRoute,
+}).catch(logFailure('seller pickup cancelled'));
+
+export const alertAdminsPickupCancelledBySeller = (shipment, { sellerName } = {}) => notifyAllAdmins({
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-seller-cancelled:${shipment._id}`,
+  title: 'Pickup cancelled by seller',
+  message: `${sellerName || 'A seller'} cancelled pickup ${shipment.shipmentNo}${shipment.cancellation?.reason ? `: ${shipment.cancellation.reason}` : ''}. If a rider or driver was booked, tell them.`,
+  metadata: { sellerId: shipment.sellerId, shipmentId: shipment._id },
+  route: route('pickups'),
+}).catch(logFailure('seller pickup cancellation'));
+
+export const alertRiderPickupAssigned = (partnerId, shipment, { changed = false } = {}) => notifyRider(partnerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-rider:${shipment._id}:${partnerId}:${stamp(shipment.scheduledAt)}`,
+  title: changed ? 'Stock pickup updated' : 'Stock pickup assigned',
+  message: `Collect ${shipment.packageDetails?.boxes || ''} boxes from ${shipment.pickupAddress?.storeName || 'the seller'}, ${[shipment.pickupAddress?.line, shipment.pickupAddress?.city, shipment.pickupAddress?.pincode].filter(Boolean).join(', ')} (${shipment.pickupAddress?.phone || ''}) on ${shipment.pickupDispatch?.pickupDate} ${SLOT[shipment.pickupDispatch?.slot] || ''} and bring them to the Bulkimart warehouse. Pickup ${shipment.shipmentNo}.`,
+  metadata: { shipmentId: shipment._id },
+}).catch(logFailure('rider pickup'));
+
+export const alertRiderPickupReleased = (partnerId, shipment) => notifyRider(partnerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-pickup-rider-released:${shipment._id}:${partnerId}:${stamp(shipment.updatedAt)}`,
+  title: 'Stock pickup cancelled',
+  message: `You no longer need to collect pickup ${shipment.shipmentNo}.`,
+  metadata: { shipmentId: shipment._id },
+}).catch(logFailure('rider pickup release'));
+
+/** A pickup package was paid (or granted): it is active now or queued after the current one. */
+export const alertSellerSubscriptionActive = (sub, { granted = false } = {}) => {
+  const starts = sub.startsAt ? new Date(sub.startsAt) : null;
+  const ends = sub.expiresAt ? new Date(new Date(sub.expiresAt).getTime() - 1) : null;
+  const day = (d) => (d ? d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  const later = starts && starts.getTime() > Date.now() + 60 * 1000;
+  return notifySeller(sub.sellerId, {
+    event: NOTIFICATION_EVENT.SYSTEM,
+    dedupeKey: `fbb-subscription-active:${sub._id}`,
+    title: granted ? 'Pickup package added' : 'Pickup package active',
+    message: `${sub.planSnapshot?.name || 'Your pickup package'} ${later ? `starts on ${day(starts)} (after your current package) and` : 'is active and'} runs until ${day(ends)}. ${sub.pickupsIncluded == null ? 'Unlimited pickups.' : `${sub.pickupsIncluded} pickups included.`}`,
+    route: sellerRoute,
+  }).catch(logFailure('seller subscription'));
+};
+
+export const alertSellerSubscriptionCancelled = (sub) => notifySeller(sub.sellerId, {
+  event: NOTIFICATION_EVENT.SYSTEM,
+  dedupeKey: `fbb-subscription-cancelled:${sub._id}`,
+  title: 'Pickup package cancelled',
+  message: `Bulkimart cancelled your pickup package ${sub.subscriptionNo}${sub.cancelReason ? `: ${sub.cancelReason}` : ''}. Pickups already requested continue. Contact support with any questions.`,
+  route: sellerRoute,
+}).catch(logFailure('seller subscription cancelled'));

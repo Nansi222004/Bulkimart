@@ -9,6 +9,7 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
  *   Accept selected       POST /api/sellers/orders/bulk-status { status: 'confirmed' }
  *   Start preparing       POST /api/sellers/orders/bulk-status { status: 'preparing' }
  *   Pick list & slips     POST /api/sellers/orders/picklist (+ /print-link for the printable page)
+ *   Print labels          POST /api/sellers/orders/labels → one Shiprocket PDF for many orders (50 per file)
  *
  * The server runs every order through the same checks as its single buttons; eligible orders change, the rest
  * come back with a reason. Bulk actions never pack, ship or cancel. "Select all" picks every selectable order in
@@ -19,7 +20,10 @@ export const canBulkAccept = (order) => order.channel === 'ecommerce' && actions
 export const canBulkPrepare = (order) => order.channel === 'ecommerce' && actions(order).some((a) => a.to === 'preparing');
 export const canPick = (order) => order.channel === 'ecommerce' && order.deliveryMethod !== 'fbb'
   && ['confirmed', 'preparing'].includes(order.status) && order.vendorDecision?.status === 'accepted';
-export const bulkSelectable = (order) => canBulkAccept(order) || canBulkPrepare(order) || canPick(order);
+const LABEL_DONE = ['cancelled', 'delivered', 'returned'];
+export const canPrintLabel = (order) => order.channel === 'ecommerce' && order.deliveryMethod !== 'fbb'
+  && Boolean(order.shiprocket?.awb) && !LABEL_DONE.includes(order.status);
+export const bulkSelectable = (order) => canBulkAccept(order) || canBulkPrepare(order) || canPick(order) || canPrintLabel(order);
 
 const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sellerToken') || ''}`, 'Content-Type': 'application/json' });
 const post = async (path, body) => {
@@ -41,6 +45,7 @@ export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, selec
   const toAccept = selected.filter(canBulkAccept);
   const toPrepare = selected.filter(canBulkPrepare);
   const toPick = selected.filter(canPick);
+  const toLabel = selected.filter(canPrintLabel);
   const allSelected = selectable.length > 0 && selectable.every((o) => selectedIds.includes(o._id));
   const toggleAll = () => setSelectedIds(allSelected ? selectedIds.filter((id) => !selectable.some((o) => o._id === id)) : [...new Set([...selectedIds, ...selectable.map((o) => o._id)])]);
 
@@ -104,6 +109,23 @@ export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, selec
       setPicklist(json.data);
     } catch (e) { notify?.(e.message, { type: 'error' }); } finally { setBusy(false); }
   };
+  const printLabels = async () => {
+    setBusy(true); setResult(null);
+    try {
+      const json = await post('/api/sellers/orders/labels', { orderIds: toLabel.map((o) => o._id) });
+      const d = json.data || {};
+      const files = Array.isArray(d.files) ? d.files : [];
+      if (files[0]?.url) window.open(files[0].url, '_blank', 'noopener');
+      setResult({
+        requested: toLabel.length,
+        succeeded: d.included || [],
+        failed: d.skipped || [],
+        label: 'in the label file',
+        files,
+      });
+      notify?.(json.message);
+    } catch (e) { notify?.(e.message, { type: 'error' }); } finally { setBusy(false); }
+  };
   const printPicklist = async () => {
     try {
       const json = await post('/api/sellers/orders/picklist/print-link', { orderIds: picklist.slips.map((s) => s.orderId) });
@@ -124,17 +146,27 @@ export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, selec
         <button type="button" className="seller-tab-btn" disabled={busy || !allAcceptableCount} onClick={runAcceptAll}>Accept all pending ({allAcceptableCount})</button>
         <button type="button" className="seller-tab-btn" disabled={busy || !toPrepare.length} onClick={() => runStatus(toPrepare, 'preparing')}>Start preparing ({toPrepare.length})</button>
         <button type="button" className="seller-tab-btn" disabled={busy || !toPick.length} onClick={openPicklist}>Pick list &amp; packing slips ({toPick.length})</button>
+        <button type="button" className="seller-tab-btn" disabled={busy || !toLabel.length} onClick={printLabels}>🖨 Print labels ({toLabel.length})</button>
         <span style={{ flexBasis: '100%', fontSize: 11, color: '#64748b' }}>
-          Shop All orders only. "Select all" picks every order in the list as currently filtered. Fulfilled by Bulkimart orders and orders waiting for payment cannot be selected.
+          Shop All orders only. "Select all" picks every order in the list as currently filtered. Fulfilled by Bulkimart orders and orders waiting for payment cannot be selected. "Print labels" makes one PDF of the Shiprocket labels for the selected orders that have an AWB.
         </span>
       </div>
 
       {result && (
         <div role="status" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', fontSize: 12.5 }}>
           <strong>{result.succeeded.length} of {plural(result.requested, 'order')} {result.label}.</strong>
+          {Array.isArray(result.files) && result.files.length > 0 && (
+            <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {result.files.map((file, i) => (
+                <a key={file.url} href={file.url} target="_blank" rel="noopener noreferrer" className="seller-tab-btn active" style={{ textDecoration: 'none' }}>
+                  Open labels{result.files.length > 1 ? ` ${i + 1} of ${result.files.length}` : ''}
+                </a>
+              ))}
+            </div>
+          )}
           {result.failed.length > 0 && (
             <>
-              <div style={{ marginTop: 6, fontWeight: 700 }}>{result.failed.length} not changed:</div>
+              <div style={{ marginTop: 6, fontWeight: 700 }}>{result.failed.length} {result.files ? 'not included' : 'not changed'}:</div>
               <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{result.failed.map((f) => <li key={f.orderId}><strong>{f.orderNo || 'Unknown order'}</strong> — {f.reason}</li>)}</ul>
             </>
           )}

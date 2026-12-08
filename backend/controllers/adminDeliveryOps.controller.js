@@ -8,6 +8,10 @@ import { ok, paginated, getPagination, httpError } from '../utils/response.js';
 import { distanceKm } from '../utils/geo.js';
 import { paymentAllowsFulfilment } from '../services/orderPaymentEligibility.service.js';
 import { toCsv } from '../services/adminReports.service.js';
+import { getRecordScopeContext } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest, maskPhoneValue, maskAddressValue } from '../services/masking.service.js';
+import { resolveMaskedFieldsForRequest } from '../services/masking.service.js';
+import { assertDirectExecutionAllowed } from '../services/approval.service.js';
 
 /**
  * Delivery Fleet operations — Live Dispatch, Active Deliveries, Delivery
@@ -66,8 +70,17 @@ export const getLiveDispatch = asyncHandler(async (req, res) => {
 
   const now = Date.now();
   const todayStart = istDayStart(now);
+  const deliveryScope = await getRecordScopeContext(req, 'delivery');
+  const orderScope = await getRecordScopeContext(req, 'orders');
+  const tripMatch = { status: { $in: ACTIVE_TRIP_STATUSES } };
+  if (deliveryScope.scope !== 'all') {
+    const scopeOr = [{ partnerId: { $in: deliveryScope.allowedIds } }];
+    if (orderScope.scope === 'all') { /* still restricted to deliveryScope */ }
+    else if (orderScope.allowedIds?.length) scopeOr.push({ orderId: { $in: orderScope.allowedIds } });
+    tripMatch.$or = scopeOr;
+  }
   const [trips, finishedToday, online, dispatched] = await Promise.all([
-    Delivery.find({ status: { $in: ACTIVE_TRIP_STATUSES } })
+    Delivery.find(tripMatch)
       .select('orderId subscriptionId returnId direction partnerId status pickupLocation dropLocation route startTime partnerLocation createdAt')
       .sort({ createdAt: 1 })
       .populate(partnerPopulate).populate(orderPopulate).populate(returnPopulate)
@@ -145,6 +158,14 @@ export const getLiveDispatch = asyncHandler(async (req, res) => {
     list = list.filter((row) => rx.test(row.ref) || rx.test(row.customer) || rx.test(row.rider.name) || (digits.length >= 4 && String(row.rider.phone || '').includes(digits)));
   }
 
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
+  const safeList = list.slice(0, TRIP_LIMIT).map((row) => ({
+    ...row,
+    rider: maskedSet.has('delivery_contact') && row.rider?.phone ? { ...row.rider, phone: maskPhoneValue(row.rider.phone) } : row.rider,
+    pickupAddress: maskedSet.has('seller_contact') && row.pickupAddress ? maskAddressValue(row.pickupAddress) : row.pickupAddress,
+    dropAddress: maskedSet.has('customer_address') && row.dropAddress ? maskAddressValue(row.dropAddress) : row.dropAddress,
+  }));
+
   return ok(res, {
     asOf: new Date(now).toISOString(),
     summary: {
@@ -162,7 +183,7 @@ export const getLiveDispatch = asyncHandler(async (req, res) => {
       failedToday,
       todaySuccessRate: deliveredToday + failedToday ? Math.round((deliveredToday / (deliveredToday + failedToday)) * 1000) / 10 : null,
     },
-    trips: list.slice(0, TRIP_LIMIT),
+    trips: safeList,
     meta: { total: list.length, shown: Math.min(list.length, TRIP_LIMIT), truncated: list.length > TRIP_LIMIT },
   }, 'Live dispatch');
 });
@@ -174,21 +195,25 @@ export const getLiveDispatch = asyncHandler(async (req, res) => {
  * orders by number), so it filters the whole history before paginating rather
  * than only the page that happened to be fetched.
  */
-async function historyFilter(query) {
+async function historyFilter(query, req) {
   const status = textParam(query, 'status') || 'all';
   const search = textParam(query, 'search');
   if (status !== 'all' && !FINISHED_STATUSES.includes(status)) throw httpError(400, 'Status must be delivered or failed');
   const filter = { status: status === 'all' ? { $in: FINISHED_STATUSES } : status };
+  const deliveryScope = req ? await getRecordScopeContext(req, 'delivery') : { scope: 'all' };
+  const scopeFilter = deliveryScope.scope !== 'all' ? { partnerId: { $in: deliveryScope.allowedIds } } : null;
   if (search) {
+    const maskedSet = req ? await resolveMaskedFieldsForRequest(req) : new Set();
     const rx = new RegExp(escapeRegex(search), 'i');
-    const userIds = (await User.find({ $or: [{ name: rx }, { phone: rx }] }).select('_id').lean()).map((u) => u._id);
+    const userSearchOr = [{ name: rx }, ...(maskedSet.has('customer_phone') && maskedSet.has('delivery_contact') ? [] : [{ phone: rx }])];
+    const userIds = (await User.find({ $or: userSearchOr }).select('_id').lean()).map((u) => u._id);
     const [orders, partners] = await Promise.all([
       Order.find({ $or: [{ orderNo: rx }, { userId: { $in: userIds } }] }).select('_id').lean(),
       DeliveryPartner.find({ userId: { $in: userIds } }).select('_id').lean(),
     ]);
     filter.$or = [{ orderId: { $in: orders.map((o) => o._id) } }, { partnerId: { $in: partners.map((p) => p._id) } }];
   }
-  return filter;
+  return scopeFilter ? { $and: [filter, scopeFilter] } : filter;
 }
 
 const historyRow = (trip) => ({
@@ -211,19 +236,34 @@ const historyQuery = (filter) => Delivery.find(filter)
 // @route GET /api/admin/delivery-history?status=&search=&page=&limit=
 export const getDeliveryHistory = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
-  const filter = await historyFilter(req.query);
+  const filter = await historyFilter(req.query, req);
   const [trips, total] = await Promise.all([historyQuery(filter).skip(skip).limit(limit).lean(), Delivery.countDocuments(filter)]);
-  return paginated(res, trips.map(historyRow), { page, limit, total });
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
+  const safe = trips.map((t) => {
+    const row = historyRow(t);
+    if (maskedSet.has('delivery_contact') && !t.partnerId?.userId?.name && t.partnerId?.userId?.phone) row.partner = maskPhoneValue(t.partnerId.userId.phone);
+    if (maskedSet.has('customer_phone') && !t.orderId?.shippingAddress?.name && !t.orderId?.userId?.name && !t.returnId?.customerId?.name) row.customer = 'Customer';
+    return row;
+  });
+  return paginated(res, safe, { page, limit, total });
 });
 
 const istDateTime = (value) => (value ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
 
 // @route GET /api/admin/delivery-history/export?status=&search=
 export const exportDeliveryHistory = asyncHandler(async (req, res) => {
-  const filter = await historyFilter(req.query);
+  await assertDirectExecutionAllowed({ operation: 'sensitive_export', amount: 0, req });
+  const filter = await historyFilter(req.query, req);
   const total = await Delivery.countDocuments(filter);
   if (total > EXPORT_LIMIT) throw httpError(400, `This export has ${total} trips; narrow it with a search or status (limit ${EXPORT_LIMIT}).`);
-  const rows = (await historyQuery(filter).lean()).map(historyRow);
+  const trips = await historyQuery(filter).lean();
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
+  const rows = trips.map((t) => {
+    const row = historyRow(t);
+    if (maskedSet.has('delivery_contact') && !t.partnerId?.userId?.name && t.partnerId?.userId?.phone) row.partner = maskPhoneValue(t.partnerId.userId.phone);
+    if (maskedSet.has('customer_phone') && !t.orderId?.shippingAddress?.name && !t.orderId?.userId?.name && !t.returnId?.customerId?.name) row.customer = 'Customer';
+    return row;
+  });
   const csv = toCsv(
     ['Order ref', 'Trip type', 'Delivery partner', 'Customer', 'Assigned (IST)', 'Picked up (IST)', 'Finished (IST)', 'Trip duration (min)', 'OTP verified', 'Status'],
     rows.map((r) => [r.id, r.kind.replace('_', ' '), r.partner, r.customer, istDateTime(r.assignedAt), istDateTime(r.pickedUpAt), istDateTime(r.deliveredAt), r.durationMin, r.status === 'delivered' ? (r.otpVerified ? 'Yes' : 'No') : '', r.status]),

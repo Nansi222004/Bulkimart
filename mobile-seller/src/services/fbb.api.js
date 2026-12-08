@@ -1,4 +1,5 @@
 import { api } from './apiClient';
+import { UPLOAD_TIMEOUT_MS } from '../config/env';
 
 // Fulfilled by Bulkimart. Contracts: backend/routes/seller.routes.js (/api/sellers/fbb…) and
 // backend/routes/product.routes.js (/api/products/seller/fbb-charges, /api/products/:id/fbb-conversion).
@@ -38,11 +39,69 @@ export const describeFbbRates = (preview) => {
   ].filter(Boolean).join('\n');
 };
 
-// "I've sent stock": tell Bulkimart what is on its way (information only; stock comes from the warehouse count).
-// Reuse the same idempotencyKey when retrying one submit so it is recorded once.
-export const sendFbbShipment = (payload) => api.post('/api/sellers/fbb/shipments', payload).then((body) => body?.data);
+// ---- Bulkimart Pickup (packages + stock pickups). Seller self-dispatch ("I've sent stock") is retired for new stock.
 
-// Withdraw a shipment notice sent by mistake (only before the warehouse counts it).
+// Packages on sale, the active / upcoming / pending subscription and history.
+export const getFbbSubscriptions = () => api.get('/api/sellers/fbb/subscriptions').then((body) => body?.data || null);
+
+// Starts (or resumes) a package payment; returns { status, checkout } for Razorpay. Activation happens only after the
+// server verifies the payment. Reuse the same idempotencyKey when retrying one tap.
+export const startFbbSubscriptionCheckout = (planId, idempotencyKey) => {
+  if (!isObjectId(planId)) return Promise.reject(new Error('Invalid package reference'));
+  return api.post('/api/sellers/fbb/subscriptions/checkout', { planId, idempotencyKey }).then((body) => body?.data);
+};
+
+export const PICKUP_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+const whole = (v) => /^\d+$/.test(String(v ?? '')) && Number(v) > 0;
+const positive = (v) => String(v ?? '').trim() !== '' && Number(v) > 0;
+
+/** The first thing missing from the pickup form, in screen order, or null when it can be sent. */
+export const pickupFormIssue = (form, { maxWeightKg } = {}) => {
+  const dims = [form.lengthCm, form.widthCm, form.heightCm].map((d) => String(d ?? '').trim());
+  if (!form.warehouseId) return 'Choose the warehouse.';
+  if (!form.lines?.length || form.lines.some((l) => !l.productId)) return 'Choose the product.';
+  if (form.lines.some((l) => !l.variantId)) return 'Choose the variant.';
+  if (form.lines.some((l) => !whole(l.qty))) return 'Enter the quantity (1 or more).';
+  if (!whole(form.boxes)) return 'Enter the number of boxes.';
+  if (!positive(form.totalWeightKg)) return 'Enter the approximate total weight.';
+  if (maxWeightKg && Number(form.totalWeightKg) > maxWeightKg) return `Your package allows up to ${maxWeightKg} kg per pickup.`;
+  if (dims.some(Boolean) && !dims.every((d) => Number(d) > 0)) return 'Enter all three box sizes, or none.';
+  if (!form.preferredPickupDate) return 'Choose a pickup date.';
+  if (!form.preferredSlot) return 'Choose a time slot.';
+  if (!String(form.invoiceNo || '').trim()) return 'Enter the invoice or challan number.';
+  if (!form.invoice) return 'Attach the invoice or challan.';
+  if (!PICKUP_FILE_TYPES.includes(form.invoice.type)) return 'Attach the invoice as a PDF, JPG or PNG.';
+  return null;
+};
+
+/** The multipart body for POST /api/sellers/fbb/pickups: a JSON `payload` field and the `invoice` file. */
+export const buildPickupFormData = (form) => {
+  const dims = [form.lengthCm, form.widthCm, form.heightCm].map((d) => String(d ?? '').trim());
+  const payload = {
+    idempotencyKey: form.key, warehouseId: form.warehouseId,
+    lines: form.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, qty: Number(l.qty) })),
+    boxes: Number(form.boxes), totalWeightKg: Number(form.totalWeightKg),
+    ...(dims.every(Boolean) ? { lengthCm: Number(dims[0]), widthCm: Number(dims[1]), heightCm: Number(dims[2]) } : {}),
+    preferredPickupDate: form.preferredPickupDate, preferredSlot: form.preferredSlot, invoiceNo: String(form.invoiceNo).trim(), note: form.note || '',
+  };
+  const fd = new FormData();
+  fd.append('payload', JSON.stringify(payload));
+  fd.append('invoice', { uri: form.invoice.uri, name: form.invoice.name, type: form.invoice.type });
+  return fd;
+};
+
+// Request a stock pickup. Uses one pickup from the active package; the server checks everything again.
+export const requestFbbPickup = (form) => api.post('/api/sellers/fbb/pickups', buildPickupFormData(form), {
+  timeout: UPLOAD_TIMEOUT_MS, headers: { 'Content-Type': 'multipart/form-data' }, transformRequest: (data) => data,
+});
+
+// Cancel a pickup before it is collected; the pickup is added back to the package.
+export const cancelFbbPickup = (shipmentId, reason = '') => {
+  if (!isObjectId(shipmentId)) return Promise.reject(new Error('Invalid pickup reference'));
+  return api.post(`/api/sellers/fbb/pickups/${encodeURIComponent(shipmentId)}/cancel`, { reason }).then((body) => body);
+};
+
+// Withdraw an old self-sent shipment notice (only before the warehouse counts it). Kept for shipments sent earlier.
 export const cancelFbbShipment = (shipmentId) => {
   if (!isObjectId(shipmentId)) return Promise.reject(new Error('Invalid shipment reference'));
   return api.post(`/api/sellers/fbb/shipments/${encodeURIComponent(shipmentId)}/cancel`, {}).then((body) => body?.data);

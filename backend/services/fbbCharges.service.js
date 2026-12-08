@@ -216,15 +216,26 @@ export const startFbbObligationPayment = async ({ seller, userId, amount }) => {
   if (payment && paise(payment.amount) !== amountPaise) throw httpError(409, 'Finish or cancel the payment already started before starting another');
   if (!payment) payment = await Payment.create({ userId, fbbObligationSellerId: seller._id, amount: rupees(amountPaise), method: 'online', status: 'pending' });
   if (payment.gateway?.orderId) return { status: payment.status, checkout: checkout(payment) };
-  const receipt = `FBB-${payment._id}`;
-  const reserved = await Payment.findOneAndUpdate({ _id: payment._id, gatewayAttempts: { $size: 0 } }, { $push: { gatewayAttempts: { attemptId: receipt, merchantOrderId: receipt, provider: 'razorpay', amountPaise, currency: 'INR', status: 'initializing', createdAt: new Date() } } }, { returnDocument: 'after' });
-  if (!reserved) throw httpError(409, 'Payment creation is in progress. Check its status; do not start another.');
+  // First attempt keeps the original receipt; a retry after a provider refusal gets its own (-2, -3, …).
+  const attemptNo = (payment.gatewayAttempts?.length || 0) + 1;
+  const receipt = attemptNo === 1 ? `FBB-${payment._id}` : `FBB-${payment._id}-${attemptNo}`;
+  const reserved = await Payment.findOneAndUpdate(
+    { _id: payment._id, gatewayAttempts: { $not: { $elemMatch: { status: { $in: ['initializing', 'issued', 'creation_unknown'] } } } }, [`gatewayAttempts.${attemptNo - 1}`]: { $exists: false } },
+    { $push: { gatewayAttempts: { attemptId: receipt, merchantOrderId: receipt, provider: 'razorpay', amountPaise, currency: 'INR', status: 'initializing', createdAt: new Date() } } }, { returnDocument: 'after' });
+  if (!reserved) throw httpError(409, 'Payment creation is in progress or needs a check by Bulkimart. Do not start another; nothing extra will be charged.');
   try {
     const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbObligationSellerId: String(seller._id) } });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
     payment = await Payment.findOneAndUpdate({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.gatewayOrderId': gw.orderId, 'gatewayAttempts.$.status': 'issued',
       gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
-  } catch {
+  } catch (error) {
+    // Razorpay answered with a refusal (4xx): no order exists, so the seller can try again. Anything else may have
+    // created one and stays blocked for reconciliation (no double charge).
+    const code = Number(error?.statusCode ?? error?.status ?? error?.error?.statusCode);
+    if (Number.isInteger(code) && code >= 400 && code < 500) {
+      await Payment.updateOne({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.status': 'failed', 'gatewayAttempts.$.resolvedAt': new Date() } });
+      throw httpError(503, 'The payment could not be started. Nothing was charged. Please try again in a few minutes.');
+    }
     await Payment.updateOne({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.status': 'creation_unknown' } });
     throw httpError(503, 'Payment creation outcome needs reconciliation; no new charge will be created');
   }

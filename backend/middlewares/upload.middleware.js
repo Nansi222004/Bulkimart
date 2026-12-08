@@ -150,3 +150,18 @@ export const uploadTrainingVideoFile = (req, res, next) => trainingVideoUpload(r
   if (error?.code === 'LIMIT_FILE_SIZE') return next(Object.assign(new Error('The video must be 300 MB or smaller.'), { status: 413 }));
   next(error);
 });
+
+// Bulkimart Pickup request: one invoice / delivery challan (PDF, JPG or PNG, ≤ 5 MB) plus the request as a JSON
+// `payload` field. Kept in memory and written to private storage (services/serviceStorage.service.js), which
+// re-checks the file's real type; never public, never Cloudinary.
+const pickupInvoiceUpload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 2, fieldSize: 64 * 1024 },
+  fileFilter: (_req, file, cb) => cb(['image/jpeg', 'image/png', 'application/pdf'].includes(file.mimetype)
+    ? null : Object.assign(new Error('Attach the invoice or challan as a PDF, JPG or PNG.'), { status: 400 }), true),
+}).single('invoice');
+export const uploadPickupInvoice = (req, res, next) => pickupInvoiceUpload(req, res, (error) => {
+  if (error?.code === 'LIMIT_FILE_SIZE') return next(Object.assign(new Error('The invoice or challan must be 5 MB or smaller.'), { status: 413 }));
+  if (error?.code?.startsWith?.('LIMIT_')) return next(Object.assign(new Error('Send one invoice or challan with the pickup request.'), { status: 400 }));
+  next(error);
+});

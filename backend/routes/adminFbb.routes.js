@@ -21,6 +21,15 @@ finance.post('/charges/:id/reverse', fbb.reverseChargeAdmin);
 finance.get('/billing', fbb.listFbbBilling);
 finance.get('/billing/:sellerId', fbb.getSellerFbbBilling);
 finance.post('/billing/:sellerId/settle', fbb.settleSellerFbbAdmin);
+// Bulkimart Pickup packages and seller subscriptions (a separate service fee, never part of the charges above).
+finance.get('/pickup-plans', fbb.listPickupPlans);
+finance.post('/pickup-plans', fbb.createPickupPlan);
+finance.put('/pickup-plans/:id', fbb.updatePickupPlan);
+finance.get('/subscriptions', fbb.listSubscriptions);
+finance.get('/subscriptions/revenue', fbb.getSubscriptionRevenue);
+finance.post('/subscriptions/grant', fbb.grantSubscriptionAdmin);
+finance.get('/subscriptions/:id', fbb.getSubscription);
+finance.post('/subscriptions/:id/cancel', fbb.cancelSubscriptionAdmin);
 router.use('/finance', finance);
 
 // ---- warehouse operations (warehouse permission) -----------------------------------------------------------------
@@ -36,6 +45,14 @@ router.get('/products', fbb.listFbbProductsForReceiving);
 router.get('/stock', fbb.listWarehouseStock);
 router.get('/movements', fbb.listWarehouseMovements);
 router.get('/shipments', fbb.listShipments);
+// Bulkimart pickups: schedule a rider or driver, mark collected, cancel; then count them under receipts.
+router.get('/pickups', fbb.listPickups);
+router.get('/pickups/riders', fbb.listPickupRiders);
+router.get('/pickups/:id', fbb.getPickup);
+router.get('/pickups/:id/invoice', fbb.getPickupInvoice);
+router.post('/pickups/:id/schedule', fbb.schedulePickupAdmin);
+router.post('/pickups/:id/collected', fbb.collectPickupAdmin);
+router.post('/pickups/:id/cancel', fbb.cancelPickupAdmin);
 router.get('/receipts', fbb.listReceipts);
 router.post('/receipts', fbb.createReceiptAdmin);
 router.post('/receipts/:id/post', fbb.postReceiptAdmin);
@@ -48,6 +65,8 @@ router.post('/reconciliation/:productId/resync', fbb.resyncMirrorAdmin);
 
 router.get('/orders', fbb.listFbbOrdersAdmin);
 router.post('/orders/bulk-accept', fbb.bulkAcceptFbbOrdersAdmin);
+router.post('/orders/bulk-step', fbb.bulkStepFbbOrdersAdmin);
+router.post('/orders/labels', fbb.fbbShippingLabelsAdmin);
 router.post('/orders/:id/accept', fbb.acceptFbbOrderAdmin);
 router.post('/orders/:id/pick', fbb.pickFbbOrderAdmin);
 router.post('/orders/:id/pack', fbb.packFbbOrderAdmin);

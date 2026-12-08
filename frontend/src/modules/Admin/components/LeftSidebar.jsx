@@ -3,6 +3,8 @@ import { useAdmin } from '../context/AdminContext';
 import { parcelRequest } from '../../../components/parcels/parcelApi';
 import BrandLogo from '../../../components/BrandLogo';
 import { useAdvertisingNavigation } from '../../../components/advertising/useAdvertisingNavigation';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canOpenTab, visibleNavGroups } from '../utils/adminAccess';
 
 // Paused parcel bookings waiting for an admin (rider help or cancellation requests).
 // Refreshed every minute and right after an admin acts on one; failures keep the last count.
@@ -21,7 +23,8 @@ function useParcelReviewCount(enabled) {
 }
 
 export const LeftSidebar = ({ collapsed, setCollapsed }) => {
-  const advertisingEnabled = useAdvertisingNavigation(true);
+  const access = useAdminAccess();
+  const advertisingEnabled = useAdvertisingNavigation(true, canOpenTab('advertising', access));
   const { activeTab, setActiveTab } = useAdmin();
   const [categoriesExpanded, setCategoriesExpanded] = useState(true);
 
@@ -34,9 +37,8 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
     }
   };
 
-  // Access & Security (RBAC Phase 0) is shown to the Super Admin only; the server enforces it regardless.
-  let signedInRole = null;
-  try { signedInRole = JSON.parse(localStorage.getItem('adminUser') || '{}')?.role || null; } catch { signedInRole = null; }
+  // RBAC Phase 1: only screens this account may open are listed (Access & Security: Super Admin only).
+  // The server checks every request regardless; this keeps staff from seeing screens that would only refuse them.
   const navGroups = [
     {
       title: 'Platform',
@@ -114,7 +116,10 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
     {
       title: 'Settings',
       links: [
-        ...(signedInRole === 'superAdmin' ? [{ id: 'access-security', label: 'Access & Security', icon: <span aria-hidden="true">🛡️</span> }] : []),
+        { id: 'access-security', label: 'Access & Security', icon: <span aria-hidden="true">🛡️</span> },
+        { id: 'approvals', label: 'Approvals', icon: <span aria-hidden="true">✓</span> },
+        { id: 'record-assignments', label: 'Record Assignments', icon: <span aria-hidden="true">📋</span> },
+        { id: 'my-sessions', label: 'My Sessions', icon: <span aria-hidden="true">🔐</span> },
         { id: 'app-settings', label: 'App Settings', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06-.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> },
         { id: 'radius-settings', label: 'Radius Settings', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/></svg> },
         { id: 'helpline-settings', label: 'Helpline & SOS Settings', icon: <span style={{ fontSize: 14 }}>🚨</span> },
@@ -262,9 +267,9 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
   // Finance stays a single entry; legacy links are served by the center.
   const financeTabs = ['finance-center','finance-operations','app-settings','quick-third-party-settings','delivery-rates','vendor-earnings','vendor-payouts','payouts','delivery-earnings','rider-payouts'];
   const sectionParent = isUserSection ? 'users' : isVendorSection ? 'sellers' : isDeliverySection ? 'delivery-partners' : null;
-  const sectionLinks = sectionParent ? filteredNavGroups.flatMap(group => group.links).filter(link => !financeTabs.includes(link.id) && !['user-dashboard', 'vendor-dashboard', 'delivery-dashboard', 'delivery-zones'].includes(link.id)) : [];
-  const sharedNavGroups = navGroups.map(group => ({ ...group, links: group.links.filter(link => !financeTabs.includes(link.id)) })).filter(group => group.links.length);
-  sharedNavGroups.push({title:'FINANCE',links:[{id:'finance-center',label:'Finance Center',icon:<span aria-hidden="true">₹</span>}]});
+  const sectionLinks = sectionParent ? filteredNavGroups.flatMap(group => group.links).filter(link => !financeTabs.includes(link.id) && !['user-dashboard', 'vendor-dashboard', 'delivery-dashboard', 'delivery-zones'].includes(link.id) && canOpenTab(link.id, access)) : [];
+  const sharedNavGroups = visibleNavGroups(navGroups.map(group => ({ ...group, links: group.links.filter(link => !financeTabs.includes(link.id)) })), access);
+  if (canOpenTab('finance-center', access)) sharedNavGroups.push({title:'FINANCE',links:[{id:'finance-center',label:'Finance Center',icon:<span aria-hidden="true">₹</span>}]});
   const parcelReviews = useParcelReviewCount(sharedNavGroups.some(group => group.links.some(link => link.id === 'parcel-delivery')));
 
   return (
@@ -275,7 +280,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
           <BrandLogo className="sa-logo-icon" variant="icon" />
           <div className="sa-logo-text">
             <span className="sa-logo-title">Bulkimart</span>
-            <span className="sa-logo-subtitle">Super Admin</span>
+            <span className="sa-logo-subtitle">{access.model === 'owner' ? 'Super Admin' : access.model === 'rbac' ? (access.role?.name || 'Staff') : 'Admin'}</span>
           </div>
         </div>
         <button className="sa-collapse-btn" onClick={() => setCollapsed(!collapsed)} title={collapsed ? 'Expand menu' : 'Collapse menu'} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed}>

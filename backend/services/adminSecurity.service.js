@@ -6,6 +6,8 @@ import AdminLegacyUsage from '../models/AdminLegacyUsage.js';
 import { verifySessionToken } from '../config/jwt.js';
 import { authFailure } from '../utils/authFailure.js';
 import { resolveRouteDeclaration, legacyCoverage } from '../constants/adminPermissions.js';
+import { canDo, derivedLegacyTags, effectiveAccess, isRoleAccount, permissionLabel } from './adminRbac.service.js';
+import { getSecurityConfig } from './adminSecurityAlert.service.js';
 
 /**
  * RBAC Phase 0 — admin session tracking, the admin activity log, and route-declaration checks for admin tokens.
@@ -65,12 +67,35 @@ export const revokeAdminSession = async ({ sessionId, by, reason = 'revoked_by_a
 ).lean();
 
 /** End every session of an account: raise its epoch (covers tokens issued before tracking too) and mark rows. */
-export const endAllAdminSessions = async ({ adminId, by }) => {
+export const endAllAdminSessions = async ({ adminId, by, reason = 'all_sessions_ended' }) => {
   const updated = await Admin.findByIdAndUpdate(adminId, { $inc: { sessionEpoch: 1 } }, { returnDocument: 'after' }).select('sessionEpoch').lean();
   if (!updated) return null;
-  const result = await AdminSession.updateMany({ adminId, revokedAt: null }, { $set: { revokedAt: new Date(), revokedBy: by, revokeReason: 'all_sessions_ended' } });
+  const result = await AdminSession.updateMany({ adminId, revokedAt: null }, { $set: { revokedAt: new Date(), revokedBy: by, revokeReason: reason } });
   return { sessionEpoch: updated.sessionEpoch, ended: result.modifiedCount };
 };
+
+/** End all OTHER active sessions of an account, keeping the current session alive. */
+export const endOtherAdminSessions = async ({ adminId, currentSessionId, by }) => {
+  const filter = { adminId, revokedAt: null };
+  if (currentSessionId) filter._id = { $ne: String(currentSessionId) };
+  const result = await AdminSession.updateMany(filter, {
+    $set: { revokedAt: new Date(), revokedBy: by || adminId, revokeReason: 'other_sessions_ended' },
+  });
+  return { ended: result.modifiedCount };
+};
+
+export const listOwnAdminSessions = async ({ adminId, currentSessionId, includeEnded = false }) => {
+  const filter = { adminId };
+  if (!includeEnded) Object.assign(filter, { revokedAt: null, expiresAt: { $gt: new Date() } });
+  const rows = await AdminSession.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+  return rows.map((s) => ({ ...s, current: Boolean(currentSessionId && s._id === currentSessionId) }));
+};
+
+export const revokeOwnAdminSession = async ({ adminId, sessionId, by }) => AdminSession.findOneAndUpdate(
+  { _id: String(sessionId), adminId, revokedAt: null },
+  { $set: { revokedAt: new Date(), revokedBy: by || adminId, revokeReason: 'revoked_by_self' } },
+  { returnDocument: 'after' },
+).lean();
 
 /* ------------------------------------------------------------------ per request ------------------------------- */
 
@@ -96,10 +121,27 @@ export const enforceAdminRequest = async (req, res, decoded) => {
     throw authFailure(req, 'AUTH_SESSION_REVOKED', 'Not authorized — your sessions were ended. Please sign in again.');
   }
   if (dbReady() && decoded.jti) {
-    const session = await AdminSession.findById(decoded.jti).select('revokedAt lastSeenAt').lean();
+    const session = await AdminSession.findById(decoded.jti).select('revokedAt lastSeenAt createdAt').lean();
     if (session?.revokedAt) throw authFailure(req, 'AUTH_SESSION_REVOKED', 'Not authorized — this session was ended. Please sign in again.');
-    if (session && (!session.lastSeenAt || Date.now() - new Date(session.lastSeenAt).getTime() > TOUCH_EVERY_MS)) {
-      AdminSession.updateOne({ _id: decoded.jti }, { $set: { lastSeenAt: new Date() } }).catch(() => {});
+    if (session) {
+      const secCfg = await getSecurityConfig();
+      const nowMs = Date.now();
+      const maxLifeMs = (Number(secCfg.maxLifetimeHours) || 720) * 3600000;
+      if (session.createdAt && nowMs - new Date(session.createdAt).getTime() > maxLifeMs) {
+        await AdminSession.updateOne({ _id: decoded.jti, revokedAt: null }, { $set: { revokedAt: new Date(), revokeReason: 'max_lifetime' } }).catch(() => {});
+        void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'security', action: 'security.session_expired_lifetime', outcome: 'denied', status: 401, detail: 'Session exceeded maximum configured lifetime', ...requestMeta(req) });
+        throw authFailure(req, 'AUTH_SESSION_EXPIRED', 'Not authorized — your session reached the maximum lifetime. Please sign in again.');
+      }
+      const idleMin = Number(secCfg.idleTimeoutMinutes) || 0;
+      if (idleMin > 0 && session.lastSeenAt && nowMs - new Date(session.lastSeenAt).getTime() > idleMin * 60000) {
+        await AdminSession.updateOne({ _id: decoded.jti, revokedAt: null }, { $set: { revokedAt: new Date(), revokeReason: 'idle_timeout' } }).catch(() => {});
+        void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'security', action: 'security.session_idle_timeout', outcome: 'denied', status: 401, detail: 'Session expired due to inactivity', ...requestMeta(req) });
+        throw authFailure(req, 'AUTH_SESSION_EXPIRED', 'Not authorized — session timed out due to inactivity. Please sign in again.');
+      }
+      const touchEvery = idleMin > 0 ? Math.min(TOUCH_EVERY_MS, Math.max(1000, Math.floor((idleMin * 60000) / 3))) : TOUCH_EVERY_MS;
+      if (!session.lastSeenAt || nowMs - new Date(session.lastSeenAt).getTime() > touchEvery) {
+        AdminSession.updateOne({ _id: decoded.jti }, { $set: { lastSeenAt: new Date() } }).catch(() => {});
+      }
     }
   }
 
@@ -112,7 +154,20 @@ export const enforceAdminRequest = async (req, res, decoded) => {
       coverage: 'none', detail: declaration ? 'Customer / seller / rider route' : 'Route not declared for admins', ...meta });
     throw authFailure(req, 'ADMIN_ROUTE_NOT_ALLOWED', declaration ? 'Forbidden — this endpoint is not part of the admin panel' : 'Forbidden — this endpoint is not declared for admin access', 403);
   }
-  const coverage = legacyCoverage(admin, declaration);
+  // RBAC Phase 1: a role account may use only what its role and unexpired extra permissions grant (deny by default).
+  // Its old permission tags are recomputed from those grants for this request, so expiry takes effect at once.
+  let coverage = legacyCoverage(admin, declaration);
+  if (isRoleAccount(admin)) {
+    const access = await effectiveAccess(admin);
+    admin.permissions = derivedLegacyTags(access.permissions);
+    req.adminPermissions = access;
+    coverage = 'explicit';
+    if (declaration.module !== 'unmapped' && !canDo(access, declaration.key)) {
+      void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'request', action: declaration.key, method: req.method, route, module: declaration.module, recordId,
+        status: 403, outcome: 'denied', coverage: 'none', detail: 'Not granted by the role or an extra permission', ...meta });
+      throw authFailure(req, 'ADMIN_PERMISSION_DENIED', `Forbidden — your role does not allow this (${permissionLabel(declaration.key)}). Ask the Super Admin for access.`, 403);
+    }
+  }
   req.adminAccess = { declaration, coverage, sessionId: decoded.jti || null };
   if (declaration.module === 'unmapped') return;
 

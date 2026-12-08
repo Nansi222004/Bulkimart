@@ -1,6 +1,8 @@
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useState, useRef, useEffect } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canOpenTab } from '../utils/adminAccess';
 import { createAdminNotificationOpener } from '../utils/serviceNotifications';
 import { adminGet } from '../../../utils/adminApi';
 import SellerPushControl from '../../Seller/components/SellerPushControl';
@@ -57,6 +59,13 @@ const resolveSearchTab = (query) => {
   return null;
 };
 
+const SECTION_SHORTCUTS = [
+  { id: 'overview', opens: 'overview', label: '📊 Platform Overview' },
+  { id: 'users', opens: 'user-dashboard', label: '👤 Consumer Users' },
+  { id: 'sellers', opens: 'vendor-dashboard', label: '🏬 General Vendors' },
+  { id: 'delivery-partners', opens: 'delivery-dashboard', label: '🛵 Delivery Fleet' },
+];
+
 export const TopHeader = ({ onLogout }) => {
   const ui = useFeedback();
   const {
@@ -65,6 +74,9 @@ export const TopHeader = ({ onLogout }) => {
     fetchAdminNotifications, markAdminNotificationRead, markAllAdminNotificationsRead,
     openTicketDetail,
   } = useAdmin();
+  const access = useAdminAccess();
+  // Section shortcuts, each checked against the tab it actually opens, so staff only see the ones they can use.
+  const sectionShortcuts = SECTION_SHORTCUTS.filter((s) => canOpenTab(s.opens, access));
   const pageTitle = pageTitles[activeTab] || String(activeTab || 'Dashboard').split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
   const [showNotifPanel, setShowNotifPanel] = useState(false);
@@ -269,7 +281,7 @@ export const TopHeader = ({ onLogout }) => {
 
       {/* 5 CORE SECTIONS TOP TAB NAVIGATION BAR — hidden on Reports, whose own
           report tabs carry the same four names and would read as a second filter row. */}
-      {activeTab !== 'reports' && <div className="sa-section-tabs" style={{
+      {activeTab !== 'reports' && sectionShortcuts.length > 0 && <div className="sa-section-tabs" style={{
         display: 'flex',
         gap: 8,
         padding: '10px 24px',
@@ -278,12 +290,7 @@ export const TopHeader = ({ onLogout }) => {
         overflowX: 'auto',
         alignItems: 'center'
       }}>
-        {[
-          { id: 'overview', label: '📊 Platform Overview' },
-          { id: 'users', label: '👤 Consumer Users' },
-          { id: 'sellers', label: '🏬 General Vendors' },
-          { id: 'delivery-partners', label: '🛵 Delivery Fleet' }
-        ].map(tab => {
+        {sectionShortcuts.map(tab => {
           let isActive = activeTab === tab.id;
           if (tab.id === 'overview') {
             isActive = activeTab === 'overview' || activeTab === 'dashboard';

@@ -4,7 +4,7 @@
 import RazorpayCheckout from 'react-native-razorpay';
 import { api } from './apiClient';
 
-const VERIFY_PATHS = ['/api/sellers/shiprocket-fees/verify', '/api/sellers/fbb/payments/verify'];
+const VERIFY_PATHS = ['/api/sellers/shiprocket-fees/verify', '/api/sellers/fbb/payments/verify', '/api/sellers/fbb/subscriptions/verify'];
 
 let opening = false;
 

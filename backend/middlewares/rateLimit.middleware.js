@@ -45,6 +45,16 @@ export const authLimiter = rateLimit({
  * window. Scoped to this one route only, not the whole API — every other
  * login route keeps its own existing limiter untouched.
  */
+// RBAC Phase 1: the public set-password link (check + choose a password). Failed tries only, per IP.
+export const adminPasswordLinkLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === 'development' ? 100 : 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  message: jsonMessage('Too many attempts. Please try again in 15 minutes.'),
+});
+
 export const adminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: process.env.NODE_ENV === 'development' ? 100 : 5,

@@ -18,6 +18,9 @@ const paymentSchema = new Schema(
     quickFeeSnapshotId: { type: ObjectId, ref: 'QuickCommerceFinancialSnapshot' },
     // Seller's advance payment of outstanding FBB service charges (services/fbbCharges.service.js). Exclusive purpose.
     fbbObligationSellerId: { type: ObjectId, ref: 'Seller' },
+    // Seller's purchase of an FBB pickup subscription (services/fbbSubscription.service.js). Exclusive purpose:
+    // its own collection account, never an FBB charge payment or anything in the seller's earnings.
+    fbbSubscriptionId: { type: ObjectId, ref: 'SellerFbbSubscription' },
     orderId:        { type: ObjectId, ref: "Order" },
 
     /**
@@ -143,7 +146,8 @@ const paymentSchema = new Schema(
 );
 
 paymentSchema.pre('validate', function () {
-  if (this.fbbObligationSellerId && (this.method !== 'online' || this.advertising || this.isWalletTopup || this.coinsUsed || this.coinDiscount || ['orderId','groupRef','subscriptionId','shgSubscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','serviceApplicationId','parcelDeliveryId','gstAssistanceRequestId'].some(k => this[k]))) throw new Error('FBB charge payments require an exclusive online payment');
+  if (this.fbbSubscriptionId && (this.method !== 'online' || this.advertising || this.isWalletTopup || this.coinsUsed || this.coinDiscount || ['orderId','groupRef','subscriptionId','shgSubscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','serviceApplicationId','parcelDeliveryId','gstAssistanceRequestId','fbbObligationSellerId','exchangeReturnId'].some(k => this[k]) || this.gatewayAttempts?.some(a => a.orderId) || this.refundObligations?.some(r => r.orderId || r.returnId))) throw new Error('FBB pickup subscription payments require an exclusive online payment');
+  if (this.fbbObligationSellerId && (this.method !== 'online' || this.advertising || this.isWalletTopup || this.coinsUsed || this.coinDiscount || ['orderId','groupRef','subscriptionId','shgSubscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','serviceApplicationId','parcelDeliveryId','gstAssistanceRequestId','fbbSubscriptionId'].some(k => this[k]))) throw new Error('FBB charge payments require an exclusive online payment');
   if (this.servicePaymentKind && (!this.serviceApplicationId || this.method !== 'online' || this.isWalletTopup || this.coinsUsed || this.coinDiscount || this.advertising || ['orderId','groupRef','subscriptionId','shgSubscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','parcelDeliveryId','gstAssistanceRequestId'].some(k => this[k]))) throw new Error('Service fees require an exclusive online service payment');
   if (this.gstAssistanceRequestId && (this.method !== 'online' || this.advertising || this.isWalletTopup || this.coinsUsed || this.coinDiscount || ['orderId','groupRef','subscriptionId','shgSubscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','serviceApplicationId','parcelDeliveryId'].some(k=>this[k]))) throw new Error('GST assistance requires an exclusive online service payment');
   if (this.advertising && (this.method !== 'online' || this.isWalletTopup || this.coinsUsed || this.coinDiscount || ['orderId','groupRef','subscriptionId','shgSubscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','serviceApplicationId','parcelDeliveryId'].some(k=>this[k]) || this.gatewayAttempts?.some(a=>a.orderId) || this.refundObligations?.some(r=>r.orderId || r.returnId))) throw new Error('Advertising payments require an exclusive online advertising purpose');
@@ -153,6 +157,7 @@ paymentSchema.pre('validate', function () {
 paymentSchema.index({ userId: 1, createdAt: -1 });
 paymentSchema.index({'gateway.orderId':1},{unique:true,name:'advertising_gateway_order_unique',partialFilterExpression:{'advertising.campaignId':{$type:'objectId'},'gateway.orderId':{$type:'string'}}});
 paymentSchema.index({'captures.gatewayPaymentId':1},{unique:true,name:'advertising_capture_unique',partialFilterExpression:{'advertising.campaignId':{$type:'objectId'},'captures.gatewayPaymentId':{$type:'string'}}});
+paymentSchema.index({ fbbSubscriptionId: 1 }, { unique: true, partialFilterExpression: { fbbSubscriptionId: { $type: 'objectId' } } });
 paymentSchema.index({ quickFeeSnapshotId: 1 }, { unique: true, partialFilterExpression: { quickFeeSnapshotId: { $type: 'objectId' } } });
 // the webhook arrives with only this id to go on
 paymentSchema.index({ 'gateway.merchantOrderId': 1 });

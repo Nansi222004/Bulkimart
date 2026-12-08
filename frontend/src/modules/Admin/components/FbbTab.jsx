@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminGet, adminPost, adminPut, qs } from '../../../utils/adminApi';
+import { apiUrl } from '../../../utils/api';
+import DateInput from '../../../components/DateInput';
 import './FbbTab.css';
 
 /**
@@ -12,8 +14,8 @@ import './FbbTab.css';
  * Notifications open a section through `/admin/fbb?section=<id>` (see utils/serviceNotifications.js).
  */
 const SECTIONS = [
-  ['overview', 'Overview'], ['products', 'Products'], ['receiving', 'Receiving'], ['stock', 'Stock'], ['adjustments', 'Adjustments'],
-  ['orders', 'Orders'], ['returns', 'Returns'], ['warehouses', 'Warehouses'], ['pilot', 'Pilot sellers'], ['charges', 'Charges & billing'],
+  ['overview', 'Overview'], ['products', 'Products'], ['pickups', 'Pickups'], ['receiving', 'Receiving'], ['stock', 'Stock'], ['adjustments', 'Adjustments'],
+  ['orders', 'Orders'], ['returns', 'Returns'], ['warehouses', 'Warehouses'], ['pilot', 'Pilot sellers'], ['packages', 'Pickup packages'], ['charges', 'Charges & billing'],
 ];
 const SECTION_IDS = SECTIONS.map(([id]) => id);
 const sectionFromUrl = () => {
@@ -28,7 +30,7 @@ const sellerName = (s) => s?.businessName || s?.storeName || '—';
 /* ------------------------------------------------------------------ shared UI ------------------------------------ */
 const GOOD = ['posted', 'approved', 'active', 'delivered', 'handed_over', 'completed', 'refunded', 'settled', 'yes', 'in_stock'];
 const BAD = ['cancelled', 'rejected', 'failed', 'reversed', 'no'];
-const WARN = ['draft', 'pending', 'awaiting_acceptance', 'return_requested', 'under_review', 'awaiting_return', 'placed', 'waiting'];
+const WARN = ['draft', 'pending', 'awaiting_acceptance', 'return_requested', 'under_review', 'awaiting_return', 'placed', 'waiting', 'pickup_requested', 'pending_payment', 'payment_failed', 'scheduled'];
 function Badge({ value, label }) {
   const v = String(value ?? '').toLowerCase();
   const tone = GOOD.includes(v) ? 'is-good' : BAD.includes(v) ? 'is-bad' : WARN.includes(v) ? 'is-warn' : 'is-info';
@@ -120,19 +122,26 @@ function useAct() {
 
 const Refused = ({ error }) => error ? <p role="alert" className="fbb-error">{error}</p> : null;
 const Loading = () => <p className="fbb-loading">Loading…</p>;
+// Receipts post FBB charges, so posting is blocked until charges are on and a rate version exists.
+function RatesMissing() {
+  const { data } = useLoad('/fbb/overview');
+  if (!data || data.receiptPostingReady !== false) return null;
+  return <p role="status" className="fbb-warn">Receipts can&apos;t be posted yet: turn FBB charges on and set the rates under Charges &amp; billing first. Pickups can still be scheduled and collected.</p>;
+}
 
 /* ------------------------------------------------------------------ overview ------------------------------------- */
 const FLOW = [
-  ['Seller', 'Lists a product with “Fulfilled by Bulkimart” (or moves an existing one) and sends the stock to the warehouse.', 'products'],
+  ['Seller', 'Lists a product with “Fulfilled by Bulkimart”, buys a pickup package and requests a stock pickup (sellers no longer send stock with their own courier).', 'products'],
+  ['Warehouse team', 'Schedules a Bulkimart rider or a driver under Pickups, and marks the stock collected.', 'pickups'],
   ['Warehouse team', 'Counts the delivery under Receiving, then verifies and posts it. Accepted units go on sale.', 'receiving'],
   ['Customer', 'Orders the product. The order appears under Orders → To fulfil (you also get a notification).', 'orders'],
   ['Warehouse team', 'Accepts, picks and packs the order, then sends it with a Bulkimart rider or Shiprocket.', 'orders'],
   ['Finance', 'Storage, packaging and fulfilment charges are booked and deducted from the seller’s earnings.', 'charges'],
 ];
 const ROLES = [
-  ['Seller', 'Seller app → Fulfilled by Bulkimart', 'Chooses FBB for a product, ships stock to the warehouse, sees stock, receipts and charges, can pay charges in advance. Cannot change warehouse stock.'],
-  ['Warehouse team', 'Admin with “manage_warehouse” (or Super Admin)', 'Products, Receiving, Stock, Adjustments, Orders, Returns, Warehouses and Pilot sellers.'],
-  ['Finance team', 'Admin with “manage_finance” (or Super Admin)', 'Charges & billing: rate versions, outstanding by seller, deductions, reversals.'],
+  ['Seller', 'Seller app → Fulfilled by Bulkimart', 'Chooses FBB for a product, buys a pickup package, requests stock pickups, sees stock, receipts and charges, can pay charges in advance. Cannot change warehouse stock or mark stock shipped.'],
+  ['Warehouse team', 'Admin with “manage_warehouse” (or Super Admin)', 'Products, Pickups, Receiving, Stock, Adjustments, Orders, Returns, Warehouses and Pilot sellers.'],
+  ['Finance team', 'Admin with “manage_finance” (or Super Admin)', 'Pickup packages and subscriptions (a separate fee), and Charges & billing: rate versions, outstanding by seller, deductions, reversals.'],
   ['Rider / Shiprocket', 'Delivery app or courier', 'Picks the packed parcel up from the warehouse (not the seller’s shop) and delivers it.'],
 ];
 
@@ -145,6 +154,7 @@ function Overview({ go }) {
   const stats = [
     ['Active warehouses', data.counts.warehouses, false, 'warehouses'], ['Pilot sellers', data.counts.pilotSellers ?? 0, false, 'pilot'],
     ['FBB products', data.counts.fbbProducts, false, 'products'], ['Orders to fulfil', data.counts.openOrders, true, 'orders'],
+    ['Pickups to schedule', data.counts.pickupsToSchedule ?? 0, true, 'pickups'], ['Pickups scheduled', data.counts.pickupsScheduled ?? 0, false, 'pickups'],
     ['Stock on the way', data.counts.shipmentsOnTheWay ?? 0, true, 'receiving'], ['Receipts to post', data.counts.draftReceipts, true, 'receiving'], ['Adjustments to approve', data.counts.pendingAdjustments, true, 'adjustments'],
   ];
   return (
@@ -375,7 +385,7 @@ function Receiving({ preset, clearPreset }) {
   const fromShipment = (s) => {
     setDraft({
       key: key(), shipmentId: s._id, shipmentNo: s.shipmentNo, warehouseId: String(s.warehouseId?._id || s.warehouseId), sellerId: String(s.sellerId?._id || s.sellerId),
-      reference: [s.invoiceNo, s.trackingNo && `${s.courier ? `${s.courier} ` : ''}${s.trackingNo}`].filter(Boolean).join(' · ').slice(0, 100) || s.shipmentNo, notes: '',
+      reference: [s.invoiceNo, s.trackingNo && `${s.courier ? `${s.courier} ` : ''}${s.trackingNo}`, s.pickupMode === 'bulkimart_pickup' && s.shipmentNo].filter(Boolean).join(' · ').slice(0, 100) || s.shipmentNo, notes: '',
       lines: s.lines.map((l) => ({ ...blankLine(String(l.productId)), variantId: String(l.variantId), expectedQty: String(l.qty) })),
     });
     window.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -398,23 +408,28 @@ function Receiving({ preset, clearPreset }) {
     lines: draft.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, expectedQty: num(l.expectedQty), receivedQty: num(l.receivedQty), acceptedQty: num(l.acceptedQty), damagedQty: num(l.damagedQty), rejectedQty: num(l.rejectedQty), note: l.note })),
   }), async () => { setDraft(null); await Promise.all([receipts.reload(), shipments.reload()]); });
   const post = (r) => confirmAct({ title: `Post receipt ${r.receiptNo}?`, message: `Accepted units go on sale${r.storageCharged ? '' : ' and storage is charged'}. A posted receipt cannot be edited.`, confirmLabel: 'Verify & post' },
-    () => adminPost(`/fbb/receipts/${r._id}/post`), receipts.reload);
+    () => adminPost(`/fbb/receipts/${r._id}/post`), async () => { await Promise.all([receipts.reload(), shipments.reload()]); });
   const cancel = (r) => confirmAct({ title: `Cancel draft ${r.receiptNo}?`, message: 'The counted quantities are discarded. A linked seller shipment goes back to “on the way”.', confirmLabel: 'Cancel draft', cancelLabel: 'Keep draft', destructive: true }, () => adminPost(`/fbb/receipts/${r._id}/cancel`), async () => { await Promise.all([receipts.reload(), shipments.reload()]); });
   const units = (s) => s.lines.reduce((n, l) => n + l.qty, 0);
   const linesReady = draft?.lines.every((l) => l.productId && l.variantId && l.receivedQty !== '');
 
   return (
     <>
+      <RatesMissing />
       <section>
-        <CardHead title="Stock on the way">Sellers tell us here when they send stock. When the boxes arrive, click “Count this delivery”: the seller, warehouse and expected quantities are filled in.</CardHead>
+        <CardHead title="Stock on the way">Collected Bulkimart pickups (and older seller shipments). When the boxes arrive, click “Count this delivery”: the seller, warehouse and expected quantities are filled in. The pickup is received only when that receipt is posted.</CardHead>
         <Refused error={shipments.error} />
-        <Table rows={shipments.data || []} empty="No seller has announced a shipment." columns={[
+        <Table rows={shipments.data || []} empty="Nothing on the way. A pickup shows here once it is marked collected under Pickups." columns={[
           ['Shipment', (s) => <><strong>{s.shipmentNo}</strong><div className="fbb-sub">sent {when(s.createdAt)}</div></>],
           ['Seller', (s) => sellerName(s.sellerId)], ['To', (s) => s.warehouseId?.name || '—'],
           ['Items', (s) => <>{s.lines.map((l, i) => <div key={i}>{l.qty} × {l.productName}{l.variantName && l.variantName !== 'Default' ? ` (${l.variantName})` : ''}</div>)}<div className="fbb-sub">{units(s)} units</div></>],
-          ['Courier', (s) => <>{s.courier || '—'}{s.trackingNo && <div className="fbb-sub">{s.trackingNo}</div>}</>],
+          ['Brought by', (s) => (s.pickupMode === 'bulkimart_pickup'
+            ? <>{s.pickupDispatch?.driverName || 'Bulkimart pickup'}<div className="fbb-sub">collected {when(s.pickedUpAt)}</div></>
+            : <>{s.courier || '—'}{s.trackingNo && <div className="fbb-sub">{s.trackingNo}</div>}<div className="fbb-sub">seller’s own courier (older shipment)</div></>)],
           ['Invoice / note', (s) => <>{s.invoiceNo || '—'}{s.expectedBy && <div className="fbb-sub">expected {new Date(s.expectedBy).toLocaleDateString('en-IN')}</div>}{s.note && <div className="fbb-sub">{s.note}</div>}</>],
-          ['', (s) => <Btn primary disabled={Boolean(draft)} title={draft ? 'Finish or discard the receipt below first' : undefined} onClick={() => fromShipment(s)}>Count this delivery</Btn>],
+          ['', (s) => (s.receiptId
+            ? <Badge value="draft" label={`Counting · ${s.receiptId.receiptNo || 'draft'}`} />
+            : <Btn primary disabled={Boolean(draft)} title={draft ? 'Finish or discard the receipt below first' : undefined} onClick={() => fromShipment(s)}>Count this delivery</Btn>)],
         ]} />
       </section>
       <section>
@@ -669,6 +684,22 @@ function Inspect({ order, onDone }) {
   );
 }
 
+// Which bulk action fits an FBB order now (the server checks again for each order).
+const LABEL_DONE = ['cancelled', 'delivered', 'returned'];
+const BULK_CAN = {
+  accept: (o) => o.fbb?.status === 'awaiting_acceptance',
+  pick: (o) => o.status === 'confirmed' && o.fbb?.status === 'accepted',
+  pack: (o) => o.status === 'preparing' && o.fbb?.status === 'picking',
+  handoff: (o) => o.status === 'preparing' && o.fbb?.status === 'packed' && Boolean(o.shiprocket?.awb),
+  labels: (o) => Boolean(o.shiprocket?.awb) && !LABEL_DONE.includes(o.status),
+};
+const bulkSelectableFbb = (o) => Object.values(BULK_CAN).some((can) => can(o));
+const BULK_STEP_TEXT = {
+  pick: { verb: 'Start picking', done: 'moved to picking', message: 'Each order is checked on its own; orders that are not accepted yet are skipped and listed afterwards.' },
+  pack: { verb: 'Mark packed', done: 'marked packed', message: 'The packaging charge is booked for each order now. Orders not being picked are skipped and listed afterwards.' },
+  handoff: { verb: 'Courier collected', done: 'handed to the courier', message: 'Only when the courier has actually taken these parcels. Stock leaves the warehouse and the fulfilment charge is booked for each.' },
+};
+
 function Orders() {
   const ui = useFeedback();
   const { triggerToast } = useAdmin();
@@ -685,24 +716,64 @@ function Orders() {
   const sellers = data?.sellers || [];
   const selectedSeller = sellers.find((s) => String(s._id) === String(sellerId));
   const isOpenStage = stage === 'open';
-  const awaitingRows = useMemo(() => (isOpenStage ? rows.filter((o) => o.fbb?.status === 'awaiting_acceptance') : []), [isOpenStage, rows]);
+  const awaitingRows = useMemo(() => (isOpenStage ? rows.filter(BULK_CAN.accept) : []), [isOpenStage, rows]);
   const awaitingTotal = Number(data?.awaitingAcceptanceCount ?? awaitingRows.length);
-  const allShownSelected = awaitingRows.length > 0 && awaitingRows.every((o) => selectedIds.includes(o._id));
+  // Any order that at least one bulk action applies to can be ticked; each button counts only the ticked orders it fits.
+  const selectableRows = useMemo(() => rows.filter(bulkSelectableFbb), [rows]);
+  const selectedRows = rows.filter((o) => selectedIds.includes(o._id));
+  const eligible = (kind) => selectedRows.filter(BULK_CAN[kind]);
+  const allShownSelected = selectableRows.length > 0 && selectableRows.every((o) => selectedIds.includes(o._id));
 
   useEffect(() => {
-    setSelectedIds((ids) => (isOpenStage ? ids.filter((id) => awaitingRows.some((o) => o._id === id)) : []));
-  }, [isOpenStage, awaitingRows]);
+    setSelectedIds((ids) => ids.filter((id) => selectableRows.some((o) => o._id === id)));
+  }, [selectableRows]);
   useEffect(() => { setSelectedIds([]); setBulkResult(null); }, [stage, sellerId]);
 
   const toggleOne = (id) => setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const toggleAllShown = () => setSelectedIds(
     allShownSelected
-      ? selectedIds.filter((id) => !awaitingRows.some((o) => o._id === id))
-      : [...new Set([...selectedIds, ...awaitingRows.map((o) => o._id)])],
+      ? selectedIds.filter((id) => !selectableRows.some((o) => o._id === id))
+      : [...new Set([...selectedIds, ...selectableRows.map((o) => o._id)])],
   );
 
+  // Start picking / mark packed / courier collected for every ticked order that is at that stage.
+  const runBulkStep = async (kind) => {
+    const list = eligible(kind);
+    if (!list.length) return;
+    const meta = BULK_STEP_TEXT[kind];
+    const okToGo = await ui.ask({ title: `${meta.verb} ${list.length} FBB order${list.length === 1 ? '' : 's'}?`, message: meta.message, confirmLabel: meta.verb, cancelLabel: 'Cancel' });
+    if (!okToGo) return;
+    setBulkBusy(true); setBulkResult(null);
+    try {
+      const res = await adminPost('/fbb/orders/bulk-step', { action: kind, orderIds: list.map((o) => o._id) });
+      setBulkResult({ ...res.data, title: meta.done });
+      triggerToast?.(res.message || 'Done');
+      setSelectedIds([]);
+      await reload();
+    } catch (e) {
+      triggerToast?.(e.message || 'Could not update the orders', { type: 'error' });
+    } finally { setBulkBusy(false); }
+  };
+
+  // One Shiprocket PDF with the labels of every ticked order that has a booked shipment. Changes nothing.
+  const runLabels = async () => {
+    const list = eligible('labels');
+    if (!list.length) return;
+    setBulkBusy(true); setBulkResult(null);
+    try {
+      const res = await adminPost('/fbb/orders/labels', { orderIds: list.map((o) => o._id) });
+      const d = res.data || {};
+      setBulkResult({ requested: list.length, succeeded: d.included || [], failed: d.skipped || [], files: d.files || [], title: 'in the label file' });
+      if (d.files?.[0]?.url) window.open(d.files[0].url, '_blank', 'noopener');
+      triggerToast?.(res.message || 'Labels ready');
+    } catch (e) {
+      triggerToast?.(e.message || 'Could not create the labels', { type: 'error' });
+    } finally { setBulkBusy(false); }
+  };
+
   const runBulkAccept = async ({ allAwaiting = false } = {}) => {
-    const count = allAwaiting ? awaitingTotal : selectedIds.length;
+    const acceptIds = eligible('accept').map((o) => o._id);
+    const count = allAwaiting ? awaitingTotal : acceptIds.length;
     if (!count) return;
     const scopeText = selectedSeller ? ` for ${selectedSeller.name}` : '';
     const okToGo = await ui.ask({
@@ -722,7 +793,7 @@ function Orders() {
       do {
         const payload = allAwaiting
           ? { allAwaiting: true, ...(sellerId ? { sellerId } : {}), ...(afterId ? { afterId } : {}) }
-          : { orderIds: selectedIds };
+          : { orderIds: acceptIds };
         const res = await adminPost('/fbb/orders/bulk-accept', payload);
         const d = res?.data || {};
         combined.requested += Number(d.requested) || 0;
@@ -766,17 +837,17 @@ function Orders() {
   };
   const done = async () => { setChoosing(null); await reload(); };
   const columns = [
-    ...(isOpenStage ? [[
-      <input key="select-all-fbb" type="checkbox" aria-label="Select all awaiting FBB orders shown" checked={allShownSelected} disabled={!awaitingRows.length || anyBusy} onChange={toggleAllShown} />,
+    ...(selectableRows.length ? [[
+      <input key="select-all-fbb" type="checkbox" aria-label="Select all FBB orders shown that a bulk action fits" checked={allShownSelected} disabled={anyBusy} onChange={toggleAllShown} />,
       (o) => {
-        const canAccept = o.fbb?.status === 'awaiting_acceptance';
+        const can = bulkSelectableFbb(o);
         return (
           <input
             type="checkbox"
             aria-label={`Select FBB order ${o.orderNo}`}
             checked={selectedIds.includes(o._id)}
-            disabled={!canAccept || anyBusy}
-            title={canAccept ? undefined : 'Only orders waiting for acceptance can be selected'}
+            disabled={!can || anyBusy}
+            title={can ? undefined : 'No bulk action fits this order right now'}
             onChange={() => toggleOne(o._id)}
           />
         );
@@ -792,7 +863,7 @@ function Orders() {
   ];
   return (
     <section>
-      <CardHead title="FBB orders">Accept → Start picking → Mark packed → Choose delivery (rider or Shiprocket).</CardHead>
+      <CardHead title="FBB orders">Accept → Start picking → Mark packed → Choose delivery (rider or Shiprocket). Tick several orders to move them together or print their Shiprocket labels in one file; choosing the delivery stays one order at a time.</CardHead>
       <div className="fbb-toolbar">
         <Segmented value={stage} onChange={setStage} options={[['open', 'To fulfil'], ['in_transit', 'In transit'], ['inspection', 'Returned — to inspect'], ['done', 'Finished']]} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -803,32 +874,51 @@ function Orders() {
           {sellerId && <Btn disabled={anyBusy} onClick={() => setSellerId('')}>Clear seller</Btn>}
         </div>
       </div>
-      {isOpenStage && (awaitingRows.length > 0 || awaitingTotal > 0) && (
+      {(selectableRows.length > 0 || (isOpenStage && awaitingTotal > 0)) && (
         <div role="toolbar" aria-label="Bulk FBB order actions" className="fbb-toolbar" style={{ padding: '10px 12px', borderRadius: 10, background: selectedIds.length ? '#f0f9ff' : '#f8fafc', border: '1px solid #e2e8f0' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
-              <input type="checkbox" checked={allShownSelected} disabled={!awaitingRows.length || anyBusy} onChange={toggleAllShown} />
-              Select all {awaitingRows.length} awaiting shown
+              <input type="checkbox" checked={allShownSelected} disabled={!selectableRows.length || anyBusy} onChange={toggleAllShown} />
+              Select all {selectableRows.length} shown
             </label>
             <span role="status" className="fbb-muted" style={{ fontWeight: 700 }}>{selectedIds.length} selected</span>
             {selectedIds.length > 0 && <Btn disabled={anyBusy} onClick={() => setSelectedIds([])}>Clear</Btn>}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <Btn primary disabled={anyBusy || !selectedIds.length} onClick={() => runBulkAccept({ allAwaiting: false })}>
-              {bulkBusy ? 'Accepting…' : `Accept selected (${selectedIds.length})`}
-            </Btn>
-            <Btn disabled={anyBusy || !awaitingTotal} onClick={() => runBulkAccept({ allAwaiting: true })}>
-              Accept all awaiting ({awaitingTotal})
-            </Btn>
+            {isOpenStage && (
+              <>
+                <Btn primary disabled={anyBusy || !eligible('accept').length} onClick={() => runBulkAccept({ allAwaiting: false })}>
+                  {bulkBusy ? 'Working…' : `Accept (${eligible('accept').length})`}
+                </Btn>
+                <Btn primary disabled={anyBusy || !eligible('pick').length} onClick={() => runBulkStep('pick')}>Start picking ({eligible('pick').length})</Btn>
+                <Btn primary disabled={anyBusy || !eligible('pack').length} onClick={() => runBulkStep('pack')}>Mark packed ({eligible('pack').length})</Btn>
+                <Btn disabled={anyBusy || !eligible('handoff').length} onClick={() => runBulkStep('handoff')}>Courier collected ({eligible('handoff').length})</Btn>
+              </>
+            )}
+            <Btn disabled={anyBusy || !eligible('labels').length} title="One PDF with the Shiprocket labels of the selected orders" onClick={runLabels}>🖨 Print labels ({eligible('labels').length})</Btn>
+            {isOpenStage && (
+              <Btn disabled={anyBusy || !awaitingTotal} onClick={() => runBulkAccept({ allAwaiting: true })}>
+                Accept all awaiting ({awaitingTotal})
+              </Btn>
+            )}
           </div>
         </div>
       )}
       {bulkResult && (
         <div role="status" className="fbb-panel" style={{ marginBottom: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <strong>{bulkResult.succeeded.length} of {bulkResult.requested} FBB order{bulkResult.requested === 1 ? '' : 's'} accepted.</strong>
+            <strong>{bulkResult.succeeded.length} of {bulkResult.requested} FBB order{bulkResult.requested === 1 ? '' : 's'} {bulkResult.title || 'accepted'}.</strong>
             <Btn onClick={() => setBulkResult(null)}>Dismiss</Btn>
           </div>
+          {bulkResult.files?.length > 0 && (
+            <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {bulkResult.files.map((f, i) => (
+                <a key={f.url} href={f.url} target="_blank" rel="noopener noreferrer" className="fbb-btn is-primary">
+                  Open labels{bulkResult.files.length > 1 ? ` file ${i + 1}` : ''} ({f.orderNos.length})
+                </a>
+              ))}
+            </div>
+          )}
           {bulkResult.failed.length > 0 && (
             <>
               <div style={{ marginTop: 8, fontWeight: 700 }}>{bulkResult.failed.length} not changed:</div>
@@ -976,7 +1066,350 @@ function Charges() {
   );
 }
 
-const VIEWS = { overview: Overview, products: Products, warehouses: Warehouses, pilot: PilotSellers, receiving: Receiving, stock: Stock, adjustments: Adjustments, orders: Orders, returns: Returns, charges: Charges };
+/* ------------------------------------------------------------------ pickups (warehouse) --------------------------- */
+const SLOT_LABEL = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-18': '3 PM – 6 PM', '18-21': '6 PM – 9 PM' };
+const PICKUP_STATUS = { pickup_requested: 'Requested', pickup_scheduled: 'Scheduled', in_transit: 'In transit', received: 'Received', cancelled: 'Cancelled' };
+const PICKUP_FILTERS = [['pickup_requested', 'Requested'], ['pickup_scheduled', 'Scheduled'], ['in_transit', 'In transit'], ['received', 'Received'], ['cancelled', 'Cancelled'], ['', 'All']];
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const dayLabel = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const unitTotal = (s) => (s.lines || []).reduce((sum, l) => sum + l.qty, 0);
+const addressText = (a) => [a?.line, a?.city, a?.state, a?.pincode].filter(Boolean).join(', ');
+
+/** Opens the private invoice / challan of a pickup (fetched with the admin token). */
+function InvoiceLink({ pickup }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  if (!pickup.invoiceDocument) return <span className="fbb-muted">No file</span>;
+  const load = async () => {
+    setError('');
+    try {
+      const token = localStorage.getItem('adminToken');
+      const response = await fetch(apiUrl(`/api/admin/fbb/pickups/${pickup._id}/invoice`), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Could not open the file');
+      setUrl(URL.createObjectURL(await response.blob()));
+    } catch (e) { setError(e.message); }
+  };
+  return (
+    <span>
+      {url ? <a href={url} target="_blank" rel="noreferrer">Open {pickup.invoiceDocument.name}</a> : <Btn ghost onClick={load}>Load invoice / challan</Btn>}
+      {error && <span className="fbb-error"> {error}</span>}
+    </span>
+  );
+}
+
+/** Schedule (or change) who collects the stock and when. Only riders the server lists are offered; nothing is invented. */
+function ScheduleForm({ pickup, riders, onDone }) {
+  const current = pickup.pickupDispatch || {};
+  const manual = current.method === 'manual';
+  const [form, setForm] = useState({ method: current.method || 'manual', partnerId: current.partnerId ? String(current.partnerId) : '',
+    driverName: manual ? current.driverName || '' : '', driverPhone: manual ? current.driverPhone || '' : '', vehicleNo: manual ? current.vehicleNo || '' : '',
+    pickupDate: current.pickupDate || (pickup.preferredPickupDate >= istToday() ? pickup.preferredPickupDate : istToday()), slot: current.slot || pickup.preferredSlot || '09-12', notes: current.notes || '' });
+  const { busy, act } = useAct();
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const phoneOk = /^\d{10}$/.test(form.driverPhone.replace(/\D/g, '').slice(-10));
+  const ready = form.pickupDate && form.slot && (form.method === 'rider' ? form.partnerId : form.driverName.trim().length >= 2 && phoneOk);
+  const save = () => act(() => adminPost(`/fbb/pickups/${pickup._id}/schedule`, form), onDone);
+  const noRiders = riders.data && !riders.data.length;
+  return (
+    <div className="fbb-form-panel">
+      <h4>{pickup.status === 'pickup_scheduled' ? 'Change schedule or rider' : 'Schedule the pickup'}</h4>
+      <Segmented options={[['manual', 'Driver / vehicle I arranged'], ['rider', 'Bulkimart rider']]} value={form.method} onChange={(v) => set('method', v)} />
+      <div className="fbb-form" style={{ marginTop: 12 }}>
+        {form.method === 'rider' ? (
+          <Field label="Rider" hint={riders.error || (noRiders ? 'No approved rider is available. Use a driver instead.' : 'Approved Bulkimart riders, online riders first')}>
+            <select value={form.partnerId} onChange={(e) => set('partnerId', e.target.value)}>
+              <option value="">Choose…</option>
+              {(riders.data || []).map((r) => <option key={r._id} value={r._id}>{r.name} · {r.phone}{r.vehicleNo ? ` · ${r.vehicleNo}` : ''}{r.online ? ' · online' : ''}</option>)}
+            </select>
+          </Field>
+        ) : (
+          <>
+            <Field label="Driver name"><input value={form.driverName} maxLength={80} onChange={(e) => set('driverName', e.target.value)} /></Field>
+            <Field label="Driver mobile"><input value={form.driverPhone} inputMode="tel" maxLength={14} onChange={(e) => set('driverPhone', e.target.value)} placeholder="10-digit mobile" /></Field>
+            <Field label="Vehicle number (optional)"><input value={form.vehicleNo} maxLength={20} onChange={(e) => set('vehicleNo', e.target.value)} /></Field>
+          </>
+        )}
+        <Field label="Pickup date"><DateInput value={form.pickupDate} min={istToday()} onChange={(e) => set('pickupDate', e.target.value)} /></Field>
+        <Field label="Time slot">
+          <select value={form.slot} onChange={(e) => set('slot', e.target.value)}>{Object.entries(SLOT_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        </Field>
+        <Field label="Notes for the team (optional)" span={2}><input value={form.notes} maxLength={300} onChange={(e) => set('notes', e.target.value)} /></Field>
+      </div>
+      <div className="fbb-actions">
+        <Btn primary disabled={busy || !ready} onClick={save}>{pickup.status === 'pickup_scheduled' ? 'Update schedule' : 'Schedule pickup'}</Btn>
+        <span className="fbb-muted">The seller is notified{form.method === 'rider' ? ' and the rider gets the job in their notifications' : ''}.</span>
+      </div>
+    </div>
+  );
+}
+
+function PickupDetail({ pickup, riders, go, onChanged }) {
+  const { busy, confirmAct, reasonAct } = useAct();
+  const collect = () => confirmAct({ title: `Mark ${pickup.shipmentNo} collected?`, message: 'Only when the rider or driver actually has the boxes. The seller is told the stock is on its way, and the pickup can no longer be cancelled.', confirmLabel: 'Mark collected' },
+    () => adminPost(`/fbb/pickups/${pickup._id}/collected`), onChanged);
+  const cancel = () => reasonAct({ title: `Cancel pickup ${pickup.shipmentNo}?`, message: 'The seller is notified and the pickup is added back to their package.', confirmLabel: 'Cancel pickup', destructive: true },
+    (reason) => adminPost(`/fbb/pickups/${pickup._id}/cancel`, { reason }), onChanged);
+  const open = ['pickup_requested', 'pickup_scheduled'].includes(pickup.status);
+  const pk = pickup.packageDetails || {};
+  return (
+    <div className="fbb-pickup-detail">
+      <div className="fbb-form cols-2">
+        <div>
+          <h4>Collect from</h4>
+          <p><strong>{pickup.pickupAddress?.storeName}</strong><br />{addressText(pickup.pickupAddress)}<br />
+            {pickup.pickupAddress?.contactName} · <a href={`tel:${pickup.pickupAddress?.phone}`}>{pickup.pickupAddress?.phone}</a></p>
+          <h4>Packages</h4>
+          <p>{pk.boxes} box{pk.boxes === 1 ? '' : 'es'} · about {pk.totalWeightKg} kg{pk.lengthCm ? ` · largest box ${pk.lengthCm}×${pk.widthCm}×${pk.heightCm} cm` : ''}</p>
+          <p>Invoice / challan {pickup.invoiceNo || '—'} · <InvoiceLink pickup={pickup} /></p>
+          {pickup.note && <p className="fbb-sub">Seller’s note: {pickup.note}</p>}
+        </div>
+        <div>
+          <h4>History</h4>
+          <ol className="fbb-history">
+            {(pickup.history || []).map((h, i) => <li key={i}><span className="fbb-sub">{when(h.at)}</span> {String(h.action || h.status).replace(/_/g, ' ')}{h.note ? ` — ${h.note}` : ''}</li>)}
+          </ol>
+          {pickup.cancellation?.reason && <p className="fbb-sub">Cancelled by {pickup.cancellation.actorType}: {pickup.cancellation.reason}</p>}
+          {pickup.receiptId && <p>Receipt <strong>{pickup.receiptId.receiptNo}</strong> <Badge value={pickup.receiptId.status} /></p>}
+        </div>
+      </div>
+      {open && <ScheduleForm pickup={pickup} riders={riders} onDone={onChanged} />}
+      <div className="fbb-actions">
+        {pickup.status === 'pickup_scheduled' && <Btn primary disabled={busy} onClick={collect}>Mark collected</Btn>}
+        {pickup.status === 'in_transit' && !pickup.receiptId && <Btn primary onClick={() => go('receiving')}>Count at warehouse</Btn>}
+        {open && <Btn disabled={busy} onClick={cancel}>Cancel pickup</Btn>}
+      </div>
+    </div>
+  );
+}
+
+function Pickups({ go }) {
+  const [status, setStatus] = useState('pickup_requested');
+  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const [openId, setOpenId] = useState('');
+  const list = useLoad(`/fbb/pickups${qs({ status, q: search, limit: 50 })}`);
+  const riders = useLoad('/fbb/pickups/riders');
+  const counts = list.data?.counts || {};
+  return (
+    <section>
+      <RatesMissing />
+      <CardHead title="Stock pickups">Sellers with a pickup package request a pickup here. Schedule a rider or driver, mark it collected when they have the boxes, then count it under Receiving. It is received only when that receipt is posted.</CardHead>
+      <div className="fbb-toolbar">
+        <Segmented options={PICKUP_FILTERS.map(([v, l]) => [v, v && counts[v] ? `${l} (${counts[v]})` : l])} value={status} onChange={(v) => { setStatus(v); setOpenId(''); }} />
+        <form onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }} className="fbb-search">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pickup no. or seller" aria-label="Search pickups" />
+          <Btn type="submit">Search</Btn>
+        </form>
+      </div>
+      <Refused error={list.error} />
+      {!list.data && !list.error ? <Loading /> : (
+        <Table rows={list.data?.rows || []} empty="No pickups here." expand={(p) => (openId === String(p._id) ? <PickupDetail pickup={p} riders={riders} go={go} onChanged={list.reload} /> : null)} columns={[
+          ['Pickup', (p) => <><strong>{p.shipmentNo}</strong><div className="fbb-sub">requested {when(p.createdAt)}</div></>],
+          ['Seller', (p) => <>{p.sellerId?.storeDetails?.name || p.sellerId?.businessName || '—'}<div className="fbb-sub">{p.pickupAddress?.phone}</div></>],
+          ['From → to', (p) => <>{[p.pickupAddress?.city, p.pickupAddress?.pincode].filter(Boolean).join(' ')}<div className="fbb-sub">→ {p.warehouseId?.name || '—'}</div></>],
+          ['Items', (p) => <>{p.lines.map((l, i) => <div key={i}>{l.qty} × {l.productName}{l.variantName && l.variantName !== 'Default' ? ` (${l.variantName})` : ''}</div>)}<div className="fbb-sub">{unitTotal(p)} units · {p.packageDetails?.boxes} boxes · {p.packageDetails?.totalWeightKg} kg</div></>],
+          ['When', (p) => (p.pickupDispatch?.pickupDate
+            ? <>{dayLabel(p.pickupDispatch.pickupDate)}<div className="fbb-sub">{SLOT_LABEL[p.pickupDispatch.slot]} · {p.pickupDispatch.driverName}</div></>
+            : <>{dayLabel(p.preferredPickupDate)}<div className="fbb-sub">preferred · {SLOT_LABEL[p.preferredSlot]}</div></>)],
+          ['Package', (p) => p.subscriptionId?.planSnapshot?.name || '—'],
+          ['Status', (p) => <Badge value={p.status} label={PICKUP_STATUS[p.status]} />],
+          ['', (p) => <Btn ghost onClick={() => setOpenId(openId === String(p._id) ? '' : String(p._id))}>{openId === String(p._id) ? 'Close' : 'Open'}</Btn>],
+        ]} />
+      )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ pickup packages (finance) --------------------- */
+const CYCLES = [['monthly', '1 month (30 days)'], ['quarterly', '3 months (90 days)'], ['yearly', '1 year (365 days)'], ['custom', 'Custom number of days']];
+const SUB_STATES = [['active', 'Active'], ['scheduled', 'Starts later'], ['pending_payment', 'Awaiting payment'], ['payment_failed', 'Payment failed'], ['expired', 'Expired'], ['cancelled', 'Cancelled'], ['abandoned', 'Abandoned'], ['', 'All']];
+const blankPlan = () => ({ name: '', description: '', billingCycle: 'monthly', durationDays: '', price: '', unlimitedPickups: false, includedPickups: '', maxWeightKgPerPickup: '', benefits: '', terms: '', sortOrder: 0, isActive: true });
+const allowanceText = (s) => (s.unlimitedPickups ? `${s.pickupsUsed} used · unlimited` : `${s.pickupsUsed} of ${s.pickupsIncluded} used · ${s.pickupsRemaining} left`);
+
+function PlanForm({ plan, onDone, onClose }) {
+  const [form, setForm] = useState(() => (plan
+    ? { ...blankPlan(), ...plan, benefits: (plan.benefits || []).join('\n'), includedPickups: plan.includedPickups ?? '', maxWeightKgPerPickup: plan.maxWeightKgPerPickup ?? '', durationDays: plan.durationDays }
+    : blankPlan()));
+  const { busy, confirmAct } = useAct();
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const body = () => ({ name: form.name, description: form.description, billingCycle: form.billingCycle, ...(form.billingCycle === 'custom' ? { durationDays: Number(form.durationDays) } : {}),
+    price: Number(form.price), unlimitedPickups: form.unlimitedPickups, ...(form.unlimitedPickups ? {} : { includedPickups: Number(form.includedPickups) }),
+    maxWeightKgPerPickup: form.maxWeightKgPerPickup === '' ? null : Number(form.maxWeightKgPerPickup), benefits: form.benefits, terms: form.terms, sortOrder: Number(form.sortOrder) || 0, isActive: form.isActive });
+  const ready = form.name.trim().length >= 2 && Number(form.price) >= 1 && (form.unlimitedPickups || Number(form.includedPickups) >= 1) && (form.billingCycle !== 'custom' || Number(form.durationDays) >= 1);
+  const save = () => confirmAct(plan
+    ? { title: `Save changes to ${plan.name}?`, message: 'Sellers who already bought this package keep exactly what they bought. New purchases use the new terms.', confirmLabel: 'Save package' }
+    : { title: 'Create this package?', message: 'Sellers can buy it as soon as it is active.', confirmLabel: 'Create package' },
+  () => (plan ? adminPut(`/fbb/finance/pickup-plans/${plan._id}`, body()) : adminPost('/fbb/finance/pickup-plans', body())), onDone);
+  return (
+    <div className="fbb-form-panel">
+      <h4>{plan ? `Edit ${plan.name}` : 'New pickup package'}</h4>
+      <div className="fbb-form">
+        <Field label="Package name"><input value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Monthly Pickup" /></Field>
+        <Field label="Duration">
+          <select value={form.billingCycle} onChange={(e) => set('billingCycle', e.target.value)}>{CYCLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        </Field>
+        {form.billingCycle === 'custom' && <Field label="Days" hint="1–1095"><input type="number" min="1" max="1095" step="1" value={form.durationDays} onChange={(e) => set('durationDays', e.target.value)} /></Field>}
+        <Field label="Price (₹)" hint="Separate from FBB storage, packaging and fulfilment charges"><input type="number" min="1" step="0.01" value={form.price} onChange={(e) => set('price', e.target.value)} /></Field>
+        <Field label="Pickups included">
+          <label className="fbb-check"><input type="checkbox" checked={form.unlimitedPickups} onChange={(e) => set('unlimitedPickups', e.target.checked)} /> Unlimited</label>
+          {!form.unlimitedPickups && <input type="number" min="1" step="1" value={form.includedPickups} onChange={(e) => set('includedPickups', e.target.value)} placeholder="e.g. 5" />}
+        </Field>
+        <Field label="Max weight per pickup (kg)" hint="Leave empty for no limit"><input type="number" min="0.1" step="0.1" value={form.maxWeightKgPerPickup} onChange={(e) => set('maxWeightKgPerPickup', e.target.value)} /></Field>
+        <Field label="Display order" hint="Lower shows first"><input type="number" step="1" value={form.sortOrder} onChange={(e) => set('sortOrder', e.target.value)} /></Field>
+        <Field label="Status"><label className="fbb-check"><input type="checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} /> Active (sellers can buy it)</label></Field>
+        <Field label="Description" span={2}><input value={form.description} maxLength={500} onChange={(e) => set('description', e.target.value)} /></Field>
+        <Field label="Benefits" hint="One per line (up to 12)" span={2}><textarea value={form.benefits} onChange={(e) => set('benefits', e.target.value)} /></Field>
+        <Field label="Terms" span={2}><textarea value={form.terms} maxLength={2000} onChange={(e) => set('terms', e.target.value)} /></Field>
+      </div>
+      <div className="fbb-actions">
+        <Btn primary disabled={busy || !ready} onClick={save}>{plan ? 'Save package' : 'Create package'}</Btn>
+        <Btn onClick={onClose}>Close</Btn>
+      </div>
+    </div>
+  );
+}
+
+function GrantForm({ plans, onDone, onClose }) {
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  const [form, setForm] = useState({ sellerId: '', planId: '', note: '', key: key() });
+  const [error, setError] = useState('');
+  const { busy, confirmAct } = useAct();
+  // Seller search reuses the FBB pilot-seller lookup (needs manage_warehouse as well).
+  const find = async () => {
+    setError('');
+    try { setFound((await adminGet(`/fbb/pilot-sellers${qs({ q })}`)).data.rows); } catch (e) { setError(e.message); }
+  };
+  const grant = () => confirmAct({ title: 'Grant this package without payment?', message: 'It starts after any package the seller already has. No money is collected and it is not counted as revenue.', confirmLabel: 'Grant package' },
+    () => adminPost('/fbb/finance/subscriptions/grant', { sellerId: form.sellerId, planId: form.planId, note: form.note, idempotencyKey: form.key }), onDone);
+  return (
+    <div className="fbb-form-panel">
+      <h4>Grant or extend a package</h4>
+      <div className="fbb-form">
+        <Field label="Find seller"><span className="fbb-search"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Store or business name" /><Btn onClick={find} disabled={q.trim().length < 2}>Find</Btn></span></Field>
+        <Field label="Seller" hint={error || (found && !found.length ? 'No seller matches' : undefined)}>
+          <select value={form.sellerId} onChange={(e) => setForm({ ...form, sellerId: e.target.value })}>
+            <option value="">Choose…</option>{(found || []).map((s) => <option key={s._id} value={s._id}>{s.storeName || s.businessName}</option>)}
+          </select>
+        </Field>
+        <Field label="Package">
+          <select value={form.planId} onChange={(e) => setForm({ ...form, planId: e.target.value })}>
+            <option value="">Choose…</option>{plans.map((p) => <option key={p._id} value={p._id}>{p.name}{p.isActive ? '' : ' (inactive)'}</option>)}
+          </select>
+        </Field>
+        <Field label="Reason" span={2}><input value={form.note} maxLength={300} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Kept in the subscription history" /></Field>
+      </div>
+      <div className="fbb-actions">
+        <Btn primary disabled={busy || !form.sellerId || !form.planId || form.note.trim().length < 5} onClick={grant}>Grant package</Btn>
+        <Btn onClick={onClose}>Close</Btn>
+      </div>
+    </div>
+  );
+}
+
+function SubscriptionDetail({ id }) {
+  const { data, error } = useLoad(`/fbb/finance/subscriptions/${id}`);
+  if (error) return <Refused error={error} />;
+  if (!data) return <Loading />;
+  return (
+    <div className="fbb-form cols-2">
+      <div>
+        <h4>History</h4>
+        <ol className="fbb-history">{data.history.map((h, i) => <li key={i}><span className="fbb-sub">{when(h.at)}</span> {h.action.replace(/_/g, ' ')} ({h.actorType}){h.note ? ` — ${h.note}` : ''}</li>)}</ol>
+        {data.plan?.terms && <p className="fbb-sub">Terms bought: {data.plan.terms}</p>}
+      </div>
+      <div>
+        <h4>Payment</h4>
+        {data.payment
+          ? <p>{money(data.payment.amount)} · <Badge value={data.payment.status} />{data.payment.gateway?.paymentId ? ` · ${data.payment.gateway.paymentId}` : ''}{data.payment.paidAt ? ` · ${when(data.payment.paidAt)}` : ''}
+            {(data.payment.refundObligations || []).map((o) => <span key={o.key} className="fbb-error"><br />Refund to handle: {money(o.amountPaise / 100)} ({o.reason}) · {o.status}</span>)}</p>
+          : <p>{data.source === 'admin_grant' ? 'Granted by an admin; no payment.' : '—'}</p>}
+        <h4>Pickups under this package</h4>
+        {data.pickups.length ? data.pickups.map((p) => <div key={p._id}>{p.shipmentNo} <Badge value={p.status} label={PICKUP_STATUS[p.status]} />{p.allowanceRestoredAt ? ' · pickup given back' : ''}</div>) : <p className="fbb-muted">None yet.</p>}
+      </div>
+    </div>
+  );
+}
+
+function PickupPackages() {
+  const plans = useLoad('/fbb/finance/pickup-plans');
+  const revenue = useLoad('/fbb/finance/subscriptions/revenue');
+  const [state, setState] = useState('active');
+  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const subs = useLoad(`/fbb/finance/subscriptions${qs({ state, q: search, limit: 50 })}`);
+  const [editing, setEditing] = useState(null); // null | 'new' | plan
+  const [granting, setGranting] = useState(false);
+  const [openId, setOpenId] = useState('');
+  const { busy, confirmAct, reasonAct } = useAct();
+  const toggle = (p) => confirmAct({ title: `${p.isActive ? 'Deactivate' : 'Activate'} ${p.name}?`, message: p.isActive ? 'Sellers can no longer buy it. Sellers who already bought it keep it until it ends.' : 'Sellers can buy it again.', confirmLabel: p.isActive ? 'Deactivate' : 'Activate' },
+    () => adminPut(`/fbb/finance/pickup-plans/${p._id}`, { isActive: !p.isActive }), plans.reload);
+  const cancel = (s) => reasonAct({ title: `Cancel ${s.subscriptionNo}?`, message: 'The seller can no longer request pickups with it. No refund is made automatically; pickups already requested continue.', confirmLabel: 'Cancel subscription', destructive: true },
+    (reason) => adminPost(`/fbb/finance/subscriptions/${s._id}/cancel`, { reason }), async () => { await subs.reload(); await revenue.reload(); });
+  const r = revenue.data;
+  return (
+    <>
+      <section>
+        <CardHead title="Subscription revenue">Pickup package fees only, on their own account. They are never part of FBB storage, packaging or fulfilment charges, seller earnings or payouts.</CardHead>
+        <Refused error={revenue.error} />
+        {r && (
+          <>
+            <div className="fbb-stats">
+              {[['Collected', money(r.collected)], ['Refunded', money(r.reversed)], ['Net', money(r.net)], ['Paid purchases', r.payments], ['Active now', r.activeSubscriptions], ['Starting later', r.scheduledSubscriptions],
+                ['Refunds to handle', `${r.refundObligations.count} · ${money(r.refundObligations.amount)}`]].map(([label, value]) => (
+                <div key={label} className={`fbb-stat${label === 'Refunds to handle' && r.refundObligations.count ? ' is-attention' : ''}`}><span className="fbb-stat-label">{label}</span><span className="fbb-stat-value">{value}</span></div>
+              ))}
+            </div>
+            {r.months.length > 0 && <Table rows={r.months.map((m) => ({ ...m, _id: m.month }))} columns={[['Month', (m) => m.month], ['Collected', (m) => money(m.collected)], ['Refunded', (m) => money(m.reversed)], ['Net', (m) => money(m.net)]]} />}
+          </>
+        )}
+      </section>
+      <section>
+        <CardHead title="Pickup packages" action={!editing && <Btn primary onClick={() => setEditing('new')}>+ New package</Btn>}>
+          What sellers can buy to use Bulkimart Pickup. Packages are never deleted; deactivate one to stop selling it.
+        </CardHead>
+        <Refused error={plans.error} />
+        {editing && <PlanForm plan={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onDone={async () => { setEditing(null); await plans.reload(); }} />}
+        <Table rows={plans.data || []} empty="No packages yet. Create one so sellers can request pickups." columns={[
+          ['Package', (p) => <><strong>{p.name}</strong><div className="fbb-sub">{p.code} · v{p.version}</div></>],
+          ['Duration', (p) => `${p.durationDays} days`], ['Price', (p) => money(p.price)],
+          ['Pickups', (p) => (p.unlimitedPickups ? 'Unlimited' : p.includedPickups)], ['Max weight', (p) => (p.maxWeightKgPerPickup ? `${p.maxWeightKgPerPickup} kg` : 'No limit')],
+          ['Status', (p) => <Badge value={p.isActive ? 'active' : 'inactive'} />],
+          ['', (p) => <div className="fbb-row-actions"><Btn ghost onClick={() => setEditing(p)}>Edit</Btn><Btn ghost disabled={busy} onClick={() => toggle(p)}>{p.isActive ? 'Deactivate' : 'Activate'}</Btn></div>],
+        ]} />
+      </section>
+      <section>
+        <CardHead title="Seller subscriptions" action={!granting && <Btn onClick={() => setGranting(true)}>Grant / extend</Btn>}>Search by seller or subscription number.</CardHead>
+        {granting && <GrantForm plans={plans.data || []} onClose={() => setGranting(false)} onDone={async () => { setGranting(false); await subs.reload(); await revenue.reload(); }} />}
+        <div className="fbb-toolbar">
+          <Segmented options={SUB_STATES} value={state} onChange={(v) => { setState(v); setOpenId(''); }} />
+          <form onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }} className="fbb-search">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Seller or FBS-…" aria-label="Search subscriptions" />
+            <Btn type="submit">Search</Btn>
+          </form>
+        </div>
+        <Refused error={subs.error} />
+        <Table rows={subs.data?.rows || []} empty="No subscriptions here." expand={(s) => (openId === String(s._id) ? <SubscriptionDetail id={s._id} /> : null)} columns={[
+          ['Subscription', (s) => <><strong>{s.subscriptionNo}</strong><div className="fbb-sub">{s.source === 'admin_grant' ? 'granted' : 'purchased'} {when(s.createdAt)}</div></>],
+          ['Seller', (s) => s.seller?.name || '—'], ['Package', (s) => s.plan?.name],
+          ['Payment', (s) => (s.payment ? <><Badge value={s.payment.status} /><div className="fbb-sub">{money(s.payment.amount)}{s.payment.refundsPending ? ` · ${s.payment.refundsPending} refund to handle` : ''}</div></> : <span className="fbb-muted">No payment (granted)</span>)],
+          ['Status', (s) => <Badge value={s.state} />],
+          ['Period', (s) => (s.firstDay ? <>{dayLabel(s.firstDay)} → {dayLabel(s.lastDay)}{s.state === 'active' && <div className="fbb-sub">{s.remainingDays} days left</div>}</> : '—')],
+          ['Pickups', (s) => (s.status === 'paid' || s.status === 'cancelled' ? allowanceText(s) : '—')],
+          ['', (s) => (
+            <div className="fbb-row-actions">
+              <Btn ghost onClick={() => setOpenId(openId === String(s._id) ? '' : String(s._id))}>{openId === String(s._id) ? 'Close' : 'Details'}</Btn>
+              {['active', 'scheduled'].includes(s.state) && <Btn ghost disabled={busy} onClick={() => cancel(s)}>Cancel</Btn>}
+            </div>
+          )],
+        ]} />
+      </section>
+    </>
+  );
+}
+
+const VIEWS = { overview: Overview, products: Products, pickups: Pickups, warehouses: Warehouses, pilot: PilotSellers, receiving: Receiving, stock: Stock, adjustments: Adjustments, orders: Orders, returns: Returns, packages: PickupPackages, charges: Charges };
 
 export default function FbbTab() {
   const [section, setSection] = useState(() => sectionFromUrl() || 'overview');
@@ -996,14 +1429,14 @@ export default function FbbTab() {
   const go = useCallback((s) => { setSection(s); window.scrollTo?.({ top: 0, behavior: 'smooth' }); }, []);
   const clearPreset = useCallback(() => setPreset(null), []);
   const View = VIEWS[section];
-  const props = section === 'overview' ? { go }
+  const props = section === 'overview' || section === 'pickups' ? { go }
     : section === 'products' ? { onReceive: (p) => { setPreset({ sellerId: String(p.sellerId?._id || p.sellerId), productId: String(p._id) }); go('receiving'); } }
       : section === 'receiving' ? { preset, clearPreset } : {};
   return (
     <div className="fbb-ws">
       <div className="fbb-ws-head">
         <h2 className="fbb-ws-title">Fulfilled by Bulkimart</h2>
-        <p className="fbb-ws-subtitle">Warehouse stock, FBB orders and returns, and FBB service charges.</p>
+        <p className="fbb-ws-subtitle">Stock pickups, warehouse stock, FBB orders and returns, pickup packages and FBB service charges.</p>
       </div>
       <nav aria-label="FBB sections" className="fbb-tabs">
         {SECTIONS.map(([id, label]) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined} className={`fbb-tab${section === id ? ' is-active' : ''}`} onClick={() => setSection(id)}>{label}</button>)}

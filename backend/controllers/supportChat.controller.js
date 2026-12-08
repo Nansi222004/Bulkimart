@@ -9,6 +9,7 @@ import {
   adminListConversations, adminConversationContext, createTicketFromChat, linkTicketToChat, assertChatAttachments,
 } from '../services/supportChat.service.js';
 import ChatConversation from '../models/ChatConversation.js';
+import { assertRecordAccess, getRecordScopeContext } from '../services/recordAccess.service.js';
 
 const requesterOf = (req) => resolveChatRequester(req.user, req.tokenRole);
 
@@ -136,29 +137,37 @@ export const adminSetMyStatus = asyncHandler(async (req, res) => {
 
 // GET /api/admin/support-chat/conversations?status=&role=&q=&from=&to=&mine=&unread=&page=
 export const adminListChats = asyncHandler(async (req, res) => {
+  const scopeCtx = await getRecordScopeContext(req, 'support');
   const result = await adminListConversations(req.user, req.query);
-  ok(res, result.conversations, '', { page: result.page, limit: result.limit, total: result.total, counts: result.counts });
+  const filtered = scopeCtx.scope === 'all' ? result.conversations
+    : scopeCtx.scope === 'none' ? []
+    : (result.conversations || []).filter((c) => scopeCtx.allowedIds.some((id) => String(id) === String(c._id)));
+  ok(res, filtered, '', { page: result.page, limit: result.limit, total: scopeCtx.scope === 'all' ? result.total : filtered.length, counts: result.counts });
 });
 
 // GET /api/admin/support-chat/conversations/:id
 export const adminGetChat = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'support', req.params.id);
   ok(res, await adminConversationContext(await loadConversation(req.params.id)));
 });
 
 // GET /api/admin/support-chat/conversations/:id/messages
 export const adminGetMessages = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'support', req.params.id);
   const conversation = await loadConversation(req.params.id);
   ok(res, await listMessages(conversation._id, req.query));
 });
 
 // GET /api/admin/support-chat/conversations/:id/messages/:messageId
 export const adminGetMessage = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'support', req.params.id);
   const conversation = await loadConversation(req.params.id);
   ok(res, await getMessage(conversation._id, req.params.messageId));
 });
 
 // POST /api/admin/support-chat/conversations/:id/messages
 export const adminPostMessage = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'support', req.params.id);
   const conversation = await loadConversation(req.params.id);
   const attachments = await files(req);
   const { message, duplicate } = await sendAgentMessage({ conversation, admin: req.user, text: req.body.message, attachments, clientMessageId: req.body.clientMessageId });
@@ -166,6 +175,7 @@ export const adminPostMessage = asyncHandler(async (req, res) => {
 });
 
 const agentAction = (fn, message) => asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'support', req.params.id);
   const conversation = await loadConversation(req.params.id);
   const result = await fn(conversation, req);
   ok(res, agentView(await withNumber(result)), message);
@@ -181,6 +191,7 @@ export const adminLinkTicket = agentAction((conversation, req) => linkTicketToCh
 
 // POST /api/admin/support-chat/conversations/:id/ticket  { subject? }
 export const adminCreateTicket = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'support', req.params.id);
   const conversation = await loadConversation(req.params.id);
   const { ticket, created: isNew } = await createTicketFromChat({ conversation, admin: req.user, subject: req.body.subject });
   return isNew ? created(res, ticket, `Ticket ${ticket.ticketNumber} created`) : ok(res, ticket, 'This chat already has a ticket');

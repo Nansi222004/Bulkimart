@@ -106,3 +106,36 @@ test('Accept all pending sends scope=all_pending and aggregates paginated cursor
     assert.equal(done.length, 1);
   } finally { h.close(); }
 });
+
+test('Print labels: only Shop All orders with a Shiprocket AWB count; one request opens the merged label file and lists skipped orders', async () => {
+  const { canPrintLabel, bulkSelectable } = mod;
+  const booked = (id, extra = {}) => accepted(id, { status: 'preparing', permittedActions: [], shiprocket: { awb: `AWB${id}`, shipmentId: `SH${id}` }, ...extra });
+  assert.equal(canPrintLabel(booked('7')), true);
+  assert.equal(bulkSelectable(booked('7', { status: 'dispatched' })), true); // label reprint after hand-off
+  assert.equal(canPrintLabel(booked('8', { deliveryMethod: 'fbb' })), false);
+  assert.equal(canPrintLabel(booked('9', { status: 'delivered' })), false);
+  assert.equal(canPrintLabel(accepted('10')), false); // no AWB yet
+
+  const orders = [booked('7'), booked('11'), accepted('10')];
+  const toasts = [];
+  const opened = [];
+  const h = hookHarness(() => Toolbar({ orders, selectedIds: ['7', '11', '10'], setSelectedIds: () => {}, onDone: () => {}, notify: (m) => toasts.push(m) }), {}, '/seller');
+  globalThis.window.open = (url) => opened.push(url);
+  try {
+    assert.match(text(button(h, '🖨 Print labels')), /\(\s*2\s*\)/);
+    const pending = button(h, '🖨 Print labels').props.onClick(); h.flush();
+    const req = h.requests.find((r) => r.url.endsWith('/api/sellers/orders/labels'));
+    assert.deepEqual(JSON.parse(req.options.body), { orderIds: ['7', '11'] });
+    req.resolve({ success: true, message: '1 label ready in 1 file; 1 skipped.', data: {
+      files: [{ url: 'https://labels.example.test/merged.pdf', orderNos: ['BKM-7'] }],
+      included: [{ orderId: '7', orderNo: 'BKM-7', awb: 'AWB7' }],
+      skipped: [{ orderId: '11', orderNo: 'BKM-11', reason: 'No Shiprocket shipment booked yet' }] } });
+    await pending; await h.settle();
+    assert.deepEqual(opened, ['https://labels.example.test/merged.pdf']);
+    assert.deepEqual(toasts, ['1 label ready in 1 file; 1 skipped.']);
+    assert.match(text(h.tree), /1\s+of\s+2 orders\s+in the label file/);
+    assert.match(text(h.tree), /Open labels/);
+    assert.match(text(h.tree), /1\s+not included.*BKM-11.*No Shiprocket shipment/s);
+    assert.equal(h.requests.some((r) => /bulk-status/.test(r.url)), false);
+  } finally { h.close(); }
+});

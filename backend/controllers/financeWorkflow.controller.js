@@ -23,6 +23,7 @@ import DeliveryPayout from '../models/DeliveryPayout.js';
 import User from '../models/User.js';
 import Admin from '../models/Admin.js';
 import Seller from '../models/Seller.js';
+import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
 
 export const getCommissionConfiguration = asyncHandler(async (req, res) => {
   // `rules` is the full change history; `current` is what new orders use.
@@ -76,7 +77,8 @@ const csv = value => {
 
 export const listFinanceOrders = asyncHandler(async (req, res) => {
   const rider = Boolean(req.partner);
-  const match = filters(req, rider);
+  const rawMatch = filters(req, rider);
+  const match = rider ? rawMatch : (await buildScopedMongoFilter(req, 'finance', rawMatch)).filter;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = 25;
   const total = await Order.countDocuments(match);
@@ -157,10 +159,11 @@ export const listFinanceLedger = asyncHandler(async (req, res) => {
     match.orderId = new mongoose.Types.ObjectId(req.query.orderId);
   }
   const page = Math.max(1, parseInt(req.query.page, 10) || 1), limit = 50;
+  const scopedMatch = req.partner ? match : (await buildScopedMongoFilter(req, 'finance', match, { idField: 'orderId' })).filter;
   const [rows, total, balances] = await Promise.all([
-    SellerLedgerEntry.find(match).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
-    SellerLedgerEntry.countDocuments(match),
-    SellerLedgerEntry.aggregate([{ $match: match }, { $group: { _id: { account: effectiveAccountExpr, bucket: '$bucket' },
+    SellerLedgerEntry.find(scopedMatch).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    SellerLedgerEntry.countDocuments(scopedMatch),
+    SellerLedgerEntry.aggregate([{ $match: scopedMatch }, { $group: { _id: { account: effectiveAccountExpr, bucket: '$bucket' },
       amount: { $sum: { $cond: [{ $eq: ['$direction', 'credit'] }, '$amount', { $multiply: ['$amount', -1] }] } }, count: { $sum: 1 } } }]),
   ]);
   return ok(res, { rows, balances, total, page, limit, flags: financeFlags() });
@@ -196,18 +199,18 @@ export const getCourierCodReport = asyncHandler(async (req, res) => {
   const { page, limit } = getPagination(req.query, 50, 200);
   return ok(res, await courierCodReconciliationReport({ page, limit, needsAction: req.query.needsAction === 'true' }));
 });
-export const verifyCodRemittance = asyncHandler(async (req, res) => ok(res, await recordCodEvent({ orderId: req.params.id, actorId: req.user._id, action: 'verify', input: reviewed(req) })));
-export const disputeCod = asyncHandler(async (req, res) => ok(res, await recordCodEvent({ orderId: req.params.id, actorId: req.user._id, action: 'dispute', input: reviewed(req) })));
-export const writeOffCodShortage = asyncHandler(async (req, res) => ok(res, await recordCodEvent({ orderId: req.params.id, actorId: req.user._id, action: 'writeoff', input: reviewed(req) }), 'Shortage absorbed by Bulkimart'));
+export const verifyCodRemittance = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await recordCodEvent({ orderId: req.params.id, actorId: req.user._id, action: 'verify', input: reviewed(req) })); });
+export const disputeCod = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await recordCodEvent({ orderId: req.params.id, actorId: req.user._id, action: 'dispute', input: reviewed(req) })); });
+export const writeOffCodShortage = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await recordCodEvent({ orderId: req.params.id, actorId: req.user._id, action: 'writeoff', input: reviewed(req) }), 'Shortage absorbed by Bulkimart'); });
 const reviewed = req => {
   if (!Number.isSafeInteger(req.body?.expectedRevision) || String(req.body?.reason || '').trim().length < 5 || String(req.body?.reference || '').trim().length < 4) throw httpError(400, 'Financial preview revision, evidence reference and reason are required');
   return req.body;
 };
-export const allocateOrder = asyncHandler(async (req, res) => ok(res, await postOrderFinance(req.params.id, req.user._id, reviewed(req))));
-export const releaseOrder = asyncHandler(async (req, res) => ok(res, await releaseOrderFinance(req.params.id, req.user._id, reviewed(req))));
-export const releaseRider = asyncHandler(async (req, res) => ok(res, await releaseDeliveryEarning(req.params.id, req.user._id, reviewed(req))));
-export const repriceRider = asyncHandler(async (req, res) => ok(res, await repriceDeliveryEarning(req.params.id, req.user._id, reviewed(req)), 'Rider earnings priced and put on hold'));
-export const reverseReturn = asyncHandler(async (req, res) => ok(res, await reverseRefundedReturn(req.params.id, req.user._id, reviewed(req))));
+export const allocateOrder = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await postOrderFinance(req.params.id, req.user._id, reviewed(req))); });
+export const releaseOrder = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await releaseOrderFinance(req.params.id, req.user._id, reviewed(req))); });
+export const releaseRider = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await releaseDeliveryEarning(req.params.id, req.user._id, reviewed(req))); });
+export const repriceRider = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await repriceDeliveryEarning(req.params.id, req.user._id, reviewed(req)), 'Rider earnings priced and put on hold'); });
+export const reverseReturn = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'finance', req.params.id); return ok(res, await reverseRefundedReturn(req.params.id, req.user._id, reviewed(req))); });
 export const getFinancialExceptions = asyncHandler(async (req, res) => ok(res, await financialReconciliation({ page: Math.max(1, parseInt(req.query.page, 10) || 1) })));
 
 export const getCourierCosts = asyncHandler(async (req, res) => {

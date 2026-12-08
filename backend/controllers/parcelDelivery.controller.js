@@ -17,6 +17,35 @@ import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibilit
 import { parcelOfferFilter } from '../services/parcelOffers.js';
 import { initiateParcelPayment, verifyParcelPayment, approveParcelRefund, executeParcelRefund, refundParcelToWallet, autoRefundParcelToWallet } from '../services/parcelPayment.service.js';
 import { reconcileCreationAttempt } from '../services/paymentRecovery.service.js';
+import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
+import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskAddressValue } from '../services/masking.service.js';
+
+const maskParcelDtoForAdmin = async (req, dtoOrList) => {
+  if (req.parcelMode !== 'admin' && req.userType !== 'admin') return dtoOrList;
+  const maskedSet = await resolveMaskedFieldsForRequest(req);
+  if (!maskedSet.size || dtoOrList == null) return dtoOrList;
+  const policy = await getMaskingPolicy();
+  const cDigits = policy?.rules?.customer_phone?.showLastDigits ?? 4;
+  const maskEndpoint = (point) => {
+    if (!point || typeof point !== 'object') return point;
+    let next = point;
+    if (maskedSet.has('customer_address')) next = maskAddressValue(next);
+    if (maskedSet.has('customer_phone') && next.phone) next = { ...next, phone: maskPhoneValue(next.phone, cDigits) };
+    return next;
+  };
+  const maskOne = (d) => {
+    if (!d || typeof d !== 'object' || !d.details) return d;
+    return {
+      ...d,
+      details: {
+        ...d.details,
+        ...(d.details.pickup ? { pickup: maskEndpoint(d.details.pickup) } : {}),
+        ...(d.details.dropoff ? { dropoff: maskEndpoint(d.details.dropoff) } : {}),
+      },
+    };
+  };
+  return Array.isArray(dtoOrList) ? dtoOrList.map(maskOne) : maskOne(dtoOrList);
+};
 export const capabilities = (_req,res) => ok(res,{...parcelFlags(),productionBlocked:productionParcel()});
 const canReadFinance = req => req.userType==='admin' && (req.user.role==='superAdmin' || req.user.permissions?.includes('manage_finance'));
 async function driverSummaries(ids) {
@@ -108,11 +137,14 @@ export async function list(req,res) {
   else if(req.parcelMode==='driver' && req.query.status==='active') filter.status={$in:RIDER_CONTACT_STATES};
   else if(req.query.status) filter.status=String(req.query.status);
   if(req.parcelMode==='admin' && req.query.reference) filter.reference=String(req.query.reference).slice(0,64);
-  const rows=await Parcel.find(filter).sort({createdAt:-1}).skip(skip).limit(limit);
-  const total=await Parcel.countDocuments(filter);
-  return paginated(res,rows.map(b=>dtoFor(req,b)),{page,limit,total});
+  const effectiveFilter = req.parcelMode==='admin' ? (await buildScopedMongoFilter(req, 'parcels', filter)).filter : filter;
+  const rows=await Parcel.find(effectiveFilter).sort({createdAt:-1}).skip(skip).limit(limit);
+  const total=await Parcel.countDocuments(effectiveFilter);
+  const dtos=await maskParcelDtoForAdmin(req, rows.map(b=>dtoFor(req,b)));
+  return paginated(res,dtos,{page,limit,total});
 }
 export async function detail(req,res) {
+  if(req.parcelMode==='admin') await assertRecordAccess(req, 'parcels', req.params.id);
   const filter={_id:req.params.id};
   if(req.parcelMode==='customer') filter.customerId=req.user._id;
   if(req.parcelMode==='driver') filter.$or=[{partnerId:req.parcelPartner._id},parcelOfferFilter(req.parcelPartner._id)];
@@ -125,7 +157,7 @@ export async function detail(req,res) {
     const p=b.paymentId && await Payment.findById(b.paymentId).select('gatewayAttempts captures refundObligations status');
     dto.payment=p?.toObject();
   }
-  return ok(res,dto);
+  return ok(res,await maskParcelDtoForAdmin(req, dto));
 }
 // The sender rates the rider once, after delivery. The rating and the rider's average change together,
 // so a retried or double-tapped submission cannot count twice (same as shop-order delivery ratings).
@@ -175,6 +207,7 @@ export async function savePolicy(req,res) {
   return ok(res,p);
 }
 export async function candidates(req,res) {
+  await assertRecordAccess(req, 'parcels', req.params.id);
   const b=await Parcel.findById(req.params.id); if(!b) failParcel('Booking not found',404);
   const rows=await Partner.find({status:'approved'});
   const summaries=await driverSummaries(rows.map(p=>p._id)),available=[],unavailableDrivers=[];
@@ -187,10 +220,12 @@ export async function candidates(req,res) {
   return ok(res,available,'',{unavailableDrivers});
 }
 export async function assign(req,res) {
+  await assertRecordAccess(req, 'parcels', req.params.id);
   if(!mongoose.isValidObjectId(req.body.partnerId)) failParcel('Valid partner ID required');
-  return ok(res,dtoFor(req,await assignParcel(req.params.id,{partnerId:req.body.partnerId,actor:{id:req.user._id,type:'admin'},version:req.body.version,reason:boundedText(req.body.reason,'Assignment reason')})));
+  return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,await assignParcel(req.params.id,{partnerId:req.body.partnerId,actor:{id:req.user._id,type:'admin'},version:req.body.version,reason:boundedText(req.body.reason,'Assignment reason')}))));
 }
 export async function adminAction(req,res) {
+  await assertRecordAccess(req, 'parcels', req.params.id);
   requireParcel('fulfilment');
   const action=req.body.action;
   const financial=['reconcile_cash','bank_reconciled','approve_refund','cash_refund_evidence','allocate_cancelled_capture','refund_to_wallet'];
@@ -260,13 +295,15 @@ export async function adminAction(req,res) {
     } else failParcel('Unsupported admin action');
     touchParcel(b); await b.save({session}); return b;
   });
-  await notifyParcel(b); return ok(res,dtoFor(req,b));
+  await notifyParcel(b); return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,b)));
 }
 export async function refund(req,res) {
+  await assertRecordAccess(req, 'parcels', req.params.id);
   const b=await Parcel.findById(req.params.id); if(!b) failParcel('Booking not found',404);
-  return ok(res,parcelDTO(await executeParcelRefund(b,req.body.key,req.user._id,req.body.reconcile===true,req.body.providerRefundId),'admin'));
+  return ok(res,await maskParcelDtoForAdmin(req, parcelDTO(await executeParcelRefund(b,req.body.key,req.user._id,req.body.reconcile===true,req.body.providerRefundId),'admin')));
 }
 export async function recover(req,res) {
+  await assertRecordAccess(req, 'parcels', req.params.id);
   const b=await Parcel.findById(req.params.id); if(!b?.paymentId) failParcel('Payment not found',404);
   return ok(res,await reconcileCreationAttempt({paymentId:String(b.paymentId),key:req.body.key,actor:req.user._id,gatewayOrderId:req.body.gatewayOrderId}));
 }

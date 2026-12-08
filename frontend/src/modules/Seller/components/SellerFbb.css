@@ -35,3 +35,20 @@
 .sfbb-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .sfbb-error { margin: 0; padding: 8px 12px; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 13px; }
 .sfbb-notice { margin: -8px 0 16px; padding: 8px 12px; border-radius: 8px; background: #f0fdf4; color: #166534; font-size: 13px; }
+.sfbb-notice.is-error { background: #fef2f2; color: #b42318; border: 1px solid #fecaca; }
+
+/* Bulkimart Pickup packages */
+.sfbb-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.sfbb-plan { display: grid; gap: 6px; align-content: start; padding: 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; font-size: 13px; }
+.sfbb-plan ul { margin: 0; padding-left: 18px; }
+.sfbb-plan details p { margin: 4px 0 0; }
+.sfbb-price { font-size: 20px; font-weight: 800; color: #0f172a; }
+.sfbb-price small { font-size: 12px; font-weight: 600; color: #64748b; }
+.sfbb-muted { color: #64748b; font-size: 13px; }
+.sfbb-sub { padding: 14px; border: 1px solid #bbf7d0; border-radius: 12px; background: #f0fdf4; margin-bottom: 10px; }
+.sfbb-sub-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.sfbb-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0; }
+.sfbb-facts dt { font-size: 12px; color: #64748b; }
+.sfbb-facts dd { margin: 0; font-weight: 700; }
+.sfbb-form h4 { margin: 8px 0 0; font-size: 14px; }
+@media (max-width: 600px) { .sfbb-plans { grid-template-columns: 1fr; } }

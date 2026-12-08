@@ -13,10 +13,11 @@ import { requestContext } from '../../middlewares/requestContext.middleware.js';
  * the warehouse (rider or Shiprocket, provider mocked), permissions, and feature-off behaviour.
  */
 const checkServiceability = jest.fn(); const createShiprocketOrder = jest.fn(); const assignCourier = jest.fn(); const verifyPickupLocation = jest.fn();
+const generateLabel = jest.fn(async () => ({}));
 jest.unstable_mockModule('../../services/shiprocket.service.js', () => ({
   getShiprocketCapabilities: () => ({ configured: true, quickCommerce: false }),
   listPickupLocations: jest.fn(async () => []), addPickupLocation: jest.fn(async () => ({})),
-  verifyPickupLocation, checkServiceability, createShiprocketOrder, assignCourier, generateLabel: jest.fn(async () => ({})), schedulePickup: jest.fn(async () => ({ pickup_status: 1 })),
+  verifyPickupLocation, checkServiceability, createShiprocketOrder, assignCourier, generateLabel, schedulePickup: jest.fn(async () => ({ pickup_status: 1 })),
 }));
 jest.unstable_mockModule('../../services/notification.service.js', () => ({
   notifyUser: jest.fn(async () => {}), notifySeller: jest.fn(async () => {}), notifyRider: jest.fn(async () => {}), notifyAllAdmins: jest.fn(async () => {}),
@@ -465,4 +466,71 @@ test('FBB orders seller filter scopes list rows, awaitingAcceptanceCount, seller
   expect(bulk1.body.data.succeeded.map((s) => String(s.orderId))).toEqual([String(order1Id)]);
   expect((await Order.findById(order1Id).lean()).status).toBe('confirmed');
   expect((await Order.findById(order2Id).lean()).status).toBe('placed');
+});
+
+test('FBB bulk next stage: pick, pack and courier collected move each ready order once, skip the rest with reasons, and need warehouse permission', async () => {
+  const fbb = await fbbProduct(10);
+  const ids = [];
+  for (let i = 0; i < 3; i += 1) {
+    await fill([fbb, 1]);
+    ids.push((await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id);
+  }
+  const [a, b, c] = ids;
+  await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-accept')).send({ orderIds: [a, b] }).expect(200);
+
+  await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step'), plainAdmin).send({ action: 'pick', orderIds: [a] }).expect(403);
+  await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step')).send({ action: 'ship', orderIds: [a] }).expect(400);
+  await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step')).send({ action: 'pick', orderIds: [] }).expect(400);
+
+  const picked = (await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step')).send({ action: 'pick', orderIds: [a, b, c, a] }).expect(200)).body.data;
+  expect(picked.requested).toBe(3);
+  expect(picked.succeeded).toHaveLength(2);
+  expect(picked.failed.map((f) => f.orderId)).toEqual([c]); // not accepted yet
+  for (const oid of [a, b]) expect(await Order.findById(oid).lean()).toMatchObject({ status: 'preparing', fbb: { status: 'picking' } });
+
+  const packed = (await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step')).send({ action: 'pack', orderIds: [a, b] }).expect(200)).body.data;
+  expect(packed.succeeded).toHaveLength(2);
+  for (const oid of [a, b]) expect((await Order.findById(oid).lean()).fbb.status).toBe('packed');
+  const again = (await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step')).send({ action: 'pack', orderIds: [a] }).expect(200)).body.data;
+  expect(again.succeeded).toHaveLength(0); // repeating does not book packaging twice
+  expect(again.failed).toHaveLength(1);
+
+  // Only a with a Shiprocket booking: b has no AWB, so courier collected skips it.
+  process.env.SHIPROCKET_COD_ENABLED = 'true'; // test-only: these are COD orders
+  try {
+  await asAdmin(request(app).post(`/api/admin/fbb/orders/${a}/fulfillment/shiprocket`)).send({ confirm: true, quotedCourierCharge: 70, package: { length: 10, breadth: 10, height: 10 } }).expect(200);
+  } finally { delete process.env.SHIPROCKET_COD_ENABLED; }
+  const handed = (await asAdmin(request(app).post('/api/admin/fbb/orders/bulk-step')).send({ action: 'handoff', orderIds: [a, b] }).expect(200)).body.data;
+  expect(handed.succeeded.map((s) => String(s.orderId))).toEqual([a]);
+  expect(handed.failed.map((f) => String(f.orderId))).toEqual([b]);
+  expect(await Order.findById(a).lean()).toMatchObject({ status: 'dispatched', fbb: { status: 'handed_over' } });
+  expect(await Order.findById(b).lean()).toMatchObject({ status: 'preparing', fbb: { status: 'packed' } });
+  expect(await WarehouseStock.findOne({ productId: fbb._id }).lean()).toMatchObject({ sellable: 7, reserved: 2 }); // one unit left the warehouse
+});
+
+test('FBB bulk labels: one Shiprocket file for booked FBB orders, others skipped; read-only; viewing rights are enough', async () => {
+  const one = await fbbOrderAt('packed');
+  await asAdmin(request(app).post(`/api/admin/fbb/orders/${one.orderId}/fulfillment/shiprocket`)).send({ confirm: true, quotedCourierCharge: 70, package: { length: 10, breadth: 10, height: 10 } }).expect(200);
+  const two = await fbbOrderAt('packed');
+  const easy = await makeProduct({ name: 'Easy' });
+  await Seller.updateOne({ _id: sellerDoc._id }, { $unset: { serviceRadiusKm: 1 } });
+  await fill([easy, 1]);
+  const easyId = (await checkout('/orders/unified', { paymentMethod: 'cod' }).expect(201)).body.data.orders[0]._id;
+  const before = await Order.findById(one.orderId).lean();
+
+  generateLabel.mockResolvedValueOnce({ label_url: 'https://labels.example.test/merged.pdf' });
+  const res = await asAdmin(request(app).post('/api/admin/fbb/orders/labels')).send({ orderIds: [one.orderId, two.orderId, easyId] }).expect(200);
+  expect(generateLabel).toHaveBeenCalledWith(['SH-9']);
+  expect(res.body.data.files).toEqual([{ url: 'https://labels.example.test/merged.pdf', orderNos: [before.orderNo] }]);
+  const reason = Object.fromEntries(res.body.data.skipped.map((s) => [String(s.orderId), s.reason]));
+  expect(reason[two.orderId]).toMatch(/No Shiprocket shipment/);
+  expect(reason[easyId]).toBeTruthy();
+  const after = await Order.findById(one.orderId).lean();
+  expect(after.__v).toBe(before.__v);
+  expect(after.status).toBe(before.status);
+
+  generateLabel.mockRejectedValueOnce(new Error('Shiprocket down'));
+  const down = await asAdmin(request(app).post('/api/admin/fbb/orders/labels')).send({ orderIds: [one.orderId] });
+  expect(down.status).toBe(502);
+  await asAdmin(request(app).post('/api/admin/fbb/orders/labels'), plainAdmin).send({ orderIds: [one.orderId] }).expect(403);
 });

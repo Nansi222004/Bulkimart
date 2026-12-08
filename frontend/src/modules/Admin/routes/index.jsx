@@ -52,6 +52,9 @@ import ReturnsTab from '../components/ReturnsTab';
 import ShipmentExceptionsTab from '../components/ShipmentExceptionsTab';
 import FbbTab from '../components/FbbTab';
 import AccessSecurityTab from '../components/AccessSecurityTab';
+import ApprovalsTab from '../components/ApprovalsTab';
+import RecordAssignmentsTab from '../components/RecordAssignmentsTab';
+import MySessionsTab from '../components/MySessionsTab';
 import ReturnPolicySettingsTab from '../components/ReturnPolicySettingsTab';
 import RadiusSettingsTab from '../components/RadiusSettingsTab';
 import NotificationBroadcasterTab from '../components/NotificationBroadcasterTab';
@@ -63,16 +66,34 @@ import FinanceCenter from '../components/FinanceCenter';
 import HelplineSettingsTab from '../components/HelplineSettingsTab';
 import TrainingVideosTab from '../components/TrainingVideosTab';
 import { revokeServerSession } from '../../../utils/serverLogout';
+import AdminSetPasswordPage from '../pages/AdminSetPasswordPage';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canOpenTab, firstAllowedTab } from '../utils/adminAccess';
 
 import '../SuperAdmin.css';
 import CategoryAttributesTab from '../components/CategoryAttributesTab';
 import '../Admin.css'; // Toast alert styles
 
+// RBAC Phase 1: shown for a screen the account's role does not include (a typed URL or an old bookmark).
+const NoAccess = ({ access }) => (
+  <div className="fbb-ws" role="alert" style={{ padding: 24 }}>
+    <h2 className="fbb-ws-title">You do not have access to this screen</h2>
+    <p className="fbb-ws-subtitle">{access.model === 'rbac'
+      ? `Your role${access.role?.name ? ` (${access.role.name})` : ''} does not include it. Ask the Super Admin if you need it for your work.`
+      : 'Access & Security is available to the Super Admin only.'}</p>
+  </div>
+);
+
 const AdminRoutesContent = ({ onLogout }) => {
-  const { toastMessage, activeTab } = useAdmin();
+  const { toastMessage, activeTab, setActiveTab } = useAdmin();
+  const access = useAdminAccess();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth < 768);
+  // A role account without the dashboard lands on the first screen it may open instead.
+  const landing = (activeTab === 'overview' || activeTab === 'dashboard') && !canOpenTab(activeTab, access) ? firstAllowedTab(access) : null;
+  useEffect(() => { if (landing) setActiveTab(landing); }, [landing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const renderActiveTabContent = () => {
+    if (!canOpenTab(activeTab, access)) return landing ? null : <NoAccess access={access} />;
     if (activeTab === 'overview' || activeTab === 'dashboard') {
       return <SuperAdminDashboard />;
     }
@@ -125,6 +146,9 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'fbb':                return <PageErrorBoundary name="admin-fbb"><FbbTab /></PageErrorBoundary>;
       // RBAC Phase 0 — Super Admin only (the server refuses everyone else).
       case 'access-security':    return <PageErrorBoundary name="admin-access-security"><AccessSecurityTab /></PageErrorBoundary>;
+      case 'approvals':          return <PageErrorBoundary name="admin-approvals"><ApprovalsTab /></PageErrorBoundary>;
+      case 'record-assignments': return <PageErrorBoundary name="admin-assignments"><RecordAssignmentsTab /></PageErrorBoundary>;
+      case 'my-sessions':        return <PageErrorBoundary name="admin-my-sessions"><MySessionsTab onLogout={onLogout} /></PageErrorBoundary>;
       case 'return-policies':    return <ReturnPolicySettingsTab />;
       case 'radius-settings':    return <RadiusSettingsTab />;
       case 'helpline-settings':  return <HelplineSettingsTab />;
@@ -208,6 +232,8 @@ export const AdminRoutes = () => {
     clearPortalRequests('admin'); localStorage.removeItem('adminToken'); localStorage.removeItem('adminUser'); setToken(null);
     await pushCleanup;
   };
+  // RBAC Phase 1: the emailed set-password link (new staff, or a reset) works without signing in.
+  if (window.location.pathname === '/admin/set-password') return <AdminSetPasswordPage />;
   return (
     <>
       {!token ? (

@@ -7,6 +7,9 @@ import { asyncHandler } from '../middlewares/error.middleware.js';
 import { httpError, ok } from '../utils/response.js';
 import { ADMIN_ACTIONS, ADMIN_MODULES, LEGACY_BROAD_MODULES, ROUTE_RULES, explicitModulesFor, isSuperAdmin } from '../constants/adminPermissions.js';
 import { endAllAdminSessions, revokeAdminSession, writeAudit, requestMeta } from '../services/adminSecurity.service.js';
+import * as staff from '../services/adminStaff.service.js';
+import { getMaskingPolicy as loadMaskingPolicy, updateMaskingPolicy as saveMaskingPolicy } from '../services/masking.service.js';
+import { getSecurityConfig as loadSecurityConfig, updateSecurityConfig as saveSecurityConfig } from '../services/adminSecurityAlert.service.js';
 
 /**
  * Access & Security (RBAC Phase 0) — owner tools, Super Admin only:
@@ -37,10 +40,12 @@ const page = (req) => {
 };
 const auditAccess = (req, action, extra = {}) => writeAudit({ actorId: req.user._id, actorRole: req.user.role, category: 'access', action, outcome: 'success', status: 200, ...requestMeta(req), ...extra });
 
-const accountView = (admin, usage, activeSessions) => {
+const accountView = (admin, usage, activeSessions, details = {}) => {
   const owner = isSuperAdmin(admin);
-  const explicit = explicitModulesFor(admin).filter((m) => m !== 'self');
-  const legacyBroad = owner ? [] : LEGACY_BROAD_MODULES.filter((m) => !explicit.includes(m));
+  const onRole = details?.accessModel === 'rbac';
+  // A role account holds exactly its role's modules; it has no Legacy Admin reach left.
+  const explicit = onRole ? [...new Set((details?.permissions || []).map((p) => p.split('.')[0]))] : explicitModulesFor(admin).filter((m) => m !== 'self');
+  const legacyBroad = owner || onRole ? [] : LEGACY_BROAD_MODULES.filter((m) => !explicit.includes(m));
   const legacyUses = usage.filter((u) => u.coverage === 'legacy_broad');
   return {
     _id: admin._id, name: admin.name, email: admin.email, role: admin.role, isActive: admin.isActive, lastLogin: admin.lastLogin || null,
@@ -48,16 +53,17 @@ const accountView = (admin, usage, activeSessions) => {
     explicitModules: owner ? ['all'] : explicit,
     legacyBroadModules: legacyBroad,
     // Accounts with role "admin" used to change catalog settings without manage_catalog; Phase 0 removed that.
-    lostCatalogAccess: !owner && admin.role === 'admin' && !(admin.permissions || []).includes('manage_catalog'),
+    lostCatalogAccess: !owner && !onRole && admin.role === 'admin' && !(admin.permissions || []).includes('manage_catalog'),
     usage30d: usage.map((u) => ({ module: u.module, action: u.action, coverage: u.coverage, count: u.count, lastAt: u.lastAt })),
     legacyBroadUses30d: legacyUses.reduce((sum, u) => sum + u.count, 0),
     activeSessions,
-    migration: owner ? { status: 'owner' } : { status: admin.accessMigration?.status || 'pending', note: admin.accessMigration?.note || null, reviewedAt: admin.accessMigration?.reviewedAt || null },
+    migration: owner ? { status: 'owner' } : { status: onRole ? 'migrated' : admin.accessMigration?.status === 'migrated' ? 'reviewed' : admin.accessMigration?.status || 'pending', note: admin.accessMigration?.note || null, reviewedAt: admin.accessMigration?.reviewedAt || null },
+    staff: details, // RBAC Phase 1: access model, role, department, extra permissions, invite state
   };
 };
 
 export const listAccounts = asyncHandler(async (req, res) => {
-  const admins = await Admin.find().select('name email role permissions isActive lastLogin accessMigration').sort({ role: 1, name: 1 }).lean();
+  const admins = await Admin.find().select('name email role permissions isActive lastLogin accessMigration accessModel rbac employeeId mobile passwordSetAt disabled +passwordSetup').sort({ role: 1, name: 1 }).lean();
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const ids = admins.map((a) => a._id);
   const [usage, sessions] = await Promise.all([
@@ -67,7 +73,8 @@ export const listAccounts = asyncHandler(async (req, res) => {
   ]);
   const usageBy = new Map(); for (const u of usage) { const k = String(u._id.adminId); if (!usageBy.has(k)) usageBy.set(k, []); usageBy.get(k).push({ ...u._id, count: u.count, lastAt: u.lastAt }); }
   const sessionsBy = new Map(sessions.map((s) => [String(s._id), s.n]));
-  const rows = admins.map((a) => accountView(a, (usageBy.get(String(a._id)) || []).sort((x, y) => y.count - x.count), sessionsBy.get(String(a._id)) || 0));
+  const details = await staff.staffDetails(admins);
+  const rows = admins.map((a) => accountView(a, (usageBy.get(String(a._id)) || []).sort((x, y) => y.count - x.count), sessionsBy.get(String(a._id)) || 0, details.get(String(a._id))));
   return ok(res, { rows, pendingMigration: rows.filter((r) => r.migration.status === 'pending').length });
 });
 
@@ -146,3 +153,68 @@ export const permissionCatalogue = asyncHandler(async (_req, res) => ok(res, {
   rules: ROUTE_RULES.map((r) => ({ pattern: r.match.source, methods: r.methods || null, module: r.module || null, action: r.action || null, audience: r.audience || 'admin' })),
   legacyBroadModules: LEGACY_BROAD_MODULES,
 }));
+
+/* ------------------------------------------------------------------ RBAC Phase 1: departments, roles, staff --- */
+// All Super Admin only (router-level requireSuperAdmin). Each service call writes its own audit entry.
+const actorOf = (req) => ({ actor: req.user, meta: requestMeta(req) });
+
+export const listDepartments = asyncHandler(async (_req, res) => ok(res, await staff.listDepartments()));
+export const createDepartment = asyncHandler(async (req, res) => ok(res, await staff.createDepartment({ input: req.body, ...actorOf(req) }), 'Department created.'));
+export const updateDepartment = asyncHandler(async (req, res) => ok(res, await staff.updateDepartment({ departmentId: req.params.departmentId, input: req.body, ...actorOf(req) }), 'Department saved.'));
+
+export const listRoles = asyncHandler(async (_req, res) => ok(res, await staff.listRoles()));
+export const createRole = asyncHandler(async (req, res) => ok(res, await staff.createRole({ input: req.body, ...actorOf(req) }), 'Role created.'));
+export const updateRole = asyncHandler(async (req, res) => {
+  const result = await staff.updateRole({ roleId: req.params.roleId, input: req.body, ...actorOf(req) });
+  return ok(res, result, result.affectedStaff && (result.added.length || result.removed.length)
+    ? `Role saved. ${result.affectedStaff} staff account(s) have the new permissions from their next action.` : 'Role saved.');
+});
+
+const linkMessage = (r, done) => (r.emailSent ? `${done} A set-password link was emailed; it expires ${new Date(r.linkExpiresAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}.`
+  : `${done} The set-password email could not be sent: ${r.emailProblem} Use "Send password link" once email works.`);
+export const createStaff = asyncHandler(async (req, res) => {
+  const result = await staff.createStaff({ input: req.body, ...actorOf(req) });
+  return ok(res, { _id: result._id, emailSent: result.emailSent, linkExpiresAt: result.linkExpiresAt }, linkMessage(result, 'Staff account created.'));
+});
+export const updateStaff = asyncHandler(async (req, res) => ok(res, await staff.updateStaff({ adminId: req.params.adminId, input: req.body, ...actorOf(req) }), 'Staff account saved. Changes apply from their next action.'));
+export const disableStaff = asyncHandler(async (req, res) => {
+  const result = await staff.disableStaff({ adminId: req.params.adminId, reason: req.body?.reason, ...actorOf(req) });
+  return ok(res, result, 'Account disabled and signed out everywhere.');
+});
+export const enableStaff = asyncHandler(async (req, res) => ok(res, await staff.enableStaff({ adminId: req.params.adminId, ...actorOf(req) }), 'Account enabled. They can sign in again.'));
+export const sendStaffPasswordLink = asyncHandler(async (req, res) => {
+  const result = await staff.sendPasswordLink({ adminId: req.params.adminId, ...actorOf(req) });
+  return ok(res, { purpose: result.purpose, emailSent: result.emailSent, linkExpiresAt: result.linkExpiresAt }, linkMessage(result, result.purpose === 'invite' ? 'New invite issued.' : 'Password reset issued.'));
+});
+export const previewMigration = asyncHandler(async (req, res) => ok(res, await staff.previewMigration({ adminId: req.params.adminId, input: req.body, actor: req.user })));
+export const applyMigration = asyncHandler(async (req, res) => ok(res, await staff.applyMigration({ adminId: req.params.adminId, input: req.body, ...actorOf(req) }), 'Account moved to its role. Its access is now checked against the role.'));
+export const revertMigration = asyncHandler(async (req, res) => ok(res, await staff.revertMigration({ adminId: req.params.adminId, reason: req.body?.reason, ...actorOf(req) }), 'Account moved back to its old access.'));
+
+/* ------------------------------------------------------------------ RBAC Phase 2: data masking policy -------- */
+export const getMaskingPolicy = asyncHandler(async (_req, res) => ok(res, await loadMaskingPolicy({ fresh: true })));
+export const updateMaskingPolicy = asyncHandler(async (req, res) => ok(res, await saveMaskingPolicy({ input: req.body, ...actorOf(req) }), 'Data masking policy updated.'));
+
+/* ------------------------------------------------------------------ RBAC Phase 4: security activity & config -- */
+export const securityActivity = asyncHandler(async (req, res) => {
+  const { limit, skip, page: p } = page(req);
+  const filter = {
+    $or: [
+      { category: { $in: ['auth', 'security'] } },
+      { action: { $in: ['access.staff_disabled', 'access.staff_enabled', 'access.session_revoked', 'access.sessions_ended', 'access.password_reset_sent', 'access.invite_resent'] } },
+    ],
+  };
+  if (req.query.adminId) {
+    const targetId = oid(req.query.adminId, 'account');
+    filter.$and = [{ $or: [{ actorId: targetId }, { targetAdminId: targetId }] }];
+  }
+  if (['success', 'denied', 'failed'].includes(req.query.outcome)) filter.outcome = req.query.outcome;
+  if (req.query.action) filter.action = String(req.query.action).trim();
+  const [rows, total] = await Promise.all([
+    AdminAuditLog.find(filter).sort({ at: -1 }).skip(skip).limit(limit).populate('actorId', 'name email role').populate('targetAdminId', 'name email').lean(),
+    AdminAuditLog.countDocuments(filter),
+  ]);
+  return ok(res, rows, '', { page: p, limit, total });
+});
+
+export const getSecurityConfig = asyncHandler(async (_req, res) => ok(res, await loadSecurityConfig({ fresh: true })));
+export const updateSecurityConfig = asyncHandler(async (req, res) => ok(res, await saveSecurityConfig({ input: req.body, ...actorOf(req) }), 'Session & security alert settings saved.'));

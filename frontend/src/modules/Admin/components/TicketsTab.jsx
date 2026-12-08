@@ -1,6 +1,8 @@
 import ModalPortal from '../../../components/ModalPortal';
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 import {
   MessageSquare, User, Tag, Clock, Package, Paperclip,
   ExternalLink, Send, CheckCircle2, Lock, X, ArrowRight,
@@ -66,6 +68,10 @@ export const TicketsTab = () => {
 
   const [noteText, setNoteText] = useState('');
   const [showNoteBox, setShowNoteBox] = useState(false);
+  const access = useAdminAccess();
+  const canEditSupport = canDo(access, 'support.edit');
+  const canReplySupport = canDo(access, 'support.create') || canEditSupport;
+  const canResolveSupport = canDo(access, 'support.approve') || canEditSupport;
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -314,7 +320,7 @@ export const TicketsTab = () => {
 
                 {/* Status Transitions & Internal Note Actions */}
                 <div className="ticket-action-bar">
-                  {(STATUS_ADMIN_NEXT[activeTicket.status] || []).map((next) => (
+                  {canEditSupport && (STATUS_ADMIN_NEXT[activeTicket.status] || []).map((next) => (
                     <button
                       key={next}
                       type="button"
@@ -325,18 +331,20 @@ export const TicketsTab = () => {
                       <ArrowRight size={13} />
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    className="ticket-btn-secondary"
-                    onClick={() => setShowNoteBox((v) => !v)}
-                  >
-                    <Lock size={12} color="#b45309" />
-                    <span>{showNoteBox ? 'Close Note Box' : '+ Internal Staff Note'}</span>
-                  </button>
+                  {canReplySupport && (
+                    <button
+                      type="button"
+                      className="ticket-btn-secondary"
+                      onClick={() => setShowNoteBox((v) => !v)}
+                    >
+                      <Lock size={12} color="#b45309" />
+                      <span>{showNoteBox ? 'Close Note Box' : '+ Internal Staff Note'}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Internal Staff Note Editor */}
-                {showNoteBox && (
+                {showNoteBox && canReplySupport && (
                   <form onSubmit={handleAddNote} className="ticket-note-box">
                     <div className="ticket-note-header">
                       <div className="ticket-note-title">
@@ -483,7 +491,7 @@ export const TicketsTab = () => {
                     <CheckCircle2 size={16} color="#059669" />
                     <span>This support ticket has been closed. No further replies can be submitted.</span>
                   </div>
-                ) : (
+                ) : !canReplySupport ? null : (
                   <form onSubmit={handleSubmitReply} className="ticket-reply-box">
                     <div className="ticket-reply-header">
                       <span>Reply to {activeTicket.userName || 'Requester'}</span>
@@ -499,7 +507,7 @@ export const TicketsTab = () => {
                       required
                     />
                     <div className="ticket-reply-actions">
-                      {activeTicket.status === 'IN_PROGRESS' && (
+                      {activeTicket.status === 'IN_PROGRESS' && canResolveSupport && (
                         <button
                           type="button"
                           className="ticket-btn-resolve"

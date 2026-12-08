@@ -4,6 +4,9 @@ import { httpError, ok } from '../utils/response.js';
 import { executeAccountAction } from '../services/accountLifecycle.service.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import Seller from '../models/Seller.js';
+import { assertRecordAccess } from '../services/recordAccess.service.js';
+
+const SCOPE_MODULE = { customer: 'customers', seller: 'sellers', delivery: 'delivery' };
 
 const messages = {
   deleted: 'Account permanently deleted because no historical or financial references were found.',
@@ -12,6 +15,7 @@ const messages = {
 
 const handler = (category) => asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, `Invalid ${category} account identifier`);
+  await assertRecordAccess(req, SCOPE_MODULE[category], req.params.id);
 
   const result = await executeAccountAction({
     category,

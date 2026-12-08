@@ -10,7 +10,7 @@ const { Schema, model } = mongoose;
 const sellerBulkActionSchema = new Schema({
   sellerId: { type: Schema.Types.ObjectId, ref: 'Seller', required: true, immutable: true, index: true },
   actorId: { type: Schema.Types.ObjectId, ref: 'User', immutable: true },
-  action: { type: String, enum: ['accept', 'start_preparing', 'picklist'], required: true, immutable: true },
+  action: { type: String, enum: ['accept', 'start_preparing', 'picklist', 'labels'], required: true, immutable: true },
   requested: { type: Number, required: true, immutable: true },
   succeeded: { type: [{ _id: false, orderId: Schema.Types.ObjectId, orderNo: String }], immutable: true },
   failed: { type: [{ _id: false, orderId: String, orderNo: String, reason: String }], immutable: true },

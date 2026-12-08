@@ -306,6 +306,9 @@ const sellerSchema = new Schema(
     // Serialization point for seller-ledger reservations. It is never a balance;
     // balances are derived exclusively from append-only SellerLedgerEntry rows.
     financialLedgerVersion: { type: Number, default: 0, select: false },
+    // Serialization point for FBB pickup subscription periods (services/fbbSubscription.service.js), so two
+    // renewals settling at the same moment can never get overlapping dates. Never a balance.
+    fbbSubscriptionVersion: { type: Number, default: 0, select: false },
 
     // Promotion / Brand
     brandRequests: [brandRequestSchema],

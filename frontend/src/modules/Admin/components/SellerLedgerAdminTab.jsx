@@ -1,6 +1,8 @@
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useRef, useState } from 'react';
-import { adminGet, adminPatch } from '../../../utils/adminApi';
+import { adminGet, adminPatch, adminPost } from '../../../utils/adminApi';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 
 const money = v => typeof v === 'number' && Number.isFinite(v) ? `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—';
 const COVERAGE = { original_terms_missing: 'Original order financial terms need review', commission_terms_missing: 'Original commission terms are missing', cod_confirmation_pending: 'COD receipt awaits confirmation', processing_review_required: 'Earnings processing needs review', payment_or_posting_pending: 'Payment confirmation or earnings posting pending' };
@@ -15,6 +17,9 @@ function completedSales(row) {
 }
 export default function SellerLedgerAdminTab({ view = 'earnings' }) {
   const ui = useFeedback();
+  const access = useAdminAccess();
+  const canApproveFinance = canDo(access, 'finance.approve');
+  const canEditFinance = canDo(access, 'finance.edit');
   const actionLock = useRef(false); const [working, setWorking] = useState(false);
   const withLock = work => async (...args) => { if (actionLock.current) return; actionLock.current = true; setWorking(true); try { return await work(...args); } finally { actionLock.current = false; setWorking(false); } };
   const [rows, setRows] = useState([]); const [ledger, setLedger] = useState([]);
@@ -41,7 +46,21 @@ export default function SellerLedgerAdminTab({ view = 'earnings' }) {
     const reason = await ui.collect('How did you confirm the transfer succeeded? e.g. “Seen as debited in HDFC statement on 23 Oct”.', { title: 'How you confirmed it', inputLabel: 'Confirmation note' });
     if (reason === null) return;
     return ui.perform({title:'Mark this payout as paid?',message:`${payout.payoutRef} · ${money(payout.amount)} to ${payout.storeName || payout.sellerId?._id || payout.sellerId} · account ending ${payout.destination?.accountLast4 || 'UPI'} · bank reference ${ref}. Only confirm after the money has left Bulkimart’s account.`,confirmLabel:'Mark as paid'}, async () => {
-      await adminPatch(`/vendor-payouts/${payout._id}/settle`, {transactionRef:ref, reason, verified:true});
+      try {
+        await adminPatch(`/vendor-payouts/${payout._id}/settle`, {transactionRef:ref, reason, verified:true});
+      } catch (err) {
+        if (err.code === 'APPROVAL_REQUIRED') {
+          await adminPost('/approvals', {
+            operation: 'seller_payout',
+            recordId: payout._id,
+            reason,
+            payload: { transactionRef: ref, reason, verified: true },
+            submit: true,
+          });
+        } else {
+          throw err;
+        }
+      }
       await load();
     });
   });
@@ -68,7 +87,7 @@ export default function SellerLedgerAdminTab({ view = 'earnings' }) {
     {error && <div style={{ padding: 12, background: '#fef2f2', color: '#991b1b' }}>{error}</div>}
     <div tabIndex={0} role="region" aria-label="Scrollable data table" style={{ overflowX: 'auto', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12 }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
       {view === 'payouts' ? <><thead><tr>{['Reference','Seller','Amount','Status','Bank reference / what’s needed','Action'].map(h => <th key={h} style={{ padding: 12, textAlign: 'left' }}>{h}</th>)}</tr></thead>
-        <tbody>{rows.length ? rows.map(p => <tr key={p._id} style={{ borderTop: '1px solid #eee' }}><td style={{ padding: 12 }}>{p.payoutRef}</td><td>{p.storeName}</td><td>{money(p.amount)}</td><td>{p.status === 'approved' ? 'Paid' : p.status === 'pending' ? (p.beneficiaryReviewRequired || !p.beneficiaryVerification?.verifiedAt ? 'Waiting: check bank account' : 'Waiting: send money') : 'Rejected'}</td><td>{p.transactionRef || p.settlementBlocker || '—'}</td><td>{p.status === 'pending' ? <>{(p.beneficiaryReviewRequired || !p.beneficiaryVerification?.verifiedAt) && <button disabled={working || !p.destinationFingerprint} onClick={() => reviewBeneficiary(p)}>Check bank account</button>}<button disabled={working || !p.settlementEligible} onClick={() => settle(p)}>Mark as paid</button><button disabled={working} onClick={() => reject(p)}>Reject</button></> : '—'}</td></tr>) : <tr><td colSpan="6" style={{ padding: 25 }}>No payout requests.</td></tr>}</tbody></>
+        <tbody>{rows.length ? rows.map(p => <tr key={p._id} style={{ borderTop: '1px solid #eee' }}><td style={{ padding: 12 }}>{p.payoutRef}</td><td>{p.storeName}</td><td>{money(p.amount)}</td><td>{p.status === 'approved' ? 'Paid' : p.status === 'pending' ? (p.beneficiaryReviewRequired || !p.beneficiaryVerification?.verifiedAt ? 'Waiting: check bank account' : 'Waiting: send money') : 'Rejected'}</td><td>{p.transactionRef || p.settlementBlocker || '—'}</td><td>{p.status === 'pending' ? <>{canEditFinance && (p.beneficiaryReviewRequired || !p.beneficiaryVerification?.verifiedAt) && <button disabled={working || !p.destinationFingerprint} onClick={() => reviewBeneficiary(p)}>Check bank account</button>}{canApproveFinance && <button disabled={working || !p.settlementEligible} onClick={() => settle(p)}>Mark as paid</button>}{canApproveFinance && <button disabled={working} onClick={() => reject(p)}>Reject</button>}</> : '—'}</td></tr>) : <tr><td colSpan="6" style={{ padding: 25 }}>No payout requests.</td></tr>}</tbody></>
         : <><thead><tr>{['Seller','Completed product sales','Pending','On hold','Available','Payout requested','Paid','Shiprocket freight','Shiprocket fees'].map(h => <th key={h} style={{ padding: 12, textAlign: 'left' }}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(r => <tr key={r.sellerId} style={{ borderTop: '1px solid #eee' }}>
           <td style={{ padding: 12 }}>{r.storeName}</td>

@@ -56,6 +56,8 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
   if (payment.quickFeeSnapshotId) return settleQuickShiprocketCollection({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency });
   // Seller's advance payment of FBB service charges (never a customer order payment).
   if (payment.fbbObligationSellerId) { const { settleFbbObligationPayment } = await import('../services/fbbCharges.service.js'); return settleFbbObligationPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
+  // Seller's FBB pickup subscription (its own collection account; never an order or an FBB charge payment).
+  if (payment.fbbSubscriptionId) { const { settleFbbSubscriptionPayment } = await import('../services/fbbSubscription.service.js'); return settleFbbSubscriptionPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Exact Razorpay capture replay is a no-op; distinct successes still need
   // financial reconciliation after settlement/failure. Other provider signals
   // retain their pending-only transition and one-time Coins effects.

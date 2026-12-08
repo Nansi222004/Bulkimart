@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 import { SellerDetailModal } from './SellerDetailModal';
 
 /** Backend statuses are lowercase; the filter dropdown uses Title Case labels. */
@@ -76,6 +78,9 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
     approveSeller, rejectSeller, suspendSeller, setSellerRadius,
     removeSellerAccount,
   } = useAdmin();
+  const access = useAdminAccess();
+  const canApproveSeller = canDo(access, 'sellers.approve');
+  const canDeleteSeller = canDo(access, 'sellers.delete');
 
   // Bug #205: use LOCAL search so each seller module tab has its own isolated filter.
   // The global searchQuery is intentionally NOT used here so switching from
@@ -192,16 +197,17 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
               </div>
 
               <div className="admin-item-actions">
-                {(seller.status === 'pending' || seller.status === 'under_review') && (
+                {canApproveSeller && (seller.status === 'pending' || seller.status === 'under_review') && (
                   <>
                     <button className="admin-btn-sm approve" onClick={() => approveSeller(seller._id)}>Approve</button>
                     <button className="admin-btn-sm reject" onClick={() => rejectSeller(seller._id)}>Reject</button>
                   </>
                 )}
-                {seller.status === 'approved' && (
+                {canApproveSeller && seller.status === 'approved' && (
                   <button className="admin-btn-sm reject" onClick={() => suspendSeller(seller._id)}>Suspend</button>
                 )}
                 <button className="admin-btn-sm details" onClick={() => fetchSellerDetail(seller._id)}>View Detail</button>
+                {canDeleteSeller && (
                 <button
                   className="admin-btn-sm reject"
                   onClick={() => {
@@ -215,6 +221,7 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
                 >
                   Delete
                 </button>
+                )}
               </div>
             </div>
           ))}

@@ -8,8 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { requestContext } from '../../middlewares/requestContext.middleware.js';
 
 /**
- * Seller "I've sent stock" notices (models/FbbShipment.js): information only, never stock. Linked to the receipt the
- * warehouse counts from it; cancelling that draft receipt puts the shipment back on its way. Same harness as fbb.http.test.js.
+ * Seller "I've sent stock" notices (models/FbbShipment.js): information only, never stock. Retired for new shipments
+ * while Bulkimart Pickup is on (410); these tests run the rollback path (FBB_PICKUP_ENABLED=false) that keeps the old
+ * notice working. Counting links the draft receipt (still in transit); only posting it marks the shipment received.
+ * Same harness as fbb.http.test.js.
  */
 const notifyAllAdmins = jest.fn(async () => []);
 jest.unstable_mockModule('../../services/notification.service.js', () => ({
@@ -54,9 +56,10 @@ beforeAll(async () => {
   db = await MongoMemoryReplSet.create({ replSet: { count: 1 } }); await mongoose.connect(db.getUri());
   await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 });
-afterAll(async () => { FLAGS.forEach((k) => delete process.env[k]); await mongoose.disconnect(); await db?.stop(); });
+afterAll(async () => { FLAGS.forEach((k) => delete process.env[k]); delete process.env.FBB_PICKUP_ENABLED; await mongoose.disconnect(); await db?.stop(); });
 beforeEach(async () => {
   FLAGS.forEach((k) => { process.env[k] = 'true'; });
+  process.env.FBB_PICKUP_ENABLED = 'false';
   for (const collection of Object.values(mongoose.connection.collections)) await collection.deleteMany({});
   jest.clearAllMocks();
   sellerUser = await User.create({ name: 'Fixture Seller', phone: '9876500001', roles: ['buyer', 'seller'], isActive: true });
@@ -96,6 +99,17 @@ test('the seller tells Bulkimart stock is on the way: admins are alerted, both s
   expect((await Product.findById(juice._id).lean()).variants[0].stock).toBe(0);
 });
 
+test('while Bulkimart Pickup is on, an old app sending "I have sent stock" gets a clear 410 and nothing is stored', async () => {
+  delete process.env.FBB_PICKUP_ENABLED;
+  const juice = await makeProduct(sellerDoc._id);
+  const res = await send({ lines: [line(juice, 5)], courier: 'DTDC', trackingNo: 'X1' });
+  expect(res.status).toBe(410);
+  expect(res.body.meta?.code || res.body.code).toBe('FBB_SELF_DISPATCH_RETIRED');
+  expect(res.body.message).toMatch(/Bulkimart Pickup/);
+  expect(await FbbShipment.countDocuments()).toBe(0);
+  expect(notifyAllAdmins).not.toHaveBeenCalled();
+});
+
 test('a retried submit with the same key records one shipment and alerts once', async () => {
   const juice = await makeProduct(sellerDoc._id);
   const body = { idempotencyKey: 'retry-key-123', lines: [line(juice, 10)] };
@@ -122,13 +136,15 @@ test('refuses another seller\'s product, a non-FBB product, a bad quantity, a du
   expect(notifyAllAdmins).not.toHaveBeenCalled();
 });
 
-test('counting the delivery links the shipment; cancelling that draft puts it back on its way; only an uncounted shipment can be cancelled', async () => {
+test('counting links the draft (shipment stays in transit); cancelling that draft unlinks it; only an uncounted shipment can be cancelled', async () => {
   const juice = await makeProduct(sellerDoc._id);
   const shipment = (await send({ lines: [line(juice, 50)] })).body.data;
   const receipt = await asAdmin(request(app).post('/api/admin/fbb/receipts')).send({ idempotencyKey: randomUUID(), warehouseId: warehouse._id, sellerId: sellerDoc._id, shipmentId: shipment._id,
     lines: [{ productId: juice._id, variantId: juice.variants[0]._id, expectedQty: 50, receivedQty: 50, acceptedQty: 50 }] });
   expect(receipt.status).toBe(200);
-  expect(await FbbShipment.findById(shipment._id).lean()).toMatchObject({ status: 'received', receiptId: new mongoose.Types.ObjectId(receipt.body.data._id) });
+  // A draft is not received stock: the shipment stays in transit, linked to the draft.
+  expect(await FbbShipment.findById(shipment._id).lean()).toMatchObject({ status: 'in_transit', receiptId: new mongoose.Types.ObjectId(receipt.body.data._id) });
+  expect(await WarehouseStock.countDocuments()).toBe(0);
   expect((await asUser(request(app).post(`/seller/fbb/shipments/${shipment._id}/cancel`), sellerUser)).status).toBe(409);
 
   expect((await asAdmin(request(app).post(`/api/admin/fbb/receipts/${receipt.body.data._id}/cancel`))).status).toBe(200);
@@ -136,8 +152,8 @@ test('counting the delivery links the shipment; cancelling that draft puts it ba
   expect(back.status).toBe('in_transit');
   expect(back.receiptId).toBeUndefined();
 
-  // Another seller cannot cancel it; the owner can.
-  expect((await asUser(request(app).post(`/seller/fbb/shipments/${shipment._id}/cancel`), otherUser)).status).toBe(409);
+  // Another seller cannot see or cancel it; the owner can.
+  expect((await asUser(request(app).post(`/seller/fbb/shipments/${shipment._id}/cancel`), otherUser)).status).toBe(404);
   const cancelled = await asUser(request(app).post(`/seller/fbb/shipments/${shipment._id}/cancel`), sellerUser);
   expect(cancelled.status).toBe(200);
   expect(cancelled.body.data.status).toBe('cancelled');
@@ -153,4 +169,21 @@ test('a receipt for a different seller never claims this seller\'s shipment', as
   const { linkShipmentToReceipt } = await import('../../services/fbbShipment.service.js');
   expect(await linkShipmentToReceipt({ shipmentId: shipment._id, receipt })).toBeNull();
   expect((await FbbShipment.findById(shipment._id).lean()).status).toBe('in_transit');
+});
+
+test('posting the counted receipt is what marks the shipment received, together with the stock', async () => {
+  const juice = await makeProduct(sellerDoc._id);
+  const shipment = (await send({ lines: [line(juice, 20)] })).body.data;
+  const receipt = (await asAdmin(request(app).post('/api/admin/fbb/receipts')).send({ idempotencyKey: randomUUID(), warehouseId: warehouse._id, sellerId: sellerDoc._id, shipmentId: shipment._id,
+    lines: [{ productId: juice._id, variantId: juice.variants[0]._id, expectedQty: 20, receivedQty: 20, acceptedQty: 18, damagedQty: 2 }] })).body.data;
+  expect((await FbbShipment.findById(shipment._id).lean()).status).toBe('in_transit');
+  const posted = await asAdmin(request(app).post(`/api/admin/fbb/receipts/${receipt._id}/post`));
+  expect(posted.status).toBe(200);
+  const after = await FbbShipment.findById(shipment._id).lean();
+  expect(after).toMatchObject({ status: 'received' });
+  expect(after.receivedAt).toBeTruthy();
+  expect((await WarehouseStock.findOne({ productId: juice._id }).lean())).toMatchObject({ sellable: 18, damaged: 2 });
+  // Cancelling a posted receipt is refused and never unlinks a received shipment.
+  expect((await asAdmin(request(app).post(`/api/admin/fbb/receipts/${receipt._id}/cancel`))).status).toBe(409);
+  expect((await FbbShipment.findById(shipment._id).lean()).status).toBe('received');
 });

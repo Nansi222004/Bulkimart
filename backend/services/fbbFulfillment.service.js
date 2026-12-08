@@ -267,7 +267,7 @@ export const inspectFbbReturnedOrder = async ({ orderId, adminId, lines, note })
 });
 
 /** Warehouse work queue. */
-export const listFbbOrders = async ({ stage = 'open', sellerId = null, page = 1, limit = 30 } = {}) => {
+export const listFbbOrders = async ({ stage = 'open', sellerId = null, allowedOrderIds = null, page = 1, limit = 30 } = {}) => {
   if (sellerId && !mongoose.isValidObjectId(sellerId)) throw httpError(400, 'Invalid seller');
   const sellerObjectId = sellerId ? new mongoose.Types.ObjectId(String(sellerId)) : null;
   const stages = {
@@ -280,6 +280,7 @@ export const listFbbOrders = async ({ stage = 'open', sellerId = null, page = 1,
     deliveryMethod: 'fbb',
     ...(Object.hasOwn(stages, stage) ? stages[stage] : stages.open),
     ...(sellerObjectId ? { 'items.sellerId': sellerObjectId } : {}),
+    ...(Array.isArray(allowedOrderIds) ? { _id: { $in: allowedOrderIds } } : {}),
   };
   const [rows, total, awaitingAcceptanceCount, sellerIds] = await Promise.all([
     Order.find(filter).sort({ createdAt: 1 }).skip((page - 1) * limit).limit(limit)
@@ -307,3 +308,53 @@ export const listFbbOrders = async ({ stage = 'open', sellerId = null, page = 1,
 /** Alert admins when a hand-off could not be recorded automatically (they can confirm it by hand). */
 export const reportHandoffFailure = (order, error) => notifyAllAdmins({ event: NOTIFICATION_EVENT.SYSTEM, title: 'FBB hand-off needs confirmation',
   message: `Order ${order.orderNo}: ${error.message}`, metadata: { orderId: String(order._id) }, route: '/admin/fbb/orders' }).catch(() => {});
+
+/**
+ * Move several FBB orders to their next warehouse stage in one run: start picking, mark packed, or confirm the
+ * courier collected a Shiprocket parcel. Each order goes through the very same single-order function above
+ * (status and version checks, packaging/fulfilment charges, stock exit, customer messages), so nothing new is
+ * allowed here; an order that cannot move is listed with the reason and never stops the others. Choosing a
+ * delivery partner stays one order at a time because it needs a decision per parcel.
+ */
+export const FBB_BULK_STEPS = {
+  pick: { run: startFbbPicking, label: 'picking started', ready: (o) => o.status === ORDER_STATUS.CONFIRMED && o.fbb?.status === 'accepted', done: (o) => o.fbb?.status === 'picking' || Boolean(o.fbb?.packedAt), notReady: 'Accept the order first' },
+  pack: { run: markFbbPacked, label: 'packed', ready: (o) => o.status === ORDER_STATUS.PREPARING && o.fbb?.status === 'picking', done: (o) => o.fbb?.status === 'packed' || Boolean(o.fbb?.packedAt), notReady: 'Start picking first' },
+  handoff: { run: confirmFbbCourierHandoff, label: 'handed to the courier', ready: (o) => o.status === ORDER_STATUS.PREPARING && o.fbb?.status === 'packed' && Boolean(o.shiprocket?.awb), done: (o) => Boolean(o.fbb?.handedOverAt), notReady: 'Pack it and book Shiprocket first' },
+};
+
+export const bulkFbbStep = async ({ action, orderIds, adminId }) => {
+  const stepDef = FBB_BULK_STEPS[action];
+  if (!stepDef) throw httpError(400, 'Choose start picking, mark packed or courier collected');
+  if (!Array.isArray(orderIds) || orderIds.length === 0) throw httpError(400, 'Select at least one order');
+  const ids = [...new Set(orderIds.map((value) => String(value ?? '').trim()).filter(Boolean))];
+  if (!ids.length) throw httpError(400, 'Select at least one order');
+  if (ids.length > FBB_BULK_ACCEPT_LIMIT) throw httpError(400, `Select at most ${FBB_BULK_ACCEPT_LIMIT} orders at a time`);
+
+  const lockKey = `fbb_bulk_${action}`;
+  if (fbbBulkRunning.has(lockKey)) throw httpError(409, 'The same bulk action is already running. Wait for it to finish.', { code: 'FBB_BULK_STEP_RUNNING' });
+  fbbBulkRunning.add(lockKey);
+  try {
+    const orders = await Order.find({ _id: { $in: ids.filter((id) => mongoose.isValidObjectId(id)) } })
+      .select('orderNo status deliveryMethod fulfillmentOwner fbb shiprocket.awb').lean();
+    const byId = new Map(orders.map((o) => [String(o._id), o]));
+    const succeeded = [];
+    const failed = [];
+    for (const orderId of ids) {
+      const order = byId.get(orderId);
+      if (!order) { failed.push({ orderId, orderNo: null, reason: 'Order not found' }); continue; }
+      if (order.deliveryMethod !== 'fbb' || order.fulfillmentOwner !== 'bulkimart') { failed.push({ orderId, orderNo: order.orderNo, reason: 'This is not a Fulfilled by Bulkimart order' }); continue; }
+      if (stepDef.done(order)) { failed.push({ orderId, orderNo: order.orderNo, reason: `Already ${stepDef.label}` }); continue; }
+      if (!stepDef.ready(order)) { failed.push({ orderId, orderNo: order.orderNo, reason: stepDef.notReady }); continue; }
+      try {
+        const updated = await stepDef.run({ orderId, adminId });
+        succeeded.push({ orderId: String(updated._id), orderNo: updated.orderNo });
+      } catch (error) {
+        if (!error?.status || error.status >= 500) console.error(`[FBB BULK ${action.toUpperCase()}] failed for`, orderId, error?.message);
+        failed.push({ orderId, orderNo: order.orderNo, reason: error?.status && error.status < 500 ? error.message : 'Could not update this order. Try again.' });
+      }
+    }
+    return { action, requested: ids.length, succeeded, failed };
+  } finally {
+    fbbBulkRunning.delete(lockKey);
+  }
+};

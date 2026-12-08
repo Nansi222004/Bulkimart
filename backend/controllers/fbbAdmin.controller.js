@@ -11,14 +11,18 @@ import WarehouseAdjustment from '../models/WarehouseAdjustment.js';
 import StockMovement from '../models/StockMovement.js';
 import { alertSellerStockArrived, alertSellerStockPosted } from '../services/fbbAdminAlerts.service.js';
 import FbbShipment from '../models/FbbShipment.js';
-import { listShipmentsAdmin, linkShipmentToReceipt, unlinkShipmentFromReceipt } from '../services/fbbShipment.service.js';
+import { listShipmentsAdmin, linkShipmentToReceipt, unlinkShipmentFromReceipt, listPickupsAdmin, getPickupAdmin, ridersForPickup, pickupInvoice, schedulePickup, markPickupCollected, cancelPickup } from '../services/fbbShipment.service.js';
+import { listPlansAdmin, createPlan, updatePlan, listSubscriptionsAdmin, getSubscriptionAdmin, grantSubscription, cancelSubscription, subscriptionRevenue } from '../services/fbbSubscription.service.js';
 import { fbbEnabled, fbbChargesEnabled, warehouseOperationsEnabled, deliveryMethodsEnabled, fbbAllSellersEnabled } from '../services/deliveryMethod.service.js';
 import { fbbServiceabilityStrict } from '../services/fbbServiceability.service.js';
-import { fbbReadiness, saveWarehouse, createReceipt, postReceipt, cancelDraftReceipt, requestAdjustment, decideAdjustment, inventoryReconciliation, resyncMirror } from '../services/warehouse.service.js';
-import { acceptFbbOrder, bulkAcceptFbbOrders, startFbbPicking, markFbbPacked, confirmFbbCourierHandoff, cancelFbbOrder, listFbbOrders, inspectFbbReturnedOrder } from '../services/fbbFulfillment.service.js';
+import { fbbReadiness, currentChargeConfig, saveWarehouse, createReceipt, postReceipt, cancelDraftReceipt, requestAdjustment, decideAdjustment, inventoryReconciliation, resyncMirror } from '../services/warehouse.service.js';
+import { acceptFbbOrder, bulkAcceptFbbOrders, bulkFbbStep, startFbbPicking, markFbbPacked, confirmFbbCourierHandoff, cancelFbbOrder, listFbbOrders, inspectFbbReturnedOrder } from '../services/fbbFulfillment.service.js';
 import { saveChargeConfig, listChargeConfigs, listCharges, reverseCharge, settleFbbObligations, sellersWithFbbObligations, chargeReconciliation, fbbObligationSummary } from '../services/fbbCharges.service.js';
 import { originSeller } from '../services/fulfilmentOrigin.service.js';
 import { getFulfillmentOptions, selectManualFulfillment, createShiprocketShipment } from './fulfillment.controller.js';
+import { buildScopedMongoFilter, getRecordScopeContext, assertRecordAccess } from '../services/recordAccess.service.js';
+import { maskPayloadForRequest } from '../services/masking.service.js';
+import { readLabelOrderIds, buildShippingLabels, labelsMessage } from '../services/shippingLabels.service.js';
 
 /** Admin FBB: warehouse, receiving, stock, FBB order fulfilment, returns and FBB charges. */
 
@@ -27,9 +31,13 @@ const oid = (value, label = 'reference') => { if (!mongoose.isValidObjectId(valu
 
 /* ---- overview & warehouses ---------------------------------------------------------------------------------- */
 export const getFbbOverview = asyncHandler(async (_req, res) => ok(res, {
-  switches: { deliveryMethods: deliveryMethodsEnabled(), fbb: fbbEnabled(), warehouseOperations: warehouseOperationsEnabled(), fbbCharges: fbbChargesEnabled(),
-    allSellers: fbbAllSellersEnabled(), strictServiceability: fbbServiceabilityStrict() },
+  switches: {
+    deliveryMethods: deliveryMethodsEnabled(), fbb: fbbEnabled(), warehouseOperations: warehouseOperationsEnabled(), fbbCharges: fbbChargesEnabled(),
+    allSellers: fbbAllSellersEnabled(), strictServiceability: fbbServiceabilityStrict()
+  },
   readiness: await fbbReadiness(),
+  // Receipts can be posted only with FBB charging on and a rate version in force (warehouse.service postReceipt).
+  receiptPostingReady: fbbChargesEnabled() && Boolean(await currentChargeConfig()),
   counts: {
     warehouses: await Warehouse.countDocuments({ isActive: true }),
     pilotSellers: await Seller.countDocuments({ 'fbbPilot.enabled': true }),
@@ -45,8 +53,10 @@ export const createWarehouse = asyncHandler(async (req, res) => created(res, awa
 export const updateWarehouse = asyncHandler(async (req, res) => ok(res, await saveWarehouse({ id: oid(req.params.id, 'warehouse'), input: req.body, adminId: req.user._id }), 'Warehouse updated'));
 
 /* ---- pilot sellers --------------------------------------------------------------------------------------------- */
-const pilotView = (s) => ({ _id: s._id, businessName: s.businessName, storeName: s.storeDetails?.name, status: s.status, fbbPilot: s.fbbPilot || { enabled: false },
-  defaultDeliveryMethod: s.defaultDeliveryMethod || null, fbbRegistration: s.fbbRegistration || null });
+const pilotView = (s) => ({
+  _id: s._id, businessName: s.businessName, storeName: s.storeDetails?.name, status: s.status, fbbPilot: s.fbbPilot || { enabled: false },
+  defaultDeliveryMethod: s.defaultDeliveryMethod || null, fbbRegistration: s.fbbRegistration || null
+});
 const PILOT_FIELDS = 'businessName storeDetails.name status fbbPilot defaultDeliveryMethod fbbRegistration';
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Sellers in the FBB pilot, or (with ?q=) sellers matching a name, to add one. */
@@ -75,10 +85,12 @@ export const setFbbPilotSeller = asyncHandler(async (req, res) => {
   if (!seller) throw httpError(404, 'Seller not found');
   if (enabled && seller.status !== 'approved') throw httpError(409, 'Only an approved seller can join the FBB pilot');
   const now = new Date();
-  const updated = await Seller.findByIdAndUpdate(sellerId, { $set: {
-    'fbbPilot.enabled': enabled, 'fbbPilot.note': note, 'fbbPilot.changedAt': now, 'fbbPilot.changedBy': req.user._id,
-    ...(enabled ? { 'fbbPilot.enabledAt': now, 'fbbPilot.enabledBy': req.user._id } : {}),
-  } }, { returnDocument: 'after', runValidators: true }).select(PILOT_FIELDS).lean();
+  const updated = await Seller.findByIdAndUpdate(sellerId, {
+    $set: {
+      'fbbPilot.enabled': enabled, 'fbbPilot.note': note, 'fbbPilot.changedAt': now, 'fbbPilot.changedBy': req.user._id,
+      ...(enabled ? { 'fbbPilot.enabledAt': now, 'fbbPilot.enabledBy': req.user._id } : {}),
+    }
+  }, { returnDocument: 'after', runValidators: true }).select(PILOT_FIELDS).lean();
   return ok(res, pilotView(updated), enabled ? 'Seller added to the FBB pilot' : 'Seller removed from the FBB pilot; existing FBB orders continue');
 });
 
@@ -118,13 +130,14 @@ export const listWarehouseMovements = asyncHandler(async (req, res) => {
   return ok(res, { rows, total, page: p, limit });
 });
 export const listReceipts = asyncHandler(async (req, res) => {
-  const filter = { ...(req.query.status ? { status: req.query.status } : {}), ...(req.query.sellerId ? { sellerId: oid(req.query.sellerId, 'seller') } : {}) };
+  const baseFilter = { ...(req.query.status ? { status: req.query.status } : {}), ...(req.query.sellerId ? { sellerId: oid(req.query.sellerId, 'seller') } : {}) };
+  const { filter } = await buildScopedMongoFilter(req, 'inventory_fbb', baseFilter);
   const { page: p, limit } = page(req);
   const [rows, total] = await Promise.all([
     WarehouseReceipt.find(filter).sort({ createdAt: -1 }).skip((p - 1) * limit).limit(limit).populate('sellerId', 'businessName').populate('warehouseId', 'code name').lean(),
     WarehouseReceipt.countDocuments(filter),
   ]);
-  return ok(res, { rows, total, page: p, limit });
+  return ok(res, await maskPayloadForRequest(req, 'sellers', { rows, total, page: p, limit }));
 });
 export const createReceiptAdmin = asyncHandler(async (req, res) => {
   const result = await createReceipt({ ...req.body, idempotencyKey: req.get('Idempotency-Key') || req.body?.idempotencyKey, adminId: req.user._id });
@@ -140,13 +153,58 @@ export const listShipments = asyncHandler(async (req, res) => {
   const status = ['in_transit', 'received', 'cancelled'].includes(req.query.status) ? req.query.status : undefined;
   return ok(res, await listShipmentsAdmin({ status }));
 });
+
+/* ---- Bulkimart pickups (warehouse permission) ----------------------------------------------------------------- */
+export const listPickups = asyncHandler(async (req, res) => ok(res, await listPickupsAdmin({ status: req.query.status, q: req.query.q, ...page(req) })));
+export const getPickup = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'inventory_fbb', req.params.id);
+  return ok(res, await maskPayloadForRequest(req, 'orders', await getPickupAdmin(req.params.id)));
+});
+export const listPickupRiders = asyncHandler(async (_req, res) => ok(res, await ridersForPickup()));
+export const getPickupInvoice = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'inventory_fbb', req.params.id);
+  const { buffer, document, shipmentNo } = await pickupInvoice({ shipmentId: req.params.id });
+  res.set({
+    'Content-Type': document.format === 'pdf' ? 'application/pdf' : `image/${document.format === 'jpg' ? 'jpeg' : 'png'}`, 'Content-Disposition': `inline; filename="${shipmentNo}-invoice.${document.format}"`,
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'
+  });
+  return res.send(buffer);
+});
+export const schedulePickupAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'inventory_fbb', req.params.id);
+  return ok(res, await schedulePickup({ shipmentId: req.params.id, input: req.body, adminId: req.user._id }), 'Pickup scheduled. The seller has been told.');
+});
+export const collectPickupAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'inventory_fbb', req.params.id);
+  return ok(res, await markPickupCollected({ shipmentId: req.params.id, adminId: req.user._id, note: req.body?.note }), 'Marked collected: the stock is on its way to the warehouse');
+});
+export const cancelPickupAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'inventory_fbb', req.params.id);
+  const result = await cancelPickup({ shipmentId: req.params.id, actorType: 'admin', actorId: req.user._id, reason: req.body?.reason });
+  return ok(res, result.shipment, result.allowanceRestored ? 'Pickup cancelled; the pickup was added back to the seller’s package' : 'Pickup cancelled');
+});
+
+/* ---- pickup packages & subscriptions (finance permission) ----------------------------------------------------- */
+export const listPickupPlans = asyncHandler(async (_req, res) => ok(res, await listPlansAdmin()));
+export const createPickupPlan = asyncHandler(async (req, res) => created(res, await createPlan({ input: req.body, adminId: req.user._id }), 'Package created'));
+export const updatePickupPlan = asyncHandler(async (req, res) => ok(res, await updatePlan({ planId: req.params.id, input: req.body, adminId: req.user._id }), 'Package updated. Sellers who already bought it keep what they bought.'));
+export const listSubscriptions = asyncHandler(async (req, res) => ok(res, await listSubscriptionsAdmin({ state: req.query.state, q: req.query.q, sellerId: req.query.sellerId, ...page(req) })));
+export const getSubscription = asyncHandler(async (req, res) => ok(res, await getSubscriptionAdmin(req.params.id)));
+export const grantSubscriptionAdmin = asyncHandler(async (req, res) => {
+  const result = await grantSubscription({ sellerId: req.body?.sellerId, planId: req.body?.planId, note: req.body?.note, adminId: req.user._id, idempotencyKey: req.get('Idempotency-Key') || req.body?.idempotencyKey });
+  return ok(res, result.subscription, result.alreadyRecorded ? 'Already granted' : 'Package granted (no payment taken)');
+});
+export const cancelSubscriptionAdmin = asyncHandler(async (req, res) => ok(res, await cancelSubscription({ subscriptionId: req.params.id, adminId: req.user._id, reason: req.body?.reason }), 'Subscription cancelled. No refund was made automatically.'));
+export const getSubscriptionRevenue = asyncHandler(async (req, res) => ok(res, await subscriptionRevenue({ from: req.query.from, to: req.query.to })));
 export const postReceiptAdmin = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'inventory_fbb', req.params.id);
   const result = await postReceipt({ receiptId: req.params.id, adminId: req.user._id });
   if (!result.alreadyPosted) void alertSellerStockPosted(result.receipt);
   return ok(res, result.receipt, result.alreadyPosted ? 'Receipt already posted' : 'Receipt posted: accepted units are now on sale');
 });
 export const cancelReceiptAdmin = asyncHandler(async (req, res) => {
   const receiptId = oid(req.params.id, 'receipt');
+  await assertRecordAccess(req, 'inventory_fbb', receiptId);
   const cancelled = await cancelDraftReceipt({ receiptId });
   // Not counted after all: a linked seller shipment is "on the way" again.
   await unlinkShipmentFromReceipt(receiptId).catch((error) => console.error('[FBB] shipment unlink failed:', error.message));
@@ -159,15 +217,32 @@ export const getInventoryReconciliation = asyncHandler(async (_req, res) => ok(r
 export const resyncMirrorAdmin = asyncHandler(async (req, res) => ok(res, await resyncMirror(oid(req.params.productId, 'product')), 'Listing stock re-derived from the warehouse'));
 
 /* ---- FBB orders ------------------------------------------------------------------------------------------------ */
-export const listFbbOrdersAdmin = asyncHandler(async (req, res) => ok(res, await listFbbOrders({
-  stage: req.query.stage,
-  sellerId: req.query.sellerId ? oid(req.query.sellerId, 'seller') : null,
-  ...page(req),
-})));
+export const listFbbOrdersAdmin = asyncHandler(async (req, res) => {
+  const ctx = await getRecordScopeContext(req, 'orders');
+  const data = await listFbbOrders({
+    stage: req.query.stage,
+    sellerId: req.query.sellerId ? oid(req.query.sellerId, 'seller') : null,
+    allowedOrderIds: ctx.scope === 'all' ? null : ctx.allowedIds,
+    ...page(req),
+  });
+  return ok(res, { ...data, rows: await maskPayloadForRequest(req, 'orders', data.rows || []) });
+});
 export const bulkAcceptFbbOrdersAdmin = asyncHandler(async (req, res) => {
+  const ctx = await getRecordScopeContext(req, 'orders');
+  let scopedIds = req.body?.orderIds;
+  let allAwaiting = req.body?.allAwaiting === true;
+  if (ctx.scope !== 'all') {
+    const allowedSet = new Set((ctx.allowedIds || []).map(String));
+    if (allAwaiting && !Array.isArray(scopedIds)) {
+      scopedIds = ctx.allowedIds;
+      allAwaiting = false;
+    } else if (Array.isArray(scopedIds)) {
+      scopedIds = scopedIds.filter((id) => allowedSet.has(String(id)));
+    }
+  }
   const result = await bulkAcceptFbbOrders({
-    orderIds: req.body?.orderIds,
-    allAwaiting: req.body?.allAwaiting === true,
+    orderIds: scopedIds,
+    allAwaiting,
     afterId: req.body?.afterId || null,
     sellerId: req.body?.sellerId ? oid(req.body.sellerId, 'seller') : null,
     adminId: req.user._id,
@@ -178,18 +253,55 @@ export const bulkAcceptFbbOrdersAdmin = asyncHandler(async (req, res) => {
     : `${result.succeeded.length} of ${count} FBB order${count === 1 ? '' : 's'} accepted${result.failed.length ? `; ${result.failed.length} not changed` : ''}.`;
   return ok(res, result, message);
 });
-export const acceptFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await acceptFbbOrder({ orderId: req.params.id, adminId: req.user._id }), 'Order accepted'));
-export const pickFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await startFbbPicking({ orderId: req.params.id, adminId: req.user._id }), 'Picking started'));
-export const packFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await markFbbPacked({ orderId: req.params.id, adminId: req.user._id }), 'Packed and ready for a delivery partner'));
-export const handoffFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await confirmFbbCourierHandoff({ orderId: req.params.id, adminId: req.user._id }), 'Hand-off recorded'));
-export const cancelFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await cancelFbbOrder({ orderId: req.params.id, adminId: req.user._id, reason: req.body?.reason }), 'Order cancelled'));
-export const inspectFbbOrderAdmin = asyncHandler(async (req, res) => ok(res, await inspectFbbReturnedOrder({ orderId: req.params.id, adminId: req.user._id, lines: req.body?.lines, note: req.body?.note }), 'Inspection recorded'));
+// Only the orders this staff member may work on (record scope); the rest are listed as not visible.
+const scopedOrderIds = async (req, ids) => {
+  const ctx = await getRecordScopeContext(req, 'orders');
+  if (ctx.scope === 'all') return { allowed: ids, hidden: [] };
+  const allowedSet = new Set((ctx.allowedIds || []).map(String));
+  return { allowed: ids.filter((id) => allowedSet.has(String(id))), hidden: ids.filter((id) => !allowedSet.has(String(id))) };
+};
+
+// POST /api/admin/fbb/orders/bulk-step  { action: pick | pack | handoff, orderIds }
+export const bulkStepFbbOrdersAdmin = asyncHandler(async (req, res) => {
+  const ids = readLabelOrderIds(req.body?.orderIds);
+  const { allowed, hidden } = await scopedOrderIds(req, ids);
+  const result = allowed.length
+    ? await bulkFbbStep({ action: String(req.body?.action || ''), orderIds: allowed, adminId: req.user._id })
+    : { action: req.body?.action, requested: 0, succeeded: [], failed: [] };
+  result.failed.push(...hidden.map((orderId) => ({ orderId, orderNo: null, reason: 'Not assigned to you' })));
+  result.requested += hidden.length;
+  const n = result.requested;
+  return ok(res, result, `${result.succeeded.length} of ${n} FBB order${n === 1 ? '' : 's'} updated${result.failed.length ? `; ${result.failed.length} not changed` : ''}.`);
+});
+
+// POST /api/admin/fbb/orders/labels  { orderIds } → one Shiprocket PDF (per 50) with every booked label. Read-only.
+export const fbbShippingLabelsAdmin = asyncHandler(async (req, res) => {
+  const ids = readLabelOrderIds(req.body?.orderIds);
+  const { allowed, hidden } = await scopedOrderIds(req, ids);
+  const valid = allowed.filter((id) => mongoose.isValidObjectId(id));
+  const found = await Order.find({ _id: { $in: valid }, deliveryMethod: 'fbb', fulfillmentOwner: 'bulkimart' }).select('orderNo status shiprocket.shipmentId shiprocket.awb').lean();
+  const byId = new Map(found.map((o) => [String(o._id), o]));
+  const skipped = [
+    ...hidden.map((orderId) => ({ orderId, orderNo: null, reason: 'Not assigned to you' })),
+    ...allowed.filter((id) => !byId.has(String(id))).map((orderId) => ({ orderId, orderNo: null, reason: 'Not a Fulfilled by Bulkimart order' })),
+  ];
+  const result = await buildShippingLabels({ orders: allowed.map((id) => byId.get(String(id))).filter(Boolean), skipped });
+  return ok(res, result, labelsMessage(result));
+});
+
+export const acceptFbbOrderAdmin =asyncHandler(async (req, res) => { await assertRecordAccess(req, 'orders', req.params.id); return ok(res, await acceptFbbOrder({ orderId: req.params.id, adminId: req.user._id }), 'Order accepted'); });
+export const pickFbbOrderAdmin = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'orders', req.params.id); return ok(res, await startFbbPicking({ orderId: req.params.id, adminId: req.user._id }), 'Picking started'); });
+export const packFbbOrderAdmin = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'orders', req.params.id); return ok(res, await markFbbPacked({ orderId: req.params.id, adminId: req.user._id }), 'Packed and ready for a delivery partner'); });
+export const handoffFbbOrderAdmin = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'orders', req.params.id); return ok(res, await confirmFbbCourierHandoff({ orderId: req.params.id, adminId: req.user._id }), 'Hand-off recorded'); });
+export const cancelFbbOrderAdmin = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'orders', req.params.id); return ok(res, await cancelFbbOrder({ orderId: req.params.id, adminId: req.user._id, reason: req.body?.reason }), 'Order cancelled'); });
+export const inspectFbbOrderAdmin = asyncHandler(async (req, res) => { await assertRecordAccess(req, 'orders', req.params.id); return ok(res, await inspectFbbReturnedOrder({ orderId: req.params.id, adminId: req.user._id, lines: req.body?.lines, note: req.body?.note }), 'Inspection recorded'); });
 
 /**
  * Provider choice for an FBB order runs the very same handlers a seller uses (rider offer or Shiprocket
  * booking, with their locks and checks), as the admin and with the warehouse as the pickup origin.
  */
 const asFbbAdmin = (handler) => asyncHandler(async (req, res, next) => {
+  await assertRecordAccess(req, 'orders', oid(req.params.id, 'order'));
   const order = await Order.findById(oid(req.params.id, 'order')).select('items deliveryMethod fulfillmentOwner origin');
   if (!order) throw httpError(404, 'Order not found');
   if (order.deliveryMethod !== 'fbb') throw httpError(409, 'Only Fulfilled by Bulkimart orders are handled here');

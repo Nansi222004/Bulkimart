@@ -1,46 +1,148 @@
 import React, { useState } from 'react';
-import { Alert, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Card from '../../components/Card';
 import AppInput from '../../components/AppInput';
 import AppButton from '../../components/AppButton';
 import OptionPicker from '../../components/OptionPicker';
+import DocumentField from '../../components/DocumentField';
+import KeyValueRow from '../../components/KeyValueRow';
 import { InlineNotice } from '../../components/StateViews';
-import { cancelFbbShipment, sendFbbShipment } from '../../services/fbb.api';
+import { cancelFbbPickup, cancelFbbShipment, pickupFormIssue, requestFbbPickup, startFbbSubscriptionCheckout } from '../../services/fbb.api';
+import { openRazorpayCheckout } from '../../services/razorpay';
+import { money } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
 
-// Native port of the "How to send stock" part of frontend/src/modules/Seller/components/FbbTab.jsx.
-// Data: GET /api/sellers/fbb → products (stage, variantOptions), warehouses (where to ship), shipments, sellerName.
+// Native port of the Bulkimart Pickup part of frontend/src/modules/Seller/components/FbbTab.jsx.
+// Data: GET /api/sellers/fbb → products (stage, variantOptions), warehouses, shipments, sellerName and `pickup`
+// (packages, current / upcoming / pending subscription, canRequestPickup, store address, slots).
+const BLUE = [colors.infoLight, '#1e40af'];
 const STAGES = {
-  waiting_for_stock: ['Waiting for stock', colors.orangeLight, '#b45309', 'Not received yet. Send it to the warehouse, then tap “I’ve sent stock”.'],
-  on_the_way: ['On the way', colors.infoLight, '#1e40af', ''],
-  being_checked: ['Being checked', colors.infoLight, '#1e40af', 'The warehouse received it and is counting it.'],
+  waiting_for_stock: ['Waiting for stock', colors.orangeLight, '#b45309', 'Not in the warehouse yet. Request a stock pickup.'],
+  pickup_booked: ['Pickup booked', ...BLUE, 'Bulkimart will collect it from you.'],
+  on_the_way: ['On the way', ...BLUE, ''],
+  being_checked: ['Being checked', ...BLUE, 'The warehouse received it and is counting it.'],
   on_sale: ['On sale', colors.successLight, '#166534', ''],
-  out_of_stock: ['Out of stock', colors.errorLight, '#991b1b', 'Everything sold. Send more stock.'],
+  out_of_stock: ['Out of stock', colors.errorLight, '#991b1b', 'Everything sold. Request a pickup of more stock.'],
 };
-const SHIPMENT_STATUS = { in_transit: ['On the way', colors.infoLight, '#1e40af'], received: ['Received', colors.successLight, '#166534'], cancelled: ['Cancelled', colors.errorLight, '#991b1b'] };
+const SHIPMENT_STATUS = {
+  pickup_requested: ['Requested', colors.orangeLight, '#b45309'], pickup_scheduled: ['Scheduled', ...BLUE], in_transit: ['On the way', ...BLUE],
+  received: ['Received', colors.successLight, '#166534'], cancelled: ['Cancelled', colors.errorLight, '#991b1b'],
+};
 const STEPS = [
   ['Choose FBB', 'Add a product with “Fulfilled by Bulkimart” (or switch an existing product to it).'],
-  ['Pack and send', 'Send the stock to the warehouse below with an invoice or challan listing each product and quantity.'],
-  ['Tell Bulkimart', 'Tap “I’ve sent stock” and enter what you sent, the courier and the tracking number.'],
-  ['Warehouse checks', 'Bulkimart counts what arrived. You get a notification and see it under Receipts.'],
+  ['Buy a pickup package', 'It includes the pickups you can request while it is active.'],
+  ['Request a pickup', 'Tell us what to collect, how many boxes and when. Keep the invoice or challan with the boxes.'],
+  ['Bulkimart collects', 'We schedule a rider or driver and tell you who is coming and when.'],
+  ['Warehouse checks', 'The warehouse counts what arrived. You see it under Receipts.'],
   ['On sale', 'Accepted units go on sale. Bulkimart packs and ships every order for you.'],
 ];
+const SLOT = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-18': '3 PM – 6 PM', '18-21': '6 PM – 9 PM' };
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
-const newKey = () => `shp-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+const isoDay = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const istPlusDays = (n) => new Date(Date.now() + 330 * 60000 + n * 86400000).toISOString().slice(0, 10);
+const newKey = () => `fbb-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 const lineText = (l) => `${l.qty} × ${l.productName}${l.variantName && l.variantName !== 'Default' ? ` (${l.variantName})` : ''}`;
+const pickupsLabel = (p) => (p.unlimitedPickups || p.includedPickups == null ? 'Unlimited pickups' : `${p.includedPickups} pickup${p.includedPickups === 1 ? '' : 's'}`);
+const durationLabel = (days) => ({ 30: '1 month', 90: '3 months', 365: '1 year' }[days] || `${days} days`);
+const DATE_OPTIONS = () => Array.from({ length: 15 }, (_, i) => {
+  const iso = istPlusDays(i);
+  return { value: iso, label: `${i === 0 ? 'Today, ' : i === 1 ? 'Tomorrow, ' : ''}${isoDay(iso)}` };
+});
 
 const Pill = ({ label, bg, fg }) => (
   <View style={[styles.pill, { backgroundColor: bg }]}><Text style={[styles.pillText, { color: fg }]}>{label}</Text></View>
 );
 
-/** "I've sent stock" form. Information only: stock still comes from the warehouse count. */
-function SentStockForm({ products, warehouses, onDone, onClose }) {
+/** One line describing where a pickup (or an old self-sent shipment) is. */
+const trackText = (s) => {
+  if (s.pickupMode !== 'bulkimart_pickup') return `Sent ${day(s.createdAt)} with your own courier${s.courier ? ` · ${s.courier}` : ''}${s.trackingNo ? ` ${s.trackingNo}` : ''}${s.receivedAt ? ` · received ${day(s.receivedAt)}` : ''}`;
+  const d = s.pickupDispatch;
+  if (s.status === 'pickup_requested') return `Requested ${day(s.createdAt)} · preferred ${isoDay(s.preferredPickupDate)}, ${SLOT[s.preferredSlot] || ''}. Waiting for Bulkimart to schedule it.`;
+  if (s.status === 'pickup_scheduled') return `Scheduled for ${isoDay(d?.pickupDate)}, ${SLOT[d?.slot] || ''} · ${d?.method === 'rider' ? 'Rider' : 'Driver'} ${d?.driverName || ''}${d?.driverPhone ? ` (${d.driverPhone})` : ''}${d?.vehicleNo ? ` · ${d.vehicleNo}` : ''}`;
+  if (s.status === 'in_transit') return `Collected ${day(s.pickedUpAt)} · on the way to the warehouse${s.receiptId ? ' · being counted' : ''}`;
+  if (s.status === 'received') return `Received ${day(s.receivedAt)}${s.receiptId?.receiptNo ? ` · receipt ${s.receiptId.receiptNo}` : ''}`;
+  return `Cancelled ${day(s.cancelledAt)}${s.cancellation?.reason ? ` · ${s.cancellation.reason}` : ''}${s.allowanceRestoredAt ? ' · pickup added back to your package' : ''}`;
+};
+
+/** Package cards. Payment goes through Razorpay; the server activates the package only after verifying it. */
+function Packages({ plans, renewing, onBought }) {
+  const [busyId, setBusyId] = useState('');
+  const [message, setMessage] = useState('');
+  const buy = async (plan) => {
+    setBusyId(plan._id); setMessage('');
+    try {
+      const started = await startFbbSubscriptionCheckout(plan._id, newKey());
+      if (started?.checkout) {
+        const result = await openRazorpayCheckout(started.checkout);
+        setMessage(result.ok ? 'Payment verified. Your pickup package is ready.' : result.message || 'Payment not confirmed yet. If money left your account it will be confirmed shortly; do not pay twice.');
+      } else setMessage(started?.status === 'paid' ? 'This package is already paid.' : 'This payment cannot continue. Start again.');
+      await onBought?.();
+    } catch (e) { setMessage(e.message || 'Could not start the payment'); } finally { setBusyId(''); }
+  };
+  const confirm = (plan) => Alert.alert(`Buy ${plan.name}?`,
+    `${money(plan.price)} · ${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? '\nIt starts when your current package ends, so you lose no days.' : ''}\nThis fee is separate from FBB storage, packaging and fulfilment charges.`,
+    [{ text: 'Not now', style: 'cancel' }, { text: `Pay ${money(plan.price)}`, onPress: () => buy(plan) }]);
+  if (!plans.length) return <Text style={type.small}>No pickup packages are on sale right now. Contact Bulkimart support.</Text>;
+  return (
+    <View style={styles.form}>
+      {plans.map((plan) => (
+        <View key={plan._id} style={styles.plan}>
+          <Text style={type.label}>{plan.name}</Text>
+          <Text style={styles.price}>{money(plan.price)} <Text style={type.small}>/ {durationLabel(plan.durationDays)}</Text></Text>
+          <Text style={type.small}>{pickupsLabel(plan)}{plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg each` : ''}</Text>
+          {plan.description ? <Text style={type.small}>{plan.description}</Text> : null}
+          {(plan.benefits || []).map((b) => <Text key={b} style={type.small}>• {b}</Text>)}
+          {plan.terms ? <Pressable onPress={() => Alert.alert('Terms', plan.terms)} accessibilityRole="button"><Text style={styles.link}>Terms</Text></Pressable> : null}
+          <AppButton title={busyId === plan._id ? 'Opening payment…' : renewing ? 'Renew with this' : 'Buy package'} small loading={busyId === plan._id} disabled={Boolean(busyId)} onPress={() => confirm(plan)} />
+        </View>
+      ))}
+      {message ? <InlineNotice tone="info">{message}</InlineNotice> : null}
+    </View>
+  );
+}
+
+function SubscriptionCard({ pickup, onChanged }) {
+  const [showPlans, setShowPlans] = useState(false);
+  const { current, upcoming = [], pending, plans = [] } = pickup;
+  return (
+    <Card title="Bulkimart Pickup package">
+      {!pickup.enabled ? <InlineNotice tone="info">Bulkimart Pickup is paused right now. Your stock, orders and charges continue as usual.</InlineNotice> : null}
+      {current ? (
+        <View style={styles.sub}>
+          <View style={styles.row}><Text style={[type.label, styles.flex]}>{current.plan?.name}</Text><Pill label="Active" bg={colors.successLight} fg="#166534" /></View>
+          <KeyValueRow label="Started" value={isoDay(current.firstDay)} />
+          <KeyValueRow label="Expires" value={isoDay(current.lastDay)} />
+          <KeyValueRow label="Days left" value={String(current.remainingDays)} />
+          <KeyValueRow label="Pickups used" value={current.unlimitedPickups ? `${current.pickupsUsed} (unlimited)` : `${current.pickupsUsed} of ${current.pickupsIncluded}`} />
+          <KeyValueRow label="Pickups left" value={current.unlimitedPickups ? 'Unlimited' : String(current.pickupsRemaining)} />
+        </View>
+      ) : <Text style={type.small}>{pickup.blockedReason}</Text>}
+      {upcoming.map((u) => (
+        <Text key={u._id} style={type.small}>Next: {u.plan?.name} from {isoDay(u.firstDay)} to {isoDay(u.lastDay)} ({u.unlimitedPickups ? 'unlimited pickups' : `${u.pickupsIncluded} pickups`}).</Text>
+      ))}
+      {pending ? <InlineNotice tone="warning">Payment for {pending.plan?.name} is not confirmed yet. If you paid, it will be confirmed shortly. Buying the same package again continues that payment.</InlineNotice> : null}
+      {pickup.enabled ? (current || upcoming.length ? (
+        showPlans ? <Packages plans={plans} renewing onBought={async () => { setShowPlans(false); await onChanged?.(); }} />
+          : <AppButton title="Renew or add a package" variant="outline" small onPress={() => setShowPlans(true)} />
+      ) : <Packages plans={plans} onBought={onChanged} />) : null}
+    </Card>
+  );
+}
+
+function PickupForm({ data, onDone, onClose }) {
+  const products = data.products || [];
+  const warehouses = data.warehouses || [];
+  const { address, slots = [], current } = data.pickup;
+  const limit = current?.plan?.maxWeightKgPerPickup;
   const blank = () => ({ productId: '', variantId: '', qty: '' });
-  const [form, setForm] = useState(() => ({ key: newKey(), warehouseId: warehouses[0]?._id || '', courier: '', trackingNo: '', invoiceNo: '', note: '', lines: [blank()] }));
+  const [form, setForm] = useState(() => ({ key: newKey(), warehouseId: warehouses[0]?._id ? String(warehouses[0]._id) : '', lines: [blank()], boxes: '', totalWeightKg: '',
+    lengthCm: '', widthCm: '', heightCm: '', preferredPickupDate: istPlusDays(1), preferredSlot: slots[0]?.value || '', invoiceNo: '', invoice: null, note: '' }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const digits = (t) => t.replace(/\D/g, '');
+  const decimal = (t) => t.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
   const setLine = (i, k, v) => setForm((f) => ({
     ...f,
     lines: f.lines.map((l, j) => {
@@ -50,28 +152,28 @@ function SentStockForm({ products, warehouses, onDone, onClose }) {
       return { ...l, productId: v, variantId: options.length === 1 ? String(options[0]._id) : '' };
     }),
   }));
-  const ready = form.warehouseId && form.lines.every((l) => l.productId && l.variantId && /^\d+$/.test(l.qty) && Number(l.qty) > 0);
-  // Variant ids come from the server (variantOptions). An older server does not send them, so nothing can be sent yet.
-  const serverOutdated = products.some((p) => !Array.isArray(p.variantOptions));
-  const missing = serverOutdated ? null : !form.warehouseId ? 'Choose the warehouse you sent it to.'
-    : form.lines.some((l) => !l.productId) ? 'Choose the product.'
-      : form.lines.some((l) => !l.variantId) ? 'Choose the variant.'
-        : form.lines.some((l) => !(/^\d+$/.test(l.qty) && Number(l.qty) > 0)) ? 'Enter the quantity you sent (1 or more).' : null;
+  const missing = pickupFormIssue(form, { maxWeightKg: limit });
   const submit = async () => {
     setBusy(true); setError('');
     try {
-      await sendFbbShipment({ idempotencyKey: form.key, warehouseId: form.warehouseId, courier: form.courier, trackingNo: form.trackingNo, invoiceNo: form.invoiceNo, note: form.note,
-        lines: form.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, qty: Number(l.qty) })) });
-      await onDone();
-    } catch (e) { setError(e.message || 'Could not send. Try again.'); } finally { setBusy(false); }
+      const body = await requestFbbPickup(form);
+      await onDone(body?.message || 'Pickup requested.');
+    } catch (e) { setError(e.message || 'Could not request the pickup. Try again.'); } finally { setBusy(false); }
   };
+  const warehouse = warehouses.find((w) => String(w._id) === form.warehouseId);
   return (
-    <Card title="What did you send?">
+    <Card title="Request stock pickup">
       <View style={styles.form}>
-        {warehouses.length > 1 ? (
-          <OptionPicker label="Sent to" required value={form.warehouseId} disabled={busy} onChange={(v) => set('warehouseId', v)}
-            options={warehouses.map((w) => ({ value: String(w._id), label: w.name }))} />
-        ) : null}
+        <View style={styles.warehouse}>
+          <Text style={type.label}>Pickup from {address.storeName}</Text>
+          <Text style={type.body}>{[address.line, address.city, address.state, address.pincode].filter(Boolean).join(', ')}</Text>
+          <Text style={type.small}>{address.contactName} · {address.phone}</Text>
+          <Text style={styles.hint}>This is your store address. To change it, edit your store profile first.</Text>
+        </View>
+        <OptionPicker label="Deliver to warehouse" required value={form.warehouseId} disabled={busy} onChange={(v) => set('warehouseId', v)}
+          options={warehouses.map((w) => ({ value: String(w._id), label: `${w.name}${w.address?.city ? ` (${w.address.city})` : ''}` }))} />
+        {warehouse ? <Text style={type.small}>Write “{data.sellerName}” and warehouse code {warehouse.code} on every box.</Text> : null}
+
         {form.lines.map((l, i) => {
           const product = products.find((p) => String(p._id) === l.productId);
           return (
@@ -82,22 +184,36 @@ function SentStockForm({ products, warehouses, onDone, onClose }) {
                 <OptionPicker label="Variant" required value={l.variantId} disabled={busy} onChange={(v) => setLine(i, 'variantId', v)}
                   options={product.variantOptions.map((v) => ({ value: String(v._id), label: v.name }))} />
               ) : null}
-              <AppInput label="Quantity sent" required keyboardType="number-pad" placeholder="Type how many units" value={l.qty} editable={!busy} onChangeText={(t) => setLine(i, 'qty', t.replace(/\D/g, ''))} />
+              <AppInput label="Quantity" required keyboardType="number-pad" placeholder="Units" value={l.qty} editable={!busy} onChangeText={(t) => setLine(i, 'qty', digits(t))} />
               {form.lines.length > 1 ? <AppButton title="Remove product" variant="outline" small disabled={busy} onPress={() => set('lines', form.lines.filter((_, j) => j !== i))} /> : null}
             </View>
           );
         })}
         {form.lines.length < products.length ? <AppButton title="+ Add another product" variant="outline" small disabled={busy} onPress={() => set('lines', [...form.lines, blank()])} /> : null}
-        <Text style={type.small}>Delivery details are optional, but help the warehouse find your boxes.</Text>
-        <AppInput label="Courier" placeholder="e.g. DTDC, own vehicle" value={form.courier} maxLength={80} editable={!busy} onChangeText={(t) => set('courier', t)} />
-        <AppInput label="Tracking / LR number" value={form.trackingNo} maxLength={80} editable={!busy} onChangeText={(t) => set('trackingNo', t)} />
-        <AppInput label="Invoice / challan number" value={form.invoiceNo} maxLength={80} editable={!busy} onChangeText={(t) => set('invoiceNo', t)} />
-        <AppInput label="Note" placeholder="e.g. 3 boxes" value={form.note} maxLength={300} editable={!busy} onChangeText={(t) => set('note', t)} />
-        {serverOutdated ? <InlineNotice tone="warning">Bulkimart is updating this feature. Please try again later or tell Bulkimart support what you sent.</InlineNotice> : null}
-        {!serverOutdated && missing ? <Text style={type.small}>To continue: {missing}</Text> : null}
+
+        <AppInput label="Number of boxes" required keyboardType="number-pad" value={form.boxes} editable={!busy} onChangeText={(t) => set('boxes', digits(t))} />
+        <AppInput label={`Approx. total weight (kg)${limit ? ` · max ${limit}` : ''}`} required keyboardType="decimal-pad" value={form.totalWeightKg} editable={!busy} onChangeText={(t) => set('totalWeightKg', decimal(t))} />
+        <Text style={type.small}>Largest box (optional, cm)</Text>
+        <View style={styles.row}>
+          {[['lengthCm', 'Length'], ['widthCm', 'Width'], ['heightCm', 'Height']].map(([k, label]) => (
+            <View key={k} style={styles.flex}><AppInput label={label} keyboardType="number-pad" value={form[k]} editable={!busy} onChangeText={(t) => set(k, digits(t))} /></View>
+          ))}
+        </View>
+
+        <OptionPicker label="Preferred date" required value={form.preferredPickupDate} disabled={busy} onChange={(v) => set('preferredPickupDate', v)} options={DATE_OPTIONS()} />
+        <OptionPicker label="Preferred time" required value={form.preferredSlot} disabled={busy} onChange={(v) => set('preferredSlot', v)} options={slots} />
+        <Text style={type.small}>Bulkimart confirms the actual date and time when it schedules the pickup.</Text>
+
+        <AppInput label="Invoice / challan number" required value={form.invoiceNo} maxLength={80} editable={!busy} onChangeText={(t) => set('invoiceNo', t)} />
+        <DocumentField label="Invoice or challan" hint="PDF, JPG or PNG, up to 5 MB" required value={form.invoice} disabled={busy} onChange={(doc) => set('invoice', doc)}
+          error={form.invoice && missing === 'Attach the invoice as a PDF, JPG or PNG.' ? missing : null} />
+        <AppInput label="Note for the rider (optional)" placeholder="e.g. Shop shutter opens at 10" value={form.note} maxLength={300} editable={!busy} onChangeText={(t) => set('note', t)} />
+
+        {missing ? <Text style={type.small}>To continue: {missing}</Text> : null}
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
-        <AppButton title={busy ? 'Sending…' : 'Tell Bulkimart'} loading={busy} disabled={busy || !ready || serverOutdated} onPress={submit} />
+        <AppButton title={busy ? 'Requesting…' : 'Request pickup'} loading={busy} disabled={busy || Boolean(missing)} onPress={submit} />
         <AppButton title="Cancel" variant="outline" disabled={busy} onPress={onClose} />
+        <Text style={type.small}>Uses 1 pickup from your package{current?.unlimitedPickups ? ' (unlimited)' : current ? ` (${current.pickupsRemaining} left)` : ''}. If you cancel before it is collected, you get it back.</Text>
       </View>
     </Card>
   );
@@ -107,24 +223,34 @@ export default function FbbSendStock({ data, onChanged }) {
   const products = data?.products || [];
   const warehouses = data?.warehouses || [];
   const shipments = data?.shipments || [];
+  const pickup = data?.pickup;
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState('');
   const needStock = products.filter((p) => p.stage === 'waiting_for_stock' || p.stage === 'out_of_stock').length;
-  const canSend = data?.available && products.length > 0 && warehouses.length > 0;
+  const canOpen = Boolean(pickup && data?.available && pickup.canRequestPickup && pickup.addressComplete && products.length && warehouses.length);
+  const why = !pickup ? 'Bulkimart Pickup is not available in this version yet. Update the app or try again later.' : !data?.available ? null : !products.length ? 'Add an FBB product first.'
+    : !warehouses.length ? 'No Bulkimart warehouse is open right now.' : !pickup.canRequestPickup ? pickup.blockedReason
+      : !pickup.addressComplete ? `Add your store ${(pickup.addressMissing || []).join(', ')} in your profile first.` : null;
 
-  const cancel = (s) => Alert.alert('Cancel shipment', `Cancel ${s.shipmentNo}? Only do this if you did not send it.`, [
-    { text: 'Keep', style: 'cancel' },
-    { text: 'Cancel shipment', style: 'destructive', onPress: async () => {
-      setBusyId(s._id); setNotice('');
-      try { await cancelFbbShipment(s._id); setNotice('Shipment cancelled.'); await onChanged?.(); }
-      catch (e) { setNotice(e.message || 'Could not cancel'); } finally { setBusyId(''); }
-    } },
-  ]);
+  const run = async (s, fn, done) => {
+    setBusyId(s._id); setNotice('');
+    try { await fn(); setNotice(done); await onChanged?.(); } catch (e) { setNotice(e.message || 'Could not cancel'); } finally { setBusyId(''); }
+  };
+  const cancel = (s) => (s.pickupMode === 'bulkimart_pickup'
+    ? Alert.alert('Cancel pickup', `Cancel ${s.shipmentNo}? Bulkimart will not come to collect it, and the pickup is added back to your package.`, [
+      { text: 'Keep pickup', style: 'cancel' },
+      { text: 'Cancel pickup', style: 'destructive', onPress: () => run(s, () => cancelFbbPickup(s._id), 'Pickup cancelled.') },
+    ])
+    : Alert.alert('Cancel shipment', `Cancel ${s.shipmentNo}? Only do this if you did not send it.`, [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Cancel shipment', style: 'destructive', onPress: () => run(s, () => cancelFbbShipment(s._id), 'Shipment cancelled.') },
+    ]));
+  const cancellable = (s) => (s.pickupMode === 'bulkimart_pickup' ? ['pickup_requested', 'pickup_scheduled'].includes(s.status) : s.status === 'in_transit' && !s.receiptId);
 
   return (
     <>
-      <Card title="How to send stock">
+      <Card title="How it works">
         {STEPS.map(([title, text], i) => (
           <View key={title} style={styles.step}>
             <View style={styles.num}><Text style={styles.numText}>{i + 1}</Text></View>
@@ -133,40 +259,30 @@ export default function FbbSendStock({ data, onChanged }) {
         ))}
       </Card>
 
-      <Card title="Send your stock to">
-        {!warehouses.length ? <Text style={type.small}>No Bulkimart warehouse is open right now. Contact Bulkimart support before sending stock.</Text> : warehouses.map((w) => (
-          <View key={w._id} style={styles.warehouse}>
-            <Text style={type.label}>{w.name}</Text>
-            <Text style={type.body}>{[w.address?.line1, w.address?.line2, w.address?.city, w.address?.state, w.address?.pincode].filter(Boolean).join(', ')}</Text>
-            {w.phone ? (
-              <Pressable onPress={() => Linking.openURL(`tel:${w.phone}`)} accessibilityRole="link">
-                <Text style={styles.link}>Call {w.phone}</Text>
-              </Pressable>
-            ) : null}
-            <Text style={styles.hint}>Write “{data?.sellerName || 'your store name'}” and warehouse code {w.code} on every box, and put the invoice or challan inside.</Text>
-          </View>
-        ))}
-        {canSend && !open ? <AppButton title="📦 I’ve sent stock" onPress={() => { setOpen(true); setNotice(''); }} /> : null}
-      </Card>
+      {pickup ? <SubscriptionCard pickup={pickup} onChanged={onChanged} /> : null}
 
-      {open ? (
-        <SentStockForm products={products} warehouses={warehouses} onClose={() => setOpen(false)}
-          onDone={async () => { setOpen(false); setNotice('Bulkimart has been told your stock is on the way.'); await onChanged?.(); }} />
-      ) : null}
+      {open && canOpen ? (
+        <PickupForm data={data} onClose={() => setOpen(false)} onDone={async (msg) => { setOpen(false); setNotice(msg); await onChanged?.(); }} />
+      ) : (
+        <Card title="Request stock pickup">
+          {why ? <Text style={type.small}>{why}</Text> : null}
+          <AppButton title="🚚 Request stock pickup" disabled={!canOpen} onPress={() => { setOpen(true); setNotice(''); }} />
+        </Card>
+      )}
       {notice ? <InlineNotice tone="success">{notice}</InlineNotice> : null}
 
       {shipments.length ? (
-        <Card title="Your shipments">
+        <Card title="Your pickups">
           {shipments.map((s) => {
             const [label, bg, fg] = SHIPMENT_STATUS[s.status] || [s.status, colors.surface, colors.textSecondary];
             return (
               <View key={s._id} style={styles.product}>
                 <View style={styles.flex}>
-                  <Text style={type.label}>{s.shipmentNo}</Text>
+                  <Text style={type.label}>{s.shipmentNo}{s.warehouseId?.name ? ` · ${s.warehouseId.name}` : ''}</Text>
                   <Text style={type.small}>{s.lines.map(lineText).join(', ')}</Text>
-                  <Text style={type.small}>Sent {day(s.createdAt)}{s.courier ? ` · ${s.courier}` : ''}{s.trackingNo ? ` ${s.trackingNo}` : ''}{s.status === 'received' && s.receivedAt ? ` · received ${day(s.receivedAt)}` : ''}</Text>
-                  {s.status === 'in_transit' ? (
-                    <Pressable onPress={() => cancel(s)} disabled={busyId === s._id} accessibilityRole="button"><Text style={styles.cancel}>Cancel shipment</Text></Pressable>
+                  <Text style={type.small}>{trackText(s)}</Text>
+                  {cancellable(s) ? (
+                    <Pressable onPress={() => cancel(s)} disabled={busyId === s._id} accessibilityRole="button"><Text style={styles.cancel}>{s.pickupMode === 'bulkimart_pickup' ? 'Cancel pickup' : 'Cancel shipment'}</Text></Pressable>
                   ) : null}
                 </View>
                 <Pill label={label} bg={bg} fg={fg} />
@@ -200,12 +316,16 @@ export default function FbbSendStock({ data, onChanged }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, gap: 2 },
+  row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   form: { gap: spacing.md },
   line: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   step: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start', paddingVertical: spacing.xs },
   num: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   numText: { color: colors.white, fontWeight: '800', fontSize: 13 },
-  warehouse: { gap: 4, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.aquaLight, borderWidth: 1, borderColor: '#bae6fd', marginBottom: spacing.sm },
+  warehouse: { gap: 4, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.aquaLight, borderWidth: 1, borderColor: '#bae6fd' },
+  plan: { gap: 4, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  price: { fontSize: 20, fontWeight: '800', color: colors.text },
+  sub: { gap: 2, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.successLight, marginBottom: spacing.sm },
   link: { color: colors.primaryDark, fontWeight: '700', fontSize: 14 },
   hint: { fontSize: 12, color: '#0369a1', marginTop: 4 },
   cancel: { color: colors.error, fontWeight: '700', fontSize: 13, marginTop: 4 },

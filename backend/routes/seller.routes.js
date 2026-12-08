@@ -40,8 +40,9 @@ import { getSellerOrderInvoice, createSellerInvoicePrintLink, getSellerOrderCred
 import {
   getSellerFinanceSummary, listSellerLedger, getSellerOrderFinance, requestSellerPayout, getSellerTaxStatement,
 } from '../controllers/sellerFinance.controller.js';
-import { uploadFields, uploadSingle } from '../middlewares/upload.middleware.js';
-import { bulkUpdateOrderStatus, getPicklist, createPicklistPrintLink } from '../controllers/sellerBulkOrders.controller.js';
+import { uploadFields, uploadSingle, uploadPickupInvoice } from '../middlewares/upload.middleware.js';
+import * as fbbPickup from '../controllers/sellerFbbPickup.controller.js';
+import { bulkUpdateOrderStatus, getPicklist, createPicklistPrintLink, getShippingLabels } from '../controllers/sellerBulkOrders.controller.js';
 import Seller from '../models/Seller.js';
 
 const router = express.Router();
@@ -131,6 +132,7 @@ router.get('/orders', requireApprovedSeller, getSellerOrders);
 router.post('/orders/bulk-status', requireApprovedSeller, bulkUpdateOrderStatus);
 router.post('/orders/picklist', requireApprovedSeller, getPicklist);
 router.post('/orders/picklist/print-link', requireApprovedSeller, createPicklistPrintLink);
+router.post('/orders/labels', requireApprovedSeller, getShippingLabels);
 router.get('/orders/:id', requireApprovedSeller, getSellerOrders);
 // Campaign participation: a deal applies to a product only after the seller accepts it.
 router.get('/campaigns', requireApprovedSeller, listCampaignsForSeller);
@@ -151,8 +153,17 @@ router.put('/self-delivery-area', requireApprovedSeller, updateSelfDeliveryArea)
 router.get('/fbb', requireApprovedSeller, getSellerFbb);
 router.post('/fbb/payments', requireApprovedSeller, startSellerFbbPayment);
 router.post('/fbb/payments/verify', requireApprovedSeller, verifySellerFbbPayment);
+// Old "I've sent stock" notice: retired while Bulkimart Pickup is on (410 for older apps); cancel still works for old records.
 router.post('/fbb/shipments', requireApprovedSeller, createSellerFbbShipment);
 router.post('/fbb/shipments/:id/cancel', requireApprovedSeller, cancelSellerFbbShipment);
+// Bulkimart Pickup: pickup packages (Razorpay), and stock pickup requests under an active package.
+router.get('/fbb/subscriptions', requireApprovedSeller, fbbPickup.getSellerFbbSubscriptions);
+router.post('/fbb/subscriptions/checkout', requireApprovedSeller, fbbPickup.startSellerFbbSubscription);
+router.post('/fbb/subscriptions/verify', requireApprovedSeller, fbbPickup.verifySellerFbbSubscription);
+router.post('/fbb/pickups', requireApprovedSeller, uploadPickupInvoice, fbbPickup.createSellerFbbPickup);
+router.get('/fbb/pickups/:id', requireApprovedSeller, fbbPickup.getSellerFbbPickup);
+router.get('/fbb/pickups/:id/invoice', requireApprovedSeller, fbbPickup.getSellerFbbPickupInvoice);
+router.post('/fbb/pickups/:id/cancel', requireApprovedSeller, fbbPickup.cancelSellerFbbPickup);
 router.get('/orders/:id/financial-breakdown', requireApprovedSeller, getSellerOrderFinance);
 router.get('/orders/:id/invoice', requireApprovedSeller, getSellerOrderInvoice);
 router.get('/orders/:id/credit-notes', requireApprovedSeller, getSellerOrderCreditNotes);

@@ -90,6 +90,11 @@ export const SellerProvider = ({ children }) => {
   const getTabFromPath = () => {
     const pathname = window.location.pathname;
     const parts = pathname.split('/').filter(Boolean);
+    // This context only runs once signed in: a leftover /seller/login (or /register) address means the dashboard.
+    if (parts[0] === 'seller' && ['login', 'register', 'signin', 'sign-in'].includes(parts[1])) {
+      window.history.replaceState(null, '', '/seller' + window.location.search);
+      return 'dashboard';
+    }
     if (parts[1] && parts[0] === 'seller') return parts[1];
     return 'dashboard';
   };

@@ -9,6 +9,7 @@ import { validateServiceFile, storeServiceFiles, removeServiceFiles, readService
 import { notifyAllAdmins, notifySeller, notifyUser } from '../services/notification.service.js';
 import { initiateServicePayment, verifyServicePayment, serviceFeeBilling } from '../services/servicePayment.service.js';
 import { normalizeDateInput } from '../utils/dateFormat.js';
+import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
 const oid = id => { if (!mongoose.isObjectIdOrHexString(id)) fail('Invalid identifier'); return id; };
 const send = (res, data, meta = {}) => res.json({ success: true, data, meta });
 const admin = req => req.userType === 'admin';
@@ -108,7 +109,9 @@ export async function publishService(req, res) {
   await service.save(); send(res, service);
 }
 async function ownedApplication(req) {
-  const application = await Application.findOne({ _id: oid(req.params.id), ...(admin(req) ? {} : { applicantType: { $ne: 'customer' }, vendor: req.seller._id }) });
+  const id = oid(req.params.id);
+  if (admin(req)) await assertRecordAccess(req, 'services', id);
+  const application = await Application.findOne({ _id: id, ...(admin(req) ? {} : { applicantType: { $ne: 'customer' }, vendor: req.seller._id }) });
   if (!application) fail('Application not found', 404);
   return application;
 }
@@ -192,7 +195,8 @@ export async function listApplications(req, res) {
   const normTo = req.query.to ? normalizeDateInput(req.query.to) : null;
   if ((req.query.from && !normFrom) || (req.query.to && !normTo)) fail('Invalid date filter');
   if (normFrom || normTo) query.createdAt = { ...(normFrom ? { $gte: new Date(normFrom) } : {}), ...(normTo ? { $lt: new Date(Date.parse(normTo) + 86400000) } : {}) };
-  const [items, total] = await Promise.all([Application.find(query).select('snapshot.name snapshot.pricing status billing createdAt vendor service files').sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit), Application.countDocuments(query)]);
+  const effectiveQuery = admin(req) ? (await buildScopedMongoFilter(req, 'services', query)).filter : query;
+  const [items, total] = await Promise.all([Application.find(effectiveQuery).select('snapshot.name snapshot.pricing status billing createdAt vendor service files').sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit), Application.countDocuments(effectiveQuery)]);
   // Only the delivered documents are listed here; the full file list stays on the application itself.
   send(res, items.map(item => { const { files = [], ...row } = item.toObject(); return { ...row, deliverables: files.filter(f => f.kind === 'deliverable').map(({ fileId, name, sizeBytes }) => ({ fileId, name, sizeBytes })) }; }), { total, page, limit });
 }
