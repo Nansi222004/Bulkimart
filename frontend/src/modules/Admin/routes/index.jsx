@@ -54,6 +54,7 @@ import FbbTab from '../components/FbbTab';
 import AccessSecurityTab from '../components/AccessSecurityTab';
 import ApprovalsTab from '../components/ApprovalsTab';
 import RecordAssignmentsTab from '../components/RecordAssignmentsTab';
+import SellerBrandsTab from '../components/SellerBrandsTab';
 import MySessionsTab from '../components/MySessionsTab';
 import ReturnPolicySettingsTab from '../components/ReturnPolicySettingsTab';
 import RadiusSettingsTab from '../components/RadiusSettingsTab';
@@ -166,6 +167,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'vendors-approved':  return <SellersTab defaultStatusFilter="approved" />;
       case 'vendors-rejected':  return <SellersTab defaultStatusFilter="rejected" />;
       case 'vendors-suspended': return <SellersTab defaultStatusFilter="suspended" />;
+      case 'seller-brands':     return <PageErrorBoundary name="admin-seller-brands"><SellerBrandsTab /></PageErrorBoundary>;
       case 'seller-kyc':        return <SellerKYCTab />;
       case 'products':          
       case 'vendor-products':   return window.location.pathname.startsWith('/admin/products/') ? <AdminProductDetailsPage /> : <ProductsTab />;

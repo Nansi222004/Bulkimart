@@ -334,9 +334,9 @@ export default function LiveChatTab() {
               </select>
               <label className="alc-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} /> Unread</label>
             </div>
-            <div className="alc-filter-row">
-              <DateInput value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
-              <DateInput value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
+            <div className="alc-filter-row alc-dates">
+              <label><span>From</span><DateInput value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" /></label>
+              <label><span>To</span><DateInput value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" /></label>
             </div>
           </div>
           <ul className="alc-list">

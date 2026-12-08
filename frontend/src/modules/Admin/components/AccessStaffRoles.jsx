@@ -4,6 +4,7 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminPost, adminPut, qs } from '../../../utils/adminApi';
 import DateInput from '../../../components/DateInput';
 import { Badge, Btn, CardHead, Refused, Table, day, useLoad, when } from './accessUi';
+import { Drawer } from './FbbTab';
 
 /**
  * RBAC Phase 1 — Access & Security → Staff, Roles, Departments (Super Admin only; the server enforces every rule).
@@ -25,7 +26,24 @@ const plusDaysIso = (n) => isoDay(new Date(Date.now() + n * 86400000));
 const field = { display: 'grid', gap: 4, fontSize: 13, fontWeight: 600 };
 const Field = ({ label, hint, children }) => <label style={field}>{label}{children}{hint ? <span className="fbb-sub" style={{ fontWeight: 400 }}>{hint}</span> : null}</label>;
 const row = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' };
+// "More ▾" row menu (native <details>, so it works with keyboard and needs no extra state).
+const MORE = {
+  wrap: { position: 'relative' },
+  summary: { listStyle: 'none', cursor: 'pointer', padding: '8px 12px', border: '1px solid #d0d5dd', borderRadius: 8, fontWeight: 600, whiteSpace: 'nowrap', userSelect: 'none' },
+  menu: { position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 20, display: 'flex', flexDirection: 'column', gap: 6, padding: 8, minWidth: 200,
+    background: '#fff', border: '1px solid #e4e7ec', borderRadius: 10, boxShadow: '0 8px 24px rgba(16,24,40,.12)' },
+};
+// "Today, 10:52 am" / "8 Dec, 10:52 am" / "8 Dec 2025" — one short line instead of a wrapped full timestamp.
+const shortWhen = (value) => {
+  const d = new Date(value);
+  const now = new Date();
+  const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `Today, ${time}`;
+  if (d.getFullYear() !== now.getFullYear()) return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${time}`;
+};
 const grid = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' };
+const stack = { display: 'grid', gap: 14 }; // content of a popup
 const box = { display: 'grid', gap: 12, padding: 16, border: '1px solid #e2e8f0', borderRadius: 12, background: '#f8fafc', margin: '12px 0' };
 const roleGrid = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' };
 const roleCard = { display: 'grid', gap: 6, padding: 12, borderRadius: 10, background: '#fff', border: '1px solid #cbd5e1' };
@@ -136,8 +154,8 @@ export function RoleForm({ catalogue, departments, role, onDone, onCancel }) {
     if (!done) setBusy(false);
   };
   return (
-    <div style={box}>
-      <strong>{role ? `Edit role: ${role.name}` : 'New role'}</strong>
+    <Drawer wide onClose={onCancel} title={role ? `Edit role: ${role.name}` : 'New role'} subtitle="Tick what this role may do. Every change is logged with the permissions before and after.">
+      <div style={stack}>
       {!role && (
         <Field label="Start from a template (optional)" hint="Copies the guide's permissions; change anything before saving.">
           <select className="fbb-input" defaultValue="" onChange={(e) => fromTemplate(e.target.value)} disabled={busy}>
@@ -202,7 +220,8 @@ export function RoleForm({ catalogue, departments, role, onDone, onCancel }) {
         <Btn onClick={onCancel} disabled={busy}>Cancel</Btn>
         <span className="fbb-sub">{form.permissions.length} permission(s) ticked</span>
       </div>
-    </div>
+      </div>
+    </Drawer>
   );
 }
 
@@ -236,7 +255,7 @@ export function Roles() {
   const close = async () => { setEditing(null); await reload(); };
   return (
     <section className="fbb-card">
-      <CardHead title="Roles" action={catalogue && !editing ? <Btn primary onClick={() => setEditing('new')}>New role</Btn> : null}>
+      <CardHead title="Roles" action={catalogue ? <Btn primary onClick={() => setEditing('new')}>New role</Btn> : null}>
         A role is what a staff member may do: each module and action is a separate permission. The 16 roles from the Super Admin guide are ready to use;
         edit them to match how Bulkimart works before giving them to staff. Every change is logged with the permissions before and after.
       </CardHead>
@@ -306,7 +325,8 @@ export function Departments() {
       </CardHead>
       <Refused error={error} />
       {form && (
-        <div style={box}>
+        <Drawer onClose={() => setForm(null)} title={form._id ? `Edit ${form.name || 'department'}` : 'New department'} subtitle="Set its name and who it reports to.">
+          <div style={stack}>
           <div style={grid}>
             <Field label="Name"><input className="fbb-input" value={form.name} maxLength={60} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} disabled={busy} /></Field>
             <Field label="Reports to"><select className="fbb-input" value={form.parentId || ''} onChange={(e) => setForm((f) => ({ ...f, parentId: e.target.value }))} disabled={busy}>
@@ -314,7 +334,8 @@ export function Departments() {
           </div>
           <Field label="Description"><input className="fbb-input" value={form.description} maxLength={300} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} disabled={busy} /></Field>
           <div style={row}><Btn primary onClick={save} disabled={busy || form.name.trim().length < 2}>{busy ? 'Saving…' : 'Save department'}</Btn><Btn onClick={() => setForm(null)} disabled={busy}>Cancel</Btn></div>
-        </div>
+          </div>
+        </Drawer>
       )}
       <div style={{ ...row, marginBottom: 8 }}>
         <input className="fbb-input" placeholder="Search departments…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search departments" />
@@ -476,8 +497,8 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
     if (!done) setBusy(false);
   };
   return (
-    <div style={box}>
-      <strong>{editing ? `Edit ${account.name}` : 'Add staff'}</strong>
+    <Drawer wide onClose={onCancel} title={editing ? `Edit ${account.name}` : 'Add staff'} subtitle={editing ? account.email : 'They get an email with a one-time link to choose their own password.'}>
+      <div style={stack}>
       <div style={grid}>
         <Field label="Full name"><input className="fbb-input" value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} disabled={busy} /></Field>
         <Field label="Work email" hint={editing ? 'The sign-in email cannot be changed.' : 'The set-password link is sent here.'}><input className="fbb-input" type="email" value={form.email} maxLength={120} onChange={(e) => set('email', e.target.value)} disabled={busy || editing} /></Field>
@@ -558,7 +579,8 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
       )}
       {missing && <p className="fbb-sub" style={{ margin: 0 }}>To continue: {missing}</p>}
       <div style={row}><Btn primary onClick={save} disabled={busy || Boolean(missing)}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Create account'}</Btn><Btn onClick={onCancel} disabled={busy}>Cancel</Btn></div>
-    </div>
+      </div>
+    </Drawer>
   );
 }
 
@@ -580,8 +602,8 @@ export function MoveToRole({ account, roles, departments, catalogue, onDone, onC
   const gains = preview ? [...preview.gains, ...preview.tagsGained] : [];
   const apply = async () => { setBusy(true); const done = await run(() => adminPost(`/access/staff/${account._id}/migration`, { ...body, confirmGains }), onDone); if (!done) setBusy(false); };
   return (
-    <div style={box}>
-      <strong>Move {account.name} to a role</strong>
+    <Drawer wide onClose={onCancel} title={`Move ${account.name} to a role`}>
+      <div style={stack}>
       <span className="fbb-sub">Today this account uses its old access. After the move, every admin action is checked against the role. It stays signed in. You can move it back if the role was wrong.</span>
       <div style={grid}>
         <Field label="Role"><select className="fbb-input" value={roleId} onChange={(e) => pick(e.target.value)} disabled={busy}>
@@ -605,7 +627,8 @@ export function MoveToRole({ account, roles, departments, catalogue, onDone, onC
           : <Btn primary onClick={apply} disabled={busy || (gains.length > 0 && !confirmGains)}>{busy ? 'Moving…' : 'Move to this role'}</Btn>}
         <Btn onClick={onCancel} disabled={busy}>Cancel</Btn>
       </div>
-    </div>
+      </div>
+    </Drawer>
   );
 }
 
@@ -614,11 +637,8 @@ function StaffDetailPanel({ account, catalogue, onClose }) {
   const activity = useLoad(`/access/activity${qs({ adminId: account._id, limit: 20 })}`);
   const permissions = account.staff?.permissions || [];
   return (
-    <div style={box}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <strong>Staff details: {account.name} ({account.email})</strong>
-        <Btn onClick={onClose}>Close details</Btn>
-      </div>
+    <Drawer wide onClose={onClose} title={account.name} subtitle={account.email}>
+      <div style={stack}>
       <div style={grid}>
         <div><div className="fbb-sub">Employee ID</div><div>{account.staff?.employeeId || '—'}</div></div>
         <div><div className="fbb-sub">Mobile</div><div>{account.staff?.mobile || '—'}</div></div>
@@ -657,7 +677,8 @@ function StaffDetailPanel({ account, catalogue, onClose }) {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </Drawer>
   );
 }
 
@@ -711,7 +732,7 @@ export function Staff() {
   const pending = (accounts.data?.rows || []).filter((r) => r.staff?.accessModel === 'legacy').length;
   return (
     <section className="fbb-card">
-      <CardHead title="Staff accounts" action={ready && !panel ? <Btn primary onClick={() => setPanel({ kind: 'new' })}>Add staff</Btn> : null}>
+      <CardHead title="Staff accounts" action={ready ? <Btn primary onClick={() => setPanel({ kind: 'new' })}>Add staff</Btn> : null}>
         Each person gets one role and, if needed, extra permissions that expire. New staff choose their own password from an emailed one-time link.
         {pending ? ` ${pending} existing account(s) still use their old access: use “Move to a role”.` : ''}
       </CardHead>
@@ -737,16 +758,23 @@ export function Staff() {
         ['Access', (r) => { const [tone, label] = ACCESS_BADGE[r.staff?.accessModel] || ACCESS_BADGE.legacy; return <><Badge tone={tone}>{r.staff?.accessModel === 'rbac' ? r.staff.role?.name || 'No role' : label}</Badge>
           {r.staff?.department ? <div className="fbb-sub">{r.staff.department.name}</div> : null}{r.staff?.role?.status === 'disabled' ? <div className="fbb-sub" style={{ color: '#b42318' }}>Role disabled</div> : null}</>; }],
         ['Extra permissions', (r) => (r.staff?.extraGrants?.length ? r.staff.extraGrants.map((g) => <div key={g.permission} className="fbb-sub" style={g.expired ? { textDecoration: 'line-through' } : undefined}>{permText(g.permission, catalogue?.modules)} · until {day(g.expiresAt)}</div>) : '—')],
-        ['Sign-in', (r) => <>{when(r.lastLogin)}<div className="fbb-sub">{r.activeSessions} active session(s)</div></>],
+        ['Last sign-in', (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.lastLogin ? shortWhen(r.lastLogin) : 'Never'}
+          <div className="fbb-sub">{r.activeSessions ? `Signed in on ${r.activeSessions} device${r.activeSessions === 1 ? '' : 's'}` : 'Not signed in now'}</div></span>],
         ['Status', statusOf],
         ['', (r) => (r.staff?.accessModel === 'owner' ? <span className="fbb-sub">Managed by the owner only</span> : (
-          <div style={row}>
+          <div style={{ ...row, flexWrap: 'nowrap', alignItems: 'center' }}>
             <Btn onClick={() => setPanel({ kind: 'detail', account: r })} disabled={Boolean(panel)}>Details</Btn>
             {r.staff?.accessModel === 'rbac' && <Btn onClick={() => setPanel({ kind: 'edit', account: r })} disabled={!ready || Boolean(panel)}>Edit</Btn>}
             {r.staff?.accessModel === 'legacy' && r.isActive && <Btn primary onClick={() => setPanel({ kind: 'move', account: r })} disabled={!ready || Boolean(panel)}>Move to a role</Btn>}
-            {r.isActive && <Btn onClick={() => sendLink(r)}>{r.staff?.passwordPending ? 'Resend link' : 'Reset password'}</Btn>}
-            {r.staff?.canRevert && <Btn onClick={() => revert(r)}>Move back</Btn>}
-            {r.isActive ? <Btn onClick={() => disable(r)}>Disable</Btn> : <Btn onClick={() => enable(r)}>Enable</Btn>}
+            {/* Less frequent actions sit in a small menu so each row keeps one line of buttons. */}
+            <details style={MORE.wrap}>
+              <summary style={MORE.summary} aria-label={`More actions for ${r.name}`}>More ▾</summary>
+              <div style={MORE.menu} onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
+                {r.isActive && <Btn onClick={() => sendLink(r)}>{r.staff?.passwordPending ? 'Resend set-password link' : 'Reset password'}</Btn>}
+                {r.staff?.canRevert && <Btn onClick={() => revert(r)}>Move back to old access</Btn>}
+                {r.isActive ? <Btn onClick={() => disable(r)}>Disable account</Btn> : <Btn onClick={() => enable(r)}>Enable account</Btn>}
+              </div>
+            </details>
           </div>
         ))],
       ]} />

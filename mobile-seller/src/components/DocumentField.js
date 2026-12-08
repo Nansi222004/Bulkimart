@@ -1,9 +1,10 @@
 import React from 'react';
-import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { MediaError } from '../utils/media';
 import { pickDocument } from '../utils/documents';
 import { colors, radius, spacing, type } from '../theme';
+import { showAlert } from './AppDialog';
 
 /** One document slot: camera, gallery or file (PDF), with preview and remove. value: { uri, name, type } | null */
 export default function DocumentField({ label, hint, required, value, onChange, disabled, error }) {
@@ -12,7 +13,7 @@ export default function DocumentField({ label, hint, required, value, onChange, 
       const [doc] = await pickDocument(source);
       if (doc) onChange(doc);
     } catch (e) {
-      Alert.alert(label, e instanceof MediaError ? e.message : 'Could not attach the file. Please try again.');
+      showAlert(label, e instanceof MediaError ? e.message : 'Could not attach the file. Please try again.');
     }
   };
   const isImage = value?.type?.startsWith('image/');

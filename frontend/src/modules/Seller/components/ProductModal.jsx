@@ -10,7 +10,7 @@ import { boundedFetch } from '../../../utils/portalRequests';
 import React, { useState, useEffect, useRef, useMemo, useContext } from 'react';
 import SellerContext from '../context/SellerContext';
 import { apiUrl } from '../../../utils/api';
-import { applyFieldDefaults, CategoryFieldInput, CategoryUploadInput, useCategoryFields, validateCategoryDetails } from './CategoryDetailsFields';
+import { applyFieldDefaults, BrandRegisterHint, CategoryFieldInput, CategoryUploadInput, useCategoryFields, validateCategoryDetails } from './CategoryDetailsFields';
 import ProductVideosField from './ProductVideosField';
 import DeliveryMethodField from './DeliveryMethodField';
 import './ProductModal.css';
@@ -758,6 +758,7 @@ export const ProductModal = () => {
                       );
                     })}
                   </div>
+                  <BrandRegisterHint />
                 </div>}
 
                 {isDigital && <>
@@ -1121,6 +1122,7 @@ export const ProductModal = () => {
                         <CategoryFieldInput key={f.code} field={f} value={newProductForm.specs?.[f.code]} disabled={savingProduct || wholesaleOnly} onChange={(v) => setSpec(f.code, v)} />
                       ))}
                     </div>
+                    {!isDigital && productFields.some((f) => f.code === 'brand') ? <BrandRegisterHint /> : null}
                     {variantFields.length ? <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: 0 }}>{variantFields.map((f) => f.label).join(', ')} {variantFields.length === 1 ? 'is' : 'are'} set on each variant in Item Variants.</p> : null}
                     {!isDigital ? (
                       <>

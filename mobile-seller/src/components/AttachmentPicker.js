@@ -1,9 +1,10 @@
 import React from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { MediaError } from '../utils/media';
 import { pickDocument } from '../utils/documents';
 import { colors, radius, spacing, type } from '../theme';
+import { showAlert } from './AppDialog';
 
 /** Up to `max` attachments (images or PDF). files: [{ uri, name, type }] */
 export default function AttachmentPicker({ files, onChange, max = 5, disabled }) {
@@ -12,10 +13,10 @@ export default function AttachmentPicker({ files, onChange, max = 5, disabled })
     try {
       const picked = await pickDocument(source, { multiple: true, limit: remaining });
       if (!picked.length) return;
-      if (files.length + picked.length > max) Alert.alert('Attachments', `You can attach at most ${max} files. Extra files were left out.`);
+      if (files.length + picked.length > max) showAlert('Attachments', `You can attach at most ${max} files. Extra files were left out.`);
       onChange([...files, ...picked].slice(0, max));
     } catch (e) {
-      Alert.alert('Attachments', e instanceof MediaError ? e.message : 'Could not attach the file.');
+      showAlert('Attachments', e instanceof MediaError ? e.message : 'Could not attach the file.');
     }
   };
   return (

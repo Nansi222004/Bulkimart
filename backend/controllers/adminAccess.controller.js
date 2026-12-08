@@ -140,12 +140,36 @@ export const activityLog = asyncHandler(async (req, res) => {
   if (req.query.module && ADMIN_MODULES[req.query.module]) filter.module = req.query.module;
   if (['success', 'denied', 'failed'].includes(req.query.outcome)) filter.outcome = req.query.outcome;
   if (req.query.coverage === 'legacy_broad') filter.coverage = 'legacy_broad';
+  // kind=changes: leave out page views and own-account housekeeping (notification device registration, sign-out),
+  // which otherwise bury the changes an owner actually wants to review.
+  if (req.query.kind === 'changes') { filter.action = { $not: /\.view$/ }; filter.module = filter.module || { $ne: 'self' }; }
   const [rows, total] = await Promise.all([
     AdminAuditLog.find(filter).sort({ at: -1 }).skip(skip).limit(limit).populate('actorId', 'name email role').populate('targetAdminId', 'name email').lean(),
     AdminAuditLog.countDocuments(filter),
   ]);
-  return ok(res, rows, '', { page: p, limit, total });
+  const labels = await recordLabels(rows);
+  return ok(res, rows.map((r) => (r.recordId && labels.has(`${r.module}:${r.recordId}`) ? { ...r, recordLabel: labels.get(`${r.module}:${r.recordId}`) } : r)), '', { page: p, limit, total });
 });
+
+/** Readable names for the records an audit page mentions (seller store, product, order number, customer). Display only. */
+const RECORD_LOOKUP = {
+  sellers: ['Seller', 'businessName storeDetails.name', (d) => d.storeDetails?.name || d.businessName],
+  products: ['Product', 'name', (d) => d.name],
+  orders: ['Order', 'orderNo', (d) => (d.orderNo ? `Order ${d.orderNo}` : null)],
+  customers: ['User', 'name phone', (d) => d.name || d.phone],
+};
+async function recordLabels(rows) {
+  const labels = new Map();
+  await Promise.all(Object.entries(RECORD_LOOKUP).map(async ([module, [model, fields, label]]) => {
+    const ids = [...new Set(rows.filter((r) => r.module === module && mongoose.isValidObjectId(r.recordId)).map((r) => r.recordId))];
+    if (!ids.length || !mongoose.models[model]) return;
+    try {
+      const docs = await mongoose.models[model].find({ _id: { $in: ids } }).select(fields).lean();
+      for (const d of docs) { const text = label(d); if (text) labels.set(`${module}:${d._id}`, text); }
+    } catch { /* names are a convenience; the id is still shown */ }
+  }));
+  return labels;
+}
 
 export const permissionCatalogue = asyncHandler(async (_req, res) => ok(res, {
   actions: ADMIN_ACTIONS,

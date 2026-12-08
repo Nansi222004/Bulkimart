@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import AppInput from '../../components/AppInput';
@@ -14,6 +14,7 @@ import { bulkSelectable, canBulkAccept, canBulkPrepare, canPick, describeBulkRes
 import { bulkUpdateOrderStatus, getPicklist, getPicklistPrintLink } from '../../services/seller.api';
 import { API_BASE_URL } from '../../config/env';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Port of frontend/src/modules/Seller/components/OrdersTab.jsx (list part).
 // The server returns only this seller's lines from each order.
@@ -114,17 +115,17 @@ export default function OrdersScreen({ navigation, route }) {
 
   const runBulk = (chosen, status) => {
     const accept = status === 'confirmed';
-    Alert.alert(accept ? `Accept ${chosen.length} order${chosen.length === 1 ? '' : 's'}?` : `Start preparing ${chosen.length} order${chosen.length === 1 ? '' : 's'}?`,
+    showAlert(accept ? `Accept ${chosen.length} order${chosen.length === 1 ? '' : 's'}?` : `Start preparing ${chosen.length} order${chosen.length === 1 ? '' : 's'}?`,
       'Each order is checked on its own. Orders that cannot change are listed afterwards. Nothing is packed or shipped.', [
         { text: 'Cancel', style: 'cancel' },
         { text: accept ? 'Accept' : 'Start preparing', onPress: async () => {
           setBulkBusy(true);
           try {
             const body = await bulkUpdateOrderStatus(chosen.map((o) => String(o._id)), status);
-            Alert.alert('Done', describeBulkResult(body?.data, accept ? 'accepted' : 'moved to Preparing'));
+            showAlert('Done', describeBulkResult(body?.data, accept ? 'accepted' : 'moved to Preparing'));
             setSelected([]);
             refresh();
-          } catch (e) { Alert.alert('Not changed', e.message || 'Try again.'); } finally { setBulkBusy(false); }
+          } catch (e) { showAlert('Not changed', e.message || 'Try again.'); } finally { setBulkBusy(false); }
         } },
       ]);
   };
@@ -135,16 +136,16 @@ export default function OrdersScreen({ navigation, route }) {
       const data = body?.data || {};
       const lines = (data.lines || []).map((l) => `• ${l.name}${l.variantName ? ` (${l.variantName})` : ''} × ${l.quantity}`).join('\n');
       const skipped = (data.skipped || []).length ? `\n\nNot included:\n${data.skipped.map((s) => `• ${s.orderNo || 'Unknown'}: ${s.reason}`).join('\n')}` : '';
-      Alert.alert(`Pick list — ${data.slips?.length || 0} orders, ${data.totalUnits || 0} units`, `${lines || 'Nothing to pick.'}${skipped}`, [
+      showAlert(`Pick list — ${data.slips?.length || 0} orders, ${data.totalUnits || 0} units`, `${lines || 'Nothing to pick.'}${skipped}`, [
         { text: 'Close', style: 'cancel' },
         ...(data.slips?.length ? [{ text: 'Print / Save PDF', onPress: async () => {
           try {
             const link = await getPicklistPrintLink(data.slips.map((s) => String(s.orderId)));
             await Linking.openURL(`${API_BASE_URL}${link?.data?.path}`);
-          } catch (e) { Alert.alert('Could not open', e.message || 'Try again.'); }
+          } catch (e) { showAlert('Could not open', e.message || 'Try again.'); }
         } }] : []),
       ]);
-    } catch (e) { Alert.alert('Pick list', e.message || 'Try again.'); } finally { setBulkBusy(false); }
+    } catch (e) { showAlert('Pick list', e.message || 'Try again.'); } finally { setBulkBusy(false); }
   };
 
   const header = (

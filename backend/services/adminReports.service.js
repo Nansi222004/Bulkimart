@@ -107,8 +107,9 @@ const securedOrderStages = () => [
   { $unset: '_pay' },
 ];
 // Exchange replacements (₹0, Order.exchange set) are a fulfilment of an earlier sale, not a new order (audit P4).
-const placedOrders = (range, project) => Order.aggregate([
-  { $match: { createdAt: { $gte: range.from, $lt: range.to }, exchange: { $exists: false } } }, ...securedOrderStages(), { $project: project },
+// With orderId, the one order regardless of the date range (the order detail page of the Order Payments report).
+const placedOrders = (range, project, orderId = null) => Order.aggregate([
+  { $match: orderId ? { _id: new mongoose.Types.ObjectId(orderId), exchange: { $exists: false } } : { createdAt: { $gte: range.from, $lt: range.to }, exchange: { $exists: false } } }, ...securedOrderStages(), { $project: project },
 ]).allowDiskUse(true);
 // Completed = status delivered; completion time = latest "delivered" timeline entry,
 // else the latest item deliveredAt, else updatedAt (Bug #194 fix: orders marked
@@ -455,13 +456,13 @@ const orderMoney = value => { try { return moneyPaise(value || 0); } catch { ret
 const LEDGER_FIELDS = { seller_payable: 'seller', commission_revenue: 'commission', tax_liability: 'commissionGst', tcs_liability: 'tcs', tds_liability: 'tds', platform_discount_expense: 'platformDiscount', customer_delivery: 'deliveryIncome' };
 async function inBatches(ids, size, load) { const out = []; for (let i = 0; i < ids.length; i += size) out.push(...await load(ids.slice(i, i + size))); return out; }
 
-export async function ordersReport(params, { all = false } = {}) {
+export async function ordersReport(params, { all = false, orderId = null } = {}) {
   const { range } = params;
   const reportsSet = allowedSetFor(params._scope?.reports);
   const targetSet = allowedSetFor(params._scope?.target);
   const orders = [];
   for await (const order of placedOrders(range, { orderNo: 1, createdAt: 1, status: 1, paymentMethod: 1, userId: 1, pricing: 1, items: { _id: 1, sellerId: 1, name: 1, qty: 1, price: 1 },
-    financialSnapshot: 1, financialPosting: 1, paymentId: 1, 'delivery.riderPayoutQuoted': 1, 'codFinance.status': 1 }).cursor()) {
+    financialSnapshot: 1, financialPosting: 1, paymentId: 1, 'delivery.riderPayoutQuoted': 1, 'codFinance.status': 1 }, orderId).cursor()) {
     if ((reportsSet && !reportsSet.has(id(order._id))) || (targetSet && !targetSet.has(id(order._id)))) continue;
     orders.push(order);
   }
@@ -529,6 +530,10 @@ export async function ordersReport(params, { all = false } = {}) {
       adminEarningPaise: adminPaise, refundsPaise: refunds.get(key) || 0, delivered, lines };
   });
 
+  if (orderId) {
+    if (!list.length) throw httpError(404, 'Order not found, or outside your access');
+    return envelope('orders', range, { order: list[0] });
+  }
   const completed = list.filter(row => row.status === 'delivered');
   // Totals add up the orders that have the figure; orders without one are counted in incompleteOrders.
   const total = (rows, key) => rows.reduce((n, row) => n + (row[key] ?? 0), 0);

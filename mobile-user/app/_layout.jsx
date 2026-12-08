@@ -13,6 +13,7 @@ import { StorefrontProvider } from '../src/context/StorefrontContext';
 import { useAppTheme } from '../src/theme/ThemeContext';
 import ErrorBoundary from '../src/components/ErrorBoundary';
 import FeedbackHost from '../src/components/FeedbackHost';
+import ChoiceSheetHost from '../src/components/ChoiceSheet';
 import AppEvents from '../src/components/AppEvents';
 import PromotionalSplash, { useLaunchSplash } from '../src/components/storefront/PromotionalSplash';
 import { askNotificationPermissionOnce } from '../src/lib/push';
@@ -61,6 +62,7 @@ function Shell() {
     <CouponSuccessCelebration event={couponCelebration} active={Boolean(couponView && appliedCoupon?.code === couponCelebration?.code)} />
     <PromotionalSplash />
     <FeedbackHost />
+    <ChoiceSheetHost />
   </View>;
 }
 

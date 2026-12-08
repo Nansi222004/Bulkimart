@@ -6,7 +6,7 @@ import { colors, radius, spacing, type } from '../theme';
 
 /**
  * Native select field: shows the current choice and opens a full-height list.
- * options: [{ value, label }]
+ * options: [{ value, label, hint? }] — hint is a short line shown under the label in the list.
  */
 export default function OptionPicker({ label, value, options, placeholder = 'Select…', onChange, disabled, error, required }) {
   const [open, setOpen] = useState(false);
@@ -35,7 +35,10 @@ export default function OptionPicker({ label, value, options, placeholder = 'Sel
               return (
                 <Pressable accessibilityRole="radio" accessibilityState={{ checked: active }}
                   onPress={() => { onChange(item.value); setOpen(false); }} style={[styles.option, active && styles.optionActive]}>
-                  <Text style={[type.body, active && styles.optionTextActive]}>{item.label}</Text>
+                  <View style={styles.optionText}>
+                    <Text style={[type.body, active && styles.optionTextActive]}>{item.label}</Text>
+                    {item.hint ? <Text style={type.small}>{item.hint}</Text> : null}
+                  </View>
                   {active ? <Text style={styles.check}>✓</Text> : null}
                 </Pressable>
               );
@@ -61,7 +64,8 @@ const styles = StyleSheet.create({
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   close: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.sm },
   closeText: { color: colors.primaryDark, fontWeight: '700' },
-  option: { minHeight: 52, paddingHorizontal: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  optionText: { flex: 1, gap: 2, paddingRight: spacing.sm },
+  option: { minHeight: 52, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
   optionActive: { backgroundColor: colors.aquaLight },
   optionTextActive: { color: colors.primaryDark, fontWeight: '700' },
   check: { color: colors.primaryDark, fontWeight: '800' },

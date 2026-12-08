@@ -148,9 +148,10 @@ export const createPickupRequest = async ({ seller, input = {}, file, contactNam
   let shipment;
   try {
     shipment = await financialTransaction(async (session) => {
-      const subscription = await requireActiveFbbSubscription(seller, { session });
+      await requireActiveFbbSubscription(seller, { session });
       const consumed = await consumePickupAllowance({ sellerId: seller._id, session });
-      const limit = subscription.planSnapshot?.maxWeightKgPerPickup;
+      // The weight limit is the one of the package the pickup was taken from (current, or the next one).
+      const limit = consumed.planSnapshot?.maxWeightKgPerPickup;
       if (limit && packageDetails.totalWeightKg > limit) throw httpError(400, `Your package allows up to ${limit} kg per pickup. Split the stock into more than one pickup.`, { code: 'FBB_PICKUP_TOO_HEAVY' });
       const [doc] = await FbbShipment.create([{
         shipmentNo: shipmentNo(), sellerId: seller._id, warehouseId: warehouse._id, idempotencyKey: key, status: 'pickup_requested', pickupMode: 'bulkimart_pickup',
@@ -358,7 +359,24 @@ export const pickupInvoice = async ({ shipmentId, sellerId }) => {
  * "Count this delivery": link the draft receipt to the in-transit shipment of the same seller. The shipment stays
  * in transit — a draft is not received stock. Safe to repeat for the same receipt.
  */
+/**
+ * The pickup a receipt most likely counts, when the admin did not start it from "Count this delivery" (for example
+ * from Products → Count delivery): same seller and warehouse, still on the way, not linked to another receipt, and
+ * carrying at least one of the receipt's products. The oldest such pickup is used. Without this the pickup stayed
+ * "In transit" for ever after its stock was counted.
+ */
+export const findShipmentForReceipt = async (receipt) => {
+  const productIds = [...new Set((receipt.lines || []).map((l) => String(l.productId)))];
+  if (!productIds.length) return null;
+  const candidate = await FbbShipment.findOne({
+    sellerId: receipt.sellerId, warehouseId: receipt.warehouseId, status: 'in_transit',
+    $or: [{ receiptId: { $exists: false } }, { receiptId: null }], 'lines.productId': { $in: productIds },
+  }).sort({ pickedUpAt: 1, createdAt: 1 }).select('_id').lean();
+  return candidate?._id || null;
+};
+
 export const linkShipmentToReceipt = async ({ shipmentId, receipt }) => {
+  if (!shipmentId) shipmentId = await findShipmentForReceipt(receipt);
   if (!shipmentId || !mongoose.isValidObjectId(shipmentId)) return null;
   return FbbShipment.findOneAndUpdate({ _id: shipmentId, sellerId: receipt.sellerId, status: 'in_transit', $or: [{ receiptId: { $exists: false } }, { receiptId: null }] },
     { $set: { receiptId: receipt._id, countingStartedAt: new Date() }, $push: { history: histo('in_transit', 'counting_started', 'admin', receipt.createdBy, receipt.receiptNo) } },

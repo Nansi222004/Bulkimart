@@ -4,6 +4,8 @@ import { useAdminAccess } from '../context/AdminAccessContext';
 import { canDo } from '../utils/adminAccess';
 import { adminDelete, adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { Badge, Btn, CardHead, Refused, Table, useLoad, when } from './accessUi';
+import { Drawer } from './FbbTab';
+import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import './FbbTab.css';
 
 const MODULE_OPTIONS = [
@@ -21,6 +23,8 @@ const MODULE_OPTIONS = [
   ['services', 'Services & GST'],
 ];
 
+const ACTION_LABEL = { assigned: 'Assigned', reassigned: 'Reassigned', unassigned: 'Removed' };
+
 export default function RecordAssignmentsTab() {
   const { triggerToast } = useAdmin();
   const access = useAdminAccess();
@@ -36,6 +40,8 @@ export default function RecordAssignmentsTab() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [historyModal, setHistoryModal] = useState(null);
+  const [assigning, setAssigning] = useState(null); // { row, adminId, note } while the Assign popup is open
+  const ui = useFeedback();
 
   const canAssign = canDo(access, `${module}.assign`);
   const recordsPath = availableModules.length
@@ -58,12 +64,13 @@ export default function RecordAssignmentsTab() {
     else setSelectedIds(rows.map((r) => r._id));
   };
 
-  const runAssign = async (recordId, assigneeId = targetAdminId) => {
+  const runAssign = async (recordId, assigneeId, assignNote = '') => {
     if (!assigneeId) { triggerToast('Select a staff member first', { type: 'error' }); return; }
     setBusy(true);
     try {
-      const res = await adminPost(`/assignments/${module}/${recordId}`, { assignedAdminId: assigneeId, note });
+      const res = await adminPost(`/assignments/${module}/${recordId}`, { assignedAdminId: assigneeId, note: assignNote });
       triggerToast(res.message || 'Record assigned');
+      setAssigning(null);
       setSelectedIds((prev) => prev.filter((x) => x !== recordId));
       await records.reload();
     } catch (e) {
@@ -90,7 +97,10 @@ export default function RecordAssignmentsTab() {
     }
   };
 
-  const runUnassign = async (recordId) => {
+  const runUnassign = async (row) => {
+    const ok = await ui.ask({ title: 'Remove assignment?', message: `${row.label} will no longer be assigned to ${row.assignment?.assignedAdmin?.name || 'this staff member'}. It goes back to the unassigned queue.`, confirmLabel: 'Remove', destructive: true });
+    if (!ok) return;
+    const recordId = row._id;
     setBusy(true);
     try {
       const res = await adminDelete(`/assignments/${module}/${recordId}`, { note });
@@ -126,7 +136,7 @@ export default function RecordAssignmentsTab() {
       <div className="fbb-ws-head">
         <h2 className="fbb-ws-title">Record Assignments</h2>
         <p className="fbb-ws-subtitle">
-          Assign, reassign, bulk-assign and track record ownership across modules. Your active scope for{' '}
+          Give an order, return, seller or other record to a staff member to handle. Staff whose role is limited to “assigned records” see only what is given to them. History shows every hand-over. Your access for{' '}
           <strong>{MODULE_OPTIONS.find(([k]) => k === module)?.[1] || module}</strong>: <Badge tone="is-info">{scopeLabel}</Badge>
         </p>
       </div>
@@ -185,7 +195,7 @@ export default function RecordAssignmentsTab() {
             <Btn primary onClick={runBulkAssign} disabled={busy || !selectedIds.length}>
               Bulk assign ({selectedIds.length})
             </Btn>
-            {!targetAdminId && <span style={{ fontSize: 12, color: '#92400e', alignSelf: 'center' }}>Choose a staff member to assign records.</span>}
+            <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center', flex: '1 1 220px' }}>Tick records in the list, choose a staff member here and click Bulk assign. To assign one record, use its Assign button.</span>
           </div>
         )}
 
@@ -221,12 +231,12 @@ export default function RecordAssignmentsTab() {
             ['Actions', (r) => (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {canAssign && (
-                  <Btn primary={!r.assignment} disabled={busy} title={targetAdminId ? undefined : 'Choose a staff member under “Assign to staff” first'} onClick={() => runAssign(r._id)}>
+                  <Btn primary={!r.assignment} disabled={busy} onClick={() => setAssigning({ row: r, adminId: r.assignment?.assignedAdmin?._id ? '' : targetAdminId, note: '' })}>
                     {r.assignment ? 'Reassign' : 'Assign'}
                   </Btn>
                 )}
                 {canAssign && r.assignment && (
-                  <Btn disabled={busy} onClick={() => runUnassign(r._id)}>Remove</Btn>
+                  <Btn disabled={busy} onClick={() => runUnassign(r)}>Remove</Btn>
                 )}
                 <Btn onClick={() => openHistory(r)}>History</Btn>
               </div>
@@ -235,27 +245,48 @@ export default function RecordAssignmentsTab() {
         />
       </section>
 
+      {assigning && (
+        <Drawer title={`${assigning.row.assignment ? 'Reassign' : 'Assign'} ${assigning.row.label}`}
+          subtitle={assigning.row.assignment ? `Now with ${assigning.row.assignment.assignedAdmin?.name || 'someone'}. Choose who should handle it instead.` : 'Choose the staff member who will handle this record. It then shows in their queue.'}
+          onClose={() => setAssigning(null)}>
+          <div className="fbb-form cols-2">
+            <label className="fbb-field span-2"><span className="fbb-field-label">Staff member</span>
+              <select className="fbb-input" value={assigning.adminId} onChange={(e) => setAssigning((a) => ({ ...a, adminId: e.target.value }))}>
+                <option value="">Choose staff…</option>
+                {staffList.filter((st) => String(st._id) !== String(assigning.row.assignment?.assignedAdmin?._id || '')).map((st) => (
+                  <option key={st._id} value={st._id}>{st.name}{st.departmentName ? ` · ${st.departmentName}` : ''}{st.employeeId ? ` (${st.employeeId})` : ''}</option>
+                ))}
+              </select>
+              {!staffList.length && <span className="fbb-field-hint">No active staff can take records of this module yet. Add staff under Access &amp; Security → Staff.</span>}
+            </label>
+            <label className="fbb-field span-2"><span className="fbb-field-label">Note (optional)</span>
+              <input className="fbb-input" value={assigning.note} maxLength={300} placeholder="Reason or handoff note…" onChange={(e) => setAssigning((a) => ({ ...a, note: e.target.value }))} />
+            </label>
+          </div>
+          <div className="fbb-actions">
+            <Btn primary disabled={busy || !assigning.adminId} onClick={() => runAssign(assigning.row._id, assigning.adminId, assigning.note)}>{assigning.row.assignment ? 'Reassign' : 'Assign'}</Btn>
+            <Btn onClick={() => setAssigning(null)}>Cancel</Btn>
+          </div>
+        </Drawer>
+      )}
+
       {historyModal && (
-        <section className="fbb-card" style={{ marginTop: 14, border: '1px solid #cbd5e1' }}>
-          <CardHead
-            title={`Assignment history: ${historyModal.row.label}`}
-            action={<Btn onClick={() => setHistoryModal(null)}>Close</Btn>}
-          >
-            Current status: {historyModal.doc?.status || 'unassigned'}
-          </CardHead>
+        <Drawer wide title={`History of ${historyModal.row.label}`}
+          subtitle={`Who this record was given to, by whom and when. Now: ${historyModal.doc?.assignedAdminId?.name || (historyModal.doc?.status === 'active' ? 'assigned' : 'unassigned')}.`}
+          onClose={() => setHistoryModal(null)}>
           <Table
             rows={historyModal.doc?.history || []}
-            empty="No assignment changes recorded yet."
+            empty="Nobody has assigned this record yet."
             columns={[
               ['When', (h) => when(h.at)],
-              ['Action', (h) => <Badge tone={h.action === 'unassigned' ? 'is-warn' : 'is-info'}>{h.action}</Badge>],
-              ['From', (h) => h.fromAdminId?.name || 'Unassigned'],
-              ['To', (h) => h.toAdminId?.name || 'Unassigned'],
+              ['What', (h) => <Badge tone={h.action === 'unassigned' ? 'is-warn' : 'is-info'}>{ACTION_LABEL[h.action] || h.action}</Badge>],
+              ['From', (h) => h.fromAdminId?.name || 'Nobody'],
+              ['To', (h) => h.toAdminId?.name || 'Nobody'],
               ['By', (h) => h.by?.name || '—'],
               ['Note', (h) => h.note || '—'],
             ]}
           />
-        </section>
+        </Drawer>
       )}
     </div>
   );

@@ -40,7 +40,8 @@ import { getSellerOrderInvoice, createSellerInvoicePrintLink, getSellerOrderCred
 import {
   getSellerFinanceSummary, listSellerLedger, getSellerOrderFinance, requestSellerPayout, getSellerTaxStatement,
 } from '../controllers/sellerFinance.controller.js';
-import { uploadFields, uploadSingle, uploadPickupInvoice } from '../middlewares/upload.middleware.js';
+import { uploadFields, uploadSingle, uploadPickupInvoice, uploadBrandDocuments } from '../middlewares/upload.middleware.js';
+import * as sellerBrands from '../controllers/sellerBrand.controller.js';
 import * as fbbPickup from '../controllers/sellerFbbPickup.controller.js';
 import { bulkUpdateOrderStatus, getPicklist, createPicklistPrintLink, getShippingLabels } from '../controllers/sellerBulkOrders.controller.js';
 import Seller from '../models/Seller.js';
@@ -164,6 +165,11 @@ router.post('/fbb/pickups', requireApprovedSeller, uploadPickupInvoice, fbbPicku
 router.get('/fbb/pickups/:id', requireApprovedSeller, fbbPickup.getSellerFbbPickup);
 router.get('/fbb/pickups/:id/invoice', requireApprovedSeller, fbbPickup.getSellerFbbPickupInvoice);
 router.post('/fbb/pickups/:id/cancel', requireApprovedSeller, fbbPickup.cancelSellerFbbPickup);
+// Brand registration with trademark proof; approved brands become choosable in the product form (exclusive).
+router.get('/brands', requireApprovedSeller, sellerBrands.getMyBrands);
+router.post('/brands', requireApprovedSeller, uploadBrandDocuments, sellerBrands.registerBrand);
+router.post('/brands/:id/withdraw', requireApprovedSeller, sellerBrands.withdrawMyBrand);
+router.get('/brands/:id/documents/:kind', requireApprovedSeller, sellerBrands.myBrandDocument);
 router.get('/orders/:id/financial-breakdown', requireApprovedSeller, getSellerOrderFinance);
 router.get('/orders/:id/invoice', requireApprovedSeller, getSellerOrderInvoice);
 router.get('/orders/:id/credit-notes', requireApprovedSeller, getSellerOrderCreditNotes);

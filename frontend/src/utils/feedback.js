@@ -76,6 +76,9 @@ export function createFeedbackController({ scope = feedbackScope, now = Date.now
       if (request.input && request.required !== false && !request.value.trim()) {
         publish({ ...state, dialog: { ...request, error: 'Please enter a value before continuing.' } }); return;
       }
+      if (request.input && request.minLength && request.value.trim() && request.value.trim().length < request.minLength) {
+        publish({ ...state, dialog: { ...request, error: `Please write at least ${request.minLength} characters.` } }); return;
+      }
       if (!request.action) { finish(request, request.input ? request.value.trim() : true); return; }
       publish({ ...state, dialog: { ...request, busy: true, error: '' } });
       try {

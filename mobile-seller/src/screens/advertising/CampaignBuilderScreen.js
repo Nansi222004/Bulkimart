@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Image, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { v4 as uuidv4 } from 'uuid';
 import Screen from '../../components/Screen';
@@ -12,6 +12,7 @@ import { InlineNotice, LoadingView } from '../../components/StateViews';
 import { createCampaign, listAdvertisingPackages, listAdvertisingProducts, updateCampaign } from '../../services/advertising.api';
 import { MODULE_LABEL, adMoney, istToIso, isoToIstParts } from '../../utils/advertising';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Create or edit a sponsored-category campaign draft (CampaignBuilder.jsx). The server re-validates
 // products, category, package limits and the start date; the app only pre-checks the same rules.
@@ -59,7 +60,7 @@ export default function CampaignBuilderScreen({ route, navigation }) {
     const id = String(p.id);
     if (selected.includes(id)) { setSelected(selected.filter((x) => x !== id)); return; }
     const max = pkg?.maxProducts || 20;
-    if (selected.length >= max) { Alert.alert('Products', `This package allows up to ${max} ${max === 1 ? 'product' : 'products'} per ad.`); return; }
+    if (selected.length >= max) { showAlert('Products', `This package allows up to ${max} ${max === 1 ? 'product' : 'products'} per ad.`); return; }
     setSelected([...selected, id]);
   };
 

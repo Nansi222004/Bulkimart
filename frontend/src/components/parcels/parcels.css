@@ -320,3 +320,16 @@
 .customer-service-page .parcel-live-bar .parcel-live-status{margin:0}
 .customer-service-page .parcel-live-bar .parcel-live-refresh{min-height:32px;padding:4px 12px;margin:0;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:var(--sf-header,#79000B);font-size:12.5px;font-weight:700}
 .customer-service-page .parcel-live-bar .parcel-live-refresh:disabled{opacity:.5}
+/* Distance slabs and weight tiers: compact rows with one header instead of a labelled block per row. */
+.parcel-workspace .parcel-rows{display:grid;gap:8px;margin:10px 0 12px}
+.parcel-workspace .parcel-rows-head,.parcel-workspace .parcel-rows-row{display:grid;grid-template-columns:32px 80px repeat(3,minmax(0,1fr)) 40px;gap:10px;align-items:center}
+.parcel-workspace .parcel-rows.is-tiers .parcel-rows-head,.parcel-workspace .parcel-rows.is-tiers .parcel-rows-row{grid-template-columns:32px repeat(3,minmax(0,1fr)) 40px}
+.parcel-workspace .parcel-rows-head{font-size:12px;font-weight:700;color:#52647b;text-transform:uppercase;letter-spacing:.03em;padding:0 2px}
+.parcel-workspace .parcel-rows-row{padding:8px;border:1px solid #e3ebf3;border-radius:10px;background:#f8fbfd}
+.parcel-workspace .parcel-rows-row input{margin-top:0!important;padding:9px 10px!important}
+.parcel-workspace .parcel-rows-num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#e0f2fe;color:#0369a1;font-weight:800;font-size:13px}
+.parcel-workspace .parcel-rows-from{font-size:13px;color:#52647b;font-weight:600}
+.parcel-workspace .parcel-rows-row .parcel-mini{width:36px;padding:0!important}
+.parcel-workspace .parcel-rows-empty{color:#52647b;font-size:13px;margin:8px 0}
+.parcel-workspace .parcel-add-row{margin:0!important;background:#fff!important;color:var(--sf-action,#087c9f)!important;border:1.5px dashed var(--sf-action,#087c9f)!important;font-weight:700}
+@media(max-width:640px){.parcel-workspace .parcel-rows-head,.parcel-workspace .parcel-rows-row,.parcel-workspace .parcel-rows.is-tiers .parcel-rows-head,.parcel-workspace .parcel-rows.is-tiers .parcel-rows-row{grid-template-columns:repeat(3,minmax(0,1fr)) 36px;gap:6px}.parcel-workspace .parcel-rows-num,.parcel-workspace .parcel-rows-from,.parcel-workspace .parcel-rows-head>span:first-child,.parcel-workspace .parcel-rows:not(.is-tiers) .parcel-rows-head>span:nth-child(2){display:none}}

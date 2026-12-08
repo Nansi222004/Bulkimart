@@ -24,6 +24,7 @@ import FbbTab from '../components/FbbTab';
 import SupportTab from '../components/SupportTab';
 import PrivacyPolicyView from '../../../components/PrivacyPolicyView';
 import FaqsTab from '../components/FaqsTab';
+import SellerBrandsTab from '../components/SellerBrandsTab';
 import CampaignOffersTab from '../components/CampaignOffersTab';
 import SellerReturnsTab from '../components/SellerReturnsTab';
 import ProfileTab from '../components/ProfileTab';
@@ -62,6 +63,7 @@ const TAB_TITLES = {
   paymenthistory: 'Payment History',
   earnings: 'Earnings',
   faqs: 'Product FAQs',
+  brands: 'My brands',
   support: 'Support & Help',
   'privacy-policy': 'Privacy Policy',
   profile: 'Profile',
@@ -128,6 +130,7 @@ export const DashboardPage = () => {
       case 'fbb':           return <PageErrorBoundary name="seller-fbb"><FbbTab /></PageErrorBoundary>;
       case 'item-returns':  return <SellerReturnsTab onDetailChange={setReturnDetailId} />;
       case 'faqs':          return <FaqsTab />;
+      case 'brands':        return <PageErrorBoundary name="seller-brands"><SellerBrandsTab /></PageErrorBoundary>;
       case 'campaigns':     return <PageErrorBoundary name="seller-campaigns"><CampaignOffersTab /></PageErrorBoundary>;
       case 'support':       return <SupportTab />;
       case 'privacy-policy': return <section className="seller-tab-panel"><PrivacyPolicyView slug="seller-policy" /></section>;

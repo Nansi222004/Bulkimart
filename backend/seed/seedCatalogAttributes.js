@@ -22,7 +22,7 @@ const opts = (...labels) => labels.map((label, i) => ({ value: label.toLowerCase
 
 // code → definition
 const A = {
-  brand: { label: 'Brand', fieldType: 'select', options: opts('Generic / Unbranded'), helpText: 'Brand not in the list? Choose Generic / Unbranded and ask Bulkimart support to add your brand.' },
+  brand: { label: 'Brand', fieldType: 'select', options: opts('Generic / Unbranded'), helpText: 'No trademark? Choose Generic / Unbranded. Have a registered or applied trademark? Register your brand under My brands; once approved it appears here.' },
   size: { label: 'Size', fieldType: 'select', options: opts('XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'Free Size') },
   colour: { label: 'Colour', fieldType: 'select', options: opts('Black', 'White', 'Grey', 'Blue', 'Navy', 'Red', 'Maroon', 'Pink', 'Green', 'Yellow', 'Orange', 'Purple', 'Brown', 'Beige', 'Gold', 'Silver', 'Multicolour') },
   fabric: { label: 'Fabric', fieldType: 'select', options: opts('Cotton', 'Polyester', 'Cotton Blend', 'Linen', 'Silk', 'Rayon', 'Wool', 'Denim', 'Georgette', 'Chiffon', 'Khadi', 'Other') },

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -10,6 +10,7 @@ import { bulkChangeDeliveryMethod, changeDeliveryMethod } from '../../services/p
 import { describeFbbRates, getFbbChargePreview } from '../../services/fbb.api';
 import { DELIVERY_HINTS, DELIVERY_LABELS, DELIVERY_METHODS, currentDeliveryMethod, describeSkipped } from '../../utils/deliveryMethod';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 /**
  * Change Delivery Method for one or several products — port of the web ChangeDeliveryMethodDialog.
@@ -28,7 +29,7 @@ export default function ChangeDeliveryMethodScreen({ route, navigation }) {
 
   useEffect(() => {
     let live = true;
-    if (target === 'fbb' && !preview) getFbbChargePreview().then((data) => { if (live) setPreview(data); }).catch((e) => Alert.alert('Fulfilled by Bulkimart', e.message || 'Could not load the FBB charges'));
+    if (target === 'fbb' && !preview) getFbbChargePreview().then((data) => { if (live) setPreview(data); }).catch((e) => showAlert('Fulfilled by Bulkimart', e.message || 'Could not load the FBB charges'));
     return () => { live = false; };
   }, [target, preview]);
 
@@ -49,11 +50,11 @@ export default function ChangeDeliveryMethodScreen({ route, navigation }) {
         setResult(res?.data || { requested: products.length, updated: [], skipped: [] });
       }
     } catch (e) {
-      Alert.alert('Not changed', e.message || 'The delivery method was not changed. Try again.');
+      showAlert('Not changed', e.message || 'The delivery method was not changed. Try again.');
     } finally { setBusy(false); }
   };
 
-  const confirm = () => Alert.alert(
+  const confirm = () => showAlert(
     'Change delivery method?',
     `Change ${single ? `"${products[0].name}"` : `${products.length} products`} to ${DELIVERY_LABELS[target]}?${target === 'fbb' ? '\n\nMoving to Fulfilled by Bulkimart cannot be undone.' : ''}${single ? '' : '\n\nProducts that cannot change are skipped and listed afterwards.'}`,
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', style: target === 'fbb' ? 'destructive' : 'default', onPress: apply }],

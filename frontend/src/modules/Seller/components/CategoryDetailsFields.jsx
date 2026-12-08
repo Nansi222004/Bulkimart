@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 import DateInput from '../../../components/DateInput';
+import { fetchApprovedBrands } from './SellerBrandsTab';
 
 /**
  * Admin-configured category fields on the seller website (Developer Guide §3): loaded for the chosen category
@@ -27,7 +28,39 @@ export function useCategoryFields(categoryId) {
       .catch(() => { if (!cancelled) setState('error'); });
     return () => { cancelled = true; };
   }, [categoryId, attempt]);
-  return { fields, state, retry: () => setAttempt((n) => n + 1) };
+  // The seller's approved brands join the Brand list (the server accepts exactly these; another seller's brand is
+  // refused). Re-read when the window regains focus, so a brand registered or approved in another tab shows up.
+  const [brands, setBrands] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const read = () => fetchApprovedBrands().then((list) => { if (alive) setBrands(list); });
+    read();
+    window.addEventListener('focus', read);
+    return () => { alive = false; window.removeEventListener('focus', read); };
+  }, []);
+  const merged = useMemo(() => mergeBrandOptions(fields, brands), [fields, brands]);
+  return { fields: merged, state, retry: () => setAttempt((n) => n + 1) };
+}
+
+/** The category fields with the seller's approved brand names first in the Brand dropdown, marked as theirs. */
+export function mergeBrandOptions(fields, approved = []) {
+  if (!approved.length) return fields;
+  return fields.map((f) => {
+    if (f.code !== 'brand' || f.fieldType !== 'select') return f;
+    const taken = new Set((f.options || []).map((o) => String(o.value).toLowerCase()));
+    const own = approved.filter((n) => !taken.has(String(n).toLowerCase())).map((n) => ({ value: n, label: `${n} (your brand)` }));
+    return { ...f, options: [...own, ...(f.options || [])] };
+  });
+}
+
+/** Under the Brand field: no trademark → Generic / Unbranded; with one → register the brand (opens in a new tab so the product form is kept). */
+export function BrandRegisterHint() {
+  return (
+    <p className="sbr-help">
+      No trademark? Choose “Generic / Unbranded”. Have a registered or applied trademark?{' '}
+      <button type="button" onClick={() => window.open('/seller/brands', '_blank', 'noopener')}>Register your own brand</button>
+    </p>
+  );
 }
 
 const blank = (v) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);

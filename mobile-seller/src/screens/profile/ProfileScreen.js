@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import Screen from '../../components/Screen';
@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import usePinnedAddress from '../../hooks/usePinnedAddress';
 import { deleteSellerAccount } from '../../services/settings.api';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Port of frontend/src/modules/Seller/components/ProfileTab.jsx (read view).
 const STATUSES = { approved: 'Approved seller', pending: 'Pending review', under_review: 'Under review', rejected: 'Rejected', suspended: 'Suspended', incomplete: 'Registration incomplete' };
@@ -61,7 +62,7 @@ export default function ProfileScreen({ navigation }) {
   // The pincode Google gives for the pin (last 6-digit group of the pinned address), to compare with the typed one.
   const pinPincode = hasPin && !pinned.loading ? (String(pinned.text || '').match(/\b\d{6}\b/g) || []).pop() || '' : '';
 
-  const confirmSignOut = () => Alert.alert('Sign out', 'Sign out of Bulkimart Seller on this phone?', [
+  const confirmSignOut = () => showAlert('Sign out', 'Sign out of Bulkimart Seller on this phone?', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Sign out', style: 'destructive', onPress: signOut },
   ]);
@@ -73,11 +74,11 @@ export default function ProfileScreen({ navigation }) {
       ToastAndroid.show(body?.message || 'Seller account deleted.', ToastAndroid.LONG);
       await signOut();
     } catch (e) {
-      Alert.alert('Account not deleted', e?.message || 'Could not delete your seller account. Please try again.');
+      showAlert('Account not deleted', e?.message || 'Could not delete your seller account. Please try again.');
     } finally { setDeleting(false); }
   };
 
-  const confirmDelete = () => Alert.alert(
+  const confirmDelete = () => showAlert(
     'Delete seller account?',
     'This permanently closes your store on Bulkimart and cannot be undone.\n\nAccounts with active orders, open returns or pending payouts cannot be deleted until those are settled.',
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete account', style: 'destructive', onPress: runDelete }],
@@ -139,7 +140,6 @@ export default function ProfileScreen({ navigation }) {
       <Card>
         <SectionTitle icon="shield" title="Security & trust" />
         <KeyValueRow label="Verification" value={STATUSES[seller.status] || 'Unavailable'} />
-        <KeyValueRow label="Partner tier" value={seller.partnerTier || 'Unavailable'} />
         <KeyValueRow label="Region" value={[store.city, store.state].filter(Boolean).join(', ') || 'Unavailable'} />
         <KeyValueRow label="Sales channels" value={(seller.salesChannels || []).map((c) => (c === 'grocery' ? 'Quick Commerce' : c === 'ecommerce' ? 'Shop All' : c)).join(', ') || 'Unavailable'} />
         <Text style={type.small}>Account identity and approval cannot be changed through store profile editing.</Text>

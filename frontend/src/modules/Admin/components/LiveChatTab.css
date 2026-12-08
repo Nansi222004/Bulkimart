@@ -97,3 +97,25 @@
   .alc-left { max-height: 420px; }
   .alc-center { height: 70vh; }
 }
+
+/* Size the three panes by the space the page really has (the admin sidebar takes part of the window), not by the
+   window width, so nothing is cut off on laptops or with the sidebar open. */
+.alc { container-type: inline-size; container-name: alc; }
+.alc-filters input, .alc-filters select { width: 100%; box-sizing: border-box; }
+.alc-filter-row > * { min-width: 0; }
+.alc-dates { flex-wrap: wrap; }
+.alc-dates > label { display: flex; flex-direction: column; gap: 2px; flex: 1 1 130px; font-size: 11px; font-weight: 700; color: #64748b; }
+.alc-dates > label > * { min-width: 0; max-width: 100%; }
+.alc-chat-head .alc-btn { white-space: nowrap; }
+.alc-right dl { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); }
+@container alc (max-width: 1250px) {
+  .alc-grid { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: auto; }
+  .alc-left, .alc-center { height: calc(100vh - 230px); min-height: 480px; }
+  .alc-right { grid-column: 1 / -1; max-height: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+}
+@container alc (max-width: 760px) {
+  .alc-grid { grid-template-columns: 1fr; }
+  .alc-left { height: auto; max-height: 420px; min-height: 0; }
+  .alc-center { height: 70vh; }
+  .alc-right { grid-template-columns: 1fr; }
+}

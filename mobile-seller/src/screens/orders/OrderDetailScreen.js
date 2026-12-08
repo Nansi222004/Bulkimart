@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Linking, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Linking, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import Screen from '../../components/Screen';
@@ -15,6 +15,7 @@ import { updateExternalCourier } from '../../services/fulfillment.api';
 import { ORDER_LABEL, actionsFor, byCourier, sellerPricingRows, sellerTimeline } from '../../utils/orderAmounts';
 import { addressText, detailMoney, fullDate, statusText } from '../../utils/format';
 import { spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 const FBB_STAGE = { awaiting_acceptance: 'Waiting for Bulkimart to accept', accepted: 'Accepted by Bulkimart', picking: 'Being picked in the warehouse', packed: 'Packed in the warehouse', handed_over: 'Left the warehouse' };
 
@@ -81,7 +82,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       setPrompt({ kind: 'dispatch', action });
       return;
     }
-    Alert.alert(action.label, `Update order ${order.orderNo}?`, [
+    showAlert(action.label, `Update order ${order.orderNo}?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: action.label, onPress: () => run(action.to) },
     ]);

@@ -34,7 +34,7 @@ import NotificationModel from '../models/Notification.js';
 import { uploadFileWithMeta } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import { notifyRequester } from './ticket.controller.js';
-import { NOTIFICATION_EVENT, notifyRider } from '../services/notification.service.js';
+import { NOTIFICATION_EVENT, notifyRider, notifyAllAdmins } from '../services/notification.service.js';
 import DeliveryPayout from '../models/DeliveryPayout.js';
 import SellerPayout from '../models/SellerPayout.js';
 import { DELIVERY_PAYOUT_STATUS, DELIVERY_METHOD, DELIVERY_METHODS } from '../constants/enums.js';
@@ -295,7 +295,21 @@ export const approveSeller = asyncHandler(async (req, res) => {
   // in but requireRole('seller') still rejects them, so the dashboard stays locked.
   await User.findByIdAndUpdate(seller.userId, { $addToSet: { roles: ROLE.SELLER } });
 
-  return ok(res, { _id: seller._id, status: seller.status, approvedAt: seller.approvedAt }, 'Seller approved successfully');
+  // A seller who chose Fulfilled by Bulkimart at registration also needs a separate FBB approval, which only
+  // becomes possible now. Say so, and leave a notification that opens the FBB review list.
+  const fbbApplicationPending = seller.defaultDeliveryMethod === 'fbb' && seller.fbbPilot?.enabled !== true
+    && !['approved', 'rejected'].includes(seller.fbbRegistration?.applicationStatus);
+  if (fbbApplicationPending) {
+    const name = seller.storeDetails?.name || seller.businessName;
+    try {
+      await notifyAllAdmins({ event: NOTIFICATION_EVENT.SYSTEM, title: 'FBB application to review',
+        message: `"${name}" is approved and has applied for Fulfilled by Bulkimart. Approve or reject it in FBB Warehouse & Orders → Applications.`,
+        route: '/admin/fbb?section=pilot', metadata: { sellerId: String(seller._id) } });
+    } catch (e) { console.error('[NOTIFICATION] FBB application to review:', e.message); }
+  }
+
+  return ok(res, { _id: seller._id, status: seller.status, approvedAt: seller.approvedAt, fbbApplicationPending },
+    fbbApplicationPending ? 'Seller approved. They also applied for Fulfilled by Bulkimart: review it in FBB Warehouse & Orders → Applications.' : 'Seller approved successfully');
 });
 
 // @desc    Approve or reject a seller's separate Wholesale channel request

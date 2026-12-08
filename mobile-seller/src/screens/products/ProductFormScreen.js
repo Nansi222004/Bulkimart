@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -15,6 +15,7 @@ import UploadProgress from '../../components/UploadProgress';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { CHANNEL_LABEL } from '../../hooks/useSellerChannel';
+import { getMyBrands, mergeBrandOptions } from '../../services/brand.api';
 import { createProduct, getCategoryFields, getCategoryReturnPolicy, getCategoryTree, getDeliveryMethodOptions, updateProduct } from '../../services/product.api';
 import { describeFbbRates, getFbbChargePreview } from '../../services/fbb.api';
 import { DELIVERY_HINTS, DELIVERY_LABELS } from '../../utils/deliveryMethod';
@@ -24,6 +25,7 @@ import {
   effectiveCategory, emptyForm, formFromProduct, picksForCategory, validateCategoryFields, validateProductForm,
 } from '../../utils/productForm';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Native port of ProductModal.jsx for physical retail listings (Shop All / Quick Commerce).
 export default function ProductFormScreen({ route, navigation }) {
@@ -59,13 +61,18 @@ export default function ProductFormScreen({ route, navigation }) {
   }, [inheritedMethod]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
-    if (inheritedMethod === 'fbb') getFbbChargePreview().then((data) => { if (live) setFbbPreview(data); }).catch(() => {});
+    if (inheritedMethod === 'fbb') getFbbChargePreview().then((data) => {
+      if (!live) return;
+      setFbbPreview(data);
+      // Already accepted these exact charges (at registration or on an earlier product): no need to ask again.
+      if (data?.alreadyAccepted && data.current?.version != null) setForm((f) => (f.fbbChargeVersion != null ? f : { ...f, fbbChargeVersion: data.current.version }));
+    }).catch(() => {});
     return () => { live = false; };
   }, [inheritedMethod]);
   const fbbBlocked = inheritedMethod === 'fbb' && fbbPreview?.readiness && !fbbPreview.readiness.ready;
   const acceptFbbCharges = () => {
-    if (!fbbPreview) { Alert.alert('Fulfilled by Bulkimart', 'The FBB charges are still loading. Try again in a moment.'); return; }
-    Alert.alert('Fulfilled by Bulkimart — charges', `${describeFbbRates(fbbPreview)}\n\nThis product's stock is set only by what the Bulkimart warehouse receives and verifies. It cannot be moved to Easy Ship or Self Delivery later.`, [
+    if (!fbbPreview) { showAlert('Fulfilled by Bulkimart', 'The FBB charges are still loading. Try again in a moment.'); return; }
+    showAlert('Fulfilled by Bulkimart — charges', `${describeFbbRates(fbbPreview)}\n\nThis product's stock is set only by what the Bulkimart warehouse receives and verifies. It cannot be moved to Easy Ship or Self Delivery later.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Accept', onPress: () => { touch(); setForm((f) => ({ ...f, fbbChargeVersion: fbbPreview?.current?.version ?? null })); } },
     ]);
@@ -78,7 +85,7 @@ export default function ProductFormScreen({ route, navigation }) {
   useEffect(() => navigation.addListener('beforeRemove', (e) => {
     if (!dirtyRef.current || savedRef.current) return;
     e.preventDefault();
-    Alert.alert(isEditing ? 'Discard your changes?' : 'Discard this listing?',
+    showAlert(isEditing ? 'Discard your changes?' : 'Discard this listing?',
       'You have changes that are not saved. If you leave now they will be lost. Use "Save as draft" to keep them.',
       [{ text: 'Keep editing', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(e.data.action) }]);
   }), [navigation, isEditing]);
@@ -123,9 +130,11 @@ export default function ProductFormScreen({ route, navigation }) {
     if (!category.id) { setFieldsState('idle'); return undefined; }
     let cancelled = false;
     setFieldsState('loading');
-    getCategoryFields(category.id)
-      .then((list) => {
+    // The seller's approved brands join the Brand dropdown (a failed brand lookup only hides them).
+    Promise.all([getCategoryFields(category.id), getMyBrands().then((b) => b.approved).catch(() => [])])
+      .then(([raw, approved]) => {
         if (cancelled) return;
+        const list = mergeBrandOptions(raw, approved);
         setFields(list); setFieldsState('ready');
         // New listings start from the category's default values; an edit keeps exactly what was saved.
         if (!isEditing) setForm((f) => applyFieldDefaults(f, list));
@@ -133,6 +142,14 @@ export default function ProductFormScreen({ route, navigation }) {
       .catch(() => { if (!cancelled) setFieldsState('error'); });
     return () => { cancelled = true; };
   }, [category.id, fieldsAttempt]);
+  // Opening "My brands" from here re-reads the fields on return, so a brand approved meanwhile shows in the list.
+  const brandsOpenedRef = useRef(false);
+  useEffect(() => navigation.addListener('focus', () => {
+    if (!brandsOpenedRef.current) return;
+    brandsOpenedRef.current = false;
+    setFieldsAttempt((n) => n + 1);
+  }), [navigation]);
+  const openBrands = () => { brandsOpenedRef.current = true; navigation.navigate('Brands'); };
   const productFields = fields.filter((f) => !f.isVariant);
   const variantFields = fields.filter((f) => f.isVariant);
   const groups = productFields.reduce((acc, f) => { (acc[f.group] = acc[f.group] || []).push(f); return acc; }, {});
@@ -178,7 +195,7 @@ export default function ProductFormScreen({ route, navigation }) {
     setShowErrors(true); setSaveError('');
     const blocking = mode === 'draft' ? draftErrors : allErrors;
     if (blocking.length || savingRef.current) {
-      if (blocking.length) Alert.alert('Check the form', blocking.slice(0, 6).join('\n'));
+      if (blocking.length) showAlert('Check the form', blocking.slice(0, 6).join('\n'));
       return;
     }
     savingRef.current = true; setSaving(true); setProgress(0);
@@ -253,6 +270,7 @@ export default function ProductFormScreen({ route, navigation }) {
               {list.map((f) => <CategoryField key={f.code} field={f} value={form.specs?.[f.code]} disabled={saving} onChange={(v) => setSpec(f.code, v)} />)}
             </View>
           ))}
+          {productFields.some((f) => f.code === 'brand') ? <BrandHelp onPress={openBrands} /> : null}
           {variantFields.length ? <Text style={type.small}>{variantFields.map((f) => f.label).join(', ')} {variantFields.length === 1 ? 'is' : 'are'} set on each variant below.</Text> : null}
           {showErrors && detailErrors.length ? <InlineNotice tone="error">{detailErrors.join(' · ')}</InlineNotice> : null}
         </Card>
@@ -260,7 +278,7 @@ export default function ProductFormScreen({ route, navigation }) {
 
       <Card title="General info">
         <AppInput label="Product title" required value={form.name} maxLength={200} editable={!saving} onChangeText={(t) => set('name', t)} />
-        {productFields.some((f) => f.code === 'brand') ? null : <AppInput label="Brand" value={form.brandName} maxLength={100} editable={!saving} onChangeText={(t) => set('brandName', t)} />}
+        {productFields.some((f) => f.code === 'brand') ? null : <><AppInput label="Brand" value={form.brandName} maxLength={100} editable={!saving} onChangeText={(t) => set('brandName', t)} /><BrandHelp onPress={openBrands} /></>}
         <AppInput label="Description" value={form.desc} multiline editable={!saving} onChangeText={(t) => set('desc', t)} />
         <Text style={type.label}>GST rate (prices include GST) *</Text>
         <View style={styles.gstRow} accessibilityRole="radiogroup">
@@ -288,8 +306,17 @@ export default function ProductFormScreen({ route, navigation }) {
               <InlineNotice tone="error">{(fbbPreview.readiness.blockers || []).some((b) => /not enabled for this store/i.test(b))
                 ? 'Fulfilled by Bulkimart is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.'
                 : `Fulfilled by Bulkimart is not ready yet: ${(fbbPreview.readiness.blockers || []).join('; ')}`}</InlineNotice>
+            ) : fbbPreview?.alreadyAccepted ? (
+              <View style={styles.accepted}>
+                <Text style={styles.acceptedTitle}>✓ FBB charges already accepted</Text>
+                <Text style={type.small}>You accepted these charges before, so this product uses them automatically. They are taken from your earnings and are separate from your FBB subscription, which pays for pickups.</Text>
+                <Text style={styles.link} accessibilityRole="button" onPress={() => showAlert('Fulfilled by Bulkimart — charges', describeFbbRates(fbbPreview))}>View charges</Text>
+              </View>
             ) : (
-              <AppButton title={form.fbbChargeVersion != null ? 'FBB charges accepted ✓' : 'Review & accept FBB charges'} variant="outline" disabled={saving} onPress={acceptFbbCharges} />
+              <>
+                <Text style={type.small}>Storage, packing and delivery charges are per unit and order, separate from your FBB subscription (which pays for pickups). {fbbPreview?.acceptedVersion != null ? 'Bulkimart changed the rates since you last accepted them, so please accept the new ones.' : 'Accept them once; later products use them automatically.'}</Text>
+                <AppButton title={form.fbbChargeVersion != null ? 'FBB charges accepted ✓' : 'Review & accept FBB charges'} variant="outline" disabled={saving} onPress={acceptFbbCharges} />
+              </>
             )) : null}
             {isFbbNew ? <InlineNotice tone="info">Stock is not entered here. It stays 0 until the Bulkimart warehouse receives and checks your units. After saving, open menu → FBB warehouse for the address and send your stock there with an invoice or challan.</InlineNotice> : null}
           </View>
@@ -456,10 +483,22 @@ export default function ProductFormScreen({ route, navigation }) {
   );
 }
 
+/** Under the Brand field: no trademark → Generic / Unbranded; with one → register your own brand. */
+function BrandHelp({ onPress }) {
+  return (
+    <Pressable onPress={onPress} style={styles.linkRow} accessibilityRole="link">
+      <Text style={type.small}>No trademark? Choose “Generic / Unbranded”.</Text>
+      <Text style={styles.link}>Have a registered or applied trademark? Register your own brand →</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   easyBox: { marginTop: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: colors.border, gap: spacing.sm },
   linkRow: { minHeight: 40, justifyContent: 'center' },
   link: { color: colors.primaryDark, fontWeight: '700', fontSize: 13 },
+  accepted: { borderWidth: 1, borderColor: '#bbf7d0', backgroundColor: colors.successLight, borderRadius: radius.md, padding: spacing.md, gap: 4 },
+  acceptedTitle: { color: '#166534', fontWeight: '700', fontSize: 14 },
   priceRow: { flexDirection: 'row', gap: spacing.sm },
   priceCard: { flex: 1, borderWidth: 1.5, borderRadius: radius.md, padding: spacing.sm, gap: 2 },
   priceEasy: { borderColor: colors.primaryDark, backgroundColor: colors.aquaLight },

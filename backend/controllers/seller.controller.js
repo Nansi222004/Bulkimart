@@ -34,19 +34,9 @@ import { getRadiusSetting } from '../services/radiusSetting.service.js';
 import { httpError } from '../utils/response.js';
 import {
   orderDeliveryMethod, shipmentView, parseRegistrationDeliveryMethod, sellerDeliveryDefaultView, DELIVERY_METHOD_DETAILS, LABELS as DELIVERY_METHOD_LABELS,
-  deliveryMethodsEnabled, fbbAvailable,
+  deliveryMethodsEnabled, fbbAvailable, fbbSellable,
 } from '../services/deliveryMethod.service.js';
 import { parseSelfDeliveryArea, selfDeliveryAreaView, selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
-
-// Helper to notify admins
-const notifyAdmins = async (title, message) => {
-  try {
-    // In real app, find admin users and create Notifications for them
-    console.log(`[ADMIN NOTIFICATION] Title: ${title} | Message: ${message}`);
-  } catch (e) {
-    console.error('Error notifying admins:', e);
-  }
-};
 
 // @desc    Start seller onboarding
 // @route   POST /api/sellers/start
@@ -378,7 +368,16 @@ export const submitApplication = asyncHandler(async (req, res) => {
   await seller.save();
   await queuePickupSafely(seller);
 
-  await notifyAdmins('New Seller Onboarding Application', `Seller "${seller.businessName}" has submitted KYC for approval.`);
+  // The application is already saved; a notification failure must not fail the submission.
+  try {
+    await notifyAllAdmins({
+      event: NOTIFICATION_EVENT.SYSTEM,
+      title: 'New seller registration',
+      message: `"${seller.storeDetails?.name || seller.businessName}" submitted a seller application. Review it in Vendors Pending.`,
+      route: '/admin/vendors-pending',
+      metadata: { sellerId: String(seller._id) },
+    });
+  } catch (e) { console.error('[NOTIFICATION] new seller application:', e.message); }
 
   res.status(200).json({
     success: true,
@@ -1199,7 +1198,9 @@ export const getSellerFbb = asyncHandler(async (req, res) => {
   const address = pickupAddressFor(seller, { contactName: req.user?.name, contactPhone: req.user?.phone });
   const pickup = { ...subscription, applicationStatus, address: address.address, addressComplete: address.complete, addressMissing: address.missing,
     slots: PICKUP_SLOTS.map((value) => ({ value, label: PICKUP_SLOT_LABELS[value] })) };
-  res.status(200).json({ success: true, data: { available, active, applicationStatus, operationalAccess: Boolean(available && pickup.current?.state === 'active'), ...warehouse, products, warehouses, shipments, sellerName: seller.storeDetails?.name || seller.businessName, obligation: summary, charges, rates: preview, pickup } });
+  // programmeOpen: FBB is open platform-wide. `available` is also false while this store's own FBB application
+  // is pending, so the seller apps show the "FBB is closed" notice only when the programme itself is closed.
+  res.status(200).json({ success: true, data: { available, programmeOpen: fbbSellable(), active, applicationStatus, operationalAccess: Boolean(available && pickup.current?.state === 'active'), ...warehouse, products, warehouses, shipments, sellerName: seller.storeDetails?.name || seller.businessName, obligation: summary, charges, rates: preview, pickup } });
 });
 
 // @desc    Tell Bulkimart that FBB stock is on its way to a warehouse (information only; stock comes from the receipt)

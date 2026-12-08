@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -21,6 +21,7 @@ import VehicleChangeCard from './VehicleChangeCard';
 import HelpCard from './HelpCard';
 import NotificationsCard from './NotificationsCard';
 import { colors, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 /** Whole days until the driving licence expires, when that is within the next 30 days; otherwise null. */
 const licenceDaysLeft = (p) => {
@@ -108,7 +109,7 @@ export default function ProfileScreen({ navigation }) {
     finally { setBusy(''); }
   };
 
-  const deleteAccount = () => Alert.alert('Delete account?', 'Active deliveries, returns or pending earnings block deletion. This cannot be undone.', [
+  const deleteAccount = () => showAlert('Delete account?', 'Active deliveries, returns or pending earnings block deletion. This cannot be undone.', [
     { text: 'Keep account', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: async () => {
       setBusy('delete');
@@ -190,7 +191,7 @@ export default function ProfileScreen({ navigation }) {
       {p.status === 'approved' ? <NotificationsCard toast={toast} /> : null}
       <HelpCard sos={sos} navigation={navigation} />
 
-      <AppButton title="Sign out" variant="outline" disabled={Boolean(duty.activeOrder)} onPress={() => Alert.alert('Sign out?', duty.online ? 'You will be set offline first, so no new orders are sent to you.' : 'You can sign in again with your phone number.', [
+      <AppButton title="Sign out" variant="outline" disabled={Boolean(duty.activeOrder)} onPress={() => showAlert('Sign out?', duty.online ? 'You will be set offline first, so no new orders are sent to you.' : 'You can sign in again with your phone number.', [
         { text: 'Cancel', style: 'cancel' },
         // Going offline first stops the server offering orders to a signed-out phone. Best effort: sign-out never depends on it.
         { text: 'Sign out', onPress: async () => { if (duty.online) await duty.setDuty(false); await signOut(); } },

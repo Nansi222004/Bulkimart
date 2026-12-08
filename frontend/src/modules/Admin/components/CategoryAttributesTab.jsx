@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminGet, adminPost, adminPatch, authGet, authPut } from '../../../utils/adminApi';
 import DateInput from '../../../components/DateInput';
+import { Drawer } from './FbbTab';
+import './FbbTab.css';
 
 /**
  * Admin → Categories → Category Fields.
@@ -320,8 +322,9 @@ export default function CategoryAttributesTab() {
         </div>
 
         {editing ? (
-          <div style={{ ...box, background: '#f8fafc', marginTop: 12 }}>
-            <h4 style={{ marginTop: 0 }}>{editing._id ? `Edit ${editing.label}` : 'New attribute'}</h4>
+          <Drawer wide onClose={() => setEditing(null)} title={editing._id ? `Edit ${byId.get(String(editing._id))?.label || editing.label}` : 'New attribute'}
+            subtitle="A product field sellers fill in, such as Size or Material. After saving, add it to categories under “1. Fields for a category”.">
+            {message?.tone === 'error' ? <div role="alert" style={{ padding: 10, marginBottom: 12, borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 }}>{message.text}</div> : null}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
               <label style={{ fontSize: 12 }}>Name *<input style={input} value={editing.label} onChange={(e) => setEditing({ ...editing, label: e.target.value })} placeholder="e.g. Sleeve type" /></label>
               <label style={{ fontSize: 12 }}>Code (optional){editing._id ? ' · fixed' : ''}<input style={input} value={editing.code} disabled={!!editing._id} onChange={(e) => setEditing({ ...editing, code: e.target.value })} placeholder="auto from name, e.g. sleeve_type" /></label>
@@ -357,7 +360,7 @@ export default function CategoryAttributesTab() {
               <button type="button" onClick={saveAttribute} disabled={savingAttr} style={btn(true)}>{savingAttr ? 'Saving…' : 'Save attribute'}</button>
               <button type="button" onClick={() => setEditing(null)} style={btn(false)}>Cancel</button>
             </div>
-          </div>
+          </Drawer>
         ) : null}
 
         <div style={{ overflowX: 'auto', marginTop: 12 }}>

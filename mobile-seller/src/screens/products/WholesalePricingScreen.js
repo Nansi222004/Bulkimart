@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, StyleSheet, ToastAndroid, View } from 'react-native';
+import { StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { saveWholesalePricing } from '../../services/product.api';
 import { editableOffer, eligibleWholesaleProduct, hasWholesaleAccess, offerPayload, validateWholesaleOffer } from '../../utils/wholesale';
 import { spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Port of the Wholesale section of ProductModal.jsx + VariantWholesaleFields.jsx.
 // Edits only the Wholesale offer (MOQ, increment, quantity price tiers) of saved variants.
@@ -54,7 +55,7 @@ export default function WholesalePricingScreen({ route, navigation }) {
       navigation.navigate('Tabs', { screen: 'Products' });
     } catch (e) {
       if (e.status === 409) {
-        Alert.alert('Product changed', e.message || 'This product changed after it was loaded. Reopen it from the product list and try again.', [
+        showAlert('Product changed', e.message || 'This product changed after it was loaded. Reopen it from the product list and try again.', [
           { text: 'Back to products', onPress: () => navigation.navigate('Tabs', { screen: 'Products' }) },
         ]);
       } else setError(e.message || 'Could not save Wholesale terms');

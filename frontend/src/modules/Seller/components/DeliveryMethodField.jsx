@@ -80,6 +80,10 @@ export default function DeliveryMethodField({ isEditing, savedMethod, value, dis
   const needsCharges = !isEditing && method === 'fbb';
   const { preview, error } = useFbbChargePreview(needsCharges);
   const notReady = preview?.readiness && !preview.readiness.ready;
+  // Already accepted this exact charge version (registration or an earlier product): count it as accepted.
+  useEffect(() => {
+    if (preview?.alreadyAccepted && preview.current?.version != null) { setAccepted(true); onChargeAccepted?.(preview.current.version); }
+  }, [preview]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const box = { border: '1.5px solid var(--border-color)', borderRadius: 10, padding: 12 };
   if (!method) {
@@ -123,12 +127,16 @@ export default function DeliveryMethodField({ isEditing, savedMethod, value, dis
             <>
               <strong style={{ fontSize: 12.5 }}>Fulfilled by Bulkimart — charges</strong>
               {preview ? <FbbChargeSummary preview={preview} /> : !error && <p style={{ fontSize: 11.5 }}>Loading charges…</p>}
-              <p style={{ fontSize: 11.5, marginTop: 6 }}>This product&apos;s stock is set only by what the Bulkimart warehouse receives and verifies. It cannot be moved to Easy Ship or Self Delivery later.</p>
+              <p style={{ fontSize: 11.5, marginTop: 6 }}>This product&apos;s stock is set only by what the Bulkimart warehouse receives and verifies. It cannot be moved to Easy Ship or Self Delivery later. These charges are separate from your FBB subscription, which pays for pickups.</p>
+              {preview?.alreadyAccepted ? (
+                <p role="status" style={{ fontSize: 11.5, marginTop: 6, color: '#166534', fontWeight: 600 }}>✓ You already accepted these charges, so this product uses them automatically.</p>
+              ) : (
               <label style={{ display: 'flex', gap: 8, fontSize: 11.5, marginTop: 6 }}>
                 <input type="checkbox" checked={accepted} disabled={disabled || !preview}
                   onChange={(e) => { setAccepted(e.target.checked); onChargeAccepted?.(e.target.checked ? (preview?.current?.version ?? null) : undefined); }} />
                 I accept these charges for this product.
               </label>
+              )}
             </>
           )}
           {error && <p role="alert" style={{ fontSize: 11.5, color: '#b42318', marginTop: 6 }}>{error}</p>}

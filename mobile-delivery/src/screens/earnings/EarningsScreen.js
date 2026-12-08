@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { v4 as uuidv4 } from 'uuid';
 import Screen from '../../components/Screen';
@@ -18,6 +18,7 @@ import { deliveryCounts } from '../../utils/deliveryCounts';
 import { formatDateTime, formatTime, maskAccount } from '../../utils/format';
 import { PAYOUT_TONE } from '../../utils/status';
 import { colors, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 /**
  * Earnings (web EarningsPage). Every figure is the server's:
@@ -62,7 +63,7 @@ export default function EarningsScreen({ navigation }) {
   const requestPayout = () => {
     if (!(available > 0)) return;
     if (!attempt.current || attempt.current.amount !== available) attempt.current = { amount: available, key: uuidv4() };
-    Alert.alert('Request payout?', `${formatRupees(available)} will be sent to ${profile?.bankDetails?.upiId ? 'your UPI ID' : `account ${maskAccount(profile?.bankDetails?.accountNo)}`}.`, [
+    showAlert('Request payout?', `${formatRupees(available)} will be sent to ${profile?.bankDetails?.upiId ? 'your UPI ID' : `account ${maskAccount(profile?.bankDetails?.accountNo)}`}.`, [
       { text: 'Back', style: 'cancel' },
       { text: 'Request', onPress: async () => {
         setRequesting(true);

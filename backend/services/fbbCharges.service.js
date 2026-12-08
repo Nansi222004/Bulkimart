@@ -67,6 +67,27 @@ const describe = (config) => config && ({
 });
 
 /** What a seller sees before choosing FBB: rates in force now, and any already-scheduled change. */
+/**
+ * The newest FBB charge version this seller has already accepted: at registration, or on any earlier FBB product.
+ * Owner decision 2026-12-08: once a seller accepted a version, new products under that same version count as
+ * accepted (each product still records the version). The seller is asked again only when Bulkimart changes rates.
+ */
+export const sellerAcceptedChargeVersion = async (seller) => {
+  if (!seller?._id) return null;
+  const { default: Product } = await import('../models/Product.js');
+  const latest = await Product.findOne({ sellerId: seller._id, 'fbb.chargeConfigVersionAccepted': { $ne: null } })
+    .sort({ 'fbb.chargeConfigVersionAccepted': -1 }).select('fbb.chargeConfigVersionAccepted').lean();
+  const versions = [seller.fbbRegistration?.chargeVersionAccepted, latest?.fbb?.chargeConfigVersionAccepted].map(Number).filter(Number.isFinite);
+  return versions.length ? Math.max(...versions) : null;
+};
+
+/** True when the request accepted the current version, or the seller accepted it before (see above). */
+export const chargesAcceptedFor = async (seller, requestedVersion, config) => {
+  if (!config) return true;
+  if (Number(requestedVersion) === config.version) return true;
+  return (await sellerAcceptedChargeVersion(seller)) === config.version;
+};
+
 export const chargePreview = async () => {
   const [current, upcoming] = await Promise.all([
     currentChargeConfig(),

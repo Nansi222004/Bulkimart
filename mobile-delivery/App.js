@@ -8,6 +8,7 @@ import RootNavigator from './src/navigation/RootNavigator';
 import { navigationRef } from './src/navigation/navigationRef';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import OfflineBanner from './src/components/OfflineBanner';
+import { DialogHost } from './src/components/AppDialog';
 import { colors, navigationTheme } from './src/theme';
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
               <RootNavigator />
             </NavigationContainer>
             <OfflineBanner />
+            <DialogHost />
           </AuthProvider>
         </ToastProvider>
       </ErrorBoundary>

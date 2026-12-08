@@ -2,7 +2,7 @@
 // Web paths → params: /parcel-delivery[/book] → view=book · /history → view=history · /track/:id → view=track&id=.
 // Tracking and history stay live: parcel notifications, a 10 s poll, app foreground and socket reconnect.
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { AppState, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Headset, Package, Share2 } from 'lucide-react-native';
@@ -22,6 +22,7 @@ import { bookAgainDraft, parcelCustomerStatus, parcelHeaders, parcelMoney, parce
 import { loadParcelCatalogue, savedParcelCatalogue } from '../components/parcels/parcelCatalogue';
 import { session } from '../lib/storage';
 import { runRefresh, useRefreshHandler } from '../lib/refresh';
+import { feedback } from '../lib/feedback';
 
 export const PARCEL_CANCEL_REASONS = ['Driver was not allocated', 'Changed my mind', 'My reason is not listed'];
 
@@ -193,22 +194,17 @@ function ParcelDelivery() {
   const boostFare = amountPaise => {
     const wallet = booking.boost?.funding === 'wallet';
     const body = { amountPaise, version: booking.version, key: newIdempotencyKey() };
-    Alert.alert('Add to the fare?', `Add ${parcelMoney(amountPaise)}? Your new fare will be ${parcelMoney(booking.feePaise + amountPaise)}. ${wallet ? `The extra ${parcelMoney(amountPaise)} is paid from your Bulkimart wallet.` : 'The full fare is paid in cash.'}`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Add ' + parcelMoney(amountPaise), onPress: () => run(async () => {
+    feedback.ask({ title: 'Add to the fare?', message: `Add ${parcelMoney(amountPaise)}? Your new fare will be ${parcelMoney(booking.feePaise + amountPaise)}. ${wallet ? `The extra ${parcelMoney(amountPaise)} is paid from your Bulkimart wallet.` : 'The full fare is paid in cash.'}`, confirmLabel: 'Add ' + parcelMoney(amountPaise) }).then(ok => { if (ok) run(async () => {
         try { await sendBoost(body); }
         catch (e) {
           if (e.meta?.code !== 'WALLET_BALANCE_SHORT') throw e;
           const rupees = Math.max(1, Math.ceil((e.meta.shortPaise || amountPaise) / 100));
-          Alert.alert('Not enough wallet balance', `Your wallet has ${parcelMoney(e.meta.balancePaise)}. Add ₹${rupees} to your wallet to raise the fare?`, [
-            { text: 'Cancel', style: 'cancel' },
-            { text: `Add ₹${rupees}`, onPress: () => topUpAndBoost(rupees, body) },
-          ]);
+          feedback.ask({ title: 'Not enough wallet balance', message: `Your wallet has ${parcelMoney(e.meta.balancePaise)}. Add ₹${rupees} to your wallet to raise the fare?`, confirmLabel: `Add ₹${rupees}` })
+            .then(yes => { if (yes) topUpAndBoost(rupees, body); });
           return;
         }
         refresh(x => x + 1);
-      }) },
-    ]);
+      }); });
   };
   const retryRead =<PBtn title="Retry" disabled={loading} onPress={() => refresh(x => x + 1)} style={{ alignSelf: 'flex-start' }} />;
   const navBar = (showBook = true, showRefresh = false) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16, marginBottom: 20 }} accessibilityLabel="Parcel navigation">

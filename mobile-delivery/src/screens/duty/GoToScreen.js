@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -13,6 +13,7 @@ import * as deliveryApi from '../../services/delivery.api';
 import { getCurrentPoint } from '../../services/geo';
 import { formatTime } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 /**
  * Go To (destination) mode. The rider picks where they are heading; while it is on they
@@ -83,7 +84,7 @@ export default function GoToScreen({ navigation }) {
     } finally { setBusy(false); }
   };
 
-  const stop = () => Alert.alert('Stop Go To?', 'You will get normal nearby orders again. This does not give back today’s use.', [
+  const stop = () => showAlert('Stop Go To?', 'You will get normal nearby orders again. This does not give back today’s use.', [
     { text: 'Keep it on', style: 'cancel' },
     { text: 'Stop Go To', style: 'destructive', onPress: async () => {
       setBusy(true);

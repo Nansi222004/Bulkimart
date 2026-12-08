@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Card from '../../components/Card';
 import AppButton from '../../components/AppButton';
 import { InlineNotice } from '../../components/StateViews';
 import { getReturnPickupOptions, selectReturnPickup } from '../../services/returns.api';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Native port of ReturnPickupPanel.jsx (method choice). Shown while a return is APPROVED / AWAITING_RETURN
 // and no pickup method has been chosen yet; options and eligibility come from GET /pickup-options.
@@ -36,7 +37,7 @@ export default function ReturnPickupSection({ ret, onChanged }) {
   const confirm = () => {
     if (!method || !options?.stateReady || (method === 'MANUAL' && (!riderId || !options.manual?.available)) || (method === 'SHIPROCKET' && !options.shiprocket?.available)) return;
     const text = method === 'MANUAL' ? 'Send this pickup request to the selected delivery partner?' : 'Book a Shiprocket reverse pickup for this return?';
-    Alert.alert('Confirm pickup', text, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: send }]);
+    showAlert('Confirm pickup', text, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: send }]);
   };
   const send = async () => {
     setBusy(true); setMessage('');

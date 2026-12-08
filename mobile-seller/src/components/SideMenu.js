@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, Dimensions, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, Dimensions, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -7,6 +7,7 @@ import Icon from './Icon';
 import { MENU_SECTIONS, WEB_ONLY_NOTE } from '../navigation/menuItems';
 import { getSellerFbb } from '../services/fbb.api';
 import { colors, radius, spacing } from '../theme';
+import { showAlert } from './AppDialog';
 
 const WIDTH = Math.min(340, Math.round(Dimensions.get('window').width * 0.84));
 const STATUS = { approved: 'Approved seller', pending: 'Pending review', under_review: 'Under review', suspended: 'Suspended' };
@@ -38,7 +39,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
   }, [visible, onClose]);
 
   const go = (route) => { onClose(); setTimeout(() => onNavigate(route), 180); };
-  const confirmSignOut = () => Alert.alert('Sign out', 'Sign out of Bulkimart Seller on this phone?', [
+  const confirmSignOut = () => showAlert('Sign out', 'Sign out of Bulkimart Seller on this phone?', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Sign out', style: 'destructive', onPress: () => { onClose(); signOut(); } },
   ]);

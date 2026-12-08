@@ -1,5 +1,6 @@
+import mongoose from 'mongoose';
 import { asyncHandler } from '../middlewares/error.middleware.js';
-import { ok } from '../utils/response.js';
+import { httpError, ok } from '../utils/response.js';
 import { parseReportQuery, overviewReport, customersReport, vendorsReport, deliveryReport, ordersReport, exportReport } from '../services/adminReports.service.js';
 import { getRecordScopeContext } from '../services/recordAccess.service.js';
 import { resolveMaskedFieldsForRequest } from '../services/masking.service.js';
@@ -22,6 +23,14 @@ export const getReport = report => asyncHandler(async (req, res) => {
   const params = await attachReportScope(req, report, parseReportQuery(report, query));
   noStore(res);
   return ok(res, await handlers[report](params));
+});
+
+/** One order of the Order Payments report, with the same figures as its row (the report's order detail page). */
+export const getReportOrder = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.orderId)) throw httpError(400, 'Invalid order');
+  const params = await attachReportScope(req, 'orders', parseReportQuery('orders', {}));
+  noStore(res);
+  return ok(res, await ordersReport(params, { orderId: req.params.orderId }));
 });
 
 export const exportAdminReport = asyncHandler(async (req, res) => {

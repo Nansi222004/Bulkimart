@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../../components/AppText';
 import SupportChatView from '../../components/SupportChatView';
@@ -7,13 +7,14 @@ import { useAppSupportChat } from '../../hooks/useAppSupportChat';
 import { pickDocument } from '../../utils/documents';
 import { MediaError } from '../../utils/media';
 import { colors } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 /** Camera / gallery / files, same sources and limits as ticket attachments. */
 const pickAttachments = () => new Promise((resolve, reject) => {
   const from = (source) => pickDocument(source, { multiple: source !== 'camera', limit: 3 })
     .then(resolve)
     .catch((e) => reject(new Error(e instanceof MediaError ? e.message : 'Could not attach the file.')));
-  Alert.alert('Attach', 'JPG, PNG, WEBP or PDF, up to 5 MB each', [
+  showAlert('Attach', 'JPG, PNG, WEBP or PDF, up to 5 MB each', [
     { text: 'Camera', onPress: () => from('camera') },
     { text: 'Gallery', onPress: () => from('gallery') },
     { text: 'Files', onPress: () => from('files') },

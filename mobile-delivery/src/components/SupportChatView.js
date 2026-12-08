@@ -12,8 +12,9 @@
  *   initialRelatedOrderId
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput as RNTextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput as RNTextInput, View } from 'react-native';
 import { deliveryState, STATUS_LABEL } from '../utils/supportChatCore';
+import { showAlert } from './AppDialog';
 
 const OPEN = ['WAITING', 'ACTIVE'];
 const time = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
@@ -149,7 +150,7 @@ export default function SupportChatView({
           </View>
           <StatusPill status={active.status} Text={Text} />
           {open ? (
-            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => Alert.alert('End chat?', 'You can reopen it later from chat history.', [
+            <Pressable hitSlop={8} accessibilityRole="button" onPress={() => showAlert('End chat?', 'You can reopen it later from chat history.', [
               { text: 'Cancel', style: 'cancel' },
               { text: 'End chat', style: 'destructive', onPress: () => chat.closeChat().catch((err) => setNotice(err.message)) },
             ])}><Text style={{ fontSize: 13, fontWeight: '800', color: c.primaryDark, marginLeft: 8 }}>End</Text></Pressable>

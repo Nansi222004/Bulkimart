@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
 import AppInput from '../../components/AppInput';
 import AppButton from '../../components/AppButton';
 import SwitchRow from '../../components/SwitchRow';
+import OptionPicker from '../../components/OptionPicker';
 import DocumentField from '../../components/DocumentField';
 import UploadProgress from '../../components/UploadProgress';
 import KeyValueRow from '../../components/KeyValueRow';
@@ -17,14 +18,18 @@ import {
   getGstAssistanceCapabilities, getRegistrationDeliveryMethods, startOnboarding, submitAadhaarStep, submitApplication, submitBankStep,
   submitBusinessStep, submitLegalStep,
 } from '../../services/onboarding.api';
+import { reverseGeocode } from '../../services/settings.api';
+import { LocationError, currentPosition } from '../../utils/location';
 import { sectionIssues, sellerBankErrors } from '../../utils/onboardingValidation';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 /**
  * Native port of frontend/src/modules/Seller/pages/OnboardingPage.jsx + SellerContext.submitSellerApplication.
  * Shown only for gate 'onboarding' (no seller profile, or status 'none' | 'incomplete').
- * Not reproduced: the web's simulated "Verify Aadhaar" button (a timer with no backend call) and the GPS map pin
- * (a typed address with pincode is accepted by the backend instead).
+ * Not reproduced: the web's simulated "Verify Aadhaar" button (a timer with no backend call) and the draggable map
+ * pin. "Use my current location" takes one GPS fix, pins the store there and fills the address fields from it;
+ * a typed address with pincode is still accepted on its own.
  */
 const SECTIONS = [
   { id: 'channels', title: 'Sales channels & delivery' },
@@ -59,6 +64,10 @@ export default function OnboardingScreen() {
   const [aadhaarNo, setAadhaarNo] = useState('');
   const [biz, setBiz] = useState({ storeName: store.name || seller?.businessName || '', description: store.description || '', pickupEmail: store.email || identity?.email || '' });
   const [address, setAddress] = useState({ street: store.address || '', landmark: store.landmark || '', district: store.city || '', state: store.state || '', pincode: store.pincode || '' });
+  // GPS pin from "Use my current location": { lat, lng, accuracy }. Sent with step 1; null = typed address only.
+  const [pin, setPin] = useState(() => (Number.isFinite(store.lat) && Number.isFinite(store.lng) ? { lat: store.lat, lng: store.lng } : null));
+  const [locating, setLocating] = useState(false);
+  const [locationNote, setLocationNote] = useState(null); // { tone, text }
   const [bank, setBank] = useState({ holderName: seller?.bankDetails?.holderName || '', bankName: seller?.bankDetails?.bankName || '', accountNumber: '', ifscCode: seller?.bankDetails?.ifsc || '' });
   const [docs, setDocs] = useState({ aadhaarFront: null, aadhaarBack: null, passbook: null, pan: null, businessCert: null });
   const [panNumber, setPanNumber] = useState(seller?.pan || '');
@@ -118,6 +127,7 @@ export default function OnboardingScreen() {
           name: biz.storeName.trim(), description: biz.description, address: address.street.trim(), landmark: address.landmark,
           city: address.district, state: address.state, pincode: address.pincode,
           phone: identity?.phone || '', email: biz.pickupEmail.trim(),
+          ...(pin ? { lat: pin.lat, lng: pin.lng, source: 'gps', ...(Number.isFinite(pin.accuracy) ? { accuracy: Math.round(pin.accuracy) } : {}) } : {}),
         },
       });
     }
@@ -129,7 +139,7 @@ export default function OnboardingScreen() {
 
   const submit = async () => {
     if (lock.current) return;
-    if (allIssues.length) { Alert.alert('Complete your application', allIssues.slice(0, 6).join('\n')); return; }
+    if (allIssues.length) { showAlert('Complete your application', allIssues.slice(0, 6).join('\n')); return; }
     lock.current = true; setFailure(null);
     try {
       for (const stage of STAGES) {
@@ -146,14 +156,61 @@ export default function OnboardingScreen() {
     } finally { lock.current = false; setRunning(null); setProgress(null); }
   };
 
+  // One GPS fix → pin the store there and fill the empty-or-stale address fields from the reverse lookup.
+  // The seller can still edit every field afterwards.
+  const fillFromCurrentLocation = async () => {
+    if (locating) return;
+    setLocating(true); setLocationNote(null);
+    try {
+      const position = await currentPosition();
+      touch('address');
+      setPin(position);
+      let found = null;
+      try { found = await reverseGeocode(position); } catch { /* the pin is still saved without an address */ }
+      if (found && (found.address || found.city || found.state || found.pincode)) {
+        setAddress((a) => ({
+          ...a,
+          street: found.address || a.street,
+          district: found.city || a.district,
+          state: found.state || a.state,
+          pincode: found.pincode || a.pincode,
+        }));
+        setLocationNote({ tone: 'success', text: 'Store pinned at your current location and the address filled in. Check it and correct anything that is wrong.' });
+      } else {
+        setLocationNote({ tone: 'info', text: 'Store pinned at your current location, but the address could not be found. Please type it below.' });
+      }
+      if (Number.isFinite(position.accuracy) && position.accuracy > 100) {
+        setLocationNote({ tone: 'warning', text: `Your location is approximate (± ${Math.round(position.accuracy)} m). Stand at your store, near a window or outdoors, and try again for a better pin.` });
+      }
+    } catch (e) {
+      setLocationNote({ tone: 'error', text: e instanceof LocationError ? e.message : 'Could not get your location. Type your address instead.' });
+    } finally { setLocating(false); }
+  };
+
+  // Registration has no "Sign out": the only reason to leave is a wrong mobile number, so offer exactly that.
+  const changeNumber = () => showAlert('Use a different mobile number?', 'You will go back to the login screen. Details you entered here that are not submitted yet will be lost.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Change number', style: 'destructive', onPress: signOut },
+  ]);
+
+  const deliveryOptions = deliveryInfo.data?.options || [];
+  const chosenDelivery = deliveryOptions.find((o) => o.value === deliveryChoice.method) || null;
+  const unavailableDelivery = deliveryOptions.filter((o) => !o.available);
+
   const bankErrors = showIssues && section.id === 'bank' ? sellerBankErrors(bank) : {};
   const gstNo = ['no_gstin', 'assistance', 'without_gstin'].includes(gst.choice);
 
   return (
-    <Screen edges={['top', 'bottom']}>
+    <Screen edges={['top', 'bottom']} contentStyle={styles.centered}>
       <View style={styles.header}>
         <Text style={type.title}>Register your store</Text>
         <Text style={type.small}>Step {index + 1} of {SECTIONS.length} · {section.title}</Text>
+        {identity?.phone ? (
+          <Text style={type.small}>
+            Registering with {identity.phone}
+            {running ? null : <Text style={styles.link} accessibilityRole="button" onPress={changeNumber}>  ·  Change number</Text>}
+          </Text>
+        ) : null}
         <View style={styles.dots}>{SECTIONS.map((s, i) => <View key={s.id} style={[styles.dot, i <= index && styles.dotOn]} />)}</View>
       </View>
 
@@ -180,20 +237,25 @@ export default function OnboardingScreen() {
           {deliveryInfo.state === 'error' ? (
             <InlineNotice tone="error">Could not load the delivery methods. <Text style={styles.on} onPress={() => setDeliveryInfo({ state: 'idle', data: null })}>Try again</Text></InlineNotice>
           ) : null}
-          {(deliveryInfo.data?.options || []).map((o) => {
-            const active = deliveryChoice.method === o.value;
-            return (
-              <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: active, disabled: !o.available }} disabled={!o.available}
-                onPress={() => edit('channels', setDeliveryChoice)({ method: o.value, fbbChargesAccepted: false })}
-                style={[styles.choice, active && styles.choiceOn, !o.available && styles.choiceOff]}>
-                <Text style={[type.label, active && styles.on]}>{o.label}{o.available ? '' : ' (not available right now)'}</Text>
-                <Text style={type.small}>{o.summary}</Text>
-                <Text style={type.small}>Payments: {o.cod}</Text>
-                <Text style={type.small}>Charges: {o.charges}</Text>
-                <Text style={type.small}>You will: {(o.responsibilities || []).join('; ')}.</Text>
-              </Pressable>
-            );
-          })}
+          {deliveryInfo.state === 'ready' ? (
+            <OptionPicker label="Delivery method" required placeholder="Select a delivery method" value={deliveryChoice.method}
+              options={deliveryOptions.filter((o) => o.available).map((o) => ({ value: o.value, label: o.label, hint: o.summary }))}
+              onChange={(method) => { if (method !== deliveryChoice.method) edit('channels', setDeliveryChoice)({ method, fbbChargesAccepted: false }); }} />
+          ) : null}
+          {unavailableDelivery.length ? <Text style={type.small}>Not available right now: {unavailableDelivery.map((o) => o.label).join(', ')}.</Text> : null}
+          {chosenDelivery ? (
+            <View style={styles.details}>
+              <Text style={type.small}>{chosenDelivery.summary}</Text>
+              <DetailRow label="Payments" value={chosenDelivery.cod} />
+              <DetailRow label="Charges" value={chosenDelivery.charges} />
+              {(chosenDelivery.responsibilities || []).length ? (
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>You will</Text>
+                  {chosenDelivery.responsibilities.map((r) => <Text key={r} style={type.small}>•  {r}</Text>)}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {deliveryChoice.method === 'fbb' ? (
             <View style={styles.fbbBox}>
               <Text style={type.label}>Fulfilled by Bulkimart — charges</Text>
@@ -226,6 +288,9 @@ export default function OnboardingScreen() {
 
       {section.id === 'address' ? (
         <Card title="Where is your store?">
+          <AppButton title={pin ? 'Update to my current location' : 'Use my current location'} variant="outline" loading={locating} disabled={locating} onPress={fillFromCurrentLocation} />
+          <Text style={type.small}>{pin ? 'Store pinned on the map. ' : ''}Stand at your store and tap the button to fill the address automatically, or type it below.</Text>
+          {locationNote ? <InlineNotice tone={locationNote.tone}>{locationNote.text}</InlineNotice> : null}
           <AppInput label="Street address" required maxLength={500} value={address.street} onChangeText={(t) => edit('address', setAddress)({ ...address, street: t })} />
           <AppInput label="Landmark" maxLength={200} value={address.landmark} onChangeText={(t) => edit('address', setAddress)({ ...address, landmark: t })} />
           <AppInput label="City / district" maxLength={100} value={address.district} onChangeText={(t) => edit('address', setAddress)({ ...address, district: t })} />
@@ -233,7 +298,6 @@ export default function OnboardingScreen() {
           <AppInput label="Pincode" required keyboardType="number-pad" maxLength={6} value={address.pincode} onChangeText={(t) => edit('address', setAddress)({ ...address, pincode: t.replace(/\D/g, '') })} />
           <AppInput label="Pickup contact email" required keyboardType="email-address" autoCapitalize="none" maxLength={254} placeholder="e.g. store@example.com"
             value={biz.pickupEmail} onChangeText={(t) => edit('address', setBiz)({ ...biz, pickupEmail: t })} />
-          <InlineNotice tone="info">Map pinning isn't available in the app yet. Your typed address and pincode are used instead; you can pin the exact location later on the seller website.</InlineNotice>
         </Card>
       ) : null}
 
@@ -344,19 +408,33 @@ export default function OnboardingScreen() {
         {index > 0 ? <AppButton title="Back" variant="outline" onPress={back} disabled={!!running} style={styles.flex} /> : null}
         {section.id !== 'review' ? <AppButton title="Continue" onPress={next} style={styles.flex} /> : null}
       </View>
-      <AppButton small variant="ghost" title="Sign out" disabled={!!running} onPress={signOut} />
     </Screen>
   );
 }
 
+function DetailRow({ label, value }) {
+  if (!value) return null;
+  return (
+    <View style={styles.detailRow}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={type.small}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  // Short steps sit in the middle of the screen; long ones still scroll from the top.
+  centered: { flexGrow: 1, justifyContent: 'center' },
   header: { gap: 4 },
+  link: { color: colors.primaryDark, fontWeight: '700' },
+  details: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm, backgroundColor: colors.aquaLight },
+  detailRow: { gap: 2 },
+  detailLabel: { fontSize: 12, fontWeight: '700', color: colors.text },
   dots: { flexDirection: 'row', gap: 6, marginTop: spacing.sm },
   dot: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
   dotOn: { backgroundColor: colors.primaryDark },
   choice: { borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: 2 },
   choiceOn: { borderColor: colors.primaryDark, backgroundColor: colors.aquaLight },
-  choiceOff: { opacity: 0.55 },
   fbbBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   on: { color: colors.primaryDark },
   gst: { gap: spacing.sm, marginTop: spacing.sm },

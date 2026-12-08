@@ -184,3 +184,39 @@
 .fbb-pickup-detail p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; }
 .fbb-history { margin: 0 0 10px; padding-left: 18px; font-size: 12.5px; line-height: 1.6; }
 @media (max-width: 720px) { .fbb-ws .fbb-search, .fbb-ws form.fbb-search { max-width: none; width: 100%; } }
+
+/* ---- side panel (Drawer): forms and details open over the page instead of inside it ---- */
+/* ---- Popup (centered, same look as the seller "View Detail" popup) ---- */
+.fbb-drawer-backdrop { position: fixed; inset: 0; z-index: 1500; padding: 20px; background: rgba(15, 23, 42, .65); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; animation: fbb-fade .15s ease-out; }
+.fbb-drawer { width: 100%; max-width: 680px; max-height: 90vh; background: #fff; border: 1px solid #e2e8f0; border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, .25); animation: fbb-pop .18s ease-out; }
+.fbb-drawer.is-wide { max-width: 940px; }
+.fbb-drawer-head { display: flex; align-items: center; gap: 14px; padding: 20px 24px; border-bottom: 1px solid #f1f5f9; }
+.fbb-drawer-badge { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 14px; background: #84cc16; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 17px; letter-spacing: 1px; box-shadow: 0 4px 12px rgba(132, 204, 22, .25); }
+.fbb-drawer-titles { flex: 1; min-width: 0; }
+.fbb-ws .fbb-drawer-head h3 { margin: 0; font-size: 20px; font-weight: 900; color: #0f172a; }
+.fbb-ws .fbb-drawer-head p { margin: 4px 0 0; font-size: 12.5px; font-weight: 600; color: #64748b; line-height: 1.45; }
+.fbb-drawer-close { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; font-size: 15px; cursor: pointer; color: #475569; }
+.fbb-drawer-close:hover { background: #f1f5f9; color: #0f172a; }
+.fbb-drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 24px 26px; background: #fff; }
+.fbb-drawer-body .fbb-form-panel { margin: 0; padding: 0; background: none; border: 0; border-radius: 0; }
+.fbb-drawer-body .fbb-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fbb-drawer-body .fbb-line { background: #f8fafc; }
+.fbb-table tr.is-open > td { background: #eef8fd; }
+@keyframes fbb-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fbb-pop { from { transform: translateY(8px) scale(.98); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (max-width: 640px) { .fbb-drawer-backdrop { padding: 10px; } .fbb-drawer-head { padding: 16px; } .fbb-drawer-body { padding: 16px; } }
+@media (max-width: 640px) { .fbb-drawer-body .fbb-form { grid-template-columns: 1fr; } }
+
+/* ---- FBB products: per-seller summary and bulk selection ---- */
+.fbb-seller-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.fbb-seller-chip { border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; color: #334155; }
+.fbb-seller-chip b { color: #b45309; }
+.fbb-seller-chip.is-active { border-color: #078ccb; background: #eaf9fe; color: #075985; font-weight: 600; }
+.fbb-bulkbar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: #0f172a; color: #fff; box-shadow: 0 8px 24px rgba(15, 23, 42, .25); }
+.fbb-bulkbar span { font-size: 14px; }
+.fbb-check-cell input { width: 18px; height: 18px; cursor: pointer; }
+
+/* ---- Access & Security: filter row under a card heading ---- */
+.access-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 16px; }
+.access-filters select { flex: 0 1 240px; min-width: 180px; width: auto; }
+@media (max-width: 640px) { .access-filters select, .access-filters .fbb-btn { flex: 1 1 100%; } }

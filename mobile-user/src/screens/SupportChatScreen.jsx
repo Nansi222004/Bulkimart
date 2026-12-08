@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActionSheetIOS, Alert, Platform, StyleSheet, View } from 'react-native';
+import { ActionSheetIOS, Platform, StyleSheet, View } from 'react-native';
+import { chooseOne } from '../components/ChoiceSheet';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -44,8 +45,8 @@ const pickAttachments = () => new Promise((resolve, reject) => {
     ActionSheetIOS.showActionSheetWithOptions({ options: [...options.map((o) => o[0]), 'Cancel'], cancelButtonIndex: 3 },
       (i) => (i < 3 ? from(options[i][1]) : resolve([])));
   } else {
-    Alert.alert('Attach', 'JPG, PNG, WEBP or PDF, up to 5 MB', options.map(([text, source]) => ({ text, onPress: () => from(source) })),
-      { cancelable: true, onDismiss: () => resolve([]) });
+    chooseOne({ title: 'Attach', message: 'JPG, PNG, WEBP or PDF, up to 5 MB', options: options.map(([label, value]) => ({ label, value })) })
+      .then((source) => (source ? from(source) : resolve([])));
   }
 });
 

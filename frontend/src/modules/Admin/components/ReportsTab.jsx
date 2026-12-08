@@ -100,22 +100,29 @@ export function Pagination({ meta, loading, onChange }) {
 
 // Order Payments as cards: identity on top, admin earning on the right, the money split as a wrapping row of figures.
 const ORDER_SORTS = [['placed', 'Newest first'], ['paid', 'Customer paid'], ['admin', 'Admin earning'], ['commission', 'Commission'], ['seller', 'Seller earning'], ['rider', 'Delivery earning'], ['refunds', 'Refunds']];
+/* ---- Order detail page: /admin/reports/orders/<id> (keeps the report's ?query so Back restores the list) ---- */
+const ORDER_PATH = /^\/admin\/reports\/orders\/([a-f0-9]{24})\/?$/i;
+const orderIdFromPath = () => window.location.pathname.match(ORDER_PATH)?.[1] || null;
+const REPORT_NAV = 'report-order-nav';
+export const reportOrderHref = id => `/admin/reports/orders/${id}${window.location.search}`;
+const goTo = path => { window.history.pushState(null, '', path); window.dispatchEvent(new Event(REPORT_NAV)); window.scrollTo({ top: 0 }); };
+const plainClick = e => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0);
+
 export function OrderList({ rows, meta, params, onChange, loading, emptyText }) {
-  const [open, setOpen] = useState(() => new Set());
-  const toggle = key => setOpen(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const figure = (label, value, note) => <div className="sa-order-figure"><span>{label}</span><strong>{value}</strong>{note && <small>{note}</small>}</div>;
   return <div className="sa-order-list">
     {loading && !rows.length ? Array.from({ length: 3 }, (_, i) => <div key={i} className="sa-order-card is-skeleton"><span /><span /></div>)
       : !rows.length ? <p className="sa-report-empty">{emptyText}</p>
-      : rows.map(r => <article key={r.id} className={`sa-order-card${open.has(r.id) ? ' is-open' : ''}`}>
+      : rows.map(r => <article key={r.id} className="sa-order-card">
         <header className="sa-order-card-head">
-          <button type="button" className="sa-report-expand" aria-expanded={open.has(r.id)} aria-label={`${open.has(r.id) ? 'Hide' : 'Show'} breakdown for ${r.orderNo}`} onClick={() => toggle(r.id)}>{open.has(r.id) ? '▾' : '▸'}</button>
           <div className="sa-order-card-id">
             <strong className="sa-order-no">{r.orderNo}</strong>
             <span className="sa-order-meta">{dateTime(r.placedAt)} · <span className={`sa-report-status is-${r.status}`}>{r.status.replace(/_/g, ' ')}</span> · {PAYMENT_LABELS[r.paymentMethod] || r.paymentMethod}</span>
             <span className="sa-order-parties">{r.customer} → {r.sellers.join(', ') || '—'}</span>
           </div>
           <div className="sa-order-card-admin"><span>Admin earning</span><strong className={r.adminEarningPaise < 0 ? 'sa-report-negative' : ''}>{money(r.adminEarningPaise)}</strong><small className={`sa-report-basis is-${r.basis}`}>{BASIS_LABELS[r.basis]}</small></div>
+          <a className="sa-order-view" href={reportOrderHref(r.id)} aria-label={`View details of ${r.orderNo}`} title="Item-by-item split, taxes and admin earning"
+            onClick={e => { if (!plainClick(e)) return; e.preventDefault(); goTo(reportOrderHref(r.id)); }}>View details <span aria-hidden="true">→</span></a>
         </header>
         <div className="sa-order-figures">
           {figure('Customer paid', money(r.paidPaise), r.refundsPaise > 0 ? `${money(r.refundsPaise)} refunded` : null)}
@@ -124,7 +131,6 @@ export function OrderList({ rows, meta, params, onChange, loading, emptyText }) 
           {figure('Commission', money(r.commissionPaise), r.commissionGstPaise > 0 ? `+ ${money(r.commissionGstPaise)} GST` : null)}
           {figure('TCS / TDS', r.tcsPaise === null ? '—' : money(r.tcsPaise + r.tdsPaise), r.tcsPaise === null ? null : `${money(r.tcsPaise)} / ${money(r.tdsPaise)}`)}
         </div>
-        {open.has(r.id) && <OrderBreakdown order={r} />}
       </article>)}
     {Pagination({ meta, loading, onChange })}
   </div>;
@@ -204,6 +210,44 @@ const PAYMENT_LABELS = { online: 'Online', cod: 'Cash on delivery', wallet: 'Wal
 const BASIS_LABELS = { posted: 'Posted', expected: 'Expected', cancelled: 'Cancelled', unavailable: 'Not available' };
 
 // The full money trail of one order: where the customer's payment went, and each item's split.
+export function ReportOrderPage({ id }) {
+  const [order, setOrder] = useState(null), [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setOrder(null); setError('');
+    adminGet(`/reports/orders/${id}`, { signal: controller.signal })
+      .then(res => setOrder(res.data?.order || null))
+      .catch(e => { if (e?.name !== 'AbortError') setError(e?.message || 'Could not load this order.'); });
+    return () => controller.abort();
+  }, [id]);
+  const back = e => { if (e && !plainClick(e)) return; e?.preventDefault(); goTo(`/admin/reports${window.location.search || '?report=orders'}`); };
+  const figure = (label, value, note) => <div className="sa-order-figure"><span>{label}</span><strong>{value}</strong>{note && <small>{note}</small>}</div>;
+  const r = order;
+  return <div className="sa-reports sa-report-order-page">
+    <a className="sa-order-back" href={`/admin/reports${window.location.search || '?report=orders'}`} onClick={back}>← Back to Order Payments</a>
+    {error ? <div className="sa-report-error" role="alert"><strong>{error}</strong><button type="button" className="sa-report-secondary" onClick={() => back()}>Back to the report</button></div>
+      : !r ? <div className="sa-order-card is-skeleton"><span /><span /></div>
+      : <article className="sa-order-card sa-order-page-card">
+        <header className="sa-order-card-head">
+          <div className="sa-order-card-id">
+            <h2 className="sa-order-no">{r.orderNo}</h2>
+            <span className="sa-order-meta">{dateTime(r.placedAt)} · <span className={`sa-report-status is-${r.status}`}>{r.status.replace(/_/g, ' ')}</span> · {PAYMENT_LABELS[r.paymentMethod] || r.paymentMethod}</span>
+            <span className="sa-order-parties">Customer: {r.customer}{r.customerPhone ? ` (${r.customerPhone})` : ''} · Seller: {r.sellers.join(', ') || '—'}{r.riderName ? ` · Delivery partner: ${r.riderName}` : ''}</span>
+          </div>
+          <div className="sa-order-card-admin"><span>Admin earning</span><strong className={r.adminEarningPaise < 0 ? 'sa-report-negative' : ''}>{money(r.adminEarningPaise)}</strong><small className={`sa-report-basis is-${r.basis}`}>{BASIS_LABELS[r.basis]}</small></div>
+        </header>
+        <div className="sa-order-figures">
+          {figure('Customer paid', money(r.paidPaise), r.refundsPaise > 0 ? `${money(r.refundsPaise)} refunded` : null)}
+          {figure('Seller earning', money(r.sellerEarningPaise))}
+          {figure('Delivery earning', money(r.riderEarningPaise), `${r.riderName || r.riderBasis}${r.riderTipPaise > 0 ? ` · +${money(r.riderTipPaise)} tip` : ''}`)}
+          {figure('Commission', money(r.commissionPaise), r.commissionGstPaise > 0 ? `+ ${money(r.commissionGstPaise)} GST` : null)}
+          {figure('TCS / TDS', r.tcsPaise === null ? '—' : money(r.tcsPaise + r.tdsPaise), r.tcsPaise === null ? null : `${money(r.tcsPaise)} / ${money(r.tdsPaise)}`)}
+        </div>
+        <OrderBreakdown order={r} />
+      </article>}
+  </div>;
+}
+
 export function OrderBreakdown({ order: r }) {
   const item = (label, value, note) => <div className="sa-order-split-row"><dt>{label}{note && <small>{note}</small>}</dt><dd>{value}</dd></div>;
   return <div className="sa-order-breakdown">
@@ -351,6 +395,17 @@ const download = async path => {
 };
 
 export default function ReportsTab() {
+  const [orderId, setOrderId] = useState(orderIdFromPath);
+  useEffect(() => {
+    const sync = () => setOrderId(orderIdFromPath());
+    const events = [REPORT_NAV, 'popstate', 'admin-nav'];
+    events.forEach(name => window.addEventListener(name, sync));
+    return () => events.forEach(name => window.removeEventListener(name, sync));
+  }, []);
+  return orderId ? <ReportOrderPage id={orderId} /> : <ReportsMain />;
+}
+
+function ReportsMain() {
   const [tab, setTab] = useUrlState('report', 'overview');
   const [preset, setPreset] = useState('last30');
   const [draft, setDraft] = useState(() => ({ from: '', to: istToday() })), [custom, setCustom] = useState(null), [rangeError, setRangeError] = useState('');

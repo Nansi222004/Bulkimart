@@ -229,8 +229,12 @@ export const sellerSubscriptionOverview = async (seller, now = new Date()) => {
   if (service.paused) blocked = pickupPausedMessage(service);
   else if (!eligible) blocked = 'Fulfilled by Bulkimart is not approved or available for your store right now.';
   else if (!current) blocked = upcoming.length ? `Your subscription starts on ${upcoming[0].firstDay}. You can request a pickup from then.` : 'Buy an FBB Service Subscription to request new stock pickups.';
-  else if (current.pickupsRemaining === 0) blocked = upcoming.length ? `You have used every included pickup. Your next subscription starts on ${upcoming[0].firstDay}.` : 'You have used every included pickup. Renew your FBB Service Subscription to request another pickup.';
-  return { enabled: !service.paused, pausedReason: service.reason || null, eligible, canPurchase: !service.paused && eligible && fbbSellableFor(seller), plans, current, latest: views[0] || null, upcoming, pending, history: views, canRequestPickup: !blocked, blockedReason: blocked };
+  // Pickups of an already-bought next package can be used straight away (see consumePickupAllowance).
+  const upcomingPickups = upcoming.some((u) => u.unlimitedPickups) ? null : upcoming.reduce((n, u) => n + (u.pickupsRemaining || 0), 0);
+  const nextHasPickups = upcomingPickups === null || upcomingPickups > 0;
+  if (!blocked && current.pickupsRemaining === 0 && !nextHasPickups) blocked = 'You have used every included pickup. Buy another package to request a pickup now.';
+  const pickupsAvailable = !current ? 0 : current.unlimitedPickups || upcomingPickups === null ? null : (current.pickupsRemaining || 0) + upcomingPickups;
+  return { enabled: !service.paused, pausedReason: service.reason || null, eligible, canPurchase: !service.paused && eligible && fbbSellableFor(seller), plans, current, latest: views[0] || null, upcoming, pending, history: views, canRequestPickup: !blocked, blockedReason: blocked, pickupsAvailable };
 };
 
 /* ------------------------------------------------------------------ activation (stacking) --------------------- */
@@ -559,12 +563,18 @@ export const subscriptionRevenue = async ({ from, to } = {}) => {
 export const consumePickupAllowance = async ({ sellerId, session, now = new Date() }) => {
   const active = await activeSubscription(sellerId, now, session);
   if (!active) throw httpError(402, 'An active FBB Service Subscription with an available pickup is required to request a pickup.', { code: 'FBB_SUBSCRIPTION_REQUIRED' });
+  const hasPickupLeft = { $or: [{ pickupsIncluded: null }, { $expr: { $lt: ['$pickupsUsed', '$pickupsIncluded'] } }] };
   const updated = await SellerFbbSubscription.findOneAndUpdate({
-    _id: active._id, status: 'paid', startsAt: { $lte: now }, expiresAt: { $gt: now },
-    $or: [{ pickupsIncluded: null }, { $expr: { $lt: ['$pickupsUsed', '$pickupsIncluded'] } }],
+    _id: active._id, status: 'paid', startsAt: { $lte: now }, expiresAt: { $gt: now }, ...hasPickupLeft,
   }, { $inc: { pickupsUsed: 1 } }, { session, returnDocument: 'after' });
-  if (!updated) throw httpError(409, 'You have used every pickup in your current package. Buy a package to request another pickup.', { code: 'FBB_PICKUPS_EXHAUSTED' });
-  return updated;
+  if (updated) return updated;
+  // Current package used up: take a pickup from the next paid package that is already bought but not started yet
+  // (owner decision 2026-12-08). Its days still start when the current one ends, so the seller loses nothing.
+  const fromNext = await SellerFbbSubscription.findOneAndUpdate({
+    sellerId, status: 'paid', startsAt: { $gt: now }, expiresAt: { $gt: now }, ...hasPickupLeft,
+  }, { $inc: { pickupsUsed: 1 } }, { session, returnDocument: 'after', sort: { startsAt: 1 } });
+  if (!fromNext) throw httpError(409, 'You have used every pickup in your current package. Buy a package to request another pickup.', { code: 'FBB_PICKUPS_EXHAUSTED' });
+  return fromNext;
 };
 
 /** Give one pickup back (an eligible pickup cancelled before collection). The caller guarantees this runs once. */

@@ -54,6 +54,7 @@ seller.get('/fbb', sellerCtl.getSellerFbb);
 app.use('/seller', seller);
 app.patch('/products/:id/stock', protect, requireRole('seller'), productCtl.adjustProductStock);
 app.post('/products/:id/fbb-conversion', protect, requireRole('seller'), productCtl.convertToFbb);
+app.post('/sellers/submit', protect, sellerCtl.submitApplication);
 app.use(errorHandler);
 
 let db, buyer, sellerUser, sellerDoc, admin, plainAdmin, warehouse;
@@ -246,7 +247,8 @@ test('pilot: with every switch on, FBB stays closed to a seller outside the pilo
     lines: [{ productId: product._id, variantId: product.variants[0]._id, acceptedQty: 1 }] })).rejects.toThrow('not enabled for this store');
   expect((await warehouseSvc.fbbReadiness({ seller: otherSeller })).blockers).toContain('Fulfilled by Bulkimart is not enabled for this store yet');
   expect((await warehouseSvc.fbbReadiness({ seller: sellerDoc })).ready).toBe(true);
-  expect((await asOther(request(app).get('/seller/fbb')).expect(200)).body.data).toMatchObject({ available: false, active: false });
+  // Closed to this store only: the programme itself is open, so the app must not say "FBB is closed".
+  expect((await asOther(request(app).get('/seller/fbb')).expect(200)).body.data).toMatchObject({ available: false, programmeOpen: true, active: false });
   expect((await asSeller(request(app).get('/seller/fbb')).expect(200)).body.data.available).toBe(true);
 });
 
@@ -362,4 +364,68 @@ test('every FBB switch off after orders exist: packaging, fulfilment, RTO inspec
   // Storage booked at receipt is untouched and nothing was charged twice.
   expect(await FbbCharge.countDocuments({ type: 'storage' })).toBe(1);
   expect((await warehouseSvc.fbbReadiness()).ready).toBe(false);
+});
+
+/* ---- 5. seller registration reaches the admins (2026-12-08) ------------------------------------------------------- */
+
+test('submitting a seller application notifies every admin with a link to Vendors Pending', async () => {
+  const { notifyAllAdmins } = await import('../../services/notification.service.js');
+  notifyAllAdmins.mockClear();
+  const applicant = await User.create({ name: 'New Applicant', phone: '9876500077', roles: ['buyer', 'seller'], isActive: true });
+  await Seller.collection.insertOne({ _id: id(), userId: applicant._id, businessName: 'Applicant Biz', status: 'incomplete', onboardingStep: 5,
+    salesChannels: ['grocery'], storeDetails: { name: 'Applicant Store', pincode: '452001' } });
+  await auth(request(app).post('/sellers/submit'), applicant, 'seller').expect(200);
+  expect((await Seller.findOne({ userId: applicant._id }).lean()).status).toBe('pending');
+  expect(notifyAllAdmins).toHaveBeenCalledTimes(1);
+  expect(notifyAllAdmins.mock.calls[0][0]).toMatchObject({ title: 'New seller registration', route: '/admin/vendors-pending' });
+  expect(notifyAllAdmins.mock.calls[0][0].message).toContain('Applicant Store');
+});
+
+test('a failing admin notification does not fail the seller application', async () => {
+  const { notifyAllAdmins } = await import('../../services/notification.service.js');
+  notifyAllAdmins.mockRejectedValueOnce(new Error('push down'));
+  const applicant = await User.create({ name: 'Second Applicant', phone: '9876500078', roles: ['buyer', 'seller'], isActive: true });
+  await Seller.collection.insertOne({ _id: id(), userId: applicant._id, businessName: 'Second Biz', status: 'incomplete', onboardingStep: 5, salesChannels: ['grocery'] });
+  await auth(request(app).post('/sellers/submit'), applicant, 'seller').expect(200);
+  expect((await Seller.findOne({ userId: applicant._id }).lean()).status).toBe('pending');
+});
+
+/* ---- 6. FBB application review (2026-12-08) ----------------------------------------------------------------------- */
+
+test('approving a seller who applied for FBB says so and alerts admins with a link to the FBB applications list', async () => {
+  const { notifyAllAdmins } = await import('../../services/notification.service.js');
+  notifyAllAdmins.mockClear();
+  const ownerId = id();
+  await Admin.collection.insertOne({ _id: ownerId, name: 'Owner', email: 'owner@example.test', password: 'x', role: 'superAdmin', isActive: true });
+  const owner = await Admin.findById(ownerId);
+  const applicant = await insertSeller({ businessName: 'Fbb Applicant', status: 'pending', onboardingStep: 5, salesChannels: ['ecommerce'], defaultDeliveryMethod: 'fbb',
+    fbbRegistration: { applicationStatus: 'pending', requestedAt: new Date() } });
+  const res = await asAdmin(request(app).patch(`/api/admin/sellers/${applicant._id}/approve`), owner).send({}).expect(200);
+  expect(res.body.data.fbbApplicationPending).toBe(true);
+  expect(res.body.message).toMatch(/applied for Fulfilled by Bulkimart/);
+  expect(notifyAllAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'FBB application to review', route: '/admin/fbb?section=pilot' }));
+});
+
+test('rejecting an FBB application removes it from "review needed" and tells the seller; approving tells them too', async () => {
+  const { notifySeller } = await import('../../services/notification.service.js');
+  notifySeller.mockClear();
+  const allSellers = process.env.FBB_ALL_SELLERS_ENABLED;
+  delete process.env.FBB_ALL_SELLERS_ENABLED;
+  try {
+    const applicant = await insertSeller({ businessName: 'Review Me', defaultDeliveryMethod: 'fbb', fbbRegistration: { applicationStatus: 'pending', requestedAt: new Date() } });
+    const listed = async () => (await asAdmin(request(app).get('/api/admin/fbb/pilot-sellers')).expect(200)).body.data.requested.map((s) => String(s._id));
+    expect(await listed()).toContain(String(applicant._id));
+
+    const rejected = await pilot(applicant, false, 'Category not suitable').expect(200);
+    expect(rejected.body.message).toMatch(/rejected/);
+    expect(await listed()).not.toContain(String(applicant._id));
+    expect(String(notifySeller.mock.lastCall[0])).toBe(String(applicant._id)); expect(notifySeller.mock.lastCall[1]).toEqual(expect.objectContaining({ title: 'FBB application not approved', message: expect.stringContaining('Category not suitable') }));
+
+    await pilot(applicant, true, 'Reviewed again, fine').expect(200);
+    expect(String(notifySeller.mock.lastCall[0])).toBe(String(applicant._id)); expect(notifySeller.mock.lastCall[1]).toEqual(expect.objectContaining({ title: 'FBB approved' }));
+    await pilot(applicant, false, 'Seller asked to leave').expect(200);
+    expect(String(notifySeller.mock.lastCall[0])).toBe(String(applicant._id)); expect(notifySeller.mock.lastCall[1]).toEqual(expect.objectContaining({ title: 'FBB turned off' }));
+  } finally {
+    if (allSellers === undefined) delete process.env.FBB_ALL_SELLERS_ENABLED; else process.env.FBB_ALL_SELLERS_ENABLED = allSellers;
+  }
 });

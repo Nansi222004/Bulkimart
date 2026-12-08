@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Linking, ToastAndroid } from 'react-native';
+import { Linking, ToastAndroid } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -11,6 +11,7 @@ import usePinnedAddress, { readableAddress } from '../../hooks/usePinnedAddress'
 import { reverseGeocode, saveStoreLocation } from '../../services/settings.api';
 import { LocationError, currentPosition } from '../../utils/location';
 import { type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Native counterpart of the web ProfileTab "Update Location": one GPS fix → confirm → PUT { lat, lng }.
 // A map picker is not built (it needs a maps SDK and key); the pin always comes from the device location.
@@ -35,7 +36,7 @@ export default function StoreLocationScreen() {
     finally { setBusy(''); }
   };
 
-  const save = () => Alert.alert('Pin store here?', 'Customers and riders will use this point to find your store.', [
+  const save = () => showAlert('Pin store here?', 'Customers and riders will use this point to find your store.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Save pin', onPress: async () => {
       setBusy('save'); setError('');

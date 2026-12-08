@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -11,6 +11,7 @@ import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOption
 import { addressText, orderMoney } from '../../utils/format';
 import ShiprocketFeeCard from './ShiprocketFeeCard';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Native port of the "Choose delivery method" panel in OrdersTab.jsx, opened by a server `setup` action.
 // Eligibility, riders and the courier quote all come from GET /fulfillment-options; the server re-checks on submit.
@@ -75,7 +76,7 @@ export default function FulfillmentScreen({ route, navigation }) {
     if (DIMENSIONS.some((k) => !Number.isFinite(Number(size[k])) || Number(size[k]) <= 0.5 || Number(size[k]) > 500)) {
       setMessage('Enter dimensions greater than 0.5 cm and at most 500 cm'); return;
     }
-    Alert.alert('Create Shiprocket shipment', `Create a Shiprocket shipment with estimated courier freight ${orderMoney(ship.quote.courierCharge)}? The customer's total stays unchanged.`, [
+    showAlert('Create Shiprocket shipment', `Create a Shiprocket shipment with estimated courier freight ${orderMoney(ship.quote.courierCharge)}? The customer's total stays unchanged.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Create shipment', onPress: async () => {
         setBusy(true);

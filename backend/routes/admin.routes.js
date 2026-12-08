@@ -2,7 +2,8 @@ import { getCodChargeForAdmin, setCodChargeForAdmin } from '../controllers/codCh
 import { previewRefundCompensation } from '../controllers/financeWorkflow.controller.js';
 import { getHistoricalExceptions } from '../controllers/financeWorkflow.controller.js';
 import { requireFinancePermission } from '../middlewares/financePermission.middleware.js';
-import { getReport, exportAdminReport } from '../controllers/adminReports.controller.js';
+import { getReport, getReportOrder, exportAdminReport } from '../controllers/adminReports.controller.js';
+import * as sellerBrands from '../controllers/sellerBrand.controller.js';
 import { getDashboardFinancialMetrics, getDashboardOrderAnalytics } from '../controllers/adminDashboardMetrics.controller.js';
 import { verifySellerPayoutBeneficiaryAdmin } from '../controllers/adminSellerFinance.controller.js';
 import express from 'express';
@@ -131,6 +132,7 @@ router.get('/reports/customers', getReport('customers'));
 router.get('/reports/vendors', getReport('vendors'));
 router.get('/reports/delivery', getReport('delivery'));
 router.get('/reports/orders', getReport('orders'));
+router.get('/reports/orders/:orderId', getReportOrder);
 router.get('/reports/export', exportAdminReport);
 router.get('/finance/overview', getFinanceOverview);
 router.get('/finance/policy', getFinancePolicySettings);
@@ -175,7 +177,11 @@ router.get('/financial-reconciliation', listFinancialReconciliationAdmin);
 router.get('/quick-commerce-third-party-config', getQuickCommerceDeliveryConfigAdmin);
 router.get('/quick-commerce-shiprocket-fees', listQuickShiprocketFeesAdmin);
 router.patch('/quick-commerce-third-party-config', updateQuickCommerceDeliveryConfigAdmin);
-router.get('/sellers', listSellers);              // ?status=pending | approved | rejected | suspended
+router.get('/sellers', listSellers);
+// Seller brand registrations (before /sellers/:id). 'decision' makes approve/reject/revoke a Sellers approve action.
+router.get('/sellers/brands', sellerBrands.adminListBrands);
+router.post('/sellers/brands/:id/decision', sellerBrands.adminDecideBrand);
+router.get('/sellers/brands/:id/documents/:kind', sellerBrands.adminBrandDocument);              // ?status=pending | approved | rejected | suspended
 router.get('/wholesale/summary', getWholesaleManagementSummary);
 router.get('/wholesale/settings', getWholesaleSettingForAdmin);
 router.post('/wholesale/settings', setWholesaleSettingForAdmin);

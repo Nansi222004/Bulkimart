@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, ToastAndroid, View } from 'react-native';
+import { StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import Screen from '../../components/Screen';
@@ -12,6 +12,7 @@ import CampaignMetrics from '../../components/CampaignMetrics';
 import { cancelPaidCampaign, cancelUnpaidCampaign, getCampaign, getCampaignBilling, listAdvertisingPackages, submitCampaign } from '../../services/advertising.api';
 import { MODULE_LABEL, adMoney, campaignLabel, canCancelPaid, canCancelUnpaid, fmtDateTime, isEditable, plainStatus } from '../../utils/advertising';
 import { spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Campaign detail: review / payment / delivery states, the accepted package snapshot (terms), server-provided run dates,
 // the server billing quote and refund progress. Nothing is calculated here.
@@ -50,11 +51,11 @@ export default function CampaignDetailScreen({ route, navigation }) {
     let pkg;
     try {
       pkg = (await listAdvertisingPackages()).find((p) => String(p.id) === String(c.packageId));
-    } catch (e) { setBusy(false); Alert.alert('Submit campaign', e.message || 'Could not load the package'); return; }
+    } catch (e) { setBusy(false); showAlert('Submit campaign', e.message || 'Could not load the package'); return; }
     setBusy(false);
-    if (!pkg) { Alert.alert('Submit campaign', 'Select a current enabled advertising package (Edit campaign).'); return; }
+    if (!pkg) { showAlert('Submit campaign', 'Select a current enabled advertising package (Edit campaign).'); return; }
     const price = pkg.billingQuote ? adMoney(pkg.billingQuote.totalPaise) : adMoney(pkg.amountPaise);
-    Alert.alert('Submit for review', `Package "${pkg.name}": ${pkg.durationDays} days, ${price}. These terms are fixed when you submit. You pay only after Bulkimart approves.`, [
+    showAlert('Submit for review', `Package "${pkg.name}": ${pkg.durationDays} days, ${price}. These terms are fixed when you submit. You pay only after Bulkimart approves.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Submit', onPress: async () => {
         setBusy(true);
@@ -62,7 +63,7 @@ export default function CampaignDetailScreen({ route, navigation }) {
           await submitCampaign(c.id, c.version, pkg.version);
           ToastAndroid.show('Campaign submitted for review', ToastAndroid.SHORT);
           await load();
-        } catch (e) { Alert.alert('Submit campaign', e.message || 'Could not submit'); if (e.status === 409) await load(); }
+        } catch (e) { showAlert('Submit campaign', e.message || 'Could not submit'); if (e.status === 409) await load(); }
         finally { setBusy(false); }
       } },
     ]);
@@ -76,7 +77,7 @@ export default function CampaignDetailScreen({ route, navigation }) {
       ToastAndroid.show('Campaign cancelled', ToastAndroid.SHORT);
       setCancelling(false);
       await load();
-    } catch (e) { Alert.alert('Cancel campaign', e.message || 'Could not cancel'); if (e.status === 409) await load(); }
+    } catch (e) { showAlert('Cancel campaign', e.message || 'Could not cancel'); if (e.status === 409) await load(); }
     finally { setBusy(false); }
   };
 

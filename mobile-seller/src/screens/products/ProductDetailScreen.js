@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -15,6 +15,7 @@ import { DELIVERY_LABELS, currentDeliveryMethod, deliveryMethodChangeable } from
 import { useAuth } from '../../context/AuthContext';
 import { money } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Read view of one listing, from the row the seller list returned (no separate seller detail endpoint exists).
 export default function ProductDetailScreen({ route, navigation }) {
@@ -26,7 +27,7 @@ export default function ProductDetailScreen({ route, navigation }) {
   const status = productStatus(p);
   const health = stockHealth(p.stock);
 
-  const confirmDelete = () => Alert.alert('Delete product', 'Are you sure you want to delete this product from listings?', [
+  const confirmDelete = () => showAlert('Delete product', 'Are you sure you want to delete this product from listings?', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: async () => {
       setDeleting(true);
@@ -35,7 +36,7 @@ export default function ProductDetailScreen({ route, navigation }) {
         ToastAndroid.show('Product deleted', ToastAndroid.SHORT);
         navigation.goBack();
       } catch (e) {
-        Alert.alert('Could not delete', e.message || 'Could not delete this product');
+        showAlert('Could not delete', e.message || 'Could not delete this product');
       } finally { setDeleting(false); }
     } },
   ]);

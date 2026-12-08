@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Image, Linking, Modal, Pressable, ScrollView, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import Screen from '../../components/Screen';
@@ -16,6 +16,7 @@ import {
 } from '../../utils/returns';
 import { money } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Port of ReturnDetail + decision panel + pickup actions from SellerReturnsTab.jsx / ReturnPickupPanel.jsx.
 // Refund amounts are shown exactly as the server sends them; nothing is calculated here.
@@ -48,15 +49,15 @@ export default function ReturnDetailScreen({ route, navigation }) {
   const act = async (fn, okMessage) => {
     setBusy(true);
     try { const body = await fn(); ToastAndroid.show(body?.message || okMessage, ToastAndroid.LONG); }
-    catch (e) { Alert.alert('Return', e.code === 'NETWORK' || e.code === 'TIMEOUT' ? 'Could not confirm the update; the screen will refresh before you retry.' : e.message || 'Could not update this return'); }
+    catch (e) { showAlert('Return', e.code === 'NETWORK' || e.code === 'TIMEOUT' ? 'Could not confirm the update; the screen will refresh before you retry.' : e.message || 'Could not update this return'); }
     finally { if (alive.current) { setBusy(false); await load(true); } }
   };
 
-  const approve = () => Alert.alert('Approve return', 'Approve this return? You will then choose how to collect the item.', [
+  const approve = () => showAlert('Approve return', 'Approve this return? You will then choose how to collect the item.', [
     { text: 'Cancel', style: 'cancel' }, { text: 'Approve', onPress: () => act(() => decideReturn(ret._id, 'APPROVED'), 'Return approved') },
   ]);
   const reject = async ({ reason }) => {
-    if (reason.trim().length < 3) { Alert.alert('Reject return', 'Enter a reason for rejecting this return'); return; }
+    if (reason.trim().length < 3) { showAlert('Reject return', 'Enter a reason for rejecting this return'); return; }
     await act(() => decideReturn(ret._id, 'REJECTED', reason.trim()), 'Return rejected');
     if (alive.current) setRejecting(false);
   };
@@ -147,15 +148,15 @@ export default function ReturnDetailScreen({ route, navigation }) {
         <KeyValueRow label="You confirmed receipt" value={formatDate(ret.pickup?.sellerConfirmedReceivedAt)} />
         {canCancelManualRequest(ret) ? (
           <AppButton small variant="danger" title="Cancel rider request" disabled={busy}
-            onPress={() => Alert.alert('Cancel rider request', 'Cancel this pickup request so you can choose again?', [{ text: 'No', style: 'cancel' }, { text: 'Cancel request', onPress: () => act(() => cancelReturnPickup(ret._id), 'Pickup request cancelled') }])} />
+            onPress={() => showAlert('Cancel rider request', 'Cancel this pickup request so you can choose again?', [{ text: 'No', style: 'cancel' }, { text: 'Cancel request', onPress: () => act(() => cancelReturnPickup(ret._id), 'Pickup request cancelled') }])} />
         ) : null}
         {canCancelCourier(ret) ? (
           <AppButton small variant="danger" title="Request courier cancellation" disabled={busy}
-            onPress={() => Alert.alert('Cancel courier', 'Ask Shiprocket to cancel this reverse pickup?', [{ text: 'No', style: 'cancel' }, { text: 'Request cancellation', onPress: () => act(() => cancelReturnPickup(ret._id), 'Cancellation requested') }])} />
+            onPress={() => showAlert('Cancel courier', 'Ask Shiprocket to cancel this reverse pickup?', [{ text: 'No', style: 'cancel' }, { text: 'Request cancellation', onPress: () => act(() => cancelReturnPickup(ret._id), 'Cancellation requested') }])} />
         ) : null}
         {canMarkReceived(ret) ? (
           <AppButton title="Mark received" loading={busy}
-            onPress={() => Alert.alert('Mark received', 'Confirm the returned item has reached your store?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark received', onPress: () => act(() => markReturnReceived(ret._id), 'Marked as received') }])} />
+            onPress={() => showAlert('Mark received', 'Confirm the returned item has reached your store?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark received', onPress: () => act(() => markReturnReceived(ret._id), 'Marked as received') }])} />
         ) : null}
         <Text style={type.small}>The pickup OTP is shared between the customer and the rider; sellers do not handle it.</Text>
       </Card>

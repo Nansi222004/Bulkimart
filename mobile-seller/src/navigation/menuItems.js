@@ -6,6 +6,7 @@ export const MENU_SECTIONS = [
       { title: 'Stock', route: 'Stock', icon: 'layers', hint: 'Stock levels and adjustments' },
       // Shown only once FBB is open, or the seller already has FBB stock or charges (SideMenu checks).
       { title: 'FBB warehouse', route: 'Fbb', icon: 'layers', hint: 'Warehouse stock, receipts and charges', requiresFbb: true },
+      { title: 'My brands', route: 'Brands', icon: 'shield', hint: 'Register your trademark brand' },
       { title: 'Bulk upload', route: 'BulkUpload', icon: 'file', hint: 'List many products from an Excel sheet' },
       { title: 'Track orders', route: 'TrackOrders', icon: 'truck', hint: 'Partners, couriers and status trails' },
       { title: 'Returns', route: 'Returns', icon: 'returns', hint: 'Review returns and arrange pickups' },

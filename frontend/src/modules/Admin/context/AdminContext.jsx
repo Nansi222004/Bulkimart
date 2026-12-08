@@ -63,6 +63,7 @@ export const AdminProvider = ({ children }) => {
     const path = resolved === DEFAULT_TAB ? '/admin' : `/admin/${TAB_PATHS[resolved] || resolved}`;
     if (window.location.pathname !== path) {
       window.history.pushState(null, '', path);
+      window.dispatchEvent(new Event('admin-nav')); // pages with their own sub-pages (e.g. a report order) follow the address
     }
   };
 

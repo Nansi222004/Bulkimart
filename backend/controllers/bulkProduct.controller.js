@@ -9,9 +9,11 @@ import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import { recordStockMovements } from '../services/inventory.service.js';
 import { resolveCategoryFields, categoryRequiresApproval } from '../services/catalogAttribute.service.js';
+import { withSellerBrands, blockedBrandKeysFor } from '../services/sellerBrand.service.js';
 import { APPROVAL, DELIVERY_METHOD } from '../constants/enums.js';
 import { deliveryMethodsEnabled, sellerDefaultDeliveryMethod, fbbSellerEligible, LABELS } from '../services/deliveryMethod.service.js';
 import { fbbReadiness, currentChargeConfig } from '../services/warehouse.service.js';
+import { chargesAcceptedFor } from '../services/fbbCharges.service.js';
 import { requireActiveFbbSubscription } from '../services/fbbSubscription.service.js';
 import { alertAdminsNewFbbProduct } from '../services/fbbAdminAlerts.service.js';
 import DeliveryMethodChange from '../models/DeliveryMethodChange.js';
@@ -191,7 +193,7 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
   const fieldCache = new Map();
   const getFields = (categoryId, subCategoryId) => {
     const key = `${categoryId}:${subCategoryId || ''}`;
-    if (!fieldCache.has(key)) fieldCache.set(key, resolveCategoryFields(categoryId, subCategoryId));
+    if (!fieldCache.has(key)) fieldCache.set(key, resolveCategoryFields(categoryId, subCategoryId).then((fields) => withSellerBrands(fields, seller?._id)));
     return fieldCache.get(key);
   };
   // Delivery method: every new Shop All product inherits the seller's registered default, as in Add Product.
@@ -209,11 +211,13 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
     const readiness = await fbbReadiness({ seller });
     if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
     const config = await currentChargeConfig();
-    if (config && Number(req.body?.fbbChargeVersion) !== config.version) throw httpError(409, 'Your products use Fulfilled by Bulkimart. Review and accept the current FBB charges on the upload screen, then upload again.', { code: 'FBB_CHARGES_CHANGED' });
+    if (!(await chargesAcceptedFor(seller, req.body?.fbbChargeVersion, config))) throw httpError(409, 'Your products use Fulfilled by Bulkimart. Review and accept the current FBB charges on the upload screen, then upload again.', { code: 'FBB_CHARGES_CHANGED' });
     fbbAccepted = { version: config?.version };
   }
 
-  const { products, errors } = await validateBulkRows(rows, categories, imageMap, { getFields });
+  // Brands registered by other sellers (and not by this one) cannot be typed as a product's brand.
+  const blockedBrandKeys = await blockedBrandKeysFor(seller?._id);
+  const { products, errors } = await validateBulkRows(rows, categories, imageMap, { getFields, blockedBrandKeys });
   if (errors.length) throw httpError(400, 'Product sheet validation failed. Fix the listed rows and upload again. No products were imported.', { errors });
   if (!products.length) throw httpError(400, 'The sheet contains only examples or comments. Add your product rows.');
 

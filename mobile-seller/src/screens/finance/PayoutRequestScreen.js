@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, ToastAndroid, View } from 'react-native';
+import { StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -14,6 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { PAYOUT_STATUSES, validPayoutAmount } from '../../utils/financeRead';
 import { money } from '../../utils/format';
 import { colors, radius, spacing } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Port of MoneyRequestTab.jsx + SellerContext.handleRequestPayout.
 // It creates a payout REQUEST: Bulkimart checks the bank account and pays manually outside the app.
@@ -44,7 +45,7 @@ export default function PayoutRequestScreen({ navigation }) {
     if (!amountText.trim() || !validPayoutAmount(amount)) { setFormError('Enter an amount with at most two decimals.'); return; }
     if (amount > eligible) { setFormError(`You can request up to ${money(eligible)}.`); return; }
     if (minimum > 0 && amount < minimum) { setFormError(`The minimum payout is ${money(minimum)}.`); return; }
-    Alert.alert('Request payout', `Request ${money(amount)} to the bank account in your profile?`, [
+    showAlert('Request payout', `Request ${money(amount)} to the bank account in your profile?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Request', onPress: send },
     ]);

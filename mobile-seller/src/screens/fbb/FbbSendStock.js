@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Card from '../../components/Card';
 import AppInput from '../../components/AppInput';
@@ -12,6 +12,7 @@ import { cancelFbbPickup, cancelFbbShipment, pickupFormIssue, requestFbbPickup, 
 import { openRazorpayCheckout } from '../../services/razorpay';
 import { money } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Native port of the Bulkimart Pickup part of frontend/src/modules/Seller/components/FbbTab.jsx.
 // Data: GET /api/sellers/fbb → products (stage, variantOptions), warehouses, shipments, sellerName and `pickup`
@@ -81,8 +82,8 @@ function Packages({ plans, renewing, onBought }) {
       await onBought?.();
     } catch (e) { setMessage(e.message || 'Could not start the payment'); } finally { setBusyId(''); }
   };
-  const confirm = (plan) => Alert.alert(`Buy ${plan.name}?`,
-    `${money(plan.price)} · ${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? '\nIt starts when your current package ends, so you lose no days.' : ''}\nThis fee is separate from FBB storage, packaging and fulfilment charges.`,
+  const confirm = (plan) => showAlert(`Buy ${plan.name}?`,
+    `${money(plan.price)} · ${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? '\n\nIts pickups can be used straight away once your current pickups run out. Its days start when your current package ends, so you lose no days.' : ''}\n\nThis fee is separate from FBB storage, packaging and fulfilment charges.`,
     [{ text: 'Not now', style: 'cancel' }, { text: `Pay ${money(plan.price)}`, onPress: () => buy(plan) }]);
   if (!plans.length) return <Text style={type.small}>No FBB subscription plans are available right now. Contact Bulkimart support.</Text>;
   return (
@@ -94,8 +95,8 @@ function Packages({ plans, renewing, onBought }) {
           <Text style={type.small}>{pickupsLabel(plan)}{plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg each` : ''}</Text>
           {plan.description ? <Text style={type.small}>{plan.description}</Text> : null}
           {(plan.benefits || []).map((b) => <Text key={b} style={type.small}>• {b}</Text>)}
-          {plan.terms ? <Pressable onPress={() => Alert.alert('Terms', plan.terms)} accessibilityRole="button"><Text style={styles.link}>Terms</Text></Pressable> : null}
-          <AppButton title={busyId === plan._id ? 'Opening payment…' : renewing ? 'Renew with this' : 'Buy package'} small loading={busyId === plan._id} disabled={Boolean(busyId)} onPress={() => confirm(plan)} />
+          {plan.terms ? <Pressable onPress={() => showAlert('Terms', plan.terms)} accessibilityRole="button"><Text style={styles.link}>Terms</Text></Pressable> : null}
+          <AppButton title={busyId === plan._id ? 'Opening payment…' : renewing ? 'Buy this package' : 'Buy package'} small loading={busyId === plan._id} disabled={Boolean(busyId)} onPress={() => confirm(plan)} />
         </View>
       ))}
       {message ? <InlineNotice tone="info">{message}</InlineNotice> : null}
@@ -122,12 +123,18 @@ function SubscriptionCard({ pickup, onChanged }) {
         </View>
       ) : <Text style={type.small}>{pickup.blockedReason}</Text>}
       {upcoming.map((u) => (
-        <Text key={u._id} style={type.small}>Next: {u.plan?.name} from {isoDay(u.firstDay)} to {isoDay(u.lastDay)} ({u.unlimitedPickups ? 'unlimited pickups' : `${u.pickupsIncluded} pickups`}).</Text>
+        <Text key={u._id} style={type.small}>Next package: {u.plan?.name}, {isoDay(u.firstDay)} to {isoDay(u.lastDay)} · {u.unlimitedPickups ? 'unlimited pickups' : `${u.pickupsRemaining} of ${u.pickupsIncluded} pickups left`} (usable now once your current pickups run out).</Text>
       ))}
+      {current && upcoming.length > 0 && pickup.pickupsAvailable != null ? <KeyValueRow label="Pickups you can request now" value={String(pickup.pickupsAvailable)} /> : null}
       {pending ? <InlineNotice tone="warning">Payment for {pending.plan?.name} is not confirmed yet. If you paid, it will be confirmed shortly. Buying the same package again continues that payment.</InlineNotice> : null}
       {pickup.canPurchase ? (current || upcoming.length ? (
         showPlans ? <Packages plans={plans} renewing onBought={async () => { setShowPlans(false); await onChanged?.(); }} />
-          : <AppButton title="Renew or add a package" variant="outline" small onPress={() => setShowPlans(true)} />
+          : (
+            <>
+              <Text style={type.small}>Need more pickups? Buy another package: you can use its pickups as soon as these run out, and its days start after your current package ends.</Text>
+              <AppButton title="Buy another package" variant="outline" small onPress={() => setShowPlans(true)} />
+            </>
+          )
       ) : <Packages plans={plans} onBought={onChanged} />) : null}
     </Card>
   );
@@ -241,11 +248,11 @@ export default function FbbSendStock({ data, onChanged }) {
     try { await fn(); setNotice(done); await onChanged?.(); } catch (e) { setNotice(e.message || 'Could not cancel'); } finally { setBusyId(''); }
   };
   const cancel = (s) => (s.pickupMode === 'bulkimart_pickup'
-    ? Alert.alert('Cancel pickup', `Cancel ${s.shipmentNo}? Bulkimart will not come to collect it, and the pickup is added back to your package.`, [
+    ? showAlert('Cancel pickup', `Cancel ${s.shipmentNo}? Bulkimart will not come to collect it, and the pickup is added back to your package.`, [
       { text: 'Keep pickup', style: 'cancel' },
       { text: 'Cancel pickup', style: 'destructive', onPress: () => run(s, () => cancelFbbPickup(s._id), 'Pickup cancelled.') },
     ])
-    : Alert.alert('Cancel shipment', `Cancel ${s.shipmentNo}? Only do this if you did not send it.`, [
+    : showAlert('Cancel shipment', `Cancel ${s.shipmentNo}? Only do this if you did not send it.`, [
       { text: 'Keep', style: 'cancel' },
       { text: 'Cancel shipment', style: 'destructive', onPress: () => run(s, () => cancelFbbShipment(s._id), 'Shipment cancelled.') },
     ]));

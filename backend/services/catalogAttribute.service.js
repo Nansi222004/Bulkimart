@@ -188,8 +188,10 @@ export function validateProductAttributes(fields, specsInput, variants = [], { e
 }
 
 /** Throws a 400 listing every problem, or returns the clean values. */
-export async function checkProductAttributes({ category, subCategory, specs, variants, enforceRequired = true }) {
-  const fields = await resolveCategoryFields(category, subCategory);
+export async function checkProductAttributes({ category, subCategory, specs, variants, enforceRequired = true, sellerId = null }) {
+  // The seller's own approved brands join the Brand dropdown; another seller's registered brand is refused.
+  const { withSellerBrands } = await import('./sellerBrand.service.js');
+  const fields = await withSellerBrands(await resolveCategoryFields(category, subCategory), sellerId);
   if (!fields.length) return { fields, specs: [], variantOptions: (variants || []).map(() => []) };
   const result = validateProductAttributes(fields, specs, variants, { enforceRequired });
   if (result.errors.length) {
@@ -220,6 +222,19 @@ export async function categoryRequiresApproval(categoryId, subCategoryId) {
 /** Customer filters for a category: the mapped filter fields with the option values in use. */
 export async function categoryFilters(categoryId, subCategoryId) {
   const fields = (await resolveCategoryFields(categoryId, subCategoryId)).filter((f) => f.isFilter);
+  const brand = fields.find((f) => f.code === 'brand' && f.fieldType === 'select');
+  if (brand && mongoose.isValidObjectId(categoryId)) {
+    // Sellers' registered brands are not in the common list: offer the ones live products in this category use.
+    const Product = mongoose.models.Product || (await import('../models/Product.js')).default;
+    const scope = subCategoryId && mongoose.isValidObjectId(subCategoryId) ? { subCategory: new mongoose.Types.ObjectId(String(subCategoryId)) } : { category: new mongoose.Types.ObjectId(String(categoryId)) };
+    const used = await Product.aggregate([
+      { $match: { ...scope, status: 'approved', isActive: true, 'specs.code': 'brand' } }, { $unwind: '$specs' }, { $match: { 'specs.code': 'brand' } },
+      { $group: { _id: '$specs.value' } }, { $limit: 300 },
+    ]).catch(() => []);
+    const known = new Set((brand.options || []).map((o) => String(o.value)));
+    const extra = used.map((u) => String(u._id ?? '')).filter((v) => v && !known.has(v)).sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v, isActive: true }));
+    if (extra.length) brand.options = [...(brand.options || []), ...extra];
+  }
   return fields.map((f) => ({ code: f.code, label: f.label, fieldType: f.fieldType, unit: f.unit, isVariant: f.isVariant, options: f.options }));
 }
 

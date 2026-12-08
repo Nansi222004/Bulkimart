@@ -94,7 +94,7 @@ function PackagePicker({ plans, renewing, onBought }) {
   const ui = useFeedback();
   const buy = async (plan) => {
     const ok = await ui.ask({ title: `Buy ${plan.name}?`, confirmLabel: `Pay ${money(plan.price)}`, cancelLabel: 'Not now',
-      message: `${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? ' It starts when your current package ends, so you lose no days.' : ''} This fee is separate from FBB storage, packaging and fulfilment charges.` });
+      message: `${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? ' Its pickups can be used as soon as your current pickups run out; its days start when your current package ends, so you lose no days.' : ''} This fee is separate from FBB storage, packaging and fulfilment charges.` });
     if (!ok) return;
     setBusyId(plan._id); setMessage(''); setFailed(false);
     try {
@@ -120,7 +120,7 @@ function PackagePicker({ plans, renewing, onBought }) {
             {plan.description && <span className="sfbb-muted">{plan.description}</span>}
             {plan.benefits?.length > 0 && <ul>{plan.benefits.map((b) => <li key={b}>{b}</li>)}</ul>}
             {plan.terms && <details><summary>Terms</summary><p className="sfbb-muted">{plan.terms}</p></details>}
-            <button type="button" className="primary-onboarding-btn" disabled={Boolean(busyId)} onClick={() => buy(plan)}>{busyId === plan._id ? 'Opening payment…' : renewing ? 'Renew with this' : 'Buy package'}</button>
+            <button type="button" className="primary-onboarding-btn" disabled={Boolean(busyId)} onClick={() => buy(plan)}>{busyId === plan._id ? 'Opening payment…' : renewing ? 'Buy this package' : 'Buy package'}</button>
           </div>
         ))}
       </div>
@@ -156,7 +156,7 @@ function SubscriptionPanel({ pickup, onChanged }) {
       {pending && <p role="status" className="sfbb-muted">Payment for {pending.plan?.name} is not confirmed yet. If you paid, it will be confirmed shortly. Buying the same package again continues that payment.</p>}
       {pickup.canPurchase && (current || upcoming.length ? (
         showPlans ? <PackagePicker plans={plans} renewing onBought={async () => { setShowPlans(false); await onChanged(); }} />
-          : <button type="button" className="sfbb-link" onClick={() => setShowPlans(true)}>Renew or add an FBB subscription (starts after your current one, no days lost)</button>
+          : <button type="button" className="sfbb-link" onClick={() => setShowPlans(true)}>Buy another package (its pickups are usable as soon as yours run out; no days lost)</button>
       ) : <PackagePicker plans={plans} onBought={onChanged} />)}
     </>
   );
@@ -421,7 +421,7 @@ export default function FbbTab() {
       {data.applicationStatus === 'rejected' && <p role="status">FBB application not approved. Contact Bulkimart support if you need a review.</p>}
       {data.applicationStatus === 'approved' && data.pickup?.current?.state !== 'active' && <p role="status">FBB approved. Purchase an FBB subscription to add products or request new stock pickups.</p>}
       {data.pickup?.latest?.state === 'expired' && <p role="status">Your FBB subscription has expired. Renew to add FBB products or request new stock; existing stock and orders continue normally.</p>}
-      {!data.available && <p role="status">Fulfilled by Bulkimart is closed to new listings and orders right now. Existing stock, orders and charges continue as usual.</p>}
+      {!(data.programmeOpen ?? data.available) && <p role="status">Fulfilled by Bulkimart is closed to new listings and orders right now. Existing stock, orders and charges continue as usual.</p>}
 
       <PickupSection data={data} onChanged={refresh} />
 

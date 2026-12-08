@@ -58,7 +58,7 @@ const fieldColumns = (row) => {
   return out;
 };
 
-export async function validateBulkRows(rows, categories, imageMap = new Map(), { getFields = async () => [] } = {}) {
+export async function validateBulkRows(rows, categories, imageMap = new Map(), { getFields = async () => [], blockedBrandKeys = null } = {}) {
   const errors = [], products = [];
   const header = Object.keys(rows[0] || {});
   const required = [['Product Name', 'Name', 'product name'], ['Main Category', 'Category', 'Header Category', 'Header'], ['Sell Price (₹)', 'Price (₹)', 'Price', 'price'], ['Stock', 'stock']];
@@ -187,6 +187,10 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
       ? validateProductAttributes(fields, specsInput, variants, { enforceRequired: true })
       : { specs: [], variantOptions: variants.map(() => []), errors: [] };
     issues.push(...attributeResult.errors);
+    // A typed brand (categories without a Brand dropdown) may not be another seller's registered brand.
+    if (first.brand && !specBrandName(fields, attributeResult.specs) && blockedBrandKeys?.has(String(first.brand).normalize('NFKC').trim().replace(/s+/g, ' ').toLowerCase())) {
+      issues.push(`“${first.brand}” is a registered brand of another seller; register your own brand under Brands or leave the brand empty`);
+    }
 
     if (issues.length) { errors.push({ row: rowNumbers[0], rows: rowNumbers, name: first.name, reason: issues.join('; ') }); continue; }
 

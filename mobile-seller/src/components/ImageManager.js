@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { MediaError, pickPhotos, takePhoto } from '../utils/media';
 import { colors, radius, spacing, type } from '../theme';
+import { showAlert } from './AppDialog';
 
 /**
  * Up to `max` new photos with preview, remove, make-cover and reorder.
@@ -17,9 +18,9 @@ export default function ImageManager({ images, onChange, max = 5, disabled }) {
       const picked = source === 'camera' ? await takePhoto() : await pickPhotos(remaining);
       if (!picked.length) return;
       onChange([...images, ...picked].slice(0, max));
-      if (images.length + picked.length > max) Alert.alert('Photo limit', `Only ${max} photos can be added. Extra photos were left out.`);
+      if (images.length + picked.length > max) showAlert('Photo limit', `Only ${max} photos can be added. Extra photos were left out.`);
     } catch (e) {
-      Alert.alert('Photos', e instanceof MediaError ? e.message : 'Could not add the photo. Please try again.');
+      showAlert('Photos', e instanceof MediaError ? e.message : 'Could not add the photo. Please try again.');
     }
   };
 

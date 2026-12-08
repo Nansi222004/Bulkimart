@@ -47,7 +47,8 @@ export default function FbbScreen() {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Text style={type.small}>Bulkimart stores, packs and ships these products from its warehouse. Stock changes only when the warehouse receives, sells or inspects returned units; ask Bulkimart support for any correction.</Text>
-      {!data.available ? <InlineNotice tone="info">Fulfilled by Bulkimart is closed to new listings and orders right now. Existing stock, orders and charges continue as usual.</InlineNotice> : null}
+      {/* Only when FBB is closed platform-wide; a store whose own application is pending sees the notice below instead. */}
+      {!(data.programmeOpen ?? data.available) ? <InlineNotice tone="info">Fulfilled by Bulkimart is closed to new listings and orders right now. Existing stock, orders and charges continue as usual.</InlineNotice> : null}
       {data.applicationStatus === 'pending' ? <InlineNotice tone="info">FBB application pending. Bulkimart must approve your store before you can purchase a subscription or start FBB operations.</InlineNotice> : null}
       {data.applicationStatus === 'rejected' ? <InlineNotice tone="warning">FBB application not approved. Contact Bulkimart support if you need a review.</InlineNotice> : null}
       {data.applicationStatus === 'approved' && data.pickup?.current?.state !== 'active' ? <InlineNotice tone="info">FBB approved. Purchase an FBB subscription to add products or request new stock pickups.</InlineNotice> : null}

@@ -118,30 +118,57 @@ function Logins() {
   );
 }
 
+/* Plain-language wording for audit entries ("Approved a seller" instead of "sellers.approve PATCH /…/approve"). */
+const AREA = {
+  self: 'own account', access: 'Access & Security', dashboard: 'dashboard', reports: 'reports', customers: 'a customer', customer_wallets: 'a customer wallet',
+  sellers: 'a seller', products: 'a product', catalog: 'catalog settings', inventory_fbb: 'FBB warehouse', orders: 'an order', returns: 'a return or refund',
+};
+const VERB = { view: 'Viewed', create: 'Added', edit: 'Changed', delete: 'Deleted', approve: 'Approved', export: 'Exported', assign: 'Assigned', manage: 'Managed' };
+// The last word of the route says more than the permission (PATCH …/reject is checked as "approve").
+const ROUTE_VERB = { approve: 'Approved', reject: 'Rejected', suspend: 'Suspended', activate: 'Activated', deactivate: 'Deactivated', cancel: 'Cancelled', revoke: 'Revoked', 'end-sessions': 'Ended sessions of', 'reset-password': 'Reset the password of' };
+function describe(e) {
+  if (e.module === 'self' && /notifications\/tokens/.test(e.route || '')) return e.method === 'DELETE' ? 'Turned off notifications on a device' : 'Turned on notifications on a device';
+  const [module = e.module, action] = String(e.action || '').split('.');
+  const last = String(e.route || '').split('/').filter((s) => s && s !== ':id').pop();
+  const verb = ROUTE_VERB[last] || VERB[action] || (action ? action.replace(/_/g, ' ') : 'Used');
+  const area = AREA[module] || String(module || '').replace(/_/g, ' ');
+  return `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${area}`.trim();
+}
+const RESULT = { success: ['is-good', 'Done'], denied: ['is-warn', 'Blocked (no permission)'], failed: ['is-bad', 'Failed'] };
+const dateOnly = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const timeOnly = (d) => (d ? new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+
 function Activity() {
-  const [filter, setFilter] = useState({ outcome: '', coverage: '' });
-  const { data, meta, error } = useLoad(`/access/activity${qs({ outcome: filter.outcome || undefined, coverage: filter.coverage || undefined, limit: 100 })}`);
+  const [filter, setFilter] = useState({ kind: 'changes', outcome: '', coverage: '' });
+  const [technical, setTechnical] = useState(false);
+  const { data, meta, error } = useLoad(`/access/activity${qs({ kind: filter.kind || undefined, outcome: filter.outcome || undefined, coverage: filter.coverage || undefined, limit: 100 })}`);
+  const set = (key) => (e) => setFilter((f) => ({ ...f, [key]: e.target.value }));
   return (
     <section className="fbb-card">
-      <CardHead title="Activity log" action={
-        <div style={{ display: 'flex', gap: 6 }}>
-          <select className="fbb-input" value={filter.outcome} onChange={(e) => setFilter((f) => ({ ...f, outcome: e.target.value }))} aria-label="Result">
-            <option value="">All results</option><option value="success">Succeeded</option><option value="denied">Refused</option><option value="failed">Failed</option>
-          </select>
-          <select className="fbb-input" value={filter.coverage} onChange={(e) => setFilter((f) => ({ ...f, coverage: e.target.value }))} aria-label="Access">
-            <option value="">Any access</option><option value="legacy_broad">Only through Legacy Admin</option>
-          </select>
-        </div>
-      }>Every admin change, export and access action — who, what, which record, from where, and the result. Request contents are never stored.{meta?.total != null ? ` ${meta.total} entries.` : ''}</CardHead>
+      <CardHead title="Activity log">
+        What each admin did, on which record, and whether it worked. {filter.kind === 'changes' ? 'Page views and notification set-up are hidden; choose “Everything” to see them.' : ''}
+        {meta?.total != null ? ` ${meta.total} entries.` : ''}
+      </CardHead>
+      <div className="access-filters">
+        <select className="fbb-input" value={filter.kind} onChange={set('kind')} aria-label="Show">
+          <option value="changes">Changes only</option><option value="">Everything (including page views)</option>
+        </select>
+        <select className="fbb-input" value={filter.outcome} onChange={set('outcome')} aria-label="Result">
+          <option value="">Any result</option><option value="success">Done</option><option value="denied">Blocked</option><option value="failed">Failed</option>
+        </select>
+        <select className="fbb-input" value={filter.coverage} onChange={set('coverage')} aria-label="Access">
+          <option value="">Any access</option><option value="legacy_broad">Only through old (Legacy Admin) access</option>
+        </select>
+        <Btn onClick={() => setTechnical((v) => !v)}>{technical ? 'Hide technical details' : 'Show technical details'}</Btn>
+      </div>
       <Refused error={error} />
-      <Table rows={data || []} empty="No activity recorded yet." columns={[
-        ['When', (e) => when(e.at)],
-        ['Who', (e) => who(e.actorId)],
-        ['Action', (e) => <><strong>{e.action}</strong><div className="fbb-sub">{[e.method, e.route].filter(Boolean).join(' ')}</div></>],
-        ['Record', (e) => e.recordId || (e.targetAdminId ? who(e.targetAdminId) : '—')],
-        ['Result', (e) => <Badge tone={e.outcome === 'success' ? 'is-good' : e.outcome === 'denied' ? 'is-warn' : 'is-bad'}>{e.outcome || '—'} {e.status || ''}</Badge>],
-        ['Access', (e) => (e.coverage === 'legacy_broad' ? <Badge tone="is-warn">Legacy Admin</Badge> : e.coverage === 'explicit' ? 'Explicit' : '—')],
-        ['From', (e) => e.ip || '—'],
+      <Table rows={data || []} empty={filter.kind === 'changes' ? 'No changes recorded yet.' : 'No activity recorded yet.'} columns={[
+        ['When', (e) => <span style={{ whiteSpace: 'nowrap' }}>{dateOnly(e.at)}<div className="fbb-sub">{timeOnly(e.at)}</div></span>],
+        ['Who', (e) => <>{e.actorId?.name || who(e.actorId)}{e.coverage === 'legacy_broad' ? <div><Badge tone="is-warn">Used old access</Badge></div> : null}</>],
+        ['What happened', (e) => <><strong>{describe(e)}</strong>{e.reason || e.detail ? <div className="fbb-sub">{e.reason || e.detail}</div> : null}</>],
+        ['Record', (e) => e.recordLabel || (e.targetAdminId ? who(e.targetAdminId) : e.recordId ? <span className="fbb-sub" title={e.recordId}>ID …{String(e.recordId).slice(-6)}</span> : '—')],
+        ['Result', (e) => { const [tone, label] = RESULT[e.outcome] || ['', '—']; return <Badge tone={tone}>{label}</Badge>; }],
+        ...(technical ? [['Technical', (e) => <span className="fbb-sub" style={{ wordBreak: 'break-all' }}>{e.action}<br />{[e.method, e.route].filter(Boolean).join(' ')}{e.status ? ` · HTTP ${e.status}` : ''}{e.recordId ? <><br />{e.recordId}</> : null}<br />IP {e.ip || '—'}</span>]] : []),
       ]} />
     </section>
   );

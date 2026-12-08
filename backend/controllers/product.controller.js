@@ -1,4 +1,5 @@
 import { validateProductGstInput } from '../services/productGst.service.js';
+import { assertBrandNameAllowed } from '../services/sellerBrand.service.js';
 import { checkProductAttributes, specBrandName, categoryRequiresApproval, applyVariantAttributes, parseCommonListingDetails, attributeFilterConditions, displaySpecifications } from '../services/catalogAttribute.service.js';
 import { saveSellerWholesaleOffers } from '../services/sellerWholesaleOffers.service.js';
 import { channelVisibility, retailVisibility, retailAllowed, wholesaleOnly } from '../utils/productChannels.js';
@@ -42,7 +43,7 @@ import { selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service
 import WarehouseStock from '../models/WarehouseStock.js';
 import { fbbReadiness, currentChargeConfig, convertProductToFbb } from '../services/warehouse.service.js';
 import { alertAdminsNewFbbProduct } from '../services/fbbAdminAlerts.service.js';
-import { chargePreview } from '../services/fbbCharges.service.js';
+import { chargePreview, chargesAcceptedFor, sellerAcceptedChargeVersion } from '../services/fbbCharges.service.js';
 import { requireActiveFbbSubscription, activeSubscription, fbbApplicationApproved } from '../services/fbbSubscription.service.js';
 
 // @desc    FBB charges a seller sees before choosing or converting to Fulfilled by Bulkimart
@@ -60,7 +61,11 @@ export const getFbbChargePreview = asyncHandler(async (req, res) => {
     else if (!subscription) readiness.blockers.push('An active Bulkimart FBB Service Subscription is required before adding or converting FBB products.');
     readiness.ready = readiness.ready && Boolean(subscription) && approved && fbbSellerEligible(seller);
   }
-  return ok(res, { ...(await chargePreview()), readiness });
+  const preview = await chargePreview();
+  // acceptedVersion: the version this seller already accepted (registration or an earlier product). When it equals
+  // the current one, the product forms show the charges as accepted instead of asking again.
+  const acceptedVersion = seller ? await sellerAcceptedChargeVersion(seller) : null;
+  return ok(res, { ...preview, readiness, acceptedVersion, alreadyAccepted: acceptedVersion != null && acceptedVersion === preview.current?.version });
 });
 
 // @desc    Convert an Easy Ship / Self Delivery listing to FBB (one-way; charges accepted)
@@ -839,7 +844,10 @@ export const createProduct = asyncHandler(async (req, res) => {
   // (required fields, field types, allowed options, unique variant combinations).
   // "Save as draft": required category details and photos may be filled in later; the draft stays hidden.
   const saveAsDraft = fulfillmentType === 'physical' && !b2bOnly && String(req.body.saveAsDraft) === 'true';
-  const attributeCheck = await checkProductAttributes({ category, subCategory, specs: req.body.specs, variants: parsedVariants, enforceRequired: !saveAsDraft });
+  const brandSeller = await Seller.findOne({ userId: req.user._id }).select('_id').lean();
+  const attributeCheck = await checkProductAttributes({ category, subCategory, specs: req.body.specs, variants: parsedVariants, enforceRequired: !saveAsDraft, sellerId: brandSeller?._id });
+  // A brand typed as text (categories without a Brand dropdown) must not be another seller's registered brand.
+  if (brandSeller && !specBrandName(attributeCheck.fields, attributeCheck.specs) && brandName) await assertBrandNameAllowed(brandSeller._id, brandName);
   parsedVariants = applyVariantAttributes(parsedVariants, attributeCheck.variantOptions);
   const commonDetails = parseCommonListingDetails(req.body);
   // Categories where Admin switched on "Require admin approval" (e.g. Jewellery) start in Pending review.
@@ -935,7 +943,7 @@ export const createProduct = asyncHandler(async (req, res) => {
     const readiness = await fbbReadiness({ seller });
     if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
     const config = await currentChargeConfig();
-    if (config && Number(req.body.fbbChargeVersion) !== config.version) throw httpError(409, 'Review and accept the current FBB charges first', { code: 'FBB_CHARGES_CHANGED' });
+    if (!(await chargesAcceptedFor(seller, req.body.fbbChargeVersion, config))) throw httpError(409, 'Review and accept the current FBB charges first', { code: 'FBB_CHARGES_CHANGED' });
     if (sellingChannels?.includes('wholesale') || b2bOnly) throw httpError(400, 'Fulfilled by Bulkimart is for retail E-Commerce listings');
     // Stock comes only from verified warehouse receipts.
     parsedVariants = parsedVariants.map((v) => ({ ...v, stock: 0 }));
@@ -1174,7 +1182,10 @@ export const updateProduct = asyncHandler(async (req, res) => {
   // The product SKU is auto-assigned once and no longer shown anywhere on
   // the frontend — this is only reached if a caller actually sends a new one.
   if (sku) product.sku = sku;
-  if (brandName !== undefined) product.brandName = brandName;
+  if (brandName !== undefined) {
+    if (brandName && brandName !== product.brandName) await assertBrandNameAllowed(product.sellerId, brandName);
+    product.brandName = brandName;
+  }
   if (gstRate !== undefined || req.body.gstPriceType !== undefined) {
     Object.assign(product, validateProductGstInput({ gstRate: gstRate ?? product.gstRate, gstPriceType: req.body.gstPriceType ?? product.gstPriceType ?? 'inclusive', fulfillmentType: product.fulfillmentType }));
   }
@@ -1240,7 +1251,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     const specsInput = req.body.specs !== undefined ? req.body.specs : Object.fromEntries((product.specs || []).map((s) => [s.code, s.value]));
     const check = await checkProductAttributes({
       category: product.category, subCategory: product.subCategory, specs: specsInput, variants: variantsForCheck,
-      enforceRequired: publishDraft || (!product.isDraft && (req.body.specs !== undefined || categoryChanged)),
+      enforceRequired: publishDraft || (!product.isDraft && (req.body.specs !== undefined || categoryChanged)), sellerId: product.sellerId,
     });
     product.specs = check.specs.length ? check.specs : undefined;
     const pickedBrand = specBrandName(check.fields, check.specs);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -12,9 +12,10 @@ import { useDuty } from '../../context/DutyContext';
 import { codDueRupees, formatRupees, validateCodCollection } from '../../utils/money';
 import { stageLabel } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 const confirm = (title, message, okLabel, onOk, destructive) =>
-  Alert.alert(title, message, [{ text: 'Back', style: 'cancel' }, { text: okLabel, style: destructive ? 'destructive' : 'default', onPress: onOk }]);
+  showAlert(title, message, [{ text: 'Back', style: 'cancel' }, { text: okLabel, style: destructive ? 'destructive' : 'default', onPress: onOk }]);
 
 /**
  * The active delivery (web ActiveDeliveryPage). Every step is a server call; the screen only

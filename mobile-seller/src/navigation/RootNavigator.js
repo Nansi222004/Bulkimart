@@ -33,6 +33,8 @@ import TaxStatementScreen from '../screens/finance/TaxStatementScreen';
 import NotificationsScreen from '../screens/notifications/NotificationsScreen';
 import EditProfileScreen from '../screens/profile/EditProfileScreen';
 import PickupSyncScreen from '../screens/profile/PickupSyncScreen';
+import BrandsScreen from '../screens/brands/BrandsScreen';
+import RegisterBrandScreen from '../screens/brands/RegisterBrandScreen';
 import ProductDetailScreen from '../screens/products/ProductDetailScreen';
 import ProductFormScreen from '../screens/products/ProductFormScreen';
 import BulkUploadScreen from '../screens/products/BulkUploadScreen';
@@ -112,6 +114,8 @@ export default function RootNavigator() {
       <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifications' }} />
       <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: 'Edit profile' }} />
       <Stack.Screen name="PickupSync" component={PickupSyncScreen} options={{ title: 'Pickup registration' }} />
+      <Stack.Screen name="Brands" component={BrandsScreen} options={{ title: 'My brands' }} />
+      <Stack.Screen name="RegisterBrand" component={RegisterBrandScreen} options={{ title: 'Register a brand' }} />
       <Stack.Screen name="ProductDetail" component={ProductDetailScreen} options={{ title: 'Product' }} />
       <Stack.Screen name="ProductForm" component={ProductFormScreen} options={{ title: 'Product' }} />
       <Stack.Screen name="BulkUpload" component={BulkUploadScreen} options={{ title: 'Bulk upload' }} />

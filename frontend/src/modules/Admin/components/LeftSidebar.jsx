@@ -132,7 +132,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
   // Section navigation expands beneath its parent inside the shared admin tree.
   const isVendorSection = [
     'sellers', 'seller-kyc', 'payouts',
-    'vendor-dashboard', 'vendors-all', 'vendors-pending', 'vendors-approved', 'vendors-rejected', 'vendors-suspended',
+    'vendor-dashboard', 'vendors-all', 'vendors-pending', 'vendors-approved', 'vendors-rejected', 'vendors-suspended', 'seller-brands',
     'vendor-products',
     'vendor-sales', 'vendor-earnings', 'vendor-payouts', 'finance-operations',
     'vendor-performance', 'vendor-ratings-reviews',  ].includes(activeTab);
@@ -188,7 +188,8 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
           { id: 'vendors-pending', label: 'Pending Approval', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
           { id: 'vendors-approved', label: 'Approved Vendors', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> },
           { id: 'vendors-rejected', label: 'Rejected Vendors', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> },
-          { id: 'vendors-suspended', label: 'Suspended Vendors', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> }
+          { id: 'vendors-suspended', label: 'Suspended Vendors', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> },
+          { id: 'seller-brands', label: 'Brand Registrations', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg> }
         ]
       },
       {

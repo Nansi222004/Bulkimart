@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminGet, adminPost, adminPut, qs } from '../../../utils/adminApi';
@@ -61,23 +62,64 @@ const CardHead = ({ title, children, action }) => (
   </div>
 );
 
-/** `expand(row)` renders a full-width panel under that row (used for delivery choice, inspection, pickup). */
-function Table({ columns, rows, empty = 'Nothing here.', expand }) {
+/**
+ * Side panel that slides in over the page for forms and details, so opening one never pushes the list around or
+ * leaves the admin wondering where it appeared. Esc, the ✕ or a click on the dimmed page closes it.
+ */
+export function Drawer({ title, subtitle, onClose, children, wide = false }) {
+  const ref = React.useRef(null);
+  useEffect(() => {
+    // Esc closes only the top-most drawer, and never while a confirm dialog is open over it.
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || document.querySelector('.feedback-backdrop')) return;
+      const open = document.querySelectorAll('.fbb-drawer-backdrop');
+      if (open[open.length - 1] === ref.current) onClose?.();
+    };
+    document.addEventListener('keydown', onKey);
+    const { overflow } = document.body.style;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
+  }, [onClose]);
+  // Two-letter badge from the title, like the seller "View Detail" popup.
+  const badge = (typeof title === 'string' ? title : 'FBB').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'FB';
+  return createPortal(
+    <div ref={ref} className="fbb-ws fbb-drawer-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <div className={`fbb-drawer${wide ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Details'}>
+        <header className="fbb-drawer-head">
+          <span className="fbb-drawer-badge" aria-hidden="true">{badge}</span>
+          <div className="fbb-drawer-titles"><h3>{title}</h3>{subtitle && <p>{subtitle}</p>}</div>
+          <button type="button" className="fbb-drawer-close" aria-label="Close" onClick={onClose}>✕</button>
+        </header>
+        <div className="fbb-drawer-body">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * `expand(row)` returns the details or form for a row. With `onCloseExpand` it opens in a <Drawer> (titled by
+ * `expandTitle(row)`); without it, as a full-width row under the table row.
+ */
+function Table({ columns, rows, empty = 'Nothing here.', expand, onCloseExpand, expandTitle }) {
   if (!rows?.length) return <p className="fbb-empty">{empty}</p>;
+  let drawer = null;
   return (
     <div className="fbb-table-wrap">
       <table className="fbb-table">
         <thead><tr>{columns.map(([label], i) => <th key={typeof label === 'string' && label ? label : `c${i}`}>{label}</th>)}</tr></thead>
         <tbody>{rows.map((row, i) => {
           const extra = expand?.(row);
+          if (extra && onCloseExpand) { drawer = <Drawer wide title={expandTitle?.(row) || 'Details'} onClose={onCloseExpand}>{extra}</Drawer>; }
           return (
             <React.Fragment key={row._id || row.id || i}>
-              <tr>{columns.map(([label, render], c) => <td key={typeof label === 'string' && label ? label : `c${c}`} className={label ? undefined : 'fbb-actions-cell'}>{render(row)}</td>)}</tr>
-              {extra && <tr className="fbb-expand-row"><td colSpan={columns.length}>{extra}</td></tr>}
+              <tr className={extra && onCloseExpand ? 'is-open' : undefined}>{columns.map(([label, render], c) => <td key={typeof label === 'string' && label ? label : `c${c}`} className={label ? undefined : 'fbb-actions-cell'}>{render(row)}</td>)}</tr>
+              {extra && !onCloseExpand && <tr className="fbb-expand-row"><td colSpan={columns.length}>{extra}</td></tr>}
             </React.Fragment>
           );
         })}</tbody>
       </table>
+      {drawer}
     </div>
   );
 }
@@ -210,49 +252,114 @@ function Overview({ go }) {
 }
 
 /* ------------------------------------------------------------------ products ------------------------------------- */
-function Products({ onReceive }) {
-  const { data, error } = useLoad('/fbb/products');
+function Products() {
+  const { data, error, reload } = useLoad('/fbb/products');
+  const onTheWay = useLoad('/fbb/shipments?status=in_transit');
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
+  const [seller, setSeller] = useState('');
+  const [picked, setPicked] = useState(() => new Set());
+  const [draft, setDraft] = useState(null);
+  const sellerOf = (p) => String(p.sellerId?._id || p.sellerId);
+  const sellerLabel = (p) => p.sellerId?.businessName || p.sellerName || '—';
+  const inStock = (p) => (p.warehouse?.sellable || 0) + (p.warehouse?.reserved || 0) > 0;
+  // Per seller: how many FBB products, and how many still wait for their first stock.
+  const sellers = useMemo(() => {
+    const map = new Map();
+    for (const p of data || []) {
+      const id = sellerOf(p);
+      const row = map.get(id) || { id, name: sellerLabel(p), total: 0, waiting: 0 };
+      row.total += 1; if (!inStock(p)) row.waiting += 1;
+      map.set(id, row);
+    }
+    return [...map.values()].sort((a, b) => b.waiting - a.waiting || a.name.localeCompare(b.name));
+  }, [data]);
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
     return (data || []).filter((p) => {
-      const inStock = (p.warehouse?.sellable || 0) + (p.warehouse?.reserved || 0) > 0;
-      if (filter === 'waiting' && inStock) return false;
-      if (filter === 'stocked' && !inStock) return false;
-      return !term || p.name?.toLowerCase().includes(term) || (p.sellerId?.businessName || p.sellerName || '').toLowerCase().includes(term);
+      if (seller && sellerOf(p) !== seller) return false;
+      if (filter === 'waiting' && inStock(p)) return false;
+      if (filter === 'stocked' && !inStock(p)) return false;
+      return !term || p.name?.toLowerCase().includes(term) || sellerLabel(p).toLowerCase().includes(term);
     });
-  }, [data, q, filter]);
-  const waiting = (data || []).filter((p) => !((p.warehouse?.sellable || 0) + (p.warehouse?.reserved || 0))).length;
+  }, [data, q, filter, seller]);
+  const waiting = (data || []).filter((p) => !inStock(p)).length;
+  const pickedRows = (data || []).filter((p) => picked.has(String(p._id)));
+  const pickedSeller = pickedRows[0] ? sellerOf(pickedRows[0]) : null;
+  const toggle = (p) => setPicked((set) => {
+    const next = new Set(set);
+    const id = String(p._id);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  // Start counting: when a pickup carrying these products is on the way, count that pickup (so it is closed when
+  // the receipt is posted); otherwise start an empty receipt for the chosen products.
+  const count = (list) => {
+    const ids = list.map((p) => String(p._id));
+    const shipment = (onTheWay.data || []).find((s) => !s.receiptId && String(s.sellerId?._id || s.sellerId) === sellerOf(list[0])
+      && s.lines.some((l) => ids.includes(String(l.productId))));
+    setDraft(shipment ? draftFromShipment(shipment) : draftForProducts({ sellerId: sellerOf(list[0]), productIds: ids }));
+  };
+  const allVisiblePicked = rows.length > 0 && rows.every((p) => picked.has(String(p._id)));
+  const canPickAll = seller !== '';
   return (
     <section>
       <CardHead title="FBB products">
-        Every product a seller has listed for Fulfilled by Bulkimart. A new product shows “Waiting for stock” until you count its delivery under Receiving.
+        Every product a seller listed for Fulfilled by Bulkimart. Customers see it as out of stock until you count its delivery: only units the warehouse accepts can be ordered.
+        Pick a seller to see what they have waiting, tick the products that arrived together and count them in one go.
       </CardHead>
       <Refused error={error} />
       {!data && !error ? <Loading /> : (
         <>
+          {sellers.length > 1 && (
+            <div className="fbb-seller-chips" role="group" aria-label="Filter by seller">
+              <button type="button" className={`fbb-seller-chip${seller ? '' : ' is-active'}`} onClick={() => setSeller('')}>All sellers ({data.length})</button>
+              {sellers.map((s) => (
+                <button key={s.id} type="button" className={`fbb-seller-chip${seller === s.id ? ' is-active' : ''}`} onClick={() => { setSeller(s.id); setPicked(new Set()); }}>
+                  {s.name} · {s.total}{s.waiting ? <> · <b>{s.waiting} waiting</b></> : ''}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="fbb-toolbar">
             <input className="fbb-search" placeholder="Search product or seller" value={q} onChange={(e) => setQ(e.target.value)} />
-            <Segmented value={filter} onChange={setFilter} options={[['all', `All (${data?.length || 0})`], ['waiting', `Waiting for stock (${waiting})`], ['stocked', 'In warehouse']]} />
+            <Segmented value={filter} onChange={setFilter} options={[['all', 'All'], ['waiting', `Waiting for stock (${waiting})`], ['stocked', 'In warehouse']]} />
           </div>
           <Table rows={rows} empty={data?.length ? 'No product matches.' : 'No seller has listed an FBB product yet.'} columns={[
+            [canPickAll ? <input type="checkbox" aria-label="Select all shown" checked={allVisiblePicked} onChange={() => setPicked(allVisiblePicked ? new Set() : new Set(rows.map((p) => String(p._id))))} /> : '',
+              (p) => {
+                const other = pickedSeller && pickedSeller !== sellerOf(p);
+                return <span className="fbb-check-cell"><input type="checkbox" aria-label={`Select ${p.name}`} checked={picked.has(String(p._id))} disabled={other}
+                  title={other ? 'One delivery comes from one seller. Clear the selection to pick another seller.' : undefined} onChange={() => toggle(p)} /></span>;
+              }],
             ['Product', (p) => (
               <div className="fbb-product">
                 {p.images?.[0] ? <img src={p.images[0]} alt="" /> : <span className="fbb-product-ph" aria-hidden="true">📦</span>}
                 <div><strong>{p.name}</strong><span>{(p.variants || []).map((v) => v.name).filter(Boolean).join(', ') || 'Single variant'}</span></div>
               </div>
             )],
-            ['Seller', (p) => p.sellerId?.businessName || p.sellerName || '—'],
-            ['Listing', (p) => (p.isDraft ? <Badge value="draft" label="Draft" /> : <Badge value={p.status} label={p.status === 'approved' ? (p.isActive ? 'Live' : 'Approved · hidden') : undefined} />)],
+            ['Seller', (p) => sellerLabel(p)],
+            ['Listing', (p) => (p.isDraft ? <Badge value="draft" label="Draft" />
+              : p.status === 'approved' && p.isActive ? <><Badge value={inStock(p) ? 'approved' : 'waiting'} label={inStock(p) ? 'On sale' : 'Listed · out of stock'} />{!inStock(p) && <div className="fbb-sub">Can’t be ordered until counted</div>}</>
+                : <Badge value={p.status} label={p.status === 'approved' ? 'Approved · hidden' : undefined} />)],
             ['Added to FBB', (p) => <>{when(p.fbb?.convertedAt || p.createdAt)}<div className="fbb-sub">{p.fbb?.fromMethod && p.fbb.fromMethod !== 'new_listing' ? `Moved from ${String(p.fbb.fromMethod).replace(/_/g, ' ')}` : 'New listing'}</div></>],
             ['In warehouse', (p) => (p.warehouse && (p.warehouse.sellable + p.warehouse.reserved + p.warehouse.quarantine + p.warehouse.damaged) > 0
               ? <div className="fbb-sub-stack"><span><strong>{p.warehouse.sellable}</strong> for sale</span>{p.warehouse.reserved > 0 && <span>{p.warehouse.reserved} reserved</span>}{p.warehouse.quarantine > 0 && <span>{p.warehouse.quarantine} to inspect</span>}{p.warehouse.damaged > 0 && <span>{p.warehouse.damaged} damaged</span>}</div>
               : p.onTheWay > 0 ? <Badge value="info" label={`On the way · ${p.onTheWay}`} /> : <Badge value="waiting" label="Waiting for stock" />)],
-            ['', (p) => <Btn primary onClick={() => onReceive(p)}>Count delivery</Btn>],
+            ['', (p) => <Btn primary onClick={() => count([p])}>Count delivery</Btn>],
           ]} />
+          {picked.size > 0 && (
+            <div className="fbb-bulkbar" role="region" aria-label="Selected products">
+              <span>{picked.size} product{picked.size === 1 ? '' : 's'} of {sellerLabel(pickedRows[0])} selected</span>
+              <div className="fbb-row-actions">
+                <Btn onClick={() => setPicked(new Set())}>Clear</Btn>
+                <Btn primary onClick={() => count(pickedRows)}>Count delivery for {picked.size}</Btn>
+              </div>
+            </div>
+          )}
         </>
       )}
+      {draft && <ReceiptDrawer initial={draft} onClose={() => setDraft(null)} onSaved={async () => { setPicked(new Set()); await Promise.all([reload(), onTheWay.reload()]); }} />}
     </section>
   );
 }
@@ -284,8 +391,8 @@ function Warehouses() {
         ['', (w) => <Btn onClick={() => setForm({ ...EMPTY_WAREHOUSE, ...w, address: { ...EMPTY_WAREHOUSE.address, ...w.address } })}>Edit</Btn>],
       ]} empty="No warehouse yet. FBB stays closed until one is active." />
       {form && (
-        <div className="fbb-form-panel">
-          <h4>{form._id ? `Edit ${form.name || 'warehouse'}` : 'New warehouse'}</h4>
+        <Drawer title={form._id ? `Edit ${form.name || "warehouse"}` : "New warehouse"} onClose={() => setForm(null)}><div className="fbb-form-panel">
+          
           <div className="fbb-form">
             {field('Code', 'code', { placeholder: 'IDR-01' })}{field('Name', 'name', { span: 2 })}
             {field('Phone', 'phone', { type: 'tel' })}{field('Shiprocket pickup location', 'shiprocketPickupLocation', { span: 2, hint: 'Exact pickup name in your Shiprocket account' })}
@@ -295,7 +402,7 @@ function Warehouses() {
             <label className="fbb-check"><input type="checkbox" checked={form.isActive !== false} onChange={(e) => set('isActive', e.target.checked)} /> Active</label>
           </div>
           <div className="fbb-actions"><Btn primary disabled={busy} onClick={save}>Save warehouse</Btn><Btn onClick={() => setForm(null)}>Cancel</Btn></div>
-        </div>
+        </div></Drawer>
       )}
     </section>
   );
@@ -307,11 +414,21 @@ function PilotSellers() {
   const { busy, act, confirmAct, reasonAct } = useAct();
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null);
-  const [note, setNote] = useState('');
   const search = () => act(async () => { const res = await adminGet(`/fbb/pilot-sellers${qs({ q })}`); setFound(res.data.rows); return { message: `${res.data.rows.length} found` }; });
-  const change = (seller, enabled) => act(() => adminPut(`/fbb/pilot-sellers/${seller._id}`, { enabled, note }), async () => { setFound(null); await reload(); });
-  const toggle = (s) => <Btn primary={!s.fbbPilot?.enabled} disabled={busy || note.trim().length < 5} title={note.trim().length < 5 ? 'Write the reason first' : undefined}
-    onClick={() => change(s, !s.fbbPilot?.enabled)}>{s.fbbPilot?.enabled ? 'Revoke approval' : 'Approve application'}</Btn>;
+  // Each action asks for its own reason in a dialog (kept on the seller's record), so the buttons are never
+  // silently disabled by an empty field somewhere else on the page.
+  const change = (seller, enabled, kind) => {
+    const name = seller.storeName || seller.businessName || 'this seller';
+    const copy = {
+      approve: { title: `Approve FBB for ${name}?`, message: 'The seller can then buy an FBB subscription and start sending stock.', confirmLabel: 'Approve application', placeholder: 'e.g. Documents checked, agreed on call' },
+      reject: { title: `Reject the FBB application of ${name}?`, message: 'The seller sees that the application was not approved.', confirmLabel: 'Reject application', destructive: true, placeholder: 'e.g. Category not suitable for the warehouse' },
+      revoke: { title: `Revoke FBB approval for ${name}?`, message: 'New FBB sales and stock stop. Orders already placed are still fulfilled and charged.', confirmLabel: 'Revoke approval', destructive: true, placeholder: 'e.g. Seller asked to leave FBB' },
+    }[kind];
+    return reasonAct({ ...copy, inputLabel: 'Reason (kept on the seller’s record)', minLength: 5, maxLength: 300 },
+      (note) => adminPut(`/fbb/pilot-sellers/${seller._id}`, { enabled, note }), async () => { setFound(null); await reload(); });
+  };
+  const toggle = (s) => <Btn primary={!s.fbbPilot?.enabled} disabled={busy}
+    onClick={() => change(s, !s.fbbPilot?.enabled, s.fbbPilot?.enabled ? 'revoke' : 'approve')}>{s.fbbPilot?.enabled ? 'Revoke approval' : 'Approve application'}</Btn>;
   const columns = [['Seller', (s) => <strong>{s.storeName || s.businessName}</strong>], ['Account', (s) => <Badge value={s.status} />], ['Application', (s) => <Badge value={s.applicationStatus || 'not_applied'} />],
     ['Subscription', (s) => <>{s.subscription?.planName || '—'}<div className="fbb-sub">{s.subscription?.state || 'none'}{s.subscription?.expiresAt ? ` · expires ${dayLabel(s.subscription.expiresAt)}` : ''}</div></>],
     ['Approval', (s) => <Badge value={s.fbbPilot?.enabled ? 'approved' : 'not approved'} label={s.fbbPilot?.enabled ? 'Approved' : 'Not approved'} />],
@@ -324,10 +441,7 @@ function PilotSellers() {
       </CardHead>
       <Refused error={error} />
       <div className="fbb-form cols-2">
-        <Field label="Reason for the change" hint="Required (at least 5 characters). Kept on the seller’s record.">
-          <input value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} maxLength={300} placeholder="e.g. Agreed FBB pilot on call, 28 Nov" />
-        </Field>
-        <Field label="Add a seller">
+        <Field label="Add a seller" hint="Find a seller who has not applied yet and approve them directly.">
           <div className="fbb-input-group">
             <input placeholder="Search seller by name" value={q} onChange={(e) => setQ(e.target.value)} disabled={busy} onKeyDown={(e) => e.key === 'Enter' && q.trim().length >= 2 && search()} />
             <Btn disabled={busy || q.trim().length < 2} onClick={search}>Search</Btn>
@@ -343,7 +457,7 @@ function PilotSellers() {
           <Table rows={data.requested} columns={[columns[0], columns[1],
             ['Requested', (s) => (s.fbbRegistration?.requestedAt ? <>{when(s.fbbRegistration.requestedAt)}<div className="fbb-sub">{s.fbbRegistration.chargeVersionAccepted ? `Accepted charges v${s.fbbRegistration.chargeVersionAccepted}` : 'Accepted the FBB charges'}</div></> : '—')],
             ['Subscription', (s) => <>{s.subscription?.planName || '—'}<div className="fbb-sub">{s.subscription?.state || 'none'}</div></>],
-            ['', (s) => (s.status === 'approved' ? <div className="fbb-row-actions">{toggle(s)}<Btn disabled={busy || note.trim().length < 5} title={note.trim().length < 5 ? 'Write the reason first' : undefined} onClick={() => change(s, false)}>Reject application</Btn></div> : <span className="fbb-sub">Approve the seller account first</span>)]]} empty="" />
+            ['', (s) => (s.status === 'approved' ? <div className="fbb-row-actions">{toggle(s)}<Btn disabled={busy} onClick={() => change(s, false, 'reject')}>Reject application</Btn></div> : <span className="fbb-sub">Approve the seller account first</span>)]]} empty="" />
         </>
       )}
       <h4 className="fbb-subhead">Approved sellers</h4>
@@ -373,30 +487,38 @@ function LineCheck({ line }) {
   );
 }
 
-function Receiving({ preset, clearPreset }) {
+/* Draft builders shared by Receiving, FBB products and Pickups. */
+const draftFromShipment = (s) => ({
+  key: key(), shipmentId: s._id, shipmentNo: s.shipmentNo, warehouseId: String(s.warehouseId?._id || s.warehouseId || ''), sellerId: String(s.sellerId?._id || s.sellerId),
+  reference: [s.invoiceNo, s.trackingNo && `${s.courier ? `${s.courier} ` : ''}${s.trackingNo}`, s.pickupMode === 'bulkimart_pickup' && s.shipmentNo].filter(Boolean).join(' · ').slice(0, 100) || s.shipmentNo, notes: '',
+  lines: s.lines.map((l) => ({ ...blankLine(String(l.productId)), variantId: String(l.variantId), expectedQty: String(l.qty) })),
+});
+const draftForProducts = ({ sellerId = '', productIds = [] } = {}) => ({
+  key: key(), warehouseId: '', sellerId, reference: '', notes: '', lines: (productIds.length ? productIds : ['']).map((id) => blankLine(String(id))),
+});
+
+/**
+ * "Count a delivery" form in a side panel. Opened from Receiving (a pickup on the way, or a new receipt), from FBB
+ * products (one or several selected products) and from a pickup's details. Saving creates a draft receipt; the
+ * server links it to the matching pickup on the way, and posting it marks that pickup received.
+ */
+function ReceiptDrawer({ initial, onClose, onSaved }) {
   const warehouses = useLoad('/fbb/warehouses');
   const products = useLoad('/fbb/products');
-  const receipts = useLoad('/fbb/receipts?limit=50');
-  const shipments = useLoad('/fbb/shipments?status=in_transit');
-  const { busy, act, confirmAct, reasonAct } = useAct();
-  const [draft, setDraft] = useState(null);
+  const { busy, act } = useAct();
+  const [draft, setDraft] = useState(initial);
   const activeWarehouses = (warehouses.data || []).filter((w) => w.isActive);
-  const newDraft = useCallback((sellerId = '', productId = '') => setDraft({
-    key: key(), warehouseId: (warehouses.data || []).find((w) => w.isActive)?._id || '', sellerId, reference: '', notes: '', lines: [blankLine(productId)],
-  }), [warehouses.data]);
-  // Count a delivery the seller announced: seller, warehouse and expected quantities come from their notice.
-  const fromShipment = (s) => {
-    setDraft({
-      key: key(), shipmentId: s._id, shipmentNo: s.shipmentNo, warehouseId: String(s.warehouseId?._id || s.warehouseId), sellerId: String(s.sellerId?._id || s.sellerId),
-      reference: [s.invoiceNo, s.trackingNo && `${s.courier ? `${s.courier} ` : ''}${s.trackingNo}`, s.pickupMode === 'bulkimart_pickup' && s.shipmentNo].filter(Boolean).join(' · ').slice(0, 100) || s.shipmentNo, notes: '',
-      lines: s.lines.map((l) => ({ ...blankLine(String(l.productId)), variantId: String(l.variantId), expectedQty: String(l.qty) })),
-    });
-    window.scrollTo?.({ top: 0, behavior: 'smooth' });
-  };
-  // Opened from Products → "Count delivery": start a receipt for that seller and product.
-  useEffect(() => {
-    if (preset && warehouses.data) { newDraft(preset.sellerId, preset.productId); clearPreset(); }
-  }, [preset, warehouses.data, newDraft, clearPreset]);
+  useEffect(() => { // default to the first active warehouse
+    if (!draft.warehouseId && warehouses.data) setDraft((d) => ({ ...d, warehouseId: (warehouses.data || []).find((w) => w.isActive)?._id || '' }));
+  }, [warehouses.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // a product with a single variant needs no variant choice
+    if (!products.data) return;
+    setDraft((d) => ({ ...d, lines: d.lines.map((l) => {
+      if (!l.productId || l.variantId) return l;
+      const p = products.data.find((x) => String(x._id) === l.productId);
+      return p?.variants?.length === 1 ? { ...l, variantId: String(p.variants[0]._id) } : l;
+    }) }));
+  }, [products.data]);
   const sellers = useMemo(() => {
     const map = new Map();
     for (const p of products.data || []) map.set(String(p.sellerId?._id || p.sellerId), p.sellerId?.businessName || p.sellerName || String(p.sellerId?._id || p.sellerId));
@@ -409,12 +531,89 @@ function Receiving({ preset, clearPreset }) {
     idempotencyKey: draft.key, warehouseId: draft.warehouseId, sellerId: draft.sellerId, reference: draft.reference, notes: draft.notes,
     ...(draft.shipmentId ? { shipmentId: draft.shipmentId } : {}),
     lines: draft.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, expectedQty: num(l.expectedQty), receivedQty: num(l.receivedQty), acceptedQty: num(l.acceptedQty), damagedQty: num(l.damagedQty), rejectedQty: num(l.rejectedQty), note: l.note })),
-  }), async () => { setDraft(null); await Promise.all([receipts.reload(), shipments.reload()]); });
+  }), async () => { await onSaved?.(); onClose(); });
+  const linesReady = draft?.lines.every((l) => l.productId && l.variantId && l.receivedQty !== '');
+  return (
+    <Drawer wide onClose={onClose} title={draft.shipmentNo ? `Count pickup ${draft.shipmentNo}` : 'Count a delivery'}
+      subtitle="Record what arrived and save it as a draft. Then open Receiving → Receipts and click “Verify & post” to put the accepted units on sale.">
+      <Refused error={warehouses.error || products.error} />
+        <div className="fbb-form-panel">
+          {draft.shipmentNo && <p className="fbb-ok" style={{ marginBottom: 14 }}>Counting seller shipment <strong>{draft.shipmentNo}</strong>. Expected quantities are what the seller said they sent; enter what actually arrived.</p>}
+          <h4>1. Delivery details</h4>
+          <div className="fbb-form">
+            <Field label="Warehouse">
+              <select value={draft.warehouseId} onChange={(e) => setDraft({ ...draft, warehouseId: e.target.value })}>
+                <option value="">Choose…</option>{activeWarehouses.map((w) => <option key={w._id} value={w._id}>{w.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Seller" hint={!sellers.length ? 'No seller has an FBB product yet' : undefined}>
+              <select value={draft.sellerId} onChange={(e) => setDraft({ ...draft, sellerId: e.target.value, lines: [blankLine()] })}>
+                <option value="">Choose…</option>{sellers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </Field>
+            <Field label="Reference" hint="Invoice or challan number">
+              <input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="INV-1042" />
+            </Field>
+          </div>
+  
+          <h4>2. Items received</h4>
+          {!draft.sellerId && <p className="fbb-muted">Choose the seller first to see their FBB products.</p>}
+          <div className="fbb-lines">
+            {draft.lines.map((l, i) => {
+              const product = sellerProducts.find((p) => String(p._id) === l.productId);
+              return (
+                <div key={i} className="fbb-line">
+                  <div className="fbb-line-head">
+                    <span className="fbb-line-num">Item {i + 1}</span>
+                    {draft.lines.length > 1 && <Btn ghost onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, j) => j !== i) })}>Remove</Btn>}
+                  </div>
+                  <div className="fbb-form cols-2">
+                    <Field label="Product">
+                      <select value={l.productId} disabled={!draft.sellerId} onChange={(e) => setLine(i, 'productId', e.target.value)}>
+                        <option value="">Choose…</option>{sellerProducts.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Variant">
+                      <select value={l.variantId} disabled={!product} onChange={(e) => setLine(i, 'variantId', e.target.value)}>
+                        <option value="">Choose…</option>{(product?.variants || []).map((v) => <option key={v._id} value={v._id}>{v.name}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="fbb-qty-grid">
+                    {QTY.map(([k, label, hint]) => (
+                      <Field key={k} label={label} hint={hint}><input type="number" min="0" step="1" inputMode="numeric" value={l[k]} onChange={(e) => setLine(i, k, e.target.value)} /></Field>
+                    ))}
+                  </div>
+                  <LineCheck line={l} />
+                  <Field label="Note for this item (optional)"><input value={l.note} onChange={(e) => setLine(i, 'note', e.target.value)} placeholder="e.g. 2 boxes crushed" /></Field>
+                </div>
+              );
+            })}
+          </div>
+          <Btn ghost className="fbb-add-line" disabled={!draft.sellerId} onClick={() => setDraft({ ...draft, lines: [...draft.lines, blankLine()] })}>+ Add another item</Btn>
+  
+          <h4>3. Notes</h4>
+          <Field label="Notes for the whole delivery (optional)"><textarea value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></Field>
+          <div className="fbb-actions">
+            <Btn primary disabled={busy || !draft.warehouseId || !draft.sellerId || !linesReady} onClick={save}>Save draft</Btn>
+            <Btn onClick={onClose}>Discard</Btn>
+            {!linesReady && draft.sellerId && <span className="fbb-muted">Fill product, variant and received for every item.</span>}
+          </div>
+        </div>
+    </Drawer>
+  );
+}
+
+function Receiving() {
+  const receipts = useLoad('/fbb/receipts?limit=50');
+  const shipments = useLoad('/fbb/shipments?status=in_transit');
+  const { busy, confirmAct } = useAct();
+  const [draft, setDraft] = useState(null); // initial values of the receipt drawer, or null when closed
   const post = (r) => confirmAct({ title: `Post receipt ${r.receiptNo}?`, message: `Accepted units go on sale${r.storageCharged ? '' : ' and storage is charged'}. A posted receipt cannot be edited.`, confirmLabel: 'Verify & post' },
     () => adminPost(`/fbb/receipts/${r._id}/post`), async () => { await Promise.all([receipts.reload(), shipments.reload()]); });
   const cancel = (r) => confirmAct({ title: `Cancel draft ${r.receiptNo}?`, message: 'The counted quantities are discarded. A linked seller shipment goes back to “on the way”.', confirmLabel: 'Cancel draft', cancelLabel: 'Keep draft', destructive: true }, () => adminPost(`/fbb/receipts/${r._id}/cancel`), async () => { await Promise.all([receipts.reload(), shipments.reload()]); });
   const units = (s) => s.lines.reduce((n, l) => n + l.qty, 0);
-  const linesReady = draft?.lines.every((l) => l.productId && l.variantId && l.receivedQty !== '');
+  const reloadAll = async () => { await Promise.all([receipts.reload(), shipments.reload()]); };
 
   return (
     <>
@@ -432,79 +631,14 @@ function Receiving({ preset, clearPreset }) {
           ['Invoice / note', (s) => <>{s.invoiceNo || '—'}{s.expectedBy && <div className="fbb-sub">expected {new Date(s.expectedBy).toLocaleDateString('en-IN')}</div>}{s.note && <div className="fbb-sub">{s.note}</div>}</>],
           ['', (s) => (s.receiptId
             ? <Badge value="draft" label={`Counting · ${s.receiptId.receiptNo || 'draft'}`} />
-            : <Btn primary disabled={Boolean(draft)} title={draft ? 'Finish or discard the receipt below first' : undefined} onClick={() => fromShipment(s)}>Count this delivery</Btn>)],
+            : <Btn primary onClick={() => setDraft(draftFromShipment(s))}>Count this delivery</Btn>)],
         ]} />
       </section>
       <section>
-        <CardHead title="Count a delivery" action={!draft && <Btn primary onClick={() => newDraft()}>+ New receipt</Btn>}>
+        <CardHead title="Count a delivery" action={<Btn primary onClick={() => setDraft(draftForProducts())}>+ New receipt</Btn>}>
           When a seller’s stock arrives, record what came in. Save it as a draft, check it, then post it. Only accepted units go on sale and are charged storage.
         </CardHead>
-        <Refused error={warehouses.error || products.error} />
-        {draft && (
-          <div className="fbb-form-panel">
-            {draft.shipmentNo && <p className="fbb-ok" style={{ marginBottom: 14 }}>Counting seller shipment <strong>{draft.shipmentNo}</strong>. Expected quantities are what the seller said they sent; enter what actually arrived.</p>}
-            <h4>1. Delivery details</h4>
-            <div className="fbb-form">
-              <Field label="Warehouse">
-                <select value={draft.warehouseId} onChange={(e) => setDraft({ ...draft, warehouseId: e.target.value })}>
-                  <option value="">Choose…</option>{activeWarehouses.map((w) => <option key={w._id} value={w._id}>{w.name}</option>)}
-                </select>
-              </Field>
-              <Field label="Seller" hint={!sellers.length ? 'No seller has an FBB product yet' : undefined}>
-                <select value={draft.sellerId} onChange={(e) => setDraft({ ...draft, sellerId: e.target.value, lines: [blankLine()] })}>
-                  <option value="">Choose…</option>{sellers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-                </select>
-              </Field>
-              <Field label="Reference" hint="Invoice or challan number">
-                <input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="INV-1042" />
-              </Field>
-            </div>
-
-            <h4>2. Items received</h4>
-            {!draft.sellerId && <p className="fbb-muted">Choose the seller first to see their FBB products.</p>}
-            <div className="fbb-lines">
-              {draft.lines.map((l, i) => {
-                const product = sellerProducts.find((p) => String(p._id) === l.productId);
-                return (
-                  <div key={i} className="fbb-line">
-                    <div className="fbb-line-head">
-                      <span className="fbb-line-num">Item {i + 1}</span>
-                      {draft.lines.length > 1 && <Btn ghost onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, j) => j !== i) })}>Remove</Btn>}
-                    </div>
-                    <div className="fbb-form cols-2">
-                      <Field label="Product">
-                        <select value={l.productId} disabled={!draft.sellerId} onChange={(e) => setLine(i, 'productId', e.target.value)}>
-                          <option value="">Choose…</option>{sellerProducts.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Variant">
-                        <select value={l.variantId} disabled={!product} onChange={(e) => setLine(i, 'variantId', e.target.value)}>
-                          <option value="">Choose…</option>{(product?.variants || []).map((v) => <option key={v._id} value={v._id}>{v.name}</option>)}
-                        </select>
-                      </Field>
-                    </div>
-                    <div className="fbb-qty-grid">
-                      {QTY.map(([k, label, hint]) => (
-                        <Field key={k} label={label} hint={hint}><input type="number" min="0" step="1" inputMode="numeric" value={l[k]} onChange={(e) => setLine(i, k, e.target.value)} /></Field>
-                      ))}
-                    </div>
-                    <LineCheck line={l} />
-                    <Field label="Note for this item (optional)"><input value={l.note} onChange={(e) => setLine(i, 'note', e.target.value)} placeholder="e.g. 2 boxes crushed" /></Field>
-                  </div>
-                );
-              })}
-            </div>
-            <Btn ghost className="fbb-add-line" disabled={!draft.sellerId} onClick={() => setDraft({ ...draft, lines: [...draft.lines, blankLine()] })}>+ Add another item</Btn>
-
-            <h4>3. Notes</h4>
-            <Field label="Notes for the whole delivery (optional)"><textarea value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></Field>
-            <div className="fbb-actions">
-              <Btn primary disabled={busy || !draft.warehouseId || !draft.sellerId || !linesReady} onClick={save}>Save draft</Btn>
-              <Btn onClick={() => setDraft(null)}>Discard</Btn>
-              {!linesReady && draft.sellerId && <span className="fbb-muted">Fill product, variant and received for every item.</span>}
-            </div>
-          </div>
-        )}
+        {draft && <ReceiptDrawer initial={draft} onClose={() => setDraft(null)} onSaved={reloadAll} />}
       </section>
       <section>
         <CardHead title="Receipts">Drafts need “Verify & post” before the stock goes on sale.</CardHead>
@@ -934,6 +1068,7 @@ function Orders() {
       )}
       <Refused error={error} />
       <Table rows={rows}
+        onCloseExpand={() => setChoosing(null)} expandTitle={(o) => (o.fbb?.returnInspection?.status === 'pending' ? `Inspect returned parcel · ${o.orderNo}` : `Choose delivery · ${o.orderNo}`)}
         expand={(o) => choosing === o._id && (o.fbb?.returnInspection?.status === 'pending' ? <Inspect order={o} onDone={done} /> : <DeliveryChoice order={o} onDone={done} />)}
         columns={columns} empty="No orders in this stage." />
     </section>
@@ -975,6 +1110,7 @@ function Returns() {
       </CardHead>
       <Refused error={error} />
       <Table rows={data || []}
+        onCloseExpand={() => setPicking(null)} expandTitle={(r) => `Arrange return pickup${r.returnNo || r.orderNo ? ` · ${r.returnNo || r.orderNo}` : ''}`}
         expand={(r) => picking === r._id && <ReturnPickup ret={r} onDone={async () => { setPicking(null); await reload(); }} />}
         columns={[
           ['Return', (r) => <strong>{r.returnNo || String(r._id).slice(-6)}</strong>], ['Requested', (r) => when(r.requestedAt)], ['Reason', (r) => r.reason], ['Status', (r) => <Badge value={r.status} />], ['Pickup', (r) => r.pickup?.status || '—'],
@@ -1024,8 +1160,8 @@ function Charges() {
           ['Packaging', (c) => `${money(c.packaging.amount)} ${BASIS[c.packaging.basis]}`], ['Fulfilment', (c) => `${money(c.fulfillment.amount)} ${BASIS[c.fulfillment.basis]}`],
         ]} empty="No rates yet." />
         {form && (
-          <div className="fbb-form-panel">
-            <h4>New rate version</h4>
+          <Drawer title="New rate version" subtitle="Earlier versions never change; orders keep the rates in force when they were placed." onClose={() => setForm(null)}><div className="fbb-form-panel">
+            
             <div className="fbb-form">
               <Field label="Storage" hint="₹ per unit, charged when stock is received">{amount('storage')}</Field>
               <Field label="Packaging" hint="₹, charged when the order is packed"><div className="fbb-input-group">{amount('packaging')}{basis('packagingBasis')}</div></Field>
@@ -1037,7 +1173,7 @@ function Charges() {
               <Btn primary disabled={busy || form.reason.trim().length < 5 || form.storage === '' || form.packaging === '' || form.fulfillment === ''} onClick={saveRates}>Save version</Btn>
               <Btn onClick={() => setForm(null)}>Cancel</Btn>
             </div>
-          </div>
+          </div></Drawer>
         )}
       </section>
       <section>
@@ -1156,8 +1292,9 @@ function ScheduleForm({ pickup, riders, onDone }) {
   );
 }
 
-function PickupDetail({ pickup, riders, go, onChanged }) {
+function PickupDetail({ pickup, riders, onChanged }) {
   const { busy, confirmAct, reasonAct } = useAct();
+  const [counting, setCounting] = useState(false);
   const collect = () => confirmAct({ title: `Mark ${pickup.shipmentNo} collected?`, message: 'Only when the rider, driver or courier actually has the boxes. The seller is told the stock is on its way, and the pickup can no longer be cancelled.', confirmLabel: 'Mark collected' },
     () => adminPost(`/fbb/pickups/${pickup._id}/collected`), onChanged);
   const cancel = () => reasonAct({ title: `Cancel pickup ${pickup.shipmentNo}?`, message: 'The seller is notified and the pickup is added back to their package.', confirmLabel: 'Cancel pickup', destructive: true },
@@ -1188,9 +1325,10 @@ function PickupDetail({ pickup, riders, go, onChanged }) {
       {open && <ScheduleForm pickup={pickup} riders={riders} onDone={onChanged} />}
       <div className="fbb-actions">
         {pickup.status === 'pickup_scheduled' && <Btn primary disabled={busy} onClick={collect}>Mark collected</Btn>}
-        {pickup.status === 'in_transit' && !pickup.receiptId && <Btn primary onClick={() => go('receiving')}>Count at warehouse</Btn>}
+        {pickup.status === 'in_transit' && !pickup.receiptId && <Btn primary onClick={() => setCounting(true)}>Count at warehouse</Btn>}
         {open && <Btn disabled={busy} onClick={cancel}>Cancel pickup</Btn>}
       </div>
+      {counting && <ReceiptDrawer initial={draftFromShipment(pickup)} onClose={() => setCounting(false)} onSaved={onChanged} />}
     </div>
   );
 }
@@ -1218,7 +1356,7 @@ function PickupServiceControl() {
   );
 }
 
-function Pickups({ go }) {
+function Pickups() {
   const [status, setStatus] = useState('pickup_requested');
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -1240,7 +1378,7 @@ function Pickups({ go }) {
       </div>
       <Refused error={list.error} />
       {!list.data && !list.error ? <Loading /> : (
-        <Table rows={list.data?.rows || []} empty="No pickups here." expand={(p) => (openId === String(p._id) ? <PickupDetail pickup={p} riders={riders} go={go} onChanged={list.reload} /> : null)} columns={[
+        <Table rows={list.data?.rows || []} empty="No pickups here." onCloseExpand={() => setOpenId('')} expandTitle={(p) => `Pickup ${p.shipmentNo} · ${p.sellerId?.storeDetails?.name || p.sellerId?.businessName || ''}`} expand={(p) => (openId === String(p._id) ? <PickupDetail pickup={p} riders={riders} onChanged={list.reload} /> : null)} columns={[
           ['Pickup', (p) => <><strong>{p.shipmentNo}</strong><div className="fbb-sub">requested {when(p.createdAt)}</div></>],
           ['Seller', (p) => <>{p.sellerId?.storeDetails?.name || p.sellerId?.businessName || '—'}<div className="fbb-sub">{p.pickupAddress?.phone}</div></>],
           ['From → to', (p) => <>{[p.pickupAddress?.city, p.pickupAddress?.pincode].filter(Boolean).join(' ')}<div className="fbb-sub">→ {p.warehouseId?.name || '—'}</div></>],
@@ -1278,8 +1416,8 @@ function PlanForm({ plan, onDone, onClose }) {
     : { title: 'Create this package?', message: 'Sellers can buy it as soon as it is active.', confirmLabel: 'Create package' },
   () => (plan ? adminPut(`/fbb/finance/pickup-plans/${plan._id}`, body()) : adminPost('/fbb/finance/pickup-plans', body())), onDone);
   return (
-    <div className="fbb-form-panel">
-      <h4>{plan ? `Edit ${plan.name}` : 'New FBB Service Subscription plan'}</h4>
+    <Drawer title={plan ? `Edit ${plan.name}` : "New FBB Service Subscription plan"} onClose={onClose}><div className="fbb-form-panel">
+      
       <div className="fbb-form">
         <Field label="Package name"><input value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Monthly Pickup" /></Field>
         <Field label="Duration">
@@ -1302,7 +1440,7 @@ function PlanForm({ plan, onDone, onClose }) {
         <Btn primary disabled={busy || !ready} onClick={save}>{plan ? 'Save package' : 'Create package'}</Btn>
         <Btn onClick={onClose}>Close</Btn>
       </div>
-    </div>
+    </div></Drawer>
   );
 }
 
@@ -1320,8 +1458,8 @@ function GrantForm({ plans, onDone, onClose }) {
   const grant = () => confirmAct({ title: 'Grant this package without payment?', message: 'It starts after any package the seller already has. No money is collected and it is not counted as revenue.', confirmLabel: 'Grant package' },
     () => adminPost('/fbb/finance/subscriptions/grant', { sellerId: form.sellerId, planId: form.planId, note: form.note, idempotencyKey: form.key }), onDone);
   return (
-    <div className="fbb-form-panel">
-      <h4>Grant or extend a package</h4>
+    <Drawer title="Grant or extend a package" subtitle="Give a seller a package without payment." onClose={onClose}><div className="fbb-form-panel">
+      
       <div className="fbb-form">
         <Field label="Find seller"><span className="fbb-search"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Store or business name" /><Btn onClick={find} disabled={q.trim().length < 2}>Find</Btn></span></Field>
         <Field label="Seller" hint={error || (found && !found.length ? 'No seller matches' : undefined)}>
@@ -1340,7 +1478,7 @@ function GrantForm({ plans, onDone, onClose }) {
         <Btn primary disabled={busy || !form.sellerId || !form.planId || form.note.trim().length < 5} onClick={grant}>Grant package</Btn>
         <Btn onClick={onClose}>Close</Btn>
       </div>
-    </div>
+    </div></Drawer>
   );
 }
 
@@ -1426,7 +1564,7 @@ function PickupPackages() {
           </form>
         </div>
         <Refused error={subs.error} />
-        <Table rows={subs.data?.rows || []} empty="No subscriptions here." expand={(s) => (openId === String(s._id) ? <SubscriptionDetail id={s._id} /> : null)} columns={[
+        <Table rows={subs.data?.rows || []} empty="No subscriptions here." onCloseExpand={() => setOpenId('')} expandTitle={(s) => `Subscription ${s.subscriptionNo || ''}`} expand={(s) => (openId === String(s._id) ? <SubscriptionDetail id={s._id} /> : null)} columns={[
           ['Subscription', (s) => <><strong>{s.subscriptionNo}</strong><div className="fbb-sub">{s.source === 'admin_grant' ? 'granted' : 'purchased'} {when(s.createdAt)}</div></>],
           ['Seller', (s) => s.seller?.name || '—'], ['Package', (s) => s.plan?.name],
           ['Payment', (s) => (s.payment ? <><Badge value={s.payment.status} /><div className="fbb-sub">{money(s.payment.amount)}{s.payment.refundsPending ? ` · ${s.payment.refundsPending} refund to handle` : ''}</div></> : <span className="fbb-muted">No payment (granted)</span>)],
@@ -1449,7 +1587,6 @@ const VIEWS = { overview: Overview, products: Products, pickups: Pickups, wareho
 
 export default function FbbTab() {
   const [section, setSection] = useState(() => sectionFromUrl() || 'overview');
-  const [preset, setPreset] = useState(null);
   // A notification opens a section through ?section=… (same tab already open → the event re-reads it).
   useEffect(() => {
     const open = () => { const s = sectionFromUrl(); if (s) setSection(s); };
@@ -1463,11 +1600,8 @@ export default function FbbTab() {
     }
   }, [section]);
   const go = useCallback((s) => { setSection(s); window.scrollTo?.({ top: 0, behavior: 'smooth' }); }, []);
-  const clearPreset = useCallback(() => setPreset(null), []);
   const View = VIEWS[section];
-  const props = section === 'overview' || section === 'pickups' ? { go }
-    : section === 'products' ? { onReceive: (p) => { setPreset({ sellerId: String(p.sellerId?._id || p.sellerId), productId: String(p._id) }); go('receiving'); } }
-      : section === 'receiving' ? { preset, clearPreset } : {};
+  const props = section === 'overview' ? { go } : {};
   return (
     <div className="fbb-ws">
       <div className="fbb-ws-head">

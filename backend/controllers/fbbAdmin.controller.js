@@ -12,6 +12,7 @@ import WarehouseAdjustment from '../models/WarehouseAdjustment.js';
 import StockMovement from '../models/StockMovement.js';
 import { alertSellerStockArrived, alertSellerStockPosted } from '../services/fbbAdminAlerts.service.js';
 import FbbShipment from '../models/FbbShipment.js';
+import { notifySeller, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { listShipmentsAdmin, linkShipmentToReceipt, unlinkShipmentFromReceipt, listPickupsAdmin, getPickupAdmin, ridersForPickup, pickupInvoice, schedulePickup, markPickupCollected, cancelPickup } from '../services/fbbShipment.service.js';
 import { listPlansAdmin, createPlan, updatePlan, listSubscriptionsAdmin, getSubscriptionAdmin, grantSubscription, cancelSubscription, subscriptionRevenue } from '../services/fbbSubscription.service.js';
 import { fbbEnabled, fbbChargesEnabled, warehouseOperationsEnabled, deliveryMethodsEnabled, fbbAllSellersEnabled } from '../services/deliveryMethod.service.js';
@@ -71,7 +72,8 @@ export const listFbbPilotSellers = asyncHandler(async (req, res) => {
     : fbbAllSellersEnabled() ? { status: 'approved' } : { 'fbbPilot.enabled': true };
   const rows = await Seller.find(filter).select(PILOT_FIELDS).sort({ businessName: 1 }).limit(match ? 20 : 200).lean();
   // Sellers who chose FBB as their default at registration and still wait for FBB approval (the same pilot switch).
-  const requested = match ? [] : await Seller.find({ defaultDeliveryMethod: 'fbb', 'fbbPilot.enabled': { $ne: true }, status: { $in: ['pending', 'approved'] } })
+  // A rejected application is decided: it leaves this list (the seller can be found and approved via search).
+  const requested = match ? [] : await Seller.find({ defaultDeliveryMethod: 'fbb', 'fbbPilot.enabled': { $ne: true }, 'fbbRegistration.applicationStatus': { $ne: 'rejected' }, status: { $in: ['pending', 'approved'] } })
     .select(PILOT_FIELDS).sort({ 'fbbRegistration.requestedAt': 1 }).limit(200).lean();
   const all = [...rows, ...requested];
   const ids = all.map((seller) => seller._id);
@@ -125,7 +127,19 @@ export const setFbbPilotSeller = asyncHandler(async (req, res) => {
       } : {}),
     }
   }, { returnDocument: 'after', runValidators: true }).select(PILOT_FIELDS).lean();
-  return ok(res, pilotView(updated), enabled ? 'Seller added to the FBB pilot' : 'Seller removed from the FBB pilot; existing FBB orders continue');
+  // Tell the seller (best effort: the decision is already saved).
+  const wasEnabled = seller.fbbPilot?.enabled === true;
+  const sellerMessage = enabled
+    ? 'Your Fulfilled by Bulkimart application is approved. Buy an FBB subscription in the app to add FBB products and request stock pickup.'
+    : wasEnabled
+      ? `Fulfilled by Bulkimart has been turned off for your store. Orders already placed are still fulfilled. Reason: ${note}`
+      : `Your Fulfilled by Bulkimart application was not approved. Reason: ${note}`;
+  try {
+    await notifySeller(sellerId, { event: NOTIFICATION_EVENT.SYSTEM, title: enabled ? 'FBB approved' : wasEnabled ? 'FBB turned off' : 'FBB application not approved',
+      message: sellerMessage, route: '/seller/fbb' });
+  } catch (e) { console.error('[NOTIFICATION] FBB decision to seller:', e.message); }
+  return ok(res, pilotView(updated), enabled ? 'FBB application approved; the seller has been notified'
+    : wasEnabled ? 'FBB approval revoked; existing FBB orders continue' : 'FBB application rejected; the seller has been notified');
 });
 
 /* ---- stock, receiving, adjustments ---------------------------------------------------------------------------- */
@@ -175,13 +189,16 @@ export const listReceipts = asyncHandler(async (req, res) => {
 });
 export const createReceiptAdmin = asyncHandler(async (req, res) => {
   const result = await createReceipt({ ...req.body, idempotencyKey: req.get('Idempotency-Key') || req.body?.idempotencyKey, adminId: req.user._id });
+  let linked = null;
   if (!result.alreadyRecorded) {
-    // Counted from a seller's "I've sent stock" notice: mark that shipment received (same seller, still in transit).
-    await linkShipmentToReceipt({ shipmentId: req.body?.shipmentId, receipt: result.receipt })
-      .catch((error) => console.error('[FBB] shipment link failed:', error.message));
+    // Link the pickup this delivery belongs to: the one it was started from, or else the matching pickup on the way
+    // (same seller, warehouse and products). Posting the receipt then marks that pickup received.
+    linked = await linkShipmentToReceipt({ shipmentId: req.body?.shipmentId, receipt: result.receipt })
+      .catch((error) => { console.error('[FBB] shipment link failed:', error.message); return null; });
     void alertSellerStockArrived(result.receipt);
   }
-  return ok(res, result.receipt, result.alreadyRecorded ? 'Receipt already recorded' : 'Receipt counted (draft). Verify and post it to add the stock.');
+  return ok(res, result.receipt, result.alreadyRecorded ? 'Receipt already recorded'
+    : `Receipt counted (draft)${linked?.shipmentNo ? ` for pickup ${linked.shipmentNo}` : ''}. Verify and post it to add the stock.`);
 });
 export const listShipments = asyncHandler(async (req, res) => {
   const status = ['in_transit', 'received', 'cancelled'].includes(req.query.status) ? req.query.status : undefined;

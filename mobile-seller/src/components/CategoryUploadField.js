@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { MediaError } from '../utils/media';
 import { pickDocument } from '../utils/documents';
 import { uploadCatalogFile } from '../services/product.api';
 import { colors, radius, spacing, type } from '../theme';
+import { showAlert } from './AppDialog';
 
 /**
  * Image / file category field (size chart, hallmark certificate …) and variant photos: picks a photo or PDF,
@@ -16,11 +17,11 @@ export default function CategoryUploadField({ label, required, hint, kind = 'ima
     try {
       const [doc] = await pickDocument(source);
       if (!doc) return;
-      if (kind === 'image' && doc.type === 'application/pdf') { Alert.alert(label, 'This field needs a photo, not a PDF.'); return; }
+      if (kind === 'image' && doc.type === 'application/pdf') { showAlert(label, 'This field needs a photo, not a PDF.'); return; }
       setBusy(true);
       onChange(await uploadCatalogFile(doc, kind));
     } catch (e) {
-      Alert.alert(label, e instanceof MediaError ? e.message : e?.message || 'Could not upload the file. Please try again.');
+      showAlert(label, e instanceof MediaError ? e.message : e?.message || 'Could not upload the file. Please try again.');
     } finally { setBusy(false); }
   };
   const isImageLink = typeof value === 'string' && /^https:\/\//i.test(value) && !/\.pdf($|\?)/i.test(value);

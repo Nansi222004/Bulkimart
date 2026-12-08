@@ -165,3 +165,18 @@ export const uploadPickupInvoice = (req, res, next) => pickupInvoiceUpload(req, 
   if (error?.code?.startsWith?.('LIMIT_')) return next(Object.assign(new Error('Send one invoice or challan with the pickup request.'), { status: 400 }));
   next(error);
 });
+
+// Brand registration: the trademark certificate / application receipt (`proof`) and, for an authorised reseller,
+// the owner's authorisation letter (`authorisation`), plus the form as a JSON `payload` field. PDF, JPG or PNG,
+// up to 5 MB each; written to private storage by services/sellerBrand.service.js (never public, never Cloudinary).
+const brandDocumentUpload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 2, fields: 2, fieldSize: 64 * 1024 },
+  fileFilter: (_req, file, cb) => cb(['image/jpeg', 'image/png', 'application/pdf'].includes(file.mimetype)
+    ? null : Object.assign(new Error('Attach the trademark documents as PDF, JPG or PNG.'), { status: 400 }), true),
+}).fields([{ name: 'proof', maxCount: 1 }, { name: 'authorisation', maxCount: 1 }]);
+export const uploadBrandDocuments = (req, res, next) => brandDocumentUpload(req, res, (error) => {
+  if (error?.code === 'LIMIT_FILE_SIZE') return next(Object.assign(new Error('Each document must be 5 MB or smaller.'), { status: 413 }));
+  if (error?.code?.startsWith?.('LIMIT_')) return next(Object.assign(new Error('Attach one proof document and, if needed, one authorisation letter.'), { status: 400 }));
+  next(error);
+});

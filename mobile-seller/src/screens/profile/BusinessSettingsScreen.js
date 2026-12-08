@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
+import { Image, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { requestWholesaleAccess, saveShopSameDay, updateSalesChannels, uploadStoreBranding } from '../../services/settings.api';
 import { MediaError, pickPhotos } from '../../utils/media';
 import { colors, radius, spacing, type } from '../../theme';
+import { showAlert } from '../../components/AppDialog';
 
 // Settings that already have backend endpoints. Each save re-reads /api/sellers/me so the screen shows server state.
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -32,15 +33,15 @@ export default function BusinessSettingsScreen() {
   const run = async (key, fn, okMessage) => {
     setBusy(key);
     try { const body = await fn(); ToastAndroid.show(body?.message || okMessage, ToastAndroid.SHORT); await refreshSeller(); return true; }
-    catch (e) { Alert.alert('Settings', e.status === 409 ? 'Your profile changed elsewhere. It has been refreshed; please try again.' : e.message || 'Could not save'); if (e.status === 409) await refreshSeller(); return false; }
+    catch (e) { showAlert('Settings', e.status === 409 ? 'Your profile changed elsewhere. It has been refreshed; please try again.' : e.message || 'Could not save'); if (e.status === 409) await refreshSeller(); return false; }
     finally { setBusy(''); setProgress(null); }
   };
 
   const toggleChannel = (channel) => {
     const next = current.includes(channel) ? current.filter((c) => c !== channel) : [...current, channel];
-    if (!next.length) { Alert.alert('Sales channels', 'At least one sales channel must be enabled.'); return; }
+    if (!next.length) { showAlert('Sales channels', 'At least one sales channel must be enabled.'); return; }
     const label = channel === 'grocery' ? 'Quick Commerce' : 'Shop All';
-    Alert.alert('Sales channels', `${current.includes(channel) ? 'Turn off' : 'Turn on'} ${label}?`, [
+    showAlert('Sales channels', `${current.includes(channel) ? 'Turn off' : 'Turn on'} ${label}?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Confirm', onPress: () => run('channels', () => updateSalesChannels(next), `${label} ${current.includes(channel) ? 'disabled' : 'enabled'}.`) },
     ]);
@@ -63,11 +64,11 @@ export default function BusinessSettingsScreen() {
     try {
       const [image] = await pickPhotos(1);
       if (!image) return;
-      Alert.alert(kind === 'logo' ? 'Store logo' : 'Store banner', 'Upload this image? It replaces the current one on your storefront.', [
+      showAlert(kind === 'logo' ? 'Store logo' : 'Store banner', 'Upload this image? It replaces the current one on your storefront.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Upload', onPress: () => { setProgress(0); run(kind, () => uploadStoreBranding({ [kind]: image }, setProgress), 'Image uploaded.'); } },
       ]);
-    } catch (e) { Alert.alert('Photos', e instanceof MediaError ? e.message : 'Could not open the photo picker.'); }
+    } catch (e) { showAlert('Photos', e instanceof MediaError ? e.message : 'Could not open the photo picker.'); }
   };
 
   if (!seller) return null;
