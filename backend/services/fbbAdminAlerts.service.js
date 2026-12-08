@@ -81,7 +81,7 @@ export const alertAdminsShipmentSent = (shipment, { sellerName, warehouseName } 
 const SLOT = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-18': '3 PM – 6 PM', '18-21': '6 PM – 9 PM' };
 const unitCount = (shipment) => (shipment.lines || []).reduce((n, l) => n + (Number(l.qty) || 0), 0);
 const stamp = (d) => new Date(d || Date.now()).getTime();
-const dispatchText = (d) => (d ? `${d.method === 'rider' ? 'Rider' : 'Driver'} ${d.driverName}${d.driverPhone ? ` (${d.driverPhone})` : ''}${d.vehicleNo ? `, vehicle ${d.vehicleNo}` : ''}` : '');
+const dispatchText = (d) => (d?.method === 'courier' ? `Courier ${d.courierName} (AWB ${d.awbNumber})` : d ? `${d.method === 'rider' ? 'Rider' : 'Driver'} ${d.driverName}${d.driverPhone ? ` (${d.driverPhone})` : ''}${d.vehicleNo ? `, vehicle ${d.vehicleNo}` : ''}` : '');
 
 /** A seller asked Bulkimart to collect stock: the warehouse team must schedule it. */
 export const alertAdminsPickupRequested = (shipment, { sellerName, warehouseName } = {}) => notifyAllAdmins({
@@ -150,7 +150,7 @@ export const alertRiderPickupReleased = (partnerId, shipment) => notifyRider(par
   metadata: { shipmentId: shipment._id },
 }).catch(logFailure('rider pickup release'));
 
-/** A pickup package was paid (or granted): it is active now or queued after the current one. */
+/** An FBB Service Subscription was paid (or granted): it is active now or queued after the current one. */
 export const alertSellerSubscriptionActive = (sub, { granted = false } = {}) => {
   const starts = sub.startsAt ? new Date(sub.startsAt) : null;
   const ends = sub.expiresAt ? new Date(new Date(sub.expiresAt).getTime() - 1) : null;
@@ -159,8 +159,8 @@ export const alertSellerSubscriptionActive = (sub, { granted = false } = {}) => 
   return notifySeller(sub.sellerId, {
     event: NOTIFICATION_EVENT.SYSTEM,
     dedupeKey: `fbb-subscription-active:${sub._id}`,
-    title: granted ? 'Pickup package added' : 'Pickup package active',
-    message: `${sub.planSnapshot?.name || 'Your pickup package'} ${later ? `starts on ${day(starts)} (after your current package) and` : 'is active and'} runs until ${day(ends)}. ${sub.pickupsIncluded == null ? 'Unlimited pickups.' : `${sub.pickupsIncluded} pickups included.`}`,
+    title: granted ? 'FBB subscription added' : 'FBB subscription active',
+    message: `${sub.planSnapshot?.name || 'Your FBB Service Subscription'} ${later ? `starts on ${day(starts)} (after your current subscription) and` : 'is active and'} runs until ${day(ends)}. ${sub.pickupsIncluded == null ? 'Unlimited stock pickups included.' : `${sub.pickupsIncluded} stock pickups included.`}`,
     route: sellerRoute,
   }).catch(logFailure('seller subscription'));
 };
@@ -168,7 +168,7 @@ export const alertSellerSubscriptionActive = (sub, { granted = false } = {}) => 
 export const alertSellerSubscriptionCancelled = (sub) => notifySeller(sub.sellerId, {
   event: NOTIFICATION_EVENT.SYSTEM,
   dedupeKey: `fbb-subscription-cancelled:${sub._id}`,
-  title: 'Pickup package cancelled',
-  message: `Bulkimart cancelled your pickup package ${sub.subscriptionNo}${sub.cancelReason ? `: ${sub.cancelReason}` : ''}. Pickups already requested continue. Contact support with any questions.`,
+  title: 'FBB subscription cancelled',
+  message: `Bulkimart cancelled your FBB Service Subscription ${sub.subscriptionNo}${sub.cancelReason ? `: ${sub.cancelReason}` : ''}. Pickups already requested continue. Contact support with any questions.`,
   route: sellerRoute,
 }).catch(logFailure('seller subscription cancelled'));

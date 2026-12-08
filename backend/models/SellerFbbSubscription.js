@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 /**
- * A seller's FBB pickup subscription: one purchase (or admin grant) of an FbbPickupPlan.
+ * A seller's FBB service subscription: one purchase (or admin grant) of an FbbPickupPlan.
  *
  * Stored `status` is the money side; the time side is derived (services/fbbSubscription.service.js `stateOf`):
  *   pending_payment → paid          (verified Razorpay capture: signature + provider status, or the signed webhook)

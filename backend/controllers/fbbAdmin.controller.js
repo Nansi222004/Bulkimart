@@ -3,6 +3,7 @@ import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, created, httpError } from '../utils/response.js';
 import Order from '../models/Order.js';
 import Seller from '../models/Seller.js';
+import SellerFbbSubscription from '../models/SellerFbbSubscription.js';
 import Product from '../models/Product.js';
 import Warehouse from '../models/Warehouse.js';
 import WarehouseStock from '../models/WarehouseStock.js';
@@ -23,6 +24,7 @@ import { getFulfillmentOptions, selectManualFulfillment, createShiprocketShipmen
 import { buildScopedMongoFilter, getRecordScopeContext, assertRecordAccess } from '../services/recordAccess.service.js';
 import { maskPayloadForRequest } from '../services/masking.service.js';
 import { readLabelOrderIds, buildShippingLabels, labelsMessage } from '../services/shippingLabels.service.js';
+import { getPickupServiceState, setPickupServicePause } from '../services/fbbPickupService.service.js';
 
 /** Admin FBB: warehouse, receiving, stock, FBB order fulfilment, returns and FBB charges. */
 
@@ -55,7 +57,9 @@ export const updateWarehouse = asyncHandler(async (req, res) => ok(res, await sa
 /* ---- pilot sellers --------------------------------------------------------------------------------------------- */
 const pilotView = (s) => ({
   _id: s._id, businessName: s.businessName, storeName: s.storeDetails?.name, status: s.status, fbbPilot: s.fbbPilot || { enabled: false },
-  defaultDeliveryMethod: s.defaultDeliveryMethod || null, fbbRegistration: s.fbbRegistration || null
+  defaultDeliveryMethod: s.defaultDeliveryMethod || null, fbbRegistration: s.fbbRegistration || null,
+  applicationStatus: s.fbbRegistration?.applicationStatus || (s.fbbPilot?.enabled || fbbAllSellersEnabled() ? 'approved' : (s.defaultDeliveryMethod === 'fbb' ? 'pending' : 'not_applied')),
+  subscription: s.subscription || { state: 'none', status: 'none' },
 });
 const PILOT_FIELDS = 'businessName storeDetails.name status fbbPilot defaultDeliveryMethod fbbRegistration';
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -63,25 +67,51 @@ const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const listFbbPilotSellers = asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 60);
   const match = q ? new RegExp(escapeRegex(q), 'i') : null;
-  const filter = match ? { $or: [{ businessName: match }, { 'storeDetails.name': match }] } : { 'fbbPilot.enabled': true };
+  const filter = match ? { $or: [{ businessName: match }, { 'storeDetails.name': match }] }
+    : fbbAllSellersEnabled() ? { status: 'approved' } : { 'fbbPilot.enabled': true };
   const rows = await Seller.find(filter).select(PILOT_FIELDS).sort({ businessName: 1 }).limit(match ? 20 : 200).lean();
   // Sellers who chose FBB as their default at registration and still wait for FBB approval (the same pilot switch).
   const requested = match ? [] : await Seller.find({ defaultDeliveryMethod: 'fbb', 'fbbPilot.enabled': { $ne: true }, status: { $in: ['pending', 'approved'] } })
     .select(PILOT_FIELDS).sort({ 'fbbRegistration.requestedAt': 1 }).limit(200).lean();
-  return ok(res, { allSellers: fbbAllSellersEnabled(), rows: rows.map(pilotView), requested: requested.map(pilotView) });
+  const all = [...rows, ...requested];
+  const ids = all.map((seller) => seller._id);
+  const now = new Date();
+  const subscriptions = ids.length ? await SellerFbbSubscription.aggregate([
+    { $match: { sellerId: { $in: ids } } },
+    { $addFields: { uiState: { $cond: [{ $ne: ['$status', 'paid'] }, '$status', { $cond: [{ $gt: ['$startsAt', now] }, 'scheduled', { $cond: [{ $gt: ['$expiresAt', now] }, 'active', 'expired'] }] }] } } },
+    { $addFields: { uiRank: { $switch: { branches: [
+      { case: { $eq: ['$uiState', 'active'] }, then: 0 }, { case: { $eq: ['$uiState', 'scheduled'] }, then: 1 },
+      { case: { $in: ['$uiState', ['pending_payment', 'payment_failed']] }, then: 2 }, { case: { $eq: ['$uiState', 'expired'] }, then: 3 },
+    ], default: 4 } } } },
+    { $sort: { uiRank: 1, createdAt: -1 } },
+    { $group: { _id: '$sellerId', state: { $first: '$uiState' }, planName: { $first: '$planSnapshot.name' }, startsAt: { $first: '$startsAt' }, expiresAt: { $first: '$expiresAt' }, status: { $first: '$status' } } },
+  ]) : [];
+  const bySeller = new Map(subscriptions.map((row) => [String(row._id), { state: row.state, planName: row.planName || null, startsAt: row.startsAt || null, expiresAt: row.expiresAt || null, status: row.status }]));
+  const withSubscription = (seller) => pilotView({ ...seller, subscription: bySeller.get(String(seller._id)) || { state: 'none', status: 'none' } });
+  return ok(res, { allSellers: fbbAllSellersEnabled(), rows: rows.map(withSubscription), requested: requested.map(withSubscription) });
 });
 /**
  * Add a seller to, or remove one from, the FBB pilot. A reason is required and kept with who and when.
  * Removing stops new FBB activity for that seller (listing, conversion, new receipts, new customer orders);
  * orders already placed, their charges, returns and the seller's obligations carry on unchanged.
  */
+/* ---- Bulkimart Pickup: temporary pause (admin operational control) ------------------------------------------- */
+// @route GET /api/admin/fbb/pickup-service
+export const getPickupService = asyncHandler(async (_req, res) => ok(res, await getPickupServiceState()));
+// @route PUT /api/admin/fbb/pickup-service { paused: boolean, reason } — pausing stops new seller pickup requests and
+// subscription purchases only; existing pickups, receiving, stock, orders and returns carry on.
+export const setPickupService = asyncHandler(async (req, res) => {
+  const state = await setPickupServicePause({ paused: req.body?.paused, reason: req.body?.reason, adminId: req.user._id });
+  return ok(res, state, state.paused ? 'Bulkimart Pickup is paused for new requests' : 'Bulkimart Pickup is running');
+});
+
 export const setFbbPilotSeller = asyncHandler(async (req, res) => {
   const sellerId = oid(req.params.sellerId, 'seller');
   const { enabled } = req.body || {};
   if (typeof enabled !== 'boolean') throw httpError(400, 'Say whether FBB is enabled (true or false) for this seller');
   const note = String(req.body.note ?? '').trim();
   if (note.length < 5 || note.length > 300) throw httpError(400, 'Give a reason (5–300 characters)');
-  const seller = await Seller.findById(sellerId).select('status fbbPilot').lean();
+  const seller = await Seller.findById(sellerId).select('status fbbPilot defaultDeliveryMethod').lean();
   if (!seller) throw httpError(404, 'Seller not found');
   if (enabled && seller.status !== 'approved') throw httpError(409, 'Only an approved seller can join the FBB pilot');
   const now = new Date();
@@ -89,6 +119,10 @@ export const setFbbPilotSeller = asyncHandler(async (req, res) => {
     $set: {
       'fbbPilot.enabled': enabled, 'fbbPilot.note': note, 'fbbPilot.changedAt': now, 'fbbPilot.changedBy': req.user._id,
       ...(enabled ? { 'fbbPilot.enabledAt': now, 'fbbPilot.enabledBy': req.user._id } : {}),
+      ...(seller.defaultDeliveryMethod === 'fbb' ? {
+        'fbbRegistration.applicationStatus': enabled ? 'approved' : 'rejected',
+        'fbbRegistration.reviewedAt': now, 'fbbRegistration.reviewedBy': req.user._id, 'fbbRegistration.reviewNote': note,
+      } : {}),
     }
   }, { returnDocument: 'after', runValidators: true }).select(PILOT_FIELDS).lean();
   return ok(res, pilotView(updated), enabled ? 'Seller added to the FBB pilot' : 'Seller removed from the FBB pilot; existing FBB orders continue');

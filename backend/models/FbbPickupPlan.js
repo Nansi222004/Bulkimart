@@ -1,10 +1,11 @@
 import mongoose from 'mongoose';
 
 /**
- * An FBB pickup subscription package that Bulkimart sells to sellers (Admin → FBB → Pickup packages).
+ * An FBB Service Subscription plan that Bulkimart sells to sellers (Admin → FBB → FBB Service Plans).
  *
- * A seller must hold an active subscription to ask Bulkimart to collect their stock (models/FbbShipment.js,
- * pickupMode `bulkimart_pickup`). The subscription fee is a separate service charge: it never touches FBB
+ * A seller must hold an active subscription to begin new FBB operations. Pickup allowance is one plan entitlement
+ * used when asking Bulkimart to collect stock (models/FbbShipment.js, pickupMode `bulkimart_pickup`). The fee is
+ * a separate service charge: it never touches FBB
  * storage / packaging / fulfilment charges or the seller's earnings (services/fbbSubscription.service.js).
  *
  * Packages are never deleted: a purchase keeps its own snapshot (SellerFbbSubscription.planSnapshot), and an

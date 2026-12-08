@@ -129,6 +129,8 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/fbb\/finance\/subscriptions\/[^/]+\/cancel$/, methods: ['POST'], module: 'finance', action: 'approve' },
   { match: /^\/api\/admin\/fbb\/finance\/subscriptions\/grant$/, methods: ['POST'], module: 'finance', action: 'approve' },
   { match: /^\/api\/admin\/fbb\/finance\/(pickup-plans|subscriptions)(\/|$)/, module: 'finance' },
+  // Pausing or resuming Bulkimart Pickup affects every seller, so it is an approval-level FBB action.
+  { match: /^\/api\/admin\/fbb\/pickup-service$/, methods: ['PUT'], module: 'inventory_fbb', action: 'approve' },
   { match: /^\/api\/admin\/fbb\/pickups\/[^/]+\/(schedule|collected)$/, methods: ['POST'], module: 'inventory_fbb', action: 'assign' },
   { match: /^\/api\/admin\/fbb\/orders\/bulk-accept$/, methods: ['POST'], module: 'inventory_fbb', action: 'approve' },
   // Printing shipping labels changes nothing (it reads booked Shiprocket shipments), so viewing FBB is enough.

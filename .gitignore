@@ -127,3 +127,5 @@ PASSWORDS-README.txt
 # RBAC Phase 0: route registry, sessions, audit log.
 !/backend/__tests__/api/admin-route-registry.http.test.js
 !/frontend/verification/admin-access-security-ui.test.mjs
+
+/mobile-seller/android/.gradle-audit/

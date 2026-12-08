@@ -74,13 +74,12 @@ export default function RegistrationDeliveryMethod({ value, onChange }) {
           <strong style={{ fontSize: 12.5 }}>Fulfilled by Bulkimart — charges</strong>
           <FbbChargeSummary preview={data?.fbbCharges} />
           <p role="note" style={{ fontSize: 12, marginTop: 8 }}>
-            Choosing FBB does not switch it on straight away. Bulkimart reviews and approves FBB for your store; until then you
-            cannot add products. Products go on sale only after the Bulkimart warehouse receives and verifies your stock.
+            Choosing FBB submits an application and does not require payment. After Bulkimart approves your store, buy an FBB Service Subscription before adding FBB products or requesting stock pickup. Products go on sale only after the warehouse receives and verifies your stock.
           </p>
           <label style={{ display: 'flex', gap: 8, fontSize: 12, marginTop: 6 }}>
             <input type="checkbox" checked={choice.fbbChargesAccepted === true}
               onChange={(e) => onChange({ method: 'fbb', fbbChargesAccepted: e.target.checked })} />
-            I accept the Fulfilled by Bulkimart charges and understand that FBB starts only after Bulkimart approves it.
+            I accept the Fulfilled by Bulkimart charges and understand that approval and an active subscription are required before FBB operations start.
           </label>
         </div>
       )}

@@ -52,8 +52,11 @@ const documentSchema = new Schema({
 }, { _id: false });
 
 const dispatchSchema = new Schema({
-  // rider = a Bulkimart delivery partner; manual = a driver or vehicle the admin arranged outside the app.
-  method: { type: String, enum: ['rider', 'manual'] },
+  // rider = a Bulkimart delivery partner; manual = a driver or vehicle the admin arranged outside the app;
+  // courier = a courier company the admin booked outside the app (courier name + AWB, shown to the seller for tracking).
+  method: { type: String, enum: ['rider', 'manual', 'courier'] },
+  courierName: String,
+  awbNumber: String,
   partnerId: { type: Schema.Types.ObjectId, ref: 'DeliveryPartner' },
   driverName: String,
   driverPhone: String,

@@ -27,6 +27,7 @@ export default function SellerDeliveryDefaultCard({ compact = false }) {
         <strong>{view.label}</strong>
         {view.status === 'pending_approval' && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, color: '#92400e' }}>PENDING APPROVAL</span>}
         {view.status === 'setup_pending' && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, color: '#92400e' }}>SETUP PENDING</span>}
+        {view.status === 'subscription_required' && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, color: '#92400e' }}>SUBSCRIPTION REQUIRED</span>}
         {view.status === 'area_required' && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, color: '#92400e' }}>DELIVERY AREA NEEDED</span>}
       </p>
       {!compact && <p style={{ fontSize: 12, color: '#64748b', margin: '2px 0 6px' }}>{DELIVERY_METHOD_HINTS[view.method]}</p>}

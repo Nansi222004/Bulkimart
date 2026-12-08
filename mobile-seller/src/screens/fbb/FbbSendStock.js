@@ -31,7 +31,7 @@ const SHIPMENT_STATUS = {
 };
 const STEPS = [
   ['Choose FBB', 'Add a product with “Fulfilled by Bulkimart” (or switch an existing product to it).'],
-  ['Buy a pickup package', 'It includes the pickups you can request while it is active.'],
+  ['Activate an FBB subscription', 'Choose a plan to enable new FBB products and stock operations. Included pickups are one plan benefit.'],
   ['Request a pickup', 'Tell us what to collect, how many boxes and when. Keep the invoice or challan with the boxes.'],
   ['Bulkimart collects', 'We schedule a rider or driver and tell you who is coming and when.'],
   ['Warehouse checks', 'The warehouse counts what arrived. You see it under Receipts.'],
@@ -54,13 +54,14 @@ const Pill = ({ label, bg, fg }) => (
   <View style={[styles.pill, { backgroundColor: bg }]}><Text style={[styles.pillText, { color: fg }]}>{label}</Text></View>
 );
 
+const courierText = (d) => (d?.method === 'courier' ? ` · Courier ${d.courierName} · AWB ${d.awbNumber}` : '');
 /** One line describing where a pickup (or an old self-sent shipment) is. */
 const trackText = (s) => {
   if (s.pickupMode !== 'bulkimart_pickup') return `Sent ${day(s.createdAt)} with your own courier${s.courier ? ` · ${s.courier}` : ''}${s.trackingNo ? ` ${s.trackingNo}` : ''}${s.receivedAt ? ` · received ${day(s.receivedAt)}` : ''}`;
   const d = s.pickupDispatch;
   if (s.status === 'pickup_requested') return `Requested ${day(s.createdAt)} · preferred ${isoDay(s.preferredPickupDate)}, ${SLOT[s.preferredSlot] || ''}. Waiting for Bulkimart to schedule it.`;
-  if (s.status === 'pickup_scheduled') return `Scheduled for ${isoDay(d?.pickupDate)}, ${SLOT[d?.slot] || ''} · ${d?.method === 'rider' ? 'Rider' : 'Driver'} ${d?.driverName || ''}${d?.driverPhone ? ` (${d.driverPhone})` : ''}${d?.vehicleNo ? ` · ${d.vehicleNo}` : ''}`;
-  if (s.status === 'in_transit') return `Collected ${day(s.pickedUpAt)} · on the way to the warehouse${s.receiptId ? ' · being counted' : ''}`;
+  if (s.status === 'pickup_scheduled') return d?.method === 'courier' ? `Scheduled for ${isoDay(d.pickupDate)}, ${SLOT[d.slot] || ''}${courierText(d)}` : `Scheduled for ${isoDay(d?.pickupDate)}, ${SLOT[d?.slot] || ''} · ${d?.method === 'rider' ? 'Rider' : 'Driver'} ${d?.driverName || ''}${d?.driverPhone ? ` (${d.driverPhone})` : ''}${d?.vehicleNo ? ` · ${d.vehicleNo}` : ''}`;
+  if (s.status === 'in_transit') return `Collected ${day(s.pickedUpAt)} · on the way to the warehouse${courierText(d)}${s.receiptId ? ' · being counted' : ''}`;
   if (s.status === 'received') return `Received ${day(s.receivedAt)}${s.receiptId?.receiptNo ? ` · receipt ${s.receiptId.receiptNo}` : ''}`;
   return `Cancelled ${day(s.cancelledAt)}${s.cancellation?.reason ? ` · ${s.cancellation.reason}` : ''}${s.allowanceRestoredAt ? ' · pickup added back to your package' : ''}`;
 };
@@ -75,7 +76,7 @@ function Packages({ plans, renewing, onBought }) {
       const started = await startFbbSubscriptionCheckout(plan._id, newKey());
       if (started?.checkout) {
         const result = await openRazorpayCheckout(started.checkout);
-        setMessage(result.ok ? 'Payment verified. Your pickup package is ready.' : result.message || 'Payment not confirmed yet. If money left your account it will be confirmed shortly; do not pay twice.');
+        setMessage(result.ok ? 'Payment verified. Your FBB subscription is active.' : result.message || 'Payment not confirmed yet. If money left your account it will be confirmed shortly; do not pay twice.');
       } else setMessage(started?.status === 'paid' ? 'This package is already paid.' : 'This payment cannot continue. Start again.');
       await onBought?.();
     } catch (e) { setMessage(e.message || 'Could not start the payment'); } finally { setBusyId(''); }
@@ -83,7 +84,7 @@ function Packages({ plans, renewing, onBought }) {
   const confirm = (plan) => Alert.alert(`Buy ${plan.name}?`,
     `${money(plan.price)} · ${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? '\nIt starts when your current package ends, so you lose no days.' : ''}\nThis fee is separate from FBB storage, packaging and fulfilment charges.`,
     [{ text: 'Not now', style: 'cancel' }, { text: `Pay ${money(plan.price)}`, onPress: () => buy(plan) }]);
-  if (!plans.length) return <Text style={type.small}>No pickup packages are on sale right now. Contact Bulkimart support.</Text>;
+  if (!plans.length) return <Text style={type.small}>No FBB subscription plans are available right now. Contact Bulkimart support.</Text>;
   return (
     <View style={styles.form}>
       {plans.map((plan) => (
@@ -106,11 +107,13 @@ function SubscriptionCard({ pickup, onChanged }) {
   const [showPlans, setShowPlans] = useState(false);
   const { current, upcoming = [], pending, plans = [] } = pickup;
   return (
-    <Card title="Bulkimart Pickup package">
-      {!pickup.enabled ? <InlineNotice tone="info">Bulkimart Pickup is paused right now. Your stock, orders and charges continue as usual.</InlineNotice> : null}
+    <Card title="Bulkimart FBB Service Subscription">
+      {!pickup.eligible ? <InlineNotice tone="info">{pickup.applicationStatus === 'pending' ? 'Your FBB application is awaiting Bulkimart approval. You can review existing records here, but FBB operations are not available yet.' : pickup.applicationStatus === 'rejected' ? 'Your FBB application was not approved. Contact Bulkimart support if you need a review.' : 'FBB is not approved for this store yet.'}</InlineNotice> : null}
+      {pickup.eligible && !current ? <InlineNotice tone="info">An active subscription is required before adding FBB products or requesting new stock pickups. Existing stock, orders, receipts and charges remain available.</InlineNotice> : null}
+      {!pickup.enabled ? <InlineNotice tone="info">{`Bulkimart Pickup is paused right now${pickup.pausedReason ? `: ${pickup.pausedReason}` : ''}. New pickups and subscription purchases will open again soon. Your stock, orders and charges continue as usual.`}</InlineNotice> : null}
       {current ? (
         <View style={styles.sub}>
-          <View style={styles.row}><Text style={[type.label, styles.flex]}>{current.plan?.name}</Text><Pill label="Active" bg={colors.successLight} fg="#166534" /></View>
+          <View style={styles.row}><Text style={[type.label, styles.flex]}>{current.plan?.name}</Text><Pill label="Active FBB subscription" bg={colors.successLight} fg="#166534" /></View>
           <KeyValueRow label="Started" value={isoDay(current.firstDay)} />
           <KeyValueRow label="Expires" value={isoDay(current.lastDay)} />
           <KeyValueRow label="Days left" value={String(current.remainingDays)} />
@@ -122,7 +125,7 @@ function SubscriptionCard({ pickup, onChanged }) {
         <Text key={u._id} style={type.small}>Next: {u.plan?.name} from {isoDay(u.firstDay)} to {isoDay(u.lastDay)} ({u.unlimitedPickups ? 'unlimited pickups' : `${u.pickupsIncluded} pickups`}).</Text>
       ))}
       {pending ? <InlineNotice tone="warning">Payment for {pending.plan?.name} is not confirmed yet. If you paid, it will be confirmed shortly. Buying the same package again continues that payment.</InlineNotice> : null}
-      {pickup.enabled ? (current || upcoming.length ? (
+      {pickup.canPurchase ? (current || upcoming.length ? (
         showPlans ? <Packages plans={plans} renewing onBought={async () => { setShowPlans(false); await onChanged?.(); }} />
           : <AppButton title="Renew or add a package" variant="outline" small onPress={() => setShowPlans(true)} />
       ) : <Packages plans={plans} onBought={onChanged} />) : null}
@@ -229,7 +232,7 @@ export default function FbbSendStock({ data, onChanged }) {
   const [busyId, setBusyId] = useState('');
   const needStock = products.filter((p) => p.stage === 'waiting_for_stock' || p.stage === 'out_of_stock').length;
   const canOpen = Boolean(pickup && data?.available && pickup.canRequestPickup && pickup.addressComplete && products.length && warehouses.length);
-  const why = !pickup ? 'Bulkimart Pickup is not available in this version yet. Update the app or try again later.' : !data?.available ? null : !products.length ? 'Add an FBB product first.'
+  const why = !pickup ? 'Bulkimart Pickup is not available in this version yet. Update the app or try again later.' : !data?.available ? 'FBB application approval and an active subscription are required for new stock operations.' : !pickup.canRequestPickup ? pickup.blockedReason : !products.length ? 'Add an FBB product first.'
     : !warehouses.length ? 'No Bulkimart warehouse is open right now.' : !pickup.canRequestPickup ? pickup.blockedReason
       : !pickup.addressComplete ? `Add your store ${(pickup.addressMissing || []).join(', ')} in your profile first.` : null;
 

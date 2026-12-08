@@ -59,6 +59,11 @@ app.use(errorHandler);
 
 let db, buyer, sellerUser, sellerDoc, admin, plainAdmin, warehouse;
 const id = () => new mongoose.Types.ObjectId();
+const addActiveSubscription = async (sellerId) => mongoose.models.SellerFbbSubscription.collection.insertOne({
+  _id: id(), subscriptionNo: `TEST-${id()}`, sellerId, planId: id(), planSnapshot: { name: 'Fixture FBB', durationDays: 30, includedPickups: 10 },
+  status: 'paid', source: 'admin_grant', idempotencyKey: `TEST-${id()}`, amountPaise: 10000, pickupsIncluded: 10,
+  pickupsUsed: 0, startsAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() + 30 * 86_400_000), activatedAt: new Date(), history: [],
+});
 const address = { name: 'Fixture Buyer', phone: '9876500000', line1: 'Fixture address', city: 'Mumbai', state: 'Maharashtra', pincode: '400001', lat: 19.11, lng: 72.91 };
 const auth = (req, user = buyer, role = 'buyer') => req.set('Authorization', `Bearer ${jwt.sign({ id: user._id, type: 'user', role }, JWT_SECRET)}`);
 const asSeller = (req) => auth(req, sellerUser, 'seller');
@@ -104,6 +109,7 @@ beforeEach(async () => {
     storeDetails: { name: 'Fixture Store', pincode: '452001', city: 'Indore', state: 'Madhya Pradesh', lat: 22.7, lng: 75.85 },
     thirdPartyFulfillment: { enabled: true, shiprocketPickupLocation: 'seller-pickup' }, selfDelivery: { states: ['Maharashtra'] }, fbbPilot: { enabled: true } }); // the FBB pilot seller
   sellerDoc = await Seller.findById(sellerId);
+  await addActiveSubscription(sellerId);
   const [a1, a2] = [id(), id()];
   await Admin.collection.insertMany([
     { _id: a1, name: 'Ops', email: 'ops@example.test', password: 'x', role: 'admin', permissions: ['manage_warehouse', 'manage_finance'], isActive: true },
@@ -216,6 +222,62 @@ test('conversion through the API needs explicit confirmation and the current cha
   await auth(request(app).post(`/products/${product._id}/fbb-conversion`), sellerUser, 'seller').send({ confirm: true, acceptedChargeVersion: 7 }).expect(409);
   await auth(request(app).post(`/products/${product._id}/fbb-conversion`), sellerUser, 'seller').send({ confirm: true, acceptedChargeVersion: 1 }).expect(200);
   expect((await Product.findById(product._id).lean())).toMatchObject({ deliveryMethod: 'fbb', stock: 0 });
+});
+
+test('an FBB application marked pending cannot operate even when the broad rollout switch is on', async () => {
+  process.env.FBB_ALL_SELLERS_ENABLED = 'true';
+  await Seller.updateOne({ _id: sellerDoc._id }, { $set: { defaultDeliveryMethod: 'fbb', 'fbbRegistration.applicationStatus': 'pending' } });
+  const product = await makeProduct();
+  const res = await auth(request(app).post(`/products/${product._id}/fbb-conversion`), sellerUser, 'seller')
+    .send({ confirm: true, acceptedChargeVersion: 1 }).expect(403);
+  expect(res.body.meta.code).toBe('FBB_APPROVAL_REQUIRED');
+  expect((await Product.findById(product._id).lean()).deliveryMethod).toBeUndefined();
+});
+
+test('subscription failure does not activate; verified capture activates once across duplicate callbacks', async () => {
+  await mongoose.models.SellerFbbSubscription.collection.deleteMany({ sellerId: sellerDoc._id });
+  const sub = await mongoose.models.SellerFbbSubscription.create({
+    subscriptionNo: `TEST-${id()}`, sellerId: sellerDoc._id, planId: id(),
+    planSnapshot: { name: 'Fixture FBB', durationDays: 30, pricePaise: 1000, includedPickups: 10 },
+    status: 'pending_payment', source: 'purchase', idempotencyKey: `TEST-${id()}`, amountPaise: 1000,
+  });
+  const payment = await Payment.create({ userId: sellerUser._id, fbbSubscriptionId: sub._id, amount: 10, method: 'online', status: 'pending',
+    gateway: { provider: 'razorpay', orderId: 'rzp-order-fixture', merchantOrderId: 'rzp-receipt-fixture' },
+    gatewayAttempts: [{ attemptId: 'rzp-receipt-fixture', provider: 'razorpay', merchantOrderId: 'rzp-receipt-fixture', gatewayOrderId: 'rzp-order-fixture', amountPaise: 1000, currency: 'INR', status: 'issued' }] });
+  await mongoose.models.SellerFbbSubscription.updateOne({ _id: sub._id }, { $set: { paymentId: payment._id } });
+  const { settleFbbSubscriptionPayment } = await import('../../services/fbbSubscription.service.js');
+  const signal = { payment, gatewayOrderId: 'rzp-order-fixture', gatewayPaymentId: 'rzp-payment-fixture', amountPaise: 1000, currency: 'INR' };
+  const failed = await settleFbbSubscriptionPayment({ ...signal, state: 'FAILED' });
+  expect(failed.status).toBe('failed');
+  expect((await mongoose.models.SellerFbbSubscription.findById(sub._id).lean()).status).toBe('payment_failed');
+
+  const verified = await settleFbbSubscriptionPayment({ ...signal, payment: await Payment.findById(payment._id), state: 'COMPLETED' });
+  expect(verified).toMatchObject({ status: 'paid', subscription: { state: 'active' } });
+  const duplicate = await settleFbbSubscriptionPayment({ ...signal, payment: await Payment.findById(payment._id), state: 'COMPLETED' });
+  expect(duplicate.changed).toBe(false);
+  expect(await mongoose.models.SellerFbbSubscription.countDocuments({ sellerId: sellerDoc._id, status: 'paid' })).toBe(1);
+  expect((await Payment.findById(payment._id).lean()).captures).toHaveLength(1);
+});
+
+test('subscription expiry blocks a new FBB conversion while existing warehouse stock still sells and fulfils', async () => {
+  const existing = await fbbProduct(4);
+  await mongoose.models.SellerFbbSubscription.updateMany({ sellerId: sellerDoc._id }, { $set: { expiresAt: new Date(Date.now() - 1_000) } });
+
+  const newProduct = await makeProduct();
+  const blocked = await auth(request(app).post(`/products/${newProduct._id}/fbb-conversion`), sellerUser, 'seller')
+    .send({ confirm: true, acceptedChargeVersion: 1 }).expect(402);
+  expect(blocked.body.meta.code).toBe('FBB_SUBSCRIPTION_REQUIRED');
+  expect((await Product.findById(newProduct._id).lean()).deliveryMethod).toBeUndefined();
+
+  await fill([existing, 1]);
+  const placed = await checkout('/orders').expect(201);
+  const orderId = placed.body.data.order._id;
+  await Payment.updateOne({ _id: (await Order.findById(orderId)).paymentId }, { $set: { status: 'paid' } });
+  expect(await WarehouseStock.findOne({ productId: existing._id }).lean()).toMatchObject({ sellable: 3, reserved: 1 });
+  await asAdmin(request(app).post(`/api/admin/fbb/orders/${orderId}/accept`)).expect(200);
+  await asAdmin(request(app).post(`/api/admin/fbb/orders/${orderId}/pick`)).expect(200);
+  await asAdmin(request(app).post(`/api/admin/fbb/orders/${orderId}/pack`)).expect(200);
+  expect((await Order.findById(orderId).lean()).fbb.status).toBe('packed');
 });
 
 /* ---- Phase 4 audit ------------------------------------------------------------------------------------------------ */
@@ -441,6 +503,7 @@ test('FBB orders seller filter scopes list rows, awaitingAcceptanceCount, seller
     fbbPilot: { enabled: true },
   });
   const seller2Doc = await Seller.findById(seller2Id);
+  await addActiveSubscription(seller2Id);
   const fbb2 = await makeProduct({ name: 'Beta Lamp', sellerId: seller2Doc._id });
   await warehouseSvc.convertProductToFbb({ productId: fbb2._id, seller: seller2Doc, userId: seller2User._id, acceptedChargeVersion: 1 });
   const { receipt } = await warehouseSvc.createReceipt({ warehouseId: warehouse._id, sellerId: seller2Doc._id, idempotencyKey: `K-${id()}`, adminId: admin._id, lines: [{ productId: fbb2._id, variantId: fbb2.variants[0]._id, acceptedQty: 5 }] });

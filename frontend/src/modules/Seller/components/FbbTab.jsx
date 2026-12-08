@@ -11,9 +11,9 @@ import DateInput from '../../../components/DateInput';
 /**
  * Fulfilled by Bulkimart — the seller's view.
  *
- * Bulkimart Pickup: the seller buys a pickup package (Razorpay; GET/POST /api/sellers/fbb/subscriptions…) and
- * requests stock pickups (POST /api/sellers/fbb/pickups). Bulkimart schedules the rider, collects the stock and
- * counts it at the warehouse; the seller never picks a courier or marks anything shipped. The package fee is
+ * FBB Service Subscription: the seller buys a service plan (Razorpay; GET/POST /api/sellers/fbb/subscriptions…) and
+ * may use included pickups for inbound stock (POST /api/sellers/fbb/pickups). Bulkimart schedules the rider, collects the stock and
+ * counts it at the warehouse; the seller never picks a courier or marks anything shipped. The subscription fee is
  * separate from the FBB storage / packaging / fulfilment charges shown below, which work exactly as before.
  *
  * Read only for the seller: warehouse stock, receipts (with damaged, rejected or missing units), charges and what is
@@ -64,7 +64,7 @@ const SHIPMENT_STATUS = {
 const SUB_STATE = { active: ['Active', 'is-good'], scheduled: ['Starts later', 'is-info'], expired: ['Expired', 'is-bad'], cancelled: ['Cancelled', 'is-bad'], pending_payment: ['Awaiting payment', 'is-warn'], payment_failed: ['Payment failed', 'is-bad'], abandoned: ['Not completed', ''] };
 const STEPS = [
   ['Choose FBB', 'Add a product with “Fulfilled by Bulkimart” (or switch an existing product to it).'],
-  ['Buy a pickup package', 'Pick a package below. It includes the pickups you can request while it is active.'],
+  ['Activate an FBB subscription', 'Choose a plan to enable new FBB products and stock operations. Included pickups are one plan benefit.'],
   ['Request a pickup', 'Tell us what to collect, how many boxes, and when. Keep the invoice or challan with the boxes.'],
   ['Bulkimart collects', 'We schedule a rider or driver and tell you who is coming and when.'],
   ['Warehouse checks', 'The warehouse counts what arrived. You get a notification and see it under Receipts.'],
@@ -102,12 +102,12 @@ function PackagePicker({ plans, renewing, onBought }) {
       if (data.checkout) {
         const result = await openRazorpayCheckout(data.checkout, headers());
         setFailed(!result.ok);
-        setMessage(result.ok ? 'Payment verified. Your pickup package is ready.' : result.message || 'Payment not confirmed yet. If money left your account, it will be confirmed shortly; do not pay twice.');
+      setMessage(result.ok ? 'Payment verified. Your FBB subscription is active.' : result.message || 'Payment not confirmed yet. If money left your account, it will be confirmed shortly; do not pay twice.');
       } else { setFailed(data.status !== 'paid'); setMessage(data.status === 'paid' ? 'This package is already paid.' : 'This payment cannot continue. Start again.'); }
       await onBought();
     } catch (e) { setFailed(true); setMessage(e.message); } finally { setBusyId(''); }
   };
-  if (!plans.length) return <p>No pickup packages are on sale right now. Contact Bulkimart support.</p>;
+  if (!plans.length) return <p>No FBB subscription plans are available right now. Contact Bulkimart support.</p>;
   return (
     <>
       {message && <p ref={messageRef} role={failed ? 'alert' : 'status'} className={`sfbb-notice${failed ? ' is-error' : ''}`}>{message}</p>}
@@ -133,11 +133,13 @@ function SubscriptionPanel({ pickup, onChanged }) {
   const { current, upcoming = [], pending, plans = [] } = pickup;
   return (
     <>
-      <h3>Bulkimart Pickup package</h3>
-      {!pickup.enabled && <p role="status">Bulkimart Pickup is paused right now. Your stock, orders and charges continue as usual.</p>}
+      <h3>Bulkimart FBB Service Subscription</h3>
+      {!pickup.eligible && <p role="status">{pickup.applicationStatus === 'pending' ? 'Your FBB application is awaiting Bulkimart approval. You can review stock and account history here, but FBB operations are not available yet.' : pickup.applicationStatus === 'rejected' ? 'Your FBB application was not approved. Contact Bulkimart support if you need a review.' : 'FBB is not approved for this store yet.'}</p>}
+      {pickup.eligible && !current && <p role="status">An active subscription is required before adding FBB products or requesting new stock pickups. Existing stock, orders, receipts and charges remain available.</p>}
+      {!pickup.enabled && <p role="status">Bulkimart Pickup is paused right now{pickup.pausedReason ? `: ${pickup.pausedReason}` : ''}. New pickups and subscription purchases will open again soon. Your stock, orders and charges continue as usual.</p>}
       {current ? (
         <div className="sfbb-sub">
-          <div className="sfbb-sub-head"><strong>{current.plan?.name}</strong> <span className={`sfbb-badge ${SUB_STATE.active[1]}`}>Active</span></div>
+          <div className="sfbb-sub-head"><strong>{current.plan?.name}</strong> <span className={`sfbb-badge ${SUB_STATE.active[1]}`}>Active FBB subscription</span></div>
           <dl className="sfbb-facts">
             <div><dt>Started</dt><dd>{isoDay(current.firstDay)}</dd></div>
             <div><dt>Expires</dt><dd>{isoDay(current.lastDay)}</dd></div>
@@ -152,9 +154,9 @@ function SubscriptionPanel({ pickup, onChanged }) {
         <p key={u._id} className="sfbb-muted">Next: <b>{u.plan?.name}</b> from {isoDay(u.firstDay)} to {isoDay(u.lastDay)} ({u.unlimitedPickups ? 'unlimited pickups' : `${u.pickupsIncluded} pickups`}).</p>
       ))}
       {pending && <p role="status" className="sfbb-muted">Payment for {pending.plan?.name} is not confirmed yet. If you paid, it will be confirmed shortly. Buying the same package again continues that payment.</p>}
-      {pickup.enabled && (current || upcoming.length ? (
+      {pickup.canPurchase && (current || upcoming.length ? (
         showPlans ? <PackagePicker plans={plans} renewing onBought={async () => { setShowPlans(false); await onChanged(); }} />
-          : <button type="button" className="sfbb-link" onClick={() => setShowPlans(true)}>Renew or add a package (starts after your current one, no days lost)</button>
+          : <button type="button" className="sfbb-link" onClick={() => setShowPlans(true)}>Renew or add an FBB subscription (starts after your current one, no days lost)</button>
       ) : <PackagePicker plans={plans} onBought={onChanged} />)}
     </>
   );
@@ -279,13 +281,14 @@ function PickupForm({ data, onDone, onClose }) {
 }
 
 const SLOT = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-18': '3 PM – 6 PM', '18-21': '6 PM – 9 PM' };
+const courierText = (d) => (d?.method === 'courier' ? ` · Courier ${d.courierName} · AWB ${d.awbNumber}` : '');
 /** One line of the tracking timeline for a pickup (or an old self-sent shipment). */
 const trackText = (s) => {
   if (s.pickupMode !== 'bulkimart_pickup') return `Sent ${date(s.createdAt)} with your own courier${s.courier ? ` · ${s.courier}` : ''}${s.trackingNo ? ` ${s.trackingNo}` : ''}`;
   const d = s.pickupDispatch;
   if (s.status === 'pickup_requested') return `Requested ${date(s.createdAt)} · preferred ${isoDay(s.preferredPickupDate)}, ${SLOT[s.preferredSlot] || ''}. Waiting for Bulkimart to schedule it.`;
-  if (s.status === 'pickup_scheduled') return `Scheduled for ${isoDay(d?.pickupDate)}, ${SLOT[d?.slot] || ''} · ${d?.method === 'rider' ? 'Rider' : 'Driver'} ${d?.driverName}${d?.driverPhone ? ` (${d.driverPhone})` : ''}${d?.vehicleNo ? ` · ${d.vehicleNo}` : ''}`;
-  if (s.status === 'in_transit') return `Collected ${date(s.pickedUpAt)} · on the way to the warehouse${s.receiptId ? ' · being counted' : ''}`;
+  if (s.status === 'pickup_scheduled') return d?.method === 'courier' ? `Scheduled for ${isoDay(d.pickupDate)}, ${SLOT[d.slot] || ''}${courierText(d)}` : `Scheduled for ${isoDay(d?.pickupDate)}, ${SLOT[d?.slot] || ''} · ${d?.method === 'rider' ? 'Rider' : 'Driver'} ${d?.driverName}${d?.driverPhone ? ` (${d.driverPhone})` : ''}${d?.vehicleNo ? ` · ${d.vehicleNo}` : ''}`;
+  if (s.status === 'in_transit') return `Collected ${date(s.pickedUpAt)} · on the way to the warehouse${courierText(d)}${s.receiptId ? ' · being counted' : ''}`;
   if (s.status === 'received') return `Received ${date(s.receivedAt)}${s.receiptId?.receiptNo ? ` · receipt ${s.receiptId.receiptNo}` : ''} · see Receipts for what was accepted`;
   return `Cancelled ${date(s.cancelledAt)}${s.cancellation?.reason ? ` · ${s.cancellation.reason}` : ''}${s.allowanceRestoredAt ? ' · pickup added back to your package' : ''}`;
 };
@@ -308,7 +311,7 @@ function PickupSection({ data, onChanged }) {
     catch (e) { setNoticeFailed(true); setNotice(e.message); } finally { setBusyId(''); }
   };
   const canOpen = pickup && data.available && pickup.canRequestPickup && pickup.addressComplete && products.length > 0 && (data.warehouses || []).length > 0;
-  const why = !pickup ? 'Bulkimart Pickup is not available yet. Refresh later.' : !data.available ? null : !products.length ? 'Add an FBB product first.'
+  const why = !pickup ? 'Bulkimart Pickup is not available yet. Refresh later.' : !data.available ? 'FBB application approval and an active subscription are required for new stock operations.' : !pickup.canRequestPickup ? pickup.blockedReason : !products.length ? 'Add an FBB product first.'
     : !(data.warehouses || []).length ? 'No Bulkimart warehouse is open right now.' : !pickup.canRequestPickup ? pickup.blockedReason
       : !pickup.addressComplete ? `Add your store ${pickup.addressMissing.join(', ')} in your profile first.` : null;
   return (
@@ -413,7 +416,11 @@ export default function FbbTab() {
   return (
     <section className="seller-tab-panel" aria-label="Fulfilled by Bulkimart">
       <h2>Fulfilled by Bulkimart</h2>
-      <p>Bulkimart collects your stock, stores it, packs and ships every order. Stock here changes only when the warehouse receives, sells or inspects returned units; ask Bulkimart support for any correction.</p>
+      <p>Bulkimart stores, packs and ships your FBB orders. An approved, active FBB subscription is required for new FBB products and stock pickups. Existing stock, orders, receipts and charges remain available after expiry.</p>
+      {data.applicationStatus === 'pending' && <p role="status">FBB application pending: Bulkimart must approve your store before you can purchase a subscription or start FBB operations.</p>}
+      {data.applicationStatus === 'rejected' && <p role="status">FBB application not approved. Contact Bulkimart support if you need a review.</p>}
+      {data.applicationStatus === 'approved' && data.pickup?.current?.state !== 'active' && <p role="status">FBB approved. Purchase an FBB subscription to add products or request new stock pickups.</p>}
+      {data.pickup?.latest?.state === 'expired' && <p role="status">Your FBB subscription has expired. Renew to add FBB products or request new stock; existing stock and orders continue normally.</p>}
       {!data.available && <p role="status">Fulfilled by Bulkimart is closed to new listings and orders right now. Existing stock, orders and charges continue as usual.</p>}
 
       <PickupSection data={data} onChanged={refresh} />
@@ -423,7 +430,7 @@ export default function FbbTab() {
         {[['Charged', obligation.charged], ['Reversed', obligation.reversed], ['Paid in advance', obligation.paidInAdvance], ['Deducted from earnings', obligation.settledFromEarnings], ['Outstanding', obligation.outstanding], ['Advance credit', obligation.advanceCredit]]
           .map(([label, value]) => <div key={label}><dt style={{ fontSize: 12 }}>{label}</dt><dd style={{ fontWeight: 700 }}>{money(value)}</dd></div>)}
       </dl>
-      <p style={{ fontSize: 12 }}>Anything outstanding is deducted from your eligible earnings before your next payout. You can also pay it now. Pickup package fees are paid separately and are not included here.</p>
+      <p style={{ fontSize: 12 }}>Anything outstanding is deducted from your eligible earnings before your next payout. You can also pay it now. FBB subscription fees are paid separately and are not included here.</p>
       {outstanding > 0 && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <label>Amount (₹) <input type="number" min="1" max={outstanding} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} /></label>

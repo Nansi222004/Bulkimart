@@ -58,6 +58,11 @@ app.use(errorHandler);
 
 let db, buyer, sellerUser, sellerDoc, admin, plainAdmin, warehouse;
 const id = () => new mongoose.Types.ObjectId();
+const addActiveSubscription = async (sellerId) => mongoose.models.SellerFbbSubscription.collection.insertOne({
+  _id: id(), subscriptionNo: `TEST-${id()}`, sellerId, planId: id(), planSnapshot: { name: 'Fixture FBB', durationDays: 30, includedPickups: 10 },
+  status: 'paid', source: 'admin_grant', idempotencyKey: `TEST-${id()}`, amountPaise: 10000, pickupsIncluded: 10,
+  pickupsUsed: 0, startsAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() + 30 * 86_400_000), activatedAt: new Date(), history: [],
+});
 const address = { name: 'Fixture Buyer', phone: '9876500000', line1: 'Fixture address', city: 'Mumbai', state: 'Maharashtra', pincode: '400001', lat: 19.11, lng: 72.91 };
 const auth = (req, user = buyer, role = 'buyer') => req.set('Authorization', `Bearer ${jwt.sign({ id: user._id, type: 'user', role }, JWT_SECRET)}`);
 const asSeller = (req) => auth(req, sellerUser, 'seller');
@@ -103,6 +108,7 @@ beforeEach(async () => {
     storeDetails: { name: 'Fixture Store', pincode: '452001', city: 'Indore', state: 'Madhya Pradesh', lat: 22.7, lng: 75.85 },
     thirdPartyFulfillment: { enabled: true, shiprocketPickupLocation: 'seller-pickup' }, selfDelivery: { states: ['Maharashtra'] }, fbbPilot: { enabled: true } }); // the FBB pilot seller
   sellerDoc = await Seller.findById(sellerId);
+  await addActiveSubscription(sellerId);
   const [a1, a2] = [id(), id()];
   await Admin.collection.insertMany([
     { _id: a1, name: 'Ops', email: 'ops@example.test', password: 'x', role: 'admin', permissions: ['manage_warehouse', 'manage_finance'], isActive: true },
@@ -250,6 +256,7 @@ test('pilot: only an admin with manage_warehouse adds a seller, with a recorded 
   await asAdmin(request(app).put(`/api/admin/fbb/pilot-sellers/${otherSeller._id}`)).send({ enabled: 'yes', note: 'Pilot start' }).expect(400);
   await asAdmin(request(app).put(`/api/admin/fbb/pilot-sellers/${otherSeller._id}`)).send({ enabled: true }).expect(400);
   const res = await pilot(otherSeller, true, 'Pilot start').expect(200);
+  await addActiveSubscription(otherSeller._id);
   expect(res.body.data.fbbPilot).toMatchObject({ enabled: true, note: 'Pilot start' });
   const saved = (await Seller.findById(otherSeller._id).lean()).fbbPilot;
   expect(String(saved.enabledBy)).toBe(String(admin._id));
@@ -270,6 +277,9 @@ test('pilot: only an admin with manage_warehouse adds a seller, with a recorded 
   // The general-rollout switch opens FBB to every seller without touching the pilot list.
   process.env.FBB_ALL_SELLERS_ENABLED = 'true';
   await Seller.updateOne({ _id: third._id }, { $set: { status: 'approved' } });
+  await expect(warehouseSvc.convertProductToFbb({ productId: (await makeProduct({ sellerId: third._id }))._id, seller: await Seller.findById(third._id), userId: id(), acceptedChargeVersion: 1 }))
+    .rejects.toMatchObject({ meta: { code: 'FBB_SUBSCRIPTION_REQUIRED' } });
+  await addActiveSubscription(third._id);
   await expect(warehouseSvc.convertProductToFbb({ productId: (await makeProduct({ sellerId: third._id }))._id, seller: await Seller.findById(third._id), userId: id(), acceptedChargeVersion: 1 }))
     .resolves.toMatchObject({ alreadyConverted: false });
 });

@@ -11,6 +11,7 @@ import FbbChargeConfig from '../models/FbbChargeConfig.js';
 import DeliveryMethodChange from '../models/DeliveryMethodChange.js';
 import { DELIVERY_METHOD } from '../constants/enums.js';
 import { httpError } from '../utils/response.js';
+import { requireActiveFbbSubscription } from './fbbSubscription.service.js';
 import { deliveryMethodApplies, deliveryMethodsEnabled, fbbEnabled, fbbChargesEnabled, warehouseOperationsEnabled, fbbSellerEligible, assertFbbSellerEligible } from './deliveryMethod.service.js';
 import { persistLegacyVariantIds } from './inventory.service.js';
 
@@ -297,6 +298,7 @@ export const decideAdjustment = async ({ adjustmentId, adminId, approve, note })
  * out of stock until the warehouse posts a receipt for it.
  */
 export const convertProductToFbb = async ({ productId, seller, userId, acceptedChargeVersion, source = 'product_edit' }) => {
+  await requireActiveFbbSubscription(seller);
   assertFbbSellerEligible(seller);
   const readiness = await fbbReadiness({ seller });
   if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
@@ -311,6 +313,7 @@ export const convertProductToFbb = async ({ productId, seller, userId, acceptedC
   product = await persistLegacyVariantIds(product);
   const fromMethod = product.deliveryMethod || DELIVERY_METHOD.EASY_SHIP;
   return withSession(null, async (session) => {
+    await requireActiveFbbSubscription(seller, { session });
     if (await Order.exists({ 'items.productId': product._id, status: { $in: ACTIVE_ORDER_STATUSES } }).session(session)) {
       throw httpError(409, 'Finish or cancel the open orders for this product before converting it to Fulfilled by Bulkimart.', { code: 'FBB_ACTIVE_ORDERS' });
     }

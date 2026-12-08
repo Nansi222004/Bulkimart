@@ -86,6 +86,9 @@ const applyRegistrationDeliveryMethod = async (seller, body) => {
   seller.defaultDeliveryMethod = parsed.method;
   seller.defaultDeliveryMethodSetAt = new Date();
   seller.fbbRegistration = parsed.fbbRegistration;
+  if (parsed.method === DELIVERY_METHOD.FBB && seller.fbbRegistration) {
+    seller.fbbRegistration.applicationStatus = seller.fbbPilot?.enabled ? 'approved' : 'pending';
+  }
   await seller.save();
 };
 
@@ -393,6 +396,8 @@ const deliveryDefaultFor = async (seller) => {
     if (seller.defaultDeliveryMethod === DELIVERY_METHOD.FBB) {
       const { fbbReadiness } = await import('../services/warehouse.service.js');
       readiness = await fbbReadiness({ seller });
+      const { activeSubscription } = await import('../services/fbbSubscription.service.js');
+      readiness.subscriptionActive = Boolean(await activeSubscription(seller._id));
     }
     return sellerDeliveryDefaultView(seller, { readiness, selfDeliveryAreaSet: selfDeliveryAreaConfigured(seller) });
   } catch (error) {
@@ -1149,10 +1154,14 @@ export const getSellerFbb = asyncHandler(async (req, res) => {
   const [warehouse, obligation, charges, preview] = await Promise.all([sellerWarehouseView(seller._id), fbbObligationSummary(seller._id),
     listCharges({ sellerId: seller._id, page: Math.max(1, Number(req.query.page) || 1), limit: 50 }), chargePreview()]);
   const { outstandingPaise: _p, ...summary } = obligation;
-  const { fbbSellableFor } = await import('../services/deliveryMethod.service.js');
+  const { fbbSellableFor, fbbSellerEligible } = await import('../services/deliveryMethod.service.js');
+  const { fbbApplicationApproved } = await import('../services/fbbSubscription.service.js');
   // Open to this seller only when the switches are on AND the seller is in the FBB pilot (or FBB is open to all).
   // A seller who has stock, receipts or charges keeps the view either way, so obligations stay visible.
-  const available = fbbSellableFor(seller);
+  const eligible = fbbApplicationApproved(seller);
+  const available = fbbSellableFor(seller) && eligible;
+  const applicationStatus = seller.fbbRegistration?.applicationStatus || (fbbSellerEligible(seller) ? 'approved'
+    : seller.defaultDeliveryMethod === 'fbb' ? (seller.fbbPilot?.changedAt ? 'rejected' : 'pending') : 'not_applied');
   // "Send stock" guide: where to ship (active warehouses) and each FBB product's progress
   // (waiting for stock → being checked → in warehouse / out of stock).
   const { default: Warehouse } = await import('../models/Warehouse.js');
@@ -1182,15 +1191,15 @@ export const getSellerFbb = asyncHandler(async (req, res) => {
       variantOptions: (p.variants || []).map((v) => ({ _id: v._id, name: v.name || 'Default' })),
       listing: p.isDraft ? 'draft' : p.status, isActive: p.isActive, addedAt: p.fbb?.convertedAt || p.createdAt, forSale, reserved, onTheWay: inTransit, stage };
   });
-  const active = available || products.length > 0 || warehouse.stock.length > 0 || warehouse.receipts.length > 0 || charges.total > 0;
+  const active = available || seller.defaultDeliveryMethod === 'fbb' || products.length > 0 || warehouse.stock.length > 0 || warehouse.receipts.length > 0 || charges.total > 0;
   // Bulkimart Pickup: packages, the seller's subscription, and the address the rider will collect from.
   const { sellerSubscriptionOverview } = await import('../services/fbbSubscription.service.js');
   const { pickupAddressFor, PICKUP_SLOTS, PICKUP_SLOT_LABELS } = await import('../services/fbbShipment.service.js');
   const subscription = await sellerSubscriptionOverview(seller);
   const address = pickupAddressFor(seller, { contactName: req.user?.name, contactPhone: req.user?.phone });
-  const pickup = { ...subscription, address: address.address, addressComplete: address.complete, addressMissing: address.missing,
+  const pickup = { ...subscription, applicationStatus, address: address.address, addressComplete: address.complete, addressMissing: address.missing,
     slots: PICKUP_SLOTS.map((value) => ({ value, label: PICKUP_SLOT_LABELS[value] })) };
-  res.status(200).json({ success: true, data: { available, active, ...warehouse, products, warehouses, shipments, sellerName: seller.storeDetails?.name || seller.businessName, obligation: summary, charges, rates: preview, pickup } });
+  res.status(200).json({ success: true, data: { available, active, applicationStatus, operationalAccess: Boolean(available && pickup.current?.state === 'active'), ...warehouse, products, warehouses, shipments, sellerName: seller.storeDetails?.name || seller.businessName, obligation: summary, charges, rates: preview, pickup } });
 });
 
 // @desc    Tell Bulkimart that FBB stock is on its way to a warehouse (information only; stock comes from the receipt)

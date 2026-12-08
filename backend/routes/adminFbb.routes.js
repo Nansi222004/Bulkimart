@@ -46,6 +46,9 @@ router.get('/stock', fbb.listWarehouseStock);
 router.get('/movements', fbb.listWarehouseMovements);
 router.get('/shipments', fbb.listShipments);
 // Bulkimart pickups: schedule a rider or driver, mark collected, cancel; then count them under receipts.
+// Temporary pause of new pickup requests and subscription purchases (operational control, never a seller option).
+router.get('/pickup-service', fbb.getPickupService);
+router.put('/pickup-service', fbb.setPickupService);
 router.get('/pickups', fbb.listPickups);
 router.get('/pickups/riders', fbb.listPickupRiders);
 router.get('/pickups/:id', fbb.getPickup);

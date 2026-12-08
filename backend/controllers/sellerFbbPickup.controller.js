@@ -8,7 +8,7 @@ import { sellerSubscriptionOverview, startSubscriptionCheckout, settleFbbSubscri
 import { createPickupRequest, cancelPickup, pickupInvoice } from '../services/fbbShipment.service.js';
 
 /**
- * Seller side of Bulkimart Pickup: pickup packages, subscription checkout (existing Razorpay flow), and stock
+ * Seller side of Bulkimart FBB: service subscription checkout (existing Razorpay flow), and stock
  * pickup requests. Routes: /api/sellers/fbb/subscriptions… and /api/sellers/fbb/pickups… (seller.routes.js).
  * Every rule is enforced in the services; nothing here trusts the client beyond the values it validates.
  */
@@ -41,7 +41,7 @@ export const verifySellerFbbSubscription = asyncHandler(async (req, res) => {
   const live = await getRazorpayPaymentStatus({ orderId: razorpay_order_id, paymentId: razorpay_payment_id });
   if (live.orderId !== razorpay_order_id || live.paymentId !== razorpay_payment_id) throw httpError(400, 'Payment association mismatch');
   const result = await settleFbbSubscriptionPayment({ payment, state: live.state, gatewayOrderId: live.orderId, gatewayPaymentId: live.paymentId, amountPaise: live.amountPaise, currency: live.currency });
-  res.status(200).json({ success: true, message: result.status === 'paid' ? 'Payment verified. Your pickup package is ready.' : 'Payment not confirmed yet.', data: result });
+  res.status(200).json({ success: true, message: result.status === 'paid' ? 'Payment verified. Your FBB Service Subscription is active.' : 'Payment not confirmed yet.', data: result });
 });
 
 /** The request arrives as multipart: a JSON `payload` field plus the `invoice` file. Plain JSON (no file) is accepted too, and then refused for the missing invoice. */

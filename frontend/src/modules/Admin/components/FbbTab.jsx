@@ -15,7 +15,7 @@ import './FbbTab.css';
  */
 const SECTIONS = [
   ['overview', 'Overview'], ['products', 'Products'], ['pickups', 'Pickups'], ['receiving', 'Receiving'], ['stock', 'Stock'], ['adjustments', 'Adjustments'],
-  ['orders', 'Orders'], ['returns', 'Returns'], ['warehouses', 'Warehouses'], ['pilot', 'Pilot sellers'], ['packages', 'Pickup packages'], ['charges', 'Charges & billing'],
+  ['orders', 'Orders'], ['returns', 'Returns'], ['warehouses', 'Warehouses'], ['pilot', 'Pilot sellers'], ['packages', 'FBB Service Plans'], ['charges', 'Charges & billing'],
 ];
 const SECTION_IDS = SECTIONS.map(([id]) => id);
 const sectionFromUrl = () => {
@@ -131,7 +131,7 @@ function RatesMissing() {
 
 /* ------------------------------------------------------------------ overview ------------------------------------- */
 const FLOW = [
-  ['Seller', 'Lists a product with “Fulfilled by Bulkimart”, buys a pickup package and requests a stock pickup (sellers no longer send stock with their own courier).', 'products'],
+  ['Seller', 'Applies for FBB, gets approved, purchases an FBB Service Subscription, then adds FBB products and requests included stock pickups.', 'products'],
   ['Warehouse team', 'Schedules a Bulkimart rider or a driver under Pickups, and marks the stock collected.', 'pickups'],
   ['Warehouse team', 'Counts the delivery under Receiving, then verifies and posts it. Accepted units go on sale.', 'receiving'],
   ['Customer', 'Orders the product. The order appears under Orders → To fulfil (you also get a notification).', 'orders'],
@@ -139,9 +139,9 @@ const FLOW = [
   ['Finance', 'Storage, packaging and fulfilment charges are booked and deducted from the seller’s earnings.', 'charges'],
 ];
 const ROLES = [
-  ['Seller', 'Seller app → Fulfilled by Bulkimart', 'Chooses FBB for a product, buys a pickup package, requests stock pickups, sees stock, receipts and charges, can pay charges in advance. Cannot change warehouse stock or mark stock shipped.'],
+  ['Seller', 'Seller app → Fulfilled by Bulkimart', 'After FBB approval and an active service subscription, adds FBB products, requests included stock pickups, sees stock, receipts and charges, and can pay charges in advance. Cannot change warehouse stock or mark stock shipped.'],
   ['Warehouse team', 'Admin with “manage_warehouse” (or Super Admin)', 'Products, Pickups, Receiving, Stock, Adjustments, Orders, Returns, Warehouses and Pilot sellers.'],
-  ['Finance team', 'Admin with “manage_finance” (or Super Admin)', 'Pickup packages and subscriptions (a separate fee), and Charges & billing: rate versions, outstanding by seller, deductions, reversals.'],
+  ['Finance team', 'Admin with “manage_finance” (or Super Admin)', 'FBB Service Subscription plans and purchases (separate fees), and Charges & billing: rate versions, outstanding by seller, deductions, reversals.'],
   ['Rider / Shiprocket', 'Delivery app or courier', 'Picks the packed parcel up from the warehouse (not the seller’s shop) and delivers it.'],
 ];
 
@@ -311,14 +311,16 @@ function PilotSellers() {
   const search = () => act(async () => { const res = await adminGet(`/fbb/pilot-sellers${qs({ q })}`); setFound(res.data.rows); return { message: `${res.data.rows.length} found` }; });
   const change = (seller, enabled) => act(() => adminPut(`/fbb/pilot-sellers/${seller._id}`, { enabled, note }), async () => { setFound(null); await reload(); });
   const toggle = (s) => <Btn primary={!s.fbbPilot?.enabled} disabled={busy || note.trim().length < 5} title={note.trim().length < 5 ? 'Write the reason first' : undefined}
-    onClick={() => change(s, !s.fbbPilot?.enabled)}>{s.fbbPilot?.enabled ? 'Remove from pilot' : 'Add to pilot'}</Btn>;
-  const columns = [['Seller', (s) => <strong>{s.storeName || s.businessName}</strong>], ['Account', (s) => <Badge value={s.status} />], ['In pilot', (s) => <Badge value={s.fbbPilot?.enabled ? 'yes' : 'no'} label={s.fbbPilot?.enabled ? 'In pilot' : 'Not in pilot'} />],
+    onClick={() => change(s, !s.fbbPilot?.enabled)}>{s.fbbPilot?.enabled ? 'Revoke approval' : 'Approve application'}</Btn>;
+  const columns = [['Seller', (s) => <strong>{s.storeName || s.businessName}</strong>], ['Account', (s) => <Badge value={s.status} />], ['Application', (s) => <Badge value={s.applicationStatus || 'not_applied'} />],
+    ['Subscription', (s) => <>{s.subscription?.planName || '—'}<div className="fbb-sub">{s.subscription?.state || 'none'}{s.subscription?.expiresAt ? ` · expires ${dayLabel(s.subscription.expiresAt)}` : ''}</div></>],
+    ['Approval', (s) => <Badge value={s.fbbPilot?.enabled ? 'approved' : 'not approved'} label={s.fbbPilot?.enabled ? 'Approved' : 'Not approved'} />],
     ['Last change', (s) => (s.fbbPilot?.changedAt ? <>{when(s.fbbPilot.changedAt)}<div className="fbb-sub">{s.fbbPilot.note || ''}</div></> : '—')], ['', toggle]];
   return (
     <section>
-      <CardHead title="Pilot sellers">
-        {data?.allSellers ? 'FBB is open to every seller, so this list is not needed right now.'
-          : 'Only the sellers listed here can choose FBB, send stock and sell FBB items. Removing a seller stops new FBB activity; their placed orders, charges and returns carry on.'}
+      <CardHead title="FBB applications and subscriptions">
+        {data?.allSellers ? 'FBB is open to every approved seller. Review subscription status here; existing stock, orders, charges and returns continue after expiry.'
+          : 'Approve or reject FBB applications here. Approval makes the seller eligible; an active paid FBB subscription is still required for new products and stock pickups. Existing stock, orders, charges and returns continue after expiry.'}
       </CardHead>
       <Refused error={error} />
       <div className="fbb-form cols-2">
@@ -337,13 +339,14 @@ function PilotSellers() {
           approve them here once their seller account is approved (the same pilot switch). */}
       {!data?.allSellers && (data?.requested?.length > 0) && (
         <>
-          <h4 className="fbb-subhead">Chose FBB at registration — waiting for approval</h4>
+          <h4 className="fbb-subhead">FBB applications — review needed</h4>
           <Table rows={data.requested} columns={[columns[0], columns[1],
             ['Requested', (s) => (s.fbbRegistration?.requestedAt ? <>{when(s.fbbRegistration.requestedAt)}<div className="fbb-sub">{s.fbbRegistration.chargeVersionAccepted ? `Accepted charges v${s.fbbRegistration.chargeVersionAccepted}` : 'Accepted the FBB charges'}</div></> : '—')],
-            ['', (s) => (s.status === 'approved' ? toggle(s) : <span className="fbb-sub">Approve the seller account first</span>)]]} empty="" />
+            ['Subscription', (s) => <>{s.subscription?.planName || '—'}<div className="fbb-sub">{s.subscription?.state || 'none'}</div></>],
+            ['', (s) => (s.status === 'approved' ? <div className="fbb-row-actions">{toggle(s)}<Btn disabled={busy || note.trim().length < 5} title={note.trim().length < 5 ? 'Write the reason first' : undefined} onClick={() => change(s, false)}>Reject application</Btn></div> : <span className="fbb-sub">Approve the seller account first</span>)]]} empty="" />
         </>
       )}
-      <h4 className="fbb-subhead">In the pilot</h4>
+      <h4 className="fbb-subhead">Approved sellers</h4>
       <Table rows={data?.rows || []} columns={columns} empty="No seller is in the FBB pilot." />
     </section>
   );
@@ -424,7 +427,7 @@ function Receiving({ preset, clearPreset }) {
           ['Seller', (s) => sellerName(s.sellerId)], ['To', (s) => s.warehouseId?.name || '—'],
           ['Items', (s) => <>{s.lines.map((l, i) => <div key={i}>{l.qty} × {l.productName}{l.variantName && l.variantName !== 'Default' ? ` (${l.variantName})` : ''}</div>)}<div className="fbb-sub">{units(s)} units</div></>],
           ['Brought by', (s) => (s.pickupMode === 'bulkimart_pickup'
-            ? <>{s.pickupDispatch?.driverName || 'Bulkimart pickup'}<div className="fbb-sub">collected {when(s.pickedUpAt)}</div></>
+            ? <>{s.pickupDispatch?.method === 'courier' ? s.pickupDispatch.courierName : s.pickupDispatch?.driverName || 'Bulkimart pickup'}{s.pickupDispatch?.awbNumber && <div className="fbb-sub">AWB {s.pickupDispatch.awbNumber}</div>}<div className="fbb-sub">collected {when(s.pickedUpAt)}</div></>
             : <>{s.courier || '—'}{s.trackingNo && <div className="fbb-sub">{s.trackingNo}</div>}<div className="fbb-sub">seller’s own courier (older shipment)</div></>)],
           ['Invoice / note', (s) => <>{s.invoiceNo || '—'}{s.expectedBy && <div className="fbb-sub">expected {new Date(s.expectedBy).toLocaleDateString('en-IN')}</div>}{s.note && <div className="fbb-sub">{s.note}</div>}</>],
           ['', (s) => (s.receiptId
@@ -1104,19 +1107,28 @@ function ScheduleForm({ pickup, riders, onDone }) {
   const manual = current.method === 'manual';
   const [form, setForm] = useState({ method: current.method || 'manual', partnerId: current.partnerId ? String(current.partnerId) : '',
     driverName: manual ? current.driverName || '' : '', driverPhone: manual ? current.driverPhone || '' : '', vehicleNo: manual ? current.vehicleNo || '' : '',
+    courierName: current.courierName || '', awbNumber: current.awbNumber || '',
     pickupDate: current.pickupDate || (pickup.preferredPickupDate >= istToday() ? pickup.preferredPickupDate : istToday()), slot: current.slot || pickup.preferredSlot || '09-12', notes: current.notes || '' });
   const { busy, act } = useAct();
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const phoneOk = /^\d{10}$/.test(form.driverPhone.replace(/\D/g, '').slice(-10));
-  const ready = form.pickupDate && form.slot && (form.method === 'rider' ? form.partnerId : form.driverName.trim().length >= 2 && phoneOk);
+  const awbOk = /^[A-Z0-9-]{4,40}$/.test(form.awbNumber.replace(/\s+/g, '').toUpperCase());
+  const ready = form.pickupDate && form.slot && (form.method === 'rider' ? form.partnerId
+    : form.method === 'courier' ? form.courierName.trim().length >= 2 && awbOk
+      : form.driverName.trim().length >= 2 && phoneOk);
   const save = () => act(() => adminPost(`/fbb/pickups/${pickup._id}/schedule`, form), onDone);
   const noRiders = riders.data && !riders.data.length;
   return (
     <div className="fbb-form-panel">
       <h4>{pickup.status === 'pickup_scheduled' ? 'Change schedule or rider' : 'Schedule the pickup'}</h4>
-      <Segmented options={[['manual', 'Driver / vehicle I arranged'], ['rider', 'Bulkimart rider']]} value={form.method} onChange={(v) => set('method', v)} />
+      <Segmented options={[['manual', 'Driver / vehicle I arranged'], ['rider', 'Bulkimart rider'], ['courier', 'Courier I booked']]} value={form.method} onChange={(v) => set('method', v)} />
       <div className="fbb-form" style={{ marginTop: 12 }}>
-        {form.method === 'rider' ? (
+        {form.method === 'courier' ? (
+          <>
+            <Field label="Courier company"><input value={form.courierName} maxLength={80} onChange={(e) => set('courierName', e.target.value)} placeholder="e.g. DTDC, Delhivery" /></Field>
+            <Field label="AWB / tracking number" hint="The seller sees this to track the parcel"><input value={form.awbNumber} maxLength={40} onChange={(e) => set('awbNumber', e.target.value)} /></Field>
+          </>
+        ) : form.method === 'rider' ? (
           <Field label="Rider" hint={riders.error || (noRiders ? 'No approved rider is available. Use a driver instead.' : 'Approved Bulkimart riders, online riders first')}>
             <select value={form.partnerId} onChange={(e) => set('partnerId', e.target.value)}>
               <option value="">Choose…</option>
@@ -1138,7 +1150,7 @@ function ScheduleForm({ pickup, riders, onDone }) {
       </div>
       <div className="fbb-actions">
         <Btn primary disabled={busy || !ready} onClick={save}>{pickup.status === 'pickup_scheduled' ? 'Update schedule' : 'Schedule pickup'}</Btn>
-        <span className="fbb-muted">The seller is notified{form.method === 'rider' ? ' and the rider gets the job in their notifications' : ''}.</span>
+        <span className="fbb-muted">The seller is notified{form.method === 'rider' ? ' and the rider gets the job in their notifications' : form.method === 'courier' ? ' with the courier name and AWB' : ''}.</span>
       </div>
     </div>
   );
@@ -1146,7 +1158,7 @@ function ScheduleForm({ pickup, riders, onDone }) {
 
 function PickupDetail({ pickup, riders, go, onChanged }) {
   const { busy, confirmAct, reasonAct } = useAct();
-  const collect = () => confirmAct({ title: `Mark ${pickup.shipmentNo} collected?`, message: 'Only when the rider or driver actually has the boxes. The seller is told the stock is on its way, and the pickup can no longer be cancelled.', confirmLabel: 'Mark collected' },
+  const collect = () => confirmAct({ title: `Mark ${pickup.shipmentNo} collected?`, message: 'Only when the rider, driver or courier actually has the boxes. The seller is told the stock is on its way, and the pickup can no longer be cancelled.', confirmLabel: 'Mark collected' },
     () => adminPost(`/fbb/pickups/${pickup._id}/collected`), onChanged);
   const cancel = () => reasonAct({ title: `Cancel pickup ${pickup.shipmentNo}?`, message: 'The seller is notified and the pickup is added back to their package.', confirmLabel: 'Cancel pickup', destructive: true },
     (reason) => adminPost(`/fbb/pickups/${pickup._id}/cancel`, { reason }), onChanged);
@@ -1183,6 +1195,29 @@ function PickupDetail({ pickup, riders, go, onChanged }) {
   );
 }
 
+// Temporary, admin-only pause of new pickup requests and subscription purchases. Existing pickups, receiving,
+// stock, orders and returns are not affected. Sellers see the reason on their FBB page.
+function PickupServiceControl() {
+  const service = useLoad('/fbb/pickup-service');
+  const { busy, confirmAct, reasonAct } = useAct();
+  const s = service.data;
+  if (!s) return <Refused error={service.error} />;
+  const pause = () => reasonAct({ title: 'Pause Bulkimart Pickup?', message: 'Sellers will not be able to request new stock pickups or buy an FBB subscription until you resume. Pickups already requested, receiving, stock, orders and returns carry on. Sellers will see this reason.', confirmLabel: 'Pause pickups', maxLength: 300 },
+    (reason) => adminPut('/fbb/pickup-service', { paused: true, reason }), service.reload);
+  const resume = () => confirmAct({ title: 'Resume Bulkimart Pickup?', message: 'Sellers with an active subscription can request pickups and buy subscriptions again.', confirmLabel: 'Resume pickups' },
+    () => adminPut('/fbb/pickup-service', { paused: false }), service.reload);
+  return s.paused ? (
+    <div role="status" className="fbb-warn">
+      <strong>New pickups are paused.</strong> Reason: {s.reason || '—'}{s.pausedAt ? ` · since ${when(s.pausedAt)}` : ''}. Sellers cannot request pickups or buy subscriptions; everything already in progress carries on.{' '}
+      <Btn disabled={busy} onClick={resume}>Resume pickups</Btn>
+    </div>
+  ) : (
+    <p className="fbb-sub">Bulkimart Pickup is running for all approved sellers with an active subscription.{' '}
+      <Btn ghost disabled={busy} onClick={pause}>Pause new pickups</Btn>
+    </p>
+  );
+}
+
 function Pickups({ go }) {
   const [status, setStatus] = useState('pickup_requested');
   const [q, setQ] = useState('');
@@ -1194,7 +1229,8 @@ function Pickups({ go }) {
   return (
     <section>
       <RatesMissing />
-      <CardHead title="Stock pickups">Sellers with a pickup package request a pickup here. Schedule a rider or driver, mark it collected when they have the boxes, then count it under Receiving. It is received only when that receipt is posted.</CardHead>
+      <CardHead title="Stock pickups">Sellers with an active FBB Service Subscription can request a pickup here. Schedule a rider or driver, mark it collected when they have the boxes, then count it under Receiving. It is received only when that receipt is posted.</CardHead>
+      <PickupServiceControl />
       <div className="fbb-toolbar">
         <Segmented options={PICKUP_FILTERS.map(([v, l]) => [v, v && counts[v] ? `${l} (${counts[v]})` : l])} value={status} onChange={(v) => { setStatus(v); setOpenId(''); }} />
         <form onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()); }} className="fbb-search">
@@ -1210,7 +1246,7 @@ function Pickups({ go }) {
           ['From → to', (p) => <>{[p.pickupAddress?.city, p.pickupAddress?.pincode].filter(Boolean).join(' ')}<div className="fbb-sub">→ {p.warehouseId?.name || '—'}</div></>],
           ['Items', (p) => <>{p.lines.map((l, i) => <div key={i}>{l.qty} × {l.productName}{l.variantName && l.variantName !== 'Default' ? ` (${l.variantName})` : ''}</div>)}<div className="fbb-sub">{unitTotal(p)} units · {p.packageDetails?.boxes} boxes · {p.packageDetails?.totalWeightKg} kg</div></>],
           ['When', (p) => (p.pickupDispatch?.pickupDate
-            ? <>{dayLabel(p.pickupDispatch.pickupDate)}<div className="fbb-sub">{SLOT_LABEL[p.pickupDispatch.slot]} · {p.pickupDispatch.driverName}</div></>
+            ? <>{dayLabel(p.pickupDispatch.pickupDate)}<div className="fbb-sub">{SLOT_LABEL[p.pickupDispatch.slot]} · {p.pickupDispatch.method === 'courier' ? `${p.pickupDispatch.courierName} · AWB ${p.pickupDispatch.awbNumber}` : p.pickupDispatch.driverName}</div></>
             : <>{dayLabel(p.preferredPickupDate)}<div className="fbb-sub">preferred · {SLOT_LABEL[p.preferredSlot]}</div></>)],
           ['Package', (p) => p.subscriptionId?.planSnapshot?.name || '—'],
           ['Status', (p) => <Badge value={p.status} label={PICKUP_STATUS[p.status]} />],
@@ -1221,7 +1257,7 @@ function Pickups({ go }) {
   );
 }
 
-/* ------------------------------------------------------------------ pickup packages (finance) --------------------- */
+/* ------------------------------------------------------------------ FBB service plans (finance) ------------------- */
 const CYCLES = [['monthly', '1 month (30 days)'], ['quarterly', '3 months (90 days)'], ['yearly', '1 year (365 days)'], ['custom', 'Custom number of days']];
 const SUB_STATES = [['active', 'Active'], ['scheduled', 'Starts later'], ['pending_payment', 'Awaiting payment'], ['payment_failed', 'Payment failed'], ['expired', 'Expired'], ['cancelled', 'Cancelled'], ['abandoned', 'Abandoned'], ['', 'All']];
 const blankPlan = () => ({ name: '', description: '', billingCycle: 'monthly', durationDays: '', price: '', unlimitedPickups: false, includedPickups: '', maxWeightKgPerPickup: '', benefits: '', terms: '', sortOrder: 0, isActive: true });
@@ -1243,7 +1279,7 @@ function PlanForm({ plan, onDone, onClose }) {
   () => (plan ? adminPut(`/fbb/finance/pickup-plans/${plan._id}`, body()) : adminPost('/fbb/finance/pickup-plans', body())), onDone);
   return (
     <div className="fbb-form-panel">
-      <h4>{plan ? `Edit ${plan.name}` : 'New pickup package'}</h4>
+      <h4>{plan ? `Edit ${plan.name}` : 'New FBB Service Subscription plan'}</h4>
       <div className="fbb-form">
         <Field label="Package name"><input value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Monthly Pickup" /></Field>
         <Field label="Duration">
@@ -1345,13 +1381,13 @@ function PickupPackages() {
   const { busy, confirmAct, reasonAct } = useAct();
   const toggle = (p) => confirmAct({ title: `${p.isActive ? 'Deactivate' : 'Activate'} ${p.name}?`, message: p.isActive ? 'Sellers can no longer buy it. Sellers who already bought it keep it until it ends.' : 'Sellers can buy it again.', confirmLabel: p.isActive ? 'Deactivate' : 'Activate' },
     () => adminPut(`/fbb/finance/pickup-plans/${p._id}`, { isActive: !p.isActive }), plans.reload);
-  const cancel = (s) => reasonAct({ title: `Cancel ${s.subscriptionNo}?`, message: 'The seller can no longer request pickups with it. No refund is made automatically; pickups already requested continue.', confirmLabel: 'Cancel subscription', destructive: true },
+  const cancel = (s) => reasonAct({ title: `Cancel ${s.subscriptionNo}?`, message: 'The seller can no longer start new FBB onboarding or inbound stock operations with it. Existing stock, orders and fulfilment continue. No refund is made automatically; pickups already requested continue.', confirmLabel: 'Cancel subscription', destructive: true },
     (reason) => adminPost(`/fbb/finance/subscriptions/${s._id}/cancel`, { reason }), async () => { await subs.reload(); await revenue.reload(); });
   const r = revenue.data;
   return (
     <>
       <section>
-        <CardHead title="Subscription revenue">Pickup package fees only, on their own account. They are never part of FBB storage, packaging or fulfilment charges, seller earnings or payouts.</CardHead>
+      <CardHead title="FBB subscription revenue">Subscription fees only, on their own account. They are never part of FBB storage, packaging or fulfilment charges, seller earnings or payouts.</CardHead>
         <Refused error={revenue.error} />
         {r && (
           <>
@@ -1366,12 +1402,12 @@ function PickupPackages() {
         )}
       </section>
       <section>
-        <CardHead title="Pickup packages" action={!editing && <Btn primary onClick={() => setEditing('new')}>+ New package</Btn>}>
-          What sellers can buy to use Bulkimart Pickup. Packages are never deleted; deactivate one to stop selling it.
+        <CardHead title="FBB Service Plans" action={!editing && <Btn primary onClick={() => setEditing('new')}>+ New plan</Btn>}>
+          What approved sellers buy to activate FBB. Included pickups are one plan benefit. Plans are never deleted; deactivate one to stop selling it.
         </CardHead>
         <Refused error={plans.error} />
         {editing && <PlanForm plan={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onDone={async () => { setEditing(null); await plans.reload(); }} />}
-        <Table rows={plans.data || []} empty="No packages yet. Create one so sellers can request pickups." columns={[
+        <Table rows={plans.data || []} empty="No plans yet. Create one so approved sellers can activate FBB." columns={[
           ['Package', (p) => <><strong>{p.name}</strong><div className="fbb-sub">{p.code} · v{p.version}</div></>],
           ['Duration', (p) => `${p.durationDays} days`], ['Price', (p) => money(p.price)],
           ['Pickups', (p) => (p.unlimitedPickups ? 'Unlimited' : p.includedPickups)], ['Max weight', (p) => (p.maxWeightKgPerPickup ? `${p.maxWeightKgPerPickup} kg` : 'No limit')],
@@ -1436,7 +1472,7 @@ export default function FbbTab() {
     <div className="fbb-ws">
       <div className="fbb-ws-head">
         <h2 className="fbb-ws-title">Fulfilled by Bulkimart</h2>
-        <p className="fbb-ws-subtitle">Stock pickups, warehouse stock, FBB orders and returns, pickup packages and FBB service charges.</p>
+        <p className="fbb-ws-subtitle">Stock pickups, warehouse stock, FBB orders and returns, FBB Service Plans and FBB service charges.</p>
       </div>
       <nav aria-label="FBB sections" className="fbb-tabs">
         {SECTIONS.map(([id, label]) => <button key={id} type="button" aria-current={section === id ? 'page' : undefined} className={`fbb-tab${section === id ? ' is-active' : ''}`} onClick={() => setSection(id)}>{label}</button>)}

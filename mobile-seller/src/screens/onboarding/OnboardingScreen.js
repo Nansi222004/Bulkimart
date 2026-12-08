@@ -198,8 +198,8 @@ export default function OnboardingScreen() {
             <View style={styles.fbbBox}>
               <Text style={type.label}>Fulfilled by Bulkimart — charges</Text>
               <Text style={type.small}>{describeFbbRates(deliveryInfo.data?.fbbCharges)}</Text>
-              <InlineNotice tone="info">Choosing FBB does not switch it on straight away. Bulkimart reviews and approves FBB for your store; until then you cannot add products. Products go on sale only after the Bulkimart warehouse receives and verifies your stock.</InlineNotice>
-              <SwitchRow label="I accept the Fulfilled by Bulkimart charges" hint="FBB starts only after Bulkimart approves it." value={deliveryChoice.fbbChargesAccepted}
+              <InlineNotice tone="info">Choosing FBB submits an application and does not require payment. After Bulkimart approves your store, buy an FBB Service Subscription before adding FBB products or requesting stock pickup. Products go on sale only after the warehouse receives and verifies your stock.</InlineNotice>
+              <SwitchRow label="I accept the Fulfilled by Bulkimart charges" hint="Approval and an active subscription are required before FBB operations start." value={deliveryChoice.fbbChargesAccepted}
                 onValueChange={(v) => edit('channels', setDeliveryChoice)({ method: 'fbb', fbbChargesAccepted: v })} />
             </View>
           ) : null}

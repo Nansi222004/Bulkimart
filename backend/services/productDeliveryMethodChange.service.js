@@ -6,6 +6,7 @@ import { httpError } from '../utils/response.js';
 import { LABELS, deliveryMethodApplies, resolveDeliveryMethodInput, assertFbbSellerEligible } from './deliveryMethod.service.js';
 import { convertProductToFbb, fbbReadiness, currentChargeConfig } from './warehouse.service.js';
 import { selfDeliveryAreaConfigured } from './selfDeliveryArea.service.js';
+import { requireActiveFbbSubscription } from './fbbSubscription.service.js';
 
 /**
  * "Change Delivery Method" on the seller's product list — one product or many.
@@ -33,6 +34,7 @@ export const parseTargetDeliveryMethod = (raw) => {
 export const assertTargetAvailable = async ({ seller, to, acceptedChargeVersion }) => {
   if (to === DELIVERY_METHOD.FBB) {
     assertFbbSellerEligible(seller);
+    await requireActiveFbbSubscription(seller);
     const readiness = await fbbReadiness({ seller });
     if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
     const config = await currentChargeConfig();

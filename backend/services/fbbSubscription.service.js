@@ -9,13 +9,15 @@ import { postLedgerEntry } from './sellerLedger.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { razorpayAttempt, addRefundObligation } from './paymentObligations.service.js';
 import { createRazorpayOrder } from './razorpay.service.js';
-import { fbbSellableFor } from './deliveryMethod.service.js';
+import { fbbSellableFor, fbbSellerEligible } from './deliveryMethod.service.js';
 import { getPaymentGateway } from '../config/runtime.js';
 import { httpError } from '../utils/response.js';
+import { getPickupServiceState, pickupPausedMessage, requirePickupService } from './fbbPickupService.service.js';
 
 /**
- * FBB pickup subscriptions: packages sold by Bulkimart (FbbPickupPlan), bought by sellers (SellerFbbSubscription),
- * paid with the existing Razorpay flow, and needed for every "Bulkimart Pickup" stock request.
+ * FBB service subscriptions: plans sold by Bulkimart (FbbPickupPlan), bought by sellers (SellerFbbSubscription),
+ * and paid with the existing Razorpay flow. An active subscription is required for new FBB onboarding/inbound stock;
+ * pickup quotas are one entitlement within the overall service plan.
  *
  * Money isolation. The subscription fee is a separate service charge:
  *   - its Payment carries only `fbbSubscriptionId` (exclusive purpose; see models/Payment.js), and the shared
@@ -30,10 +32,9 @@ import { httpError } from '../utils/response.js';
  * journaled as a refund obligation for finance; nothing is refunded automatically.
  */
 
-export const fbbPickupEnabled = () => String(process.env.FBB_PICKUP_ENABLED ?? '').trim().toLowerCase() !== 'false';
-export const requirePickupService = () => {
-  if (!fbbPickupEnabled()) throw httpError(503, 'Bulkimart Pickup is paused right now. Please try again later.', { code: 'FBB_PICKUP_DISABLED' });
-};
+// Bulkimart Pickup is always on; only an admin pause (services/fbbPickupService.service.js) stops new pickups and
+// new subscription purchases. There is no environment-variable switch.
+export { requirePickupService };
 
 /* ------------------------------------------------------------------ dates (India time) ------------------------ */
 const IST_MS = 330 * 60 * 1000;
@@ -181,11 +182,36 @@ export const activeSubscription = (sellerId, now = new Date(), session = null) =
   return session ? query.session(session) : query;
 };
 
+/** An explicit FBB application decision overrides the broad rollout switch. Legacy pilot and rollout sellers
+ * remain eligible when they have no pending/rejected application record. */
+export const fbbApplicationApproved = (seller) => {
+  const applicationStatus = seller?.fbbRegistration?.applicationStatus;
+  if (applicationStatus === 'pending' || applicationStatus === 'rejected') return false;
+  return applicationStatus === 'approved' || fbbSellerEligible(seller);
+};
+
+/** Enforce paid access for new FBB setup and inbound-stock actions. This is deliberately not used by
+ * customer checkout, order fulfillment, warehouse receiving, historical views, or finance operations. */
+export const requireActiveFbbSubscription = async (seller, { session = null } = {}) => {
+  if (!fbbApplicationApproved(seller)) {
+    const status = seller?.fbbRegistration?.applicationStatus;
+    if (status === 'rejected') throw httpError(403, 'Fulfilled by Bulkimart was not approved for this store.', { code: 'FBB_APPLICATION_REJECTED' });
+    if (status === 'pending' || seller?.defaultDeliveryMethod === 'fbb') throw httpError(403, 'Fulfilled by Bulkimart is awaiting approval for this store.', { code: 'FBB_APPROVAL_REQUIRED' });
+    throw httpError(403, 'Fulfilled by Bulkimart is not enabled for this store yet. Contact Bulkimart to join the FBB programme.', { code: 'FBB_SELLER_NOT_ENABLED' });
+  }
+  const subscription = await activeSubscription(seller?._id, new Date(), session);
+  if (!subscription) {
+    throw httpError(402, 'An active Bulkimart FBB Service Subscription is required for new FBB products and stock pickups.', { code: 'FBB_SUBSCRIPTION_REQUIRED' });
+  }
+  return subscription;
+};
+
 /** Everything the seller's FBB page needs about packages and their subscription. */
 export const sellerSubscriptionOverview = async (seller, now = new Date()) => {
-  const [plans, rows] = await Promise.all([
+  const [plans, rows, service] = await Promise.all([
     listActivePlans(),
     SellerFbbSubscription.find({ sellerId: seller._id }).sort({ createdAt: -1 }).limit(30).lean(),
+    getPickupServiceState(),
   ]);
   const views = rows.map((r) => subscriptionView(r, now));
   const current = views.find((v) => v.state === 'active') || null;
@@ -198,12 +224,13 @@ export const sellerSubscriptionOverview = async (seller, now = new Date()) => {
     : new Set();
   const pendingRow = pendingRows.find((r) => openedIds.has(String(r.paymentId)));
   const pending = pendingRow ? views[rows.indexOf(pendingRow)] : null;
+  const eligible = fbbApplicationApproved(seller);
   let blocked = null;
-  if (!fbbPickupEnabled()) blocked = 'Bulkimart Pickup is paused right now.';
-  else if (!fbbSellableFor(seller)) blocked = 'Fulfilled by Bulkimart is not open for your store right now.';
-  else if (!current) blocked = upcoming.length ? `Your package starts on ${upcoming[0].firstDay}. You can request a pickup from then.` : 'Buy a pickup package to request a pickup.';
-  else if (current.pickupsRemaining === 0) blocked = upcoming.length ? `You have used every pickup in this package. Your next package starts on ${upcoming[0].firstDay}.` : 'You have used every pickup in this package. Buy a package to request another pickup.';
-  return { enabled: fbbPickupEnabled(), plans, current, upcoming, pending, history: views, canRequestPickup: !blocked, blockedReason: blocked };
+  if (service.paused) blocked = pickupPausedMessage(service);
+  else if (!eligible) blocked = 'Fulfilled by Bulkimart is not approved or available for your store right now.';
+  else if (!current) blocked = upcoming.length ? `Your subscription starts on ${upcoming[0].firstDay}. You can request a pickup from then.` : 'Buy an FBB Service Subscription to request new stock pickups.';
+  else if (current.pickupsRemaining === 0) blocked = upcoming.length ? `You have used every included pickup. Your next subscription starts on ${upcoming[0].firstDay}.` : 'You have used every included pickup. Renew your FBB Service Subscription to request another pickup.';
+  return { enabled: !service.paused, pausedReason: service.reason || null, eligible, canPurchase: !service.paused && eligible && fbbSellableFor(seller), plans, current, latest: views[0] || null, upcoming, pending, history: views, canRequestPickup: !blocked, blockedReason: blocked };
 };
 
 /* ------------------------------------------------------------------ activation (stacking) --------------------- */
@@ -243,7 +270,7 @@ const subscriptionNo = () => `FBS-${new Date().toISOString().slice(0, 10).replac
 
 const checkoutFor = (payment, sub) => ({
   keyId: process.env.RAZORPAY_KEY_ID, razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount), currency: 'INR',
-  orderId: String(payment._id), verificationPath: '/api/sellers/fbb/subscriptions/verify', name: 'Bulkimart', description: `FBB pickup package: ${sub.planSnapshot.name}`.slice(0, 250),
+  orderId: String(payment._id), verificationPath: '/api/sellers/fbb/subscriptions/verify', name: 'Bulkimart', description: `FBB Service Subscription: ${sub.planSnapshot.name}`.slice(0, 250),
 });
 
 /**
@@ -276,7 +303,7 @@ const ensureGatewayOrder = async (payment, sub) => {
     throw httpError(409, 'Your payment is already being started. Refresh in a moment; do not pay twice.', { code: 'FBB_SUBSCRIPTION_PAYMENT_IN_PROGRESS' });
   }
   try {
-    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbSubscriptionId: String(sub._id), purpose: 'FBB_PICKUP_SUBSCRIPTION' } });
+    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbSubscriptionId: String(sub._id), purpose: 'FBB_SERVICE_SUBSCRIPTION' } });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
     return await Payment.findOneAndUpdate({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.gatewayOrderId': gw.orderId, 'gatewayAttempts.$.status': 'issued',
       gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
@@ -306,12 +333,15 @@ const resumeCheckout = async (sub) => {
  * the abandoned one becomes a refund obligation, never a second subscription).
  */
 export const startSubscriptionCheckout = async ({ seller, userId, planId, idempotencyKey }) => {
-  requirePickupService();
   if (getPaymentGateway() !== 'razorpay') throw httpError(409, 'Online payment is not available right now');
   const key = String(idempotencyKey || '').trim();
   if (key.length < 8 || key.length > 100) throw httpError(400, 'An idempotency key is required');
+  // No new subscription money while an admin has paused pickups. A payment already captured still settles through
+  // verify / webhook (settleFbbSubscriptionPayment), which this does not touch.
+  await requirePickupService();
   const existing = await SellerFbbSubscription.findOne({ sellerId: seller._id, idempotencyKey: key });
   if (existing) return resumeCheckout(existing);
+  if (!fbbApplicationApproved(seller)) throw httpError(403, 'Fulfilled by Bulkimart must approve your application before you can purchase a subscription.', { code: 'FBB_APPROVAL_REQUIRED' });
   if (!fbbSellableFor(seller)) throw httpError(403, 'Fulfilled by Bulkimart is not open for your store right now. Contact Bulkimart support.');
   if (!mongoose.isValidObjectId(planId)) throw httpError(400, 'Choose a package');
   const plan = await FbbPickupPlan.findOne({ _id: planId, isActive: true }).lean();
@@ -386,7 +416,7 @@ export const settleFbbSubscriptionPayment = async ({ payment, state, gatewayOrde
     await activateInSession(sub, { session, actorType: 'system', note: `Payment ${gatewayPaymentId}` });
     await postLedgerEntry({ idempotencyKey: `FBB_SUBSCRIPTION:${sub._id}`, fbbSubscriptionId: sub._id, paymentId: fresh._id, account: 'fbb_subscription_collections',
       type: 'fbb_subscription_fee', direction: 'credit', bucket: 'held', amount: rupees(amountPaise), reference: gatewayPaymentId,
-      description: `FBB pickup subscription ${sub.subscriptionNo} (${sub.planSnapshot.name})` }, { session });
+      description: `FBB Service Subscription ${sub.subscriptionNo} (${sub.planSnapshot.name})` }, { session });
     await fresh.save({ session });
     return { changed: true, status: 'paid', activated: true, subscription: sub.toObject() };
   });
@@ -411,7 +441,7 @@ export const grantSubscription = async ({ sellerId, planId, note, adminId, idemp
   if (existing) return { subscription: subscriptionView(existing), alreadyRecorded: true };
   const [seller, plan] = await Promise.all([Seller.findById(sellerId).select('status').lean(), FbbPickupPlan.findById(planId).lean()]);
   if (!seller) throw httpError(404, 'Seller not found');
-  if (seller.status !== 'approved') throw httpError(409, 'Only an approved seller can hold a pickup package');
+  if (seller.status !== 'approved') throw httpError(409, 'Only an approved seller can hold an FBB Service Subscription');
   if (!plan) throw httpError(404, 'Package not found');
   const sub = await financialTransaction(async (session) => {
     const [doc] = await SellerFbbSubscription.create([{ subscriptionNo: subscriptionNo(), sellerId, planId: plan._id, planSnapshot: snapshotOf(plan), status: 'pending_payment',
@@ -516,7 +546,7 @@ export const subscriptionRevenue = async ({ from, to } = {}) => {
     activeSubscriptions: active, scheduledSubscriptions: scheduled,
     refundObligations: { count: refundRows[0]?.count || 0, amount: rupees(refundRows[0]?.paise || 0) },
     months: months.map((m) => ({ month: m._id, collected: rupees(m.collected), reversed: rupees(m.reversed), net: rupees(Number(m.collected) - Number(m.reversed)), entries: m.payments })),
-    note: 'Pickup subscription fees only. FBB storage, packaging and fulfilment charges are reported under Charges & billing.',
+    note: 'FBB subscription fees only. Storage, packaging and fulfilment charges are reported separately under Charges & billing.',
   };
 };
 
@@ -528,7 +558,7 @@ export const subscriptionRevenue = async ({ from, to } = {}) => {
  */
 export const consumePickupAllowance = async ({ sellerId, session, now = new Date() }) => {
   const active = await activeSubscription(sellerId, now, session);
-  if (!active) throw httpError(402, 'You need an active Bulkimart Pickup package to request a pickup.', { code: 'FBB_SUBSCRIPTION_REQUIRED' });
+  if (!active) throw httpError(402, 'An active FBB Service Subscription with an available pickup is required to request a pickup.', { code: 'FBB_SUBSCRIPTION_REQUIRED' });
   const updated = await SellerFbbSubscription.findOneAndUpdate({
     _id: active._id, status: 'paid', startsAt: { $lte: now }, expiresAt: { $gt: now },
     $or: [{ pickupsIncluded: null }, { $expr: { $lt: ['$pickupsUsed', '$pickupsIncluded'] } }],

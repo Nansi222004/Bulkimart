@@ -14,7 +14,7 @@ import { money } from '../../utils/format';
 import { spacing, type } from '../../theme';
 import FbbSendStock from './FbbSendStock';
 
-// Native port of frontend/src/modules/Seller/components/FbbTab.jsx: Bulkimart Pickup (FbbSendStock) plus the read-only view of Fulfilled by
+// Native port of frontend/src/modules/Seller/components/FbbTab.jsx: FBB subscriptions and pickups plus the read-only view of Fulfilled by
 // Bulkimart — warehouse stock, receipts with discrepancies, charges and what is owed (payable in advance).
 const CHARGE_LABEL = { storage: 'Storage', packaging: 'Packaging', fulfillment: 'Fulfilment' };
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
@@ -48,6 +48,10 @@ export default function FbbScreen() {
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Text style={type.small}>Bulkimart stores, packs and ships these products from its warehouse. Stock changes only when the warehouse receives, sells or inspects returned units; ask Bulkimart support for any correction.</Text>
       {!data.available ? <InlineNotice tone="info">Fulfilled by Bulkimart is closed to new listings and orders right now. Existing stock, orders and charges continue as usual.</InlineNotice> : null}
+      {data.applicationStatus === 'pending' ? <InlineNotice tone="info">FBB application pending. Bulkimart must approve your store before you can purchase a subscription or start FBB operations.</InlineNotice> : null}
+      {data.applicationStatus === 'rejected' ? <InlineNotice tone="warning">FBB application not approved. Contact Bulkimart support if you need a review.</InlineNotice> : null}
+      {data.applicationStatus === 'approved' && data.pickup?.current?.state !== 'active' ? <InlineNotice tone="info">FBB approved. Purchase an FBB subscription to add products or request new stock pickups.</InlineNotice> : null}
+      {data.pickup?.latest?.state === 'expired' ? <InlineNotice tone="warning">Your FBB subscription has expired. Renew to add FBB products or request new stock; existing stock and orders continue normally.</InlineNotice> : null}
 
       <FbbSendStock data={data} onChanged={reload} />
 
@@ -60,7 +64,7 @@ export default function FbbScreen() {
           <KeyValueRow label="Outstanding" value={money(obligation.outstanding)} />
           <KeyValueRow label="Advance credit" value={money(obligation.advanceCredit)} />
         </View>
-        <Text style={type.small}>Anything outstanding is deducted from your eligible earnings before your next payout. You can also pay it now. Pickup package fees are paid separately and are not included here.</Text>
+        <Text style={type.small}>Anything outstanding is deducted from your eligible earnings before your next payout. You can also pay it now. FBB subscription fees are paid separately and are not included here.</Text>
         {outstanding > 0 ? (
           <View style={styles.rows}>
             <AppInput label="Amount (₹)" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} editable={!busy} />

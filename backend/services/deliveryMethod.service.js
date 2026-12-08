@@ -60,7 +60,11 @@ export const fbbSellable = () => fbbAvailable() && fbbChargesEnabled();
  */
 export const fbbAllSellersEnabled = () => flag('FBB_ALL_SELLERS_ENABLED');
 export const FBB_SELLER_NOT_ENABLED = 'FBB_SELLER_NOT_ENABLED';
-export const fbbSellerEligible = (seller) => fbbAllSellersEnabled() || seller?.fbbPilot?.enabled === true;
+export const fbbSellerEligible = (seller) => {
+  const applicationStatus = seller?.fbbRegistration?.applicationStatus;
+  if (applicationStatus === 'pending' || applicationStatus === 'rejected') return false;
+  return applicationStatus === 'approved' || fbbAllSellersEnabled() || seller?.fbbPilot?.enabled === true;
+};
 export const fbbSellableFor = (seller) => fbbSellable() && fbbSellerEligible(seller);
 export const assertFbbSellerEligible = (seller) => {
   if (!fbbSellerEligible(seller)) throw httpError(403, 'Fulfilled by Bulkimart is not enabled for this store yet. Contact Bulkimart to join the FBB programme.', { code: FBB_SELLER_NOT_ENABLED });
@@ -240,9 +244,17 @@ export const sellerDeliveryDefaultView = (seller, { readiness, selfDeliveryAreaS
     if (!eligible) {
       view.status = 'pending_approval';
       view.nextSteps.push('Bulkimart approves Fulfilled by Bulkimart for your store. Until then new products cannot be added.');
-    } else if (readiness && !readiness.ready) {
+      return view;
+    }
+    if (readiness && !readiness.ready) {
       view.status = 'setup_pending';
       view.nextSteps.push(`Bulkimart is finishing FBB setup: ${readiness.blockers.join('; ')}.`);
+      return view;
+    }
+    if (!readiness?.subscriptionActive) {
+      view.status = 'subscription_required';
+      view.nextSteps.push('Buy an FBB Service Subscription before adding products or requesting new stock pickups.');
+      return view;
     }
     view.nextSteps.push('Add products. Each new product shows the current FBB charges for you to accept.');
     view.nextSteps.push('Send stock to the Bulkimart warehouse (Seller → FBB). Products go on sale only after the warehouse receives and verifies your stock.');

@@ -43,12 +43,25 @@ import WarehouseStock from '../models/WarehouseStock.js';
 import { fbbReadiness, currentChargeConfig, convertProductToFbb } from '../services/warehouse.service.js';
 import { alertAdminsNewFbbProduct } from '../services/fbbAdminAlerts.service.js';
 import { chargePreview } from '../services/fbbCharges.service.js';
+import { requireActiveFbbSubscription, activeSubscription, fbbApplicationApproved } from '../services/fbbSubscription.service.js';
 
 // @desc    FBB charges a seller sees before choosing or converting to Fulfilled by Bulkimart
 // @route   GET /api/products/seller/fbb-charges
 /** The signed-in seller's FBB pilot state, or undefined for an admin (who sees only the global switches). */
-const viewingSeller = async (req) => (await Seller.findOne({ userId: req.user._id }).select('fbbPilot defaultDeliveryMethod').lean()) ?? undefined;
-export const getFbbChargePreview = asyncHandler(async (req, res) => ok(res, { ...(await chargePreview()), readiness: await fbbReadiness({ seller: await viewingSeller(req) }) }));
+const viewingSeller = async (req) => (await Seller.findOne({ userId: req.user._id }).select('fbbPilot defaultDeliveryMethod fbbRegistration.applicationStatus').lean()) ?? undefined;
+export const getFbbChargePreview = asyncHandler(async (req, res) => {
+  const seller = await viewingSeller(req);
+  const readiness = await fbbReadiness({ seller });
+  if (seller) {
+    const subscription = await activeSubscription(seller._id);
+    readiness.subscriptionActive = Boolean(subscription);
+    const approved = fbbApplicationApproved(seller);
+    if (!approved) readiness.blockers.push('Bulkimart must approve your FBB application before adding or converting FBB products.');
+    else if (!subscription) readiness.blockers.push('An active Bulkimart FBB Service Subscription is required before adding or converting FBB products.');
+    readiness.ready = readiness.ready && Boolean(subscription) && approved && fbbSellerEligible(seller);
+  }
+  return ok(res, { ...(await chargePreview()), readiness });
+});
 
 // @desc    Convert an Easy Ship / Self Delivery listing to FBB (one-way; charges accepted)
 // @route   POST /api/products/:id/fbb-conversion   { acceptedChargeVersion, confirm: true }
@@ -916,8 +929,8 @@ export const createProduct = asyncHandler(async (req, res) => {
   }
   if (productData.deliveryMethod === DELIVERY_METHOD.SELF_DELIVERY) assertSelfDeliveryAreaForProducts(seller);
   if (productData.deliveryMethod === DELIVERY_METHOD.FBB) {
-    // FBB chosen at registration is not FBB approval: never fall back to Easy Ship, explain what is pending.
-    if (!fbbSellerEligible(seller)) throw httpError(403, 'Your default delivery method is Fulfilled by Bulkimart, which is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.', { code: 'FBB_APPROVAL_PENDING' });
+    // FBB chosen at registration is not FBB approval; the shared entitlement check also handles explicit rejection.
+    await requireActiveFbbSubscription(seller);
     assertFbbSellerEligible(seller);
     const readiness = await fbbReadiness({ seller });
     if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
@@ -970,7 +983,11 @@ export const createProduct = asyncHandler(async (req, res) => {
     if (!(await Category.updateOne({ _id: categoryId, isActive: true }, { $inc: { __v: 1 } }, { session })).matchedCount) throw httpError(409, 'Category is unavailable');
     const [created] = await Product.create([productData], { session });
     return created;
-  }) : await Product.create(productData);
+  }) : await (async () => {
+    // Re-check at the write boundary so a subscription expiring during image upload cannot enable a new FBB listing.
+    if (productData.deliveryMethod === DELIVERY_METHOD.FBB) await requireActiveFbbSubscription(seller);
+    return Product.create(productData);
+  })();
   } catch (error) {
     if (b2bOnly) await removeFailedProductUploads(imageUrls, folder);
     throw error;

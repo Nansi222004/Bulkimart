@@ -12,6 +12,7 @@ import { resolveCategoryFields, categoryRequiresApproval } from '../services/cat
 import { APPROVAL, DELIVERY_METHOD } from '../constants/enums.js';
 import { deliveryMethodsEnabled, sellerDefaultDeliveryMethod, fbbSellerEligible, LABELS } from '../services/deliveryMethod.service.js';
 import { fbbReadiness, currentChargeConfig } from '../services/warehouse.service.js';
+import { requireActiveFbbSubscription } from '../services/fbbSubscription.service.js';
 import { alertAdminsNewFbbProduct } from '../services/fbbAdminAlerts.service.js';
 import DeliveryMethodChange from '../models/DeliveryMethodChange.js';
 import { selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
@@ -204,7 +205,7 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
     throw httpError(409, 'Your products use Self Delivery. Add the pincodes or states you deliver to (Store profile → Self Delivery area) before uploading.', { code: 'SELF_DELIVERY_AREA_REQUIRED' });
   }
   if (inheritedMethod === DELIVERY_METHOD.FBB) {
-    if (!fbbSellerEligible(seller)) throw httpError(403, 'Your default delivery method is Fulfilled by Bulkimart, which is waiting for Bulkimart\'s approval for your store. You can add products once FBB is approved.', { code: 'FBB_APPROVAL_PENDING' });
+    await requireActiveFbbSubscription(seller);
     const readiness = await fbbReadiness({ seller });
     if (!readiness.ready) throw httpError(409, `Fulfilled by Bulkimart is not available: ${readiness.blockers.join('; ')}`, { code: 'FBB_NOT_READY' });
     const config = await currentChargeConfig();
@@ -246,6 +247,7 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
       // Categories where Admin switched on "Require admin approval" start in Pending review, as in the form.
       const needsApproval = await categoryRequiresApproval(product.data.category, product.data.subCategory);
       const isFbb = inheritedMethod === DELIVERY_METHOD.FBB;
+      if (isFbb) await requireActiveFbbSubscription(seller);
       const row = await Product.create({
         ...product.data, type, sellerId, ...(sellerName ? { sellerName } : {}), images,
         // FBB stock comes only from verified warehouse receipts, exactly as in Add Product.

@@ -11,10 +11,10 @@ import { normalizePhone } from '../utils/phone.js';
 import { DELIVERY_METHOD } from '../constants/enums.js';
 import { fbbSellableFor } from './deliveryMethod.service.js';
 import { financialTransaction } from './financeSafety.service.js';
-import { fbbPickupEnabled, requirePickupService, consumePickupAllowance, restorePickupAllowance, istDate, DAY_MS } from './fbbSubscription.service.js';
+import { requirePickupService, consumePickupAllowance, restorePickupAllowance, requireActiveFbbSubscription, istDate, DAY_MS } from './fbbSubscription.service.js';
 import { storeServiceFiles, removeServiceFiles, readServiceFile } from './serviceStorage.service.js';
 import {
-  alertAdminsShipmentSent, alertAdminsPickupRequested, alertSellerPickupRequested, alertSellerPickupScheduled, alertSellerPickupCollected,
+  alertAdminsPickupRequested, alertSellerPickupRequested, alertSellerPickupScheduled, alertSellerPickupCollected,
   alertSellerPickupCancelled, alertAdminsPickupCancelledBySeller, alertRiderPickupAssigned, alertRiderPickupReleased,
 } from './fbbAdminAlerts.service.js';
 
@@ -29,7 +29,8 @@ import {
  * (services/warehouse.service.js postReceipt), which also moves the linked shipment to `received` in the same
  * transaction. A draft receipt only links (`receiptId`) and leaves the shipment in transit.
  *
- * FBB_PICKUP_ENABLED=false (emergency stop) pauses new pickups and re-opens the old "I've sent stock" notice.
+ * Bulkimart Pickup is the only inbound route and is always on. An admin can pause new pickups temporarily
+ * (services/fbbPickupService.service.js); a pause never re-opens seller self-dispatch.
  */
 const text = (v, max) => (v == null ? undefined : String(v).trim().slice(0, max) || undefined);
 const shipmentNo = () => `SHP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${new mongoose.Types.ObjectId().toString().slice(-6).toUpperCase()}`;
@@ -63,41 +64,12 @@ const parseLines = async (seller, lines) => {
 /* ------------------------------------------------------------------ old self-dispatch notice ------------------ */
 
 /**
- * The old "I've sent stock" notice (seller's own courier). Retired: sellers now request a Bulkimart Pickup.
- * Older app versions still call this; they get a clear 410 and nothing is stored. Only when Bulkimart Pickup is
- * switched off (FBB_PICKUP_ENABLED=false) does the old notice work again, as the rollback path.
+ * The old "I've sent stock" notice (seller's own courier). Retired permanently: FBB stock reaches the warehouse only
+ * through Bulkimart Pickup. Older app versions still call this; they get a clear 410 and nothing is stored.
+ * Shipments recorded before retirement (pickupMode 'seller_dispatch') stay readable and are still received normally.
  */
-export const createSellerShipment = async ({ seller, input = {} }) => {
-  if (fbbPickupEnabled()) {
-    throw httpError(410, 'Sending stock with your own courier has been replaced by Bulkimart Pickup. Update the Bulkimart Seller app and use “Request stock pickup”.', { code: 'FBB_SELF_DISPATCH_RETIRED' });
-  }
-  const key = String(input.idempotencyKey || '').trim();
-  if (key.length < 8 || key.length > 100) throw httpError(400, 'An idempotency key is required');
-  const existing = await FbbShipment.findOne({ sellerId: seller._id, idempotencyKey: key }).lean();
-  if (existing) return { shipment: existing, alreadyRecorded: true };
-
-  if (!fbbSellableFor(seller)) throw httpError(403, 'Fulfilled by Bulkimart is not open for your store right now. Contact Bulkimart support.');
-  const { warehouseId } = input;
-  if (!mongoose.isValidObjectId(warehouseId)) throw httpError(400, 'Choose the warehouse you sent the stock to');
-  const warehouse = await Warehouse.findOne({ _id: warehouseId, isActive: true }).select('name code').lean();
-  if (!warehouse) throw httpError(400, 'That warehouse is not open. Choose another one.');
-  const parsed = await parseLines(seller, input.lines);
-  const expectedBy = input.expectedBy ? new Date(input.expectedBy) : undefined;
-  if (expectedBy && Number.isNaN(expectedBy.getTime())) throw httpError(400, 'Expected arrival date is not valid');
-
-  let shipment;
-  try {
-    shipment = (await FbbShipment.create({
-      shipmentNo: shipmentNo(), sellerId: seller._id, warehouseId: warehouse._id, idempotencyKey: key, lines: parsed, pickupMode: 'seller_dispatch',
-      courier: text(input.courier, 80), trackingNo: text(input.trackingNo, 80), invoiceNo: text(input.invoiceNo, 80), note: text(input.note, 300), expectedBy,
-      history: [histo('in_transit', 'sent_by_seller', 'seller', seller._id)],
-    })).toObject();
-  } catch (error) {
-    if (error.code !== 11000) throw error;
-    return { shipment: await FbbShipment.findOne({ sellerId: seller._id, idempotencyKey: key }).lean(), alreadyRecorded: true };
-  }
-  void alertAdminsShipmentSent(shipment, { sellerName: sellerLabel(seller), warehouseName: warehouse.name });
-  return { shipment, alreadyRecorded: false };
+export const createSellerShipment = async () => {
+  throw httpError(410, 'Sending stock with your own courier has been replaced by Bulkimart Pickup. Update the Bulkimart Seller app and use “Request stock pickup”.', { code: 'FBB_SELF_DISPATCH_RETIRED' });
 };
 
 /* ------------------------------------------------------------------ seller: request a pickup ------------------ */
@@ -145,7 +117,7 @@ const parsePickupDate = (raw, label = 'Choose the pickup date') => {
  * request. The invoice/challan is stored privately before the transaction and removed again if it fails.
  */
 export const createPickupRequest = async ({ seller, input = {}, file, contactName, contactPhone }) => {
-  requirePickupService();
+  await requirePickupService();
   const key = String(input.idempotencyKey || '').trim();
   if (key.length < 8 || key.length > 100) throw httpError(400, 'An idempotency key is required');
   const existing = await FbbShipment.findOne({ sellerId: seller._id, idempotencyKey: key }).lean();
@@ -176,12 +148,13 @@ export const createPickupRequest = async ({ seller, input = {}, file, contactNam
   let shipment;
   try {
     shipment = await financialTransaction(async (session) => {
-      const subscription = await consumePickupAllowance({ sellerId: seller._id, session });
+      const subscription = await requireActiveFbbSubscription(seller, { session });
+      const consumed = await consumePickupAllowance({ sellerId: seller._id, session });
       const limit = subscription.planSnapshot?.maxWeightKgPerPickup;
       if (limit && packageDetails.totalWeightKg > limit) throw httpError(400, `Your package allows up to ${limit} kg per pickup. Split the stock into more than one pickup.`, { code: 'FBB_PICKUP_TOO_HEAVY' });
       const [doc] = await FbbShipment.create([{
         shipmentNo: shipmentNo(), sellerId: seller._id, warehouseId: warehouse._id, idempotencyKey: key, status: 'pickup_requested', pickupMode: 'bulkimart_pickup',
-        lines, invoiceNo, note: text(input.note, 300), subscriptionId: subscription._id, allowanceConsumed: true, pickupAddress: address, packageDetails,
+        lines, invoiceNo, note: text(input.note, 300), subscriptionId: consumed._id, allowanceConsumed: true, pickupAddress: address, packageDetails,
         preferredPickupDate, preferredSlot: input.preferredSlot,
         invoiceDocument: { fileId: stored.fileId, name: stored.name, format: stored.format, sizeBytes: stored.sizeBytes, sha256: stored.sha256, uploadedAt: stored.uploadedAt },
         history: [histo('pickup_requested', 'requested', 'seller', seller._id)],
@@ -258,9 +231,12 @@ export const ridersForPickup = async () => {
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 };
 
-const parseDispatch = async (input = {}) => {
+/** "Rider Ravi", "Driver Ravi" or "Courier DTDC, AWB 123" — used in history notes. */
+export const dispatchLabel = (d) => (d?.method === 'courier' ? `Courier ${d.courierName}, AWB ${d.awbNumber}` : `${d?.method === 'rider' ? 'Rider' : 'Driver'} ${d?.driverName}`);
+
+const parseDispatch = async (input = {}, { shipmentId } = {}) => {
   const method = input.method;
-  if (!['rider', 'manual'].includes(method)) throw httpError(400, 'Choose who collects it: a Bulkimart rider or a driver you arranged');
+  if (!['rider', 'manual', 'courier'].includes(method)) throw httpError(400, 'Choose who collects it: a Bulkimart rider, a driver you arranged or a courier you booked');
   const pickupDate = parsePickupDate(input.pickupDate, 'Choose the pickup date');
   if (!PICKUP_SLOTS.includes(input.slot)) throw httpError(400, 'Choose the pickup time slot');
   const notes = text(input.notes, 300);
@@ -269,6 +245,16 @@ const parseDispatch = async (input = {}) => {
     const partner = await DeliveryPartner.findOne({ _id: input.partnerId, status: 'approved' }).select('userId vehicleNo').populate('userId', 'name phone isActive').lean();
     if (!partner || !partner.userId || partner.userId.isActive === false) throw httpError(400, 'That rider is not active. Choose another rider.');
     return { method, partnerId: partner._id, driverName: partner.userId.name || 'Rider', driverPhone: partner.userId.phone || '', vehicleNo: partner.vehicleNo || undefined, pickupDate, slot: input.slot, notes };
+  }
+  if (method === 'courier') {
+    const courierName = String(input.courierName ?? '').trim();
+    if (courierName.length < 2 || courierName.length > 80) throw httpError(400, 'Enter the courier company name');
+    const awbNumber = String(input.awbNumber ?? '').replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9-]{4,40}$/.test(awbNumber)) throw httpError(400, 'Enter the AWB / tracking number (4–40 letters or digits)');
+    // The same AWB on another live pickup is almost always a typo; refuse it so the seller never tracks the wrong parcel.
+    const clash = await FbbShipment.findOne({ _id: { $ne: shipmentId }, 'pickupDispatch.method': 'courier', 'pickupDispatch.awbNumber': awbNumber, status: { $ne: 'cancelled' } }).select('shipmentNo').lean();
+    if (clash) throw httpError(409, `AWB ${awbNumber} is already used on pickup ${clash.shipmentNo}. Check the number.`, { code: 'FBB_PICKUP_AWB_IN_USE' });
+    return { method, courierName, awbNumber, pickupDate, slot: input.slot, notes };
   }
   const driverName = String(input.driverName ?? '').trim();
   if (driverName.length < 2 || driverName.length > 80) throw httpError(400, 'Enter the driver’s name');
@@ -283,13 +269,13 @@ export const schedulePickup = async ({ shipmentId, input, adminId }) => {
   const current = await FbbShipment.findById(shipmentId).lean();
   if (!current || current.pickupMode !== 'bulkimart_pickup') throw httpError(404, 'Pickup not found');
   if (!OPEN_PICKUP.includes(current.status)) throw httpError(409, 'Only a requested or scheduled pickup can be scheduled');
-  const dispatch = await parseDispatch(input);
+  const dispatch = await parseDispatch(input, { shipmentId: current._id });
   const rescheduled = current.status === 'pickup_scheduled';
   const now = new Date();
   const updated = await FbbShipment.findOneAndUpdate({ _id: shipmentId, status: current.status, updatedAt: current.updatedAt }, {
     $set: { status: 'pickup_scheduled', scheduledAt: now, pickupDispatch: { ...dispatch, assignedBy: adminId, assignedAt: now } },
     $push: { history: histo('pickup_scheduled', rescheduled ? 'rescheduled' : 'scheduled', 'admin', adminId,
-      `${dispatch.method === 'rider' ? 'Rider' : 'Driver'} ${dispatch.driverName}, ${dispatch.pickupDate} ${PICKUP_SLOT_LABELS[dispatch.slot]}${dispatch.notes ? ` — ${dispatch.notes}` : ''}`) },
+      `${dispatchLabel(dispatch)}, ${dispatch.pickupDate} ${PICKUP_SLOT_LABELS[dispatch.slot]}${dispatch.notes ? ` — ${dispatch.notes}` : ''}`) },
   }, { returnDocument: 'after' }).lean();
   if (!updated) throw httpError(409, 'This pickup changed just now. Refresh and try again.');
   void alertSellerPickupScheduled(updated, { changed: rescheduled });
