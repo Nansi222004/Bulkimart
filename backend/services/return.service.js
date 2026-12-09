@@ -14,7 +14,7 @@ import {
 } from '../constants/enums.js';
 import { resolveExchangeChoice, createExchangeReplacement } from './returnExchange.service.js';
 import * as coinService from './coin.service.js';
-import { ensureReturnObligation, processRefundObligation } from './paymentRecovery.service.js';
+import { ensureReturnObligation, ensureCodUpiReturnObligation, processRefundObligation } from './paymentRecovery.service.js';
 import { refundToWallet } from './wallet.service.js';
 import { WALLET_REFERENCE_TYPE } from '../models/WalletLedger.js';
 import { notifyUser, notifySeller, notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
@@ -730,6 +730,13 @@ export const processReturnRefund = async ({ returnId, adminId }) => {
       return await completeRefund(ret, { refundReference: null, refundStatus: RETURN_REFUND_STATUS.COMPLETED, adminId, note: 'Zero-value refund — fully covered by discounts, no gateway transfer needed.' });
     }
 
+    // COD the customer paid by UPI QR at the door: the refund goes back to that UPI payment, like an online order.
+    if (payment.method === PAYMENT_METHOD.COD && order.codFinance?.method === 'upi_qr') {
+      ret.refundDestination = 'original_source';
+      const key = await ensureCodUpiReturnObligation(String(payment._id), ret, Math.round(breakdown.refundAmount * 100));
+      return await runProviderRefund(ret, payment, key, adminId, 'Razorpay refund to the UPI payment made at the door, verified');
+    }
+
     if ([PAYMENT_METHOD.COD, PAYMENT_METHOD.WALLET].includes(payment.method)) {
       const credit = await creditReturnWallet(ret, order);
       ret.refundDestination = 'wallet';
@@ -742,14 +749,7 @@ export const processReturnRefund = async ({ returnId, adminId }) => {
     if (payment.gateway?.provider === 'razorpay' && payment.method === PAYMENT_METHOD.ONLINE) {
       ret.refundDestination = 'original_source';
       const key = await ensureReturnObligation(String(payment._id), ret, Math.round(breakdown.refundAmount * 100));
-      const existingDebt = (await Payment.findById(payment._id)).refundObligations.find(row => row.key === key);
-      const outcome = await processRefundObligation({ paymentId: String(payment._id), key, actor: adminId, reconcile: ['processing', 'reconciliation_required'].includes(existingDebt.status) });
-      if (outcome.providerRefundId) ret.refundReference = outcome.providerRefundId;
-      if (outcome.status === 'processed') return await completeRefund(ret, { refundReference: outcome.providerRefundId, refundStatus: RETURN_REFUND_STATUS.COMPLETED, adminId, note: 'Razorpay refund verified through shared obligation recovery' });
-      if (outcome.status === 'failed') return await failRefund(ret, 'Provider confirmed refund failure/rejection; reconcile before retry');
-      ret.refundStatus = RETURN_REFUND_STATUS.PROCESSING;
-      await ret.save();
-      return ret;
+      return await runProviderRefund(ret, payment, key, adminId, 'Razorpay refund verified through shared obligation recovery');
     }
 
     // Legacy PhonePe evidence remains readable, but new requests cannot use
@@ -798,6 +798,18 @@ export const settleRazorpayRefundWebhook = async ({ refundId, state, errorCode }
 
 // Credit and payment projection share one commit. A crash before Return
 // finalization is recovered from this exact ledger reference on the next call.
+// Send (or reconcile) a Razorpay refund for a return obligation and move the return on from the provider's answer.
+const runProviderRefund = async (ret, payment, key, adminId, note) => {
+  const existingDebt = (await Payment.findById(payment._id)).refundObligations.find(row => row.key === key);
+  const outcome = await processRefundObligation({ paymentId: String(payment._id), key, actor: adminId, reconcile: ['processing', 'reconciliation_required'].includes(existingDebt.status) });
+  if (outcome.providerRefundId) ret.refundReference = outcome.providerRefundId;
+  if (outcome.status === 'processed') return await completeRefund(ret, { refundReference: outcome.providerRefundId, refundStatus: RETURN_REFUND_STATUS.COMPLETED, adminId, note });
+  if (outcome.status === 'failed') return await failRefund(ret, 'Provider confirmed refund failure/rejection; reconcile before retry');
+  ret.refundStatus = RETURN_REFUND_STATUS.PROCESSING;
+  await ret.save();
+  return ret;
+};
+
 const creditReturnWallet = async (ret, order) => financialTransaction(async session => {
   const payment = await Payment.findOneAndUpdate({ _id: order.paymentId }, { $inc: { settlementRevision: 1 } }, { session, returnDocument: 'after' });
   if (!payment || String(payment.userId) !== String(ret.customerId) || !(payment.groupRef && payment.groupRef === order.groupRef || String(payment.orderId) === String(order._id))) throw httpError(409, 'Refund payment ownership mismatch');

@@ -8,6 +8,9 @@ import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.bulkimart.seller.otp.OtpAutofillPackage
+import com.bulkimart.seller.alert.OrderAlertModule
+import com.bulkimart.seller.alert.OrderAlertPackage
+import com.bulkimart.seller.location.StoreLocationPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -20,6 +23,10 @@ class MainApplication : Application(), ReactApplication {
           // add(MyReactNativePackage())
           // Phone Number Hint + SMS Retriever OTP autofill (local module, see ./otp).
           add(OtpAutofillPackage())
+          // Ringing for new Quick Commerce orders + the "Quick Commerce orders" channel (local module, see ./alert).
+          add(OrderAlertPackage())
+          // One fused location fix for "Use my current location" (local module, see ./location).
+          add(StoreLocationPackage())
         },
     )
   }
@@ -28,6 +35,8 @@ class MainApplication : Application(), ReactApplication {
     super.onCreate()
     // Bundled Inter: phone font themes (e.g. handwriting fonts) must not restyle the app.
     ReactFontManager.getInstance().addCustomFont(this, "Inter", R.font.xml_inter)
+    // Created at every start (no-op once it exists) so Quick Commerce order pushes ring even with the app closed.
+    OrderAlertModule.ensureChannel(this)
     loadReactNative(this)
   }
 }

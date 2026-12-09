@@ -228,6 +228,46 @@ export const recordCodEvent = async ({ orderId, partnerId, actorId, action, inpu
   return result;
 };
 
+/**
+ * COD paid by UPI at the door (owner decision 2026-12-09): the customer scanned a one-time Razorpay UPI QR the rider
+ * showed (services/codUpiQr.service.js). The money went straight to Bulkimart's gateway account, so it is recorded
+ * as PAID ONLINE: no rider cash custody, no handover, no admin cash verification. The COD cash record goes straight
+ * to 'verified' with method 'upi_qr', which is what releases the order to the normal posting route (ensurePayment),
+ * and the checkout Payment turns paid once every sibling is settled — exactly as verified cash does.
+ *
+ * Called only with provider-verified evidence (a captured payment fetched from Razorpay for this QR, for exactly
+ * the amount the QR was created for). Idempotent per gateway payment id; refuses if cash was already recorded.
+ */
+export const recordCodGatewayCollection = async ({ orderId, qrId, gatewayPaymentId, amountPaise, vpa }) => {
+  requireFinanceOperation();
+  if (!qrId || !gatewayPaymentId || !Number.isSafeInteger(amountPaise) || amountPaise <= 0) throw httpError(400, 'Verified UPI payment evidence is required');
+  return financialTransaction(async session => {
+    const order = await lockOrder(orderId, session);
+    if (order.paymentMethod !== 'cod') throw httpError(409, 'Order is not COD');
+    const expectedPaise = snapshotOf(order).expectedPaise;
+    const duePaise = codCashDuePaise(expectedPaise);
+    const cash = order.codFinance || { expectedPaise, status: 'expected', events: [] };
+    if (cash.upi?.gatewayPaymentId === gatewayPaymentId) return cash; // replay of the same verified payment
+    if (cash.status !== 'expected') throw httpError(409, 'COD collection is already recorded for this order', { code: 'COD_ALREADY_COLLECTED' });
+    if (order.codUpiQr?.qrId !== qrId) throw httpError(409, 'This UPI QR does not belong to this order');
+    if (amountPaise !== duePaise || order.codUpiQr?.amountPaise !== amountPaise) throw httpError(409, 'The UPI payment does not match the amount due');
+    const now = new Date();
+    Object.assign(cash, {
+      expectedPaise, method: 'upi_qr', status: order.financialPosting ? 'allocated' : 'verified',
+      collectedPaise: amountPaise, collectedAt: now, verifiedPaise: amountPaise, shortagePaise: 0, excessPaise: 0,
+      upi: { qrId, gatewayPaymentId, amountPaise, paidAt: now, ...(vpa ? { vpa: String(vpa).slice(0, 100) } : {}) },
+    });
+    cash.events = [...(cash.events || []), { action: 'collect_upi', reference: gatewayPaymentId, reason: 'Customer paid by UPI QR at the door (Razorpay verified)',
+      amountPaise, actorId: 'system', at: now, deliveryId: String(order.deliveryId || ''), partnerId: String(order.deliveryPartnerId || ''), result: cash.status }];
+    cash.updatedAt = now;
+    for (const sellerId of new Set(order.financialSnapshot.lines.map(line => line.sellerId))) await Seller.updateOne({ _id: sellerId }, { $inc: { financialLedgerVersion: 1 } }, { session });
+    if (order.deliveryPartnerId) await DeliveryPartner.updateOne({ _id: order.deliveryPartnerId }, { $inc: { __v: 1 } }, { session });
+    await Order.updateOne({ _id: order._id }, { $set: { codFinance: cash, 'codUpiQr.status': 'paid', 'codUpiQr.gatewayPaymentId': gatewayPaymentId, 'codUpiQr.paidAt': now } }, { session });
+    await markCodPaymentIfSettled(order, expectedPaise, session);
+    return cash;
+  });
+};
+
 const rupeeText = paise => `₹${(paise / 100).toFixed(2)}`;
 // After commit: admins hear about a rider's handover; the rider hears how it was settled.
 const notifyCodEvent = (action, { orderId, orderNo, partnerId, status, amountPaise, expectedPaise }) => {

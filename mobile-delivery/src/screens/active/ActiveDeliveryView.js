@@ -7,6 +7,7 @@ import AppButton from '../../components/AppButton';
 import AppInput from '../../components/AppInput';
 import StatusPill from '../../components/StatusPill';
 import NavigateButtons from '../../components/NavigateButtons';
+import CodUpiQr from '../../components/CodUpiQr';
 import { InlineNotice } from '../../components/StateViews';
 import { useDuty } from '../../context/DutyContext';
 import { codDueRupees, formatRupees, validateCodCollection } from '../../utils/money';
@@ -33,9 +34,12 @@ export default function ActiveDeliveryView({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [working, setWorking] = useState('');
   const [codWarning, setCodWarning] = useState('');
+  // COD at the door: 'cash' or 'upi' (one-time UPI QR). paidByUpi only becomes true from the server's answer.
+  const [payMode, setPayMode] = useState('cash');
+  const [paidByUpi, setPaidByUpi] = useState(false);
 
   const orderId = order?.orderId ? String(order.orderId) : null;
-  useEffect(() => { setChecked({}); setOtp(''); setCash(''); setFormError(''); }, [orderId]);
+  useEffect(() => { setChecked({}); setOtp(''); setCash(''); setFormError(''); setPayMode('cash'); setPaidByUpi(false); }, [orderId]);
 
   if (!order) return null;
   const items = Array.isArray(order.items) ? order.items : [];
@@ -57,17 +61,19 @@ export default function ActiveDeliveryView({ navigation }) {
   const complete = () => {
     setFormError('');
     if (!/^\d{4}$/.test(otp)) { setFormError('Enter the 4-digit code from the customer.'); return; }
-    if (isCod) {
+    const takingCash = isCod && !paidByUpi;
+    if (isCod && payMode === 'upi' && !paidByUpi) { setFormError('Wait until the UPI payment is received, or switch to Cash.'); return; }
+    if (takingCash) {
       const check = validateCodCollection(cash, due);
       if (!check.ok) { setFormError(check.message); return; }
     }
     const go = () => act('complete', async () => {
-      const result = await duty.completeDelivery(otp, cash);
+      const result = await duty.completeDelivery(otp, cash, { paidByUpi });
       if (!result) return; // a request is already running
       if (!result.ok) setFormError(result.message || 'Could not complete the delivery.');
       if (result.codWarning) setCodWarning(result.codWarning);
     });
-    if (isCod) confirm('Cash collected?', `You collected ${formatRupees(due)} in cash from the customer.`, 'Yes, complete', go);
+    if (takingCash) confirm('Cash collected?', `You collected ${formatRupees(due)} in cash from the customer.`, 'Yes, complete', go);
     else go();
   };
 
@@ -148,13 +154,18 @@ export default function ActiveDeliveryView({ navigation }) {
 
           {isCod ? (
             <View style={styles.codBox}>
-              <Text style={styles.codLabel}>COLLECT CASH</Text>
+              <Text style={styles.codLabel}>{paidByUpi ? 'PAID BY UPI' : 'COLLECT PAYMENT'}</Text>
               <Text style={styles.codAmount}>{formatRupees(due)}</Text>
               {Number(order.codFee) > 0 ? (
                 <Text style={type.small}>Order {formatRupees(order.codOrderAmount)} + {order.codFeeLabel || 'COD Handling Fee'} {formatRupees(order.codFee)}</Text>
               ) : null}
-              <Text style={type.small}>Rounded to the nearest rupee. Collect exactly this amount. This cash belongs to Bulkimart and must be handed over.</Text>
-              <AppInput label="Cash collected (₹)" value={cash} onChangeText={(t) => setCash(t.replace(/\D/g, '').slice(0, 7))} keyboardType="number-pad" placeholder={due ? String(due) : ''} />
+              <CodUpiQr orderId={orderId} mode={payMode} onModeChange={setPayMode} onPaidChange={setPaidByUpi} />
+              {payMode === 'cash' && !paidByUpi ? (
+                <>
+                  <Text style={type.small}>Rounded to the nearest rupee. Collect exactly this amount. This cash belongs to Bulkimart and must be handed over.</Text>
+                  <AppInput label="Cash collected (₹)" value={cash} onChangeText={(t) => setCash(t.replace(/\D/g, '').slice(0, 7))} keyboardType="number-pad" placeholder={due ? String(due) : ''} />
+                </>
+              ) : null}
             </View>
           ) : (
             <InlineNotice tone="success">Prepaid order — do not collect any cash.</InlineNotice>
@@ -163,8 +174,9 @@ export default function ActiveDeliveryView({ navigation }) {
           <AppInput label="Customer’s 4-digit code" value={otp} onChangeText={(t) => setOtp(t.replace(/\D/g, '').slice(0, 4))}
             keyboardType="number-pad" maxLength={4} style={styles.otp} placeholder="0000" />
           {formError ? <InlineNotice tone="error">{formError}</InlineNotice> : null}
-          <AppButton title={isCod ? 'Verify code and complete (cash collected)' : 'Verify code and complete'} loading={working === 'complete'}
-            disabled={otp.length !== 4 || (isCod && !cash)} onPress={complete} />
+          <AppButton title={isCod && !paidByUpi ? (payMode === 'upi' ? 'Waiting for UPI payment…' : 'Verify code and complete (cash collected)') : 'Verify code and complete'}
+            loading={working === 'complete'}
+            disabled={otp.length !== 4 || (isCod && !paidByUpi && (payMode === 'upi' || !cash))} onPress={complete} />
           {order.otpSent ? <AppButton small variant="ghost" title="Customer didn’t get the code? Send a new one" disabled={Boolean(working)} onPress={resendCode} /> : null}
         </>
       )}

@@ -427,11 +427,12 @@ export function DutyProvider({ children }) {
    * rounded `codAmount` exactly; the request is not sent otherwise.
    * Returns { ok, message?, codWarning? }.
    */
-  const completeDelivery = useCallback((otp, cashText) => guarded('otp-verify', async () => {
+  // paidByUpi: the customer already paid by UPI QR (confirmed by the server), so no cash amount is sent.
+  const completeDelivery = useCallback((otp, cashText, { paidByUpi = false } = {}) => guarded('otp-verify', async () => {
     if (!activeOrder) return { ok: false };
     if (!/^\d{4}$/.test(String(otp || ''))) return { ok: false, message: 'Enter the 4-digit code from the customer.' };
     let codCollected;
-    if (activeOrder.paymentMethod === 'COD') {
+    if (activeOrder.paymentMethod === 'COD' && !paidByUpi) {
       const check = validateCodCollection(cashText, codDueRupees(activeOrder));
       if (!check.ok) return { ok: false, message: check.message };
       codCollected = check.amount;

@@ -35,3 +35,6 @@ export function notificationTarget(n = {}) {
   if (/^\/seller(\/dashboard)?\/?$/i.test(route)) return { screen: 'Tabs', params: { screen: 'Dashboard' } };
   return null;
 }
+
+/** A new Quick Commerce order (backend: sellerOrderNotification metadata.orderType 'grocery'). Only these ring. */
+export const isQuickOrderPush = (data) => data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery';

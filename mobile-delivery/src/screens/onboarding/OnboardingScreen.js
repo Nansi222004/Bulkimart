@@ -206,7 +206,8 @@ export default function OnboardingScreen({ navigation }) {
       ) : null}
 
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
-      <AppButton title="Sign out" variant="ghost" onPress={signOut} />
+      {/* Signs out: the way back if the rider logged in with the wrong number. */}
+      <AppButton title="Use a different number" variant="ghost" onPress={signOut} accessibilityLabel="Sign out and use a different phone number" />
     </Screen>
   );
 }

@@ -15,6 +15,17 @@ const RIDER_RING_EVENTS = new Set(['RIDER_PING', 'RIDER_REQUESTED', 'PARCEL_OFFE
 const RIDER_AUDIENCES = new Set(['rider', 'delivery']);
 const ringsRider = (data) => RIDER_AUDIENCES.has(data?.audience) && (RIDER_RING_EVENTS.has(data?.event) || data?.test === 'true');
 
+/**
+ * Sellers: only a NEW QUICK COMMERCE order rings (owner decision 2026-12-09). The seller app creates the
+ * "Quick Commerce orders" channel (SELLER_QUICK_ORDER_CHANNEL, high importance, res/raw/order_alert —
+ * mobile-seller/.../alert/OrderAlertModule.kt). Shop All orders and other seller notices keep the default channel.
+ * Older seller app builds without that channel fall back to Android's default channel (default sound).
+ */
+export const SELLER_QUICK_ORDER_CHANNEL = 'seller_quick_orders_v1';
+const ringsSeller = (data) => data?.audience === 'seller'
+  && ((data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery') || data?.test === 'true');
+const ringChannel = (data) => (ringsRider(data) ? RIDER_OFFER_CHANNEL : ringsSeller(data) ? SELLER_QUICK_ORDER_CHANNEL : null);
+
 // Web display belongs to the worker so it can enforce logout before showing
 // anything. Firebase's automatic notification payload bypasses that check.
 export const pushMessage = ({ title, body, data, image, web }) => {
@@ -30,14 +41,17 @@ export const pushMessage = ({ title, body, data, image, web }) => {
     return raw ? String(raw).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) : undefined;
   };
   const topic = getTopic();
-  const ring = !web && ringsRider(data);
+  const channelId = web ? null : ringChannel(data);
+  const ring = Boolean(channelId);
   const android = {
     ...(topic ? { collapseKey: topic } : {}),
     ...(ring ? {
       priority: 'high',
-      ttl: 2 * 60 * 1000, // an offer is only open for about a minute; a late delivery would ring for nothing
+      // A rider offer is open for about a minute, so a late delivery would ring for nothing. A seller's
+      // quick order stays relevant longer, but ringing much later helps nobody either.
+      ttl: (channelId === RIDER_OFFER_CHANNEL ? 2 : 15) * 60 * 1000,
       notification: {
-        channelId: RIDER_OFFER_CHANNEL,
+        channelId,
         sound: 'order_alert', // res/raw/order_alert; Android 8+ takes the sound from the channel
         priority: 'max',
         visibility: 'public',

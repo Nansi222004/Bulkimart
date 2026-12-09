@@ -421,7 +421,10 @@ export const registerPushToken = async (userId, token, platform, sessionRole, Mo
   const user = await Model.findById(userId).select('+pushTokens');
   if (!user) return null;
 
-  user.pushTokens = user.pushTokens || [];
+  // A stored entry without a token can never receive a push, and Mongoose
+  // re-validates the whole array on save, so one such entry would make every
+  // later registration for this account fail. Drop them here.
+  user.pushTokens = (user.pushTokens || []).filter((t) => typeof t?.token === 'string' && t.token.trim());
 
   // If a deviceId is supplied, replace/deactivate any existing token for that device.
   if (deviceId) {

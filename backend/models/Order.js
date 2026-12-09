@@ -390,6 +390,12 @@ const orderSchema = new Schema(
     financialReturnQuantities: { type: Schema.Types.Mixed, default: {} },
     // Cash evidence is separate from customer payment and seller payable.
     codFinance: { type: Schema.Types.Mixed },
+    /**
+     * COD paid by UPI at the door: the one-time Razorpay QR the rider showed (services/codUpiQr.service.js).
+     * { qrId, amountPaise, imageUrl, closeBy, status: 'active'|'paid'|'closed', createdAt, partnerId,
+     *   gatewayPaymentId?, paidAt? }. Payment evidence itself lives in codFinance.upi once verified.
+     */
+    codUpiQr: { type: Schema.Types.Mixed },
     // Last attempt by the finance automation job; an error explains why the
     // order still needs admin attention. Never holds money values.
     financeAutomation: { type: Schema.Types.Mixed },

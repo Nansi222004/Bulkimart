@@ -1684,6 +1684,17 @@ export const verifyDeliveryOtp = asyncHandler(async (req, res) => {
    * OTP, so a missing amount never uses up an attempt.
    */
   const codExpectedPaise = order.paymentMethod === 'cod' && order.financialSnapshot?.version === 2 ? order.financialSnapshot.expectedPaise : 0;
+  // COD paid by UPI at the door: a QR still open is settled now if the customer paid it, otherwise closed so
+  // it cannot be paid after cash is recorded. Once paid by UPI no cash may be recorded for the order.
+  let paidByUpi = order.codFinance?.method === 'upi_qr';
+  if (codExpectedPaise > 0 && order.codUpiQr?.status === 'active') {
+    const { settleOrCloseQrBeforeCash } = await import('../services/codUpiQr.service.js');
+    if (await settleOrCloseQrBeforeCash(order)) {
+      paidByUpi = true;
+      order.codFinance = (await Order.findById(order._id).select('codFinance').lean())?.codFinance;
+    }
+  }
+  if (paidByUpi && req.body.codCollected != null && req.body.codCollected !== '') delete req.body.codCollected;
   if (codExpectedPaise > 0 && !['collected', 'remittance_reported', 'verified', 'allocated', 'discrepancy', 'disputed'].includes(order.codFinance?.status)) {
     const maxPaise = Math.max(codExpectedPaise, codCashDuePaise(codExpectedPaise));
     const collectedRupees = Math.round(Number(codCollected));

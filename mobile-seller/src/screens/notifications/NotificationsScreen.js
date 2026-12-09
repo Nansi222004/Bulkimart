@@ -6,6 +6,7 @@ import SwitchRow from '../../components/SwitchRow';
 import { EmptyView, ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from '../../services/notifications.api';
 import { deregisterPush, enablePush, isPushEnabled } from '../../services/push';
+import { isRingingEnabled, openOfferSoundSettings, ringingSupported, setRingingEnabled } from '../../services/orderAlert';
 import { getApiToken } from '../../services/apiClient';
 import { isRetiredSellerNotification as isRetired, notificationTarget } from '../../utils/notificationRouting';
 import { dateTime } from '../../utils/format';
@@ -41,6 +42,22 @@ function PushToggle() {
     <View style={styles.push}>
       <SwitchRow label="Push notifications on this phone" hint="New orders, returns and payout updates" value={!!enabled} disabled={busy || enabled === null} onValueChange={change} />
       {note ? <InlineNotice tone="warning">{note}</InlineNotice> : null}
+      <QuickOrderRingToggle />
+    </View>
+  );
+}
+
+// Quick Commerce orders ring (in-app pop-up + the "Quick Commerce orders" Android channel). Shop All orders never ring.
+function QuickOrderRingToggle() {
+  const [on, setOn] = useState(null);
+  React.useEffect(() => { isRingingEnabled().then(setOn).catch(() => setOn(true)); }, []);
+  if (!ringingSupported()) return null;
+  return (
+    <View>
+      <SwitchRow label="Ring for Quick Commerce orders" hint="While the app is open, a new Quick Commerce order rings until you open it or tap Later."
+        value={!!on} disabled={on === null} onValueChange={(v) => { setOn(v); setRingingEnabled(v); }} />
+      <AppButton small title="Order sound with app closed" variant="outline" onPress={openOfferSoundSettings} />
+      <Text style={type.small}>Opens Android's settings for "Quick Commerce orders" (sound, volume, pop-up). Also set Battery → No restrictions for Bulkimart Seller so orders reach you when the app is closed.</Text>
     </View>
   );
 }

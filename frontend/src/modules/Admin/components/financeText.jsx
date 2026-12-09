@@ -43,9 +43,11 @@ export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 export const CASH_ACTIVITY = {
   collect: 'Cash collected from customer', remit: 'Cash handover reported', verify: 'Cash receipt confirmed',
   dispute: 'Cash problem reported', writeoff: 'Shortfall covered by Bulkimart',
+  collect_upi: 'Paid by UPI QR at the door',
 };
 export const cashActor = (entry, names) => {
   const person = names?.[entry.actorId];
+  if (entry.action === 'collect_upi') return 'Customer · confirmed by Razorpay';
   const role = person?.role || (['collect', 'remit'].includes(entry.action) ? 'Delivery partner' : 'Admin');
   return person?.name ? `${person.name} · ${role}` : `${role} · name unavailable`;
 };

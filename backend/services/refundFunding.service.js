@@ -4,13 +4,28 @@ import WalletLedger from '../models/WalletLedger.js';
 import { moneyPaise } from '../utils/financeMoney.js';
 import { httpError } from '../utils/response.js';
 
+// A return refunded through Razorpay: an online order, or a COD order paid by UPI QR at the door.
+const providerRefunded = (payment, ret) => payment?.method === 'online' || payment?.method === 'cod' && ret.refundDestination === 'original_source';
+
+// The refund must come out of money Bulkimart actually captured: the checkout capture for an online order, or for
+// a COD order the UPI payment recorded at the door on that same order.
+const capturedSource = async (payment, row, ret, session) => {
+  if (payment.method === 'online') return payment.captures.some(capture => capture.disposition === 'settled' && capture.gatewayPaymentId === row.gatewayPaymentId);
+  return row.source === 'cod_upi_qr' && String(row.orderId) === String(ret.orderId)
+    && Boolean(await Order.exists({ _id: ret.orderId, paymentId: payment._id, 'codFinance.method': 'upi_qr', 'codFinance.upi.gatewayPaymentId': row.gatewayPaymentId }).session(session));
+};
+
+const verifyProviderRefund = async (payment, ret, amount, session) => {
+  const rows = payment.refundObligations.filter(row => String(row.returnId) === String(ret._id));
+  if (rows.length !== 1 || rows[0].status !== 'processed' || !rows[0].verifiedAt || rows[0].amountPaise !== amount || rows[0].currency !== 'INR'
+    || !rows[0].providerRefundId || rows[0].providerRefundId !== ret.refundReference || !await capturedSource(payment, rows[0], ret, session)) throw httpError(409, 'Verified provider refund evidence is missing');
+};
+
 export const verifyReturnCashEvidence = async (payment, ret, session) => {
   const amount = moneyPaise(ret.refundAmount);
   if (!amount) return; // The caller checks the explicit internal zero proof.
-  if (payment?.method === 'online') {
-    const rows = payment.refundObligations.filter(row => String(row.returnId) === String(ret._id));
-    if (rows.length !== 1 || rows[0].status !== 'processed' || !rows[0].verifiedAt || rows[0].amountPaise !== amount || rows[0].currency !== 'INR'
-      || rows[0].providerRefundId !== ret.refundReference || !payment.captures.some(row => row.disposition === 'settled' && row.gatewayPaymentId === rows[0].gatewayPaymentId)) throw httpError(409, 'Verified provider refund evidence is missing');
+  if (providerRefunded(payment, ret)) {
+    await verifyProviderRefund(payment, ret, amount, session);
   } else if (payment?.method === 'wallet' || payment?.method === 'cod' && ret.refundDestination === 'wallet') {
     if (!await WalletLedger.exists({ userId: payment.userId, direction: 'credit', referenceId: String(ret._id), referenceType: 'RETURN', amount: ret.refundAmount, status: 'completed' }).session(session)) throw httpError(409, 'Wallet refund credit evidence is missing');
   } else if (payment?.method !== 'cod' || !ret.codSettledBy || !ret.codSettledAt || ret.refundReference !== 'MANUAL-COD' || ret.codSettlementNote?.length < 5) throw httpError(409, 'Manual COD refund settlement evidence is missing');
@@ -31,16 +46,14 @@ export const verifyRefundedFunding = async (payment, order, session) => {
       if (ret.zeroRefundEvidence?.key !== `ZERO_RETURN:${ret._id}` || !ret.zeroRefundEvidence.actorId || !ret.zeroRefundEvidence.reason || ret.refundReference) throw httpError(409, 'Zero refund evidence is missing');
       continue;
     }
-    if (payment.method === 'online') {
-      const matches = payment.refundObligations.filter(row => String(row.returnId) === String(ret._id));
-      if (matches.length !== 1 || matches[0].status !== 'processed' || !matches[0].verifiedAt || matches[0].currency !== 'INR'
-        || matches[0].amountPaise !== amount || !matches[0].providerRefundId || matches[0].providerRefundId !== ret.refundReference
-        || !payment.captures.some(capture => capture.disposition === 'settled' && capture.gatewayPaymentId === matches[0].gatewayPaymentId)) throw httpError(409, 'Verified provider refund evidence is missing');
+    if (providerRefunded(payment, ret)) {
+      await verifyProviderRefund(payment, ret, amount, session);
+      if (providerReferences.has(ret.refundReference)) throw httpError(409, 'Provider refund reference was reused');
+      providerReferences.add(ret.refundReference);
     } else if (!await WalletLedger.exists({ userId: payment.userId, direction: 'credit', referenceId: String(ret._id), referenceType: 'RETURN', amount: ret.refundAmount, status: 'completed' }).session(session)) throw httpError(409, 'Wallet refund credit evidence is missing');
-    if (payment.method === 'online') { if (providerReferences.has(ret.refundReference)) throw httpError(409, 'Provider refund reference was reused'); providerReferences.add(ret.refundReference); }
     refundedPaise += amount;
   }
-  if (payment.method === 'online' && payment.refundObligations.some(row => !allReturns.some(ret => String(ret._id) === String(row.returnId)) || row.status === 'processed' && !returns.some(ret => String(ret._id) === String(row.returnId)))) throw httpError(409, 'Unmatched payment refund obligation requires reconciliation');
+  if (['online', 'cod'].includes(payment.method) && (payment.refundObligations || []).some(row => !allReturns.some(ret => String(ret._id) === String(row.returnId)) || row.status === 'processed' && !returns.some(ret => String(ret._id) === String(row.returnId)))) throw httpError(409, 'Unmatched payment refund obligation requires reconciliation');
   if (moneyPaise(payment.refund?.totalRefundedAmount ?? 0) !== refundedPaise || refundedPaise > moneyPaise(payment.amount)) throw httpError(409, 'Payment refund totals do not reconcile');
   const remaining = moneyPaise(payment.amount) - refundedPaise;
   if (payment.status !== (remaining ? 'partial_refund' : 'refunded') || !remaining) throw httpError(409, 'Fully refunded payment has no releasable funding');

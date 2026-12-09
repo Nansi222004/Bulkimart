@@ -27,7 +27,8 @@ export async function publishEligibleSellerOrder(orderId) {
       event: NOTIFICATION_EVENT.ORDER_CREATED,
       dedupeKey,
       title: 'New order received', message: `Order ${order.orderNo} is ready for your review.`,
-      metadata: { orderId: order._id }, route: `/seller/orders/${order._id}`,
+      // orderType 'grocery' (Quick Commerce) makes the push ring in the seller app (fcm.service.js::ringsSeller).
+      metadata: { orderId: order._id, orderType: order.type }, route: `/seller/orders/${order._id}`,
     });
     if (record) emitToSeller(sellerId, 'new_order', { orderId: order._id, orderNo: order.orderNo, channel: order.type, placedAt: order.createdAt });
   }

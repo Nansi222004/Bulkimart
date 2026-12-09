@@ -107,7 +107,7 @@ export function validateParcelPolicy(input) {
       description: typeof v.description === 'string' ? v.description.trim().slice(0, 200) : '',
       enabled: v.enabled !== false, riderVehicleTypes,
       icon: PARCEL_VEHICLE_ICONS.includes(v.icon) ? v.icon : ({ bicycle:'bike', bike:'bike', auto:'auto', car:'car' })[riderVehicleTypes[0]],
-      maxWeightKg: positive(v.maxWeightKg, `${label} capacity`, 5000),
+      maxWeightKg: positive(v.maxWeightKg, `${label} capacity`, 50000),
       dimensionsCm: v.dimensionsCm.map(n => positive(n, `${label} size`, 1000)),
       includedKm: v.includedKm === undefined || v.includedKm === null || v.includedKm === '' ? 0 : nonNegative(v.includedKm, `${label} included kilometres`, c.maxRouteKm),
     };

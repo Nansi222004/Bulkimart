@@ -104,6 +104,9 @@ const paymentSchema = new Schema(
       createdAt: Date, providerRefundId: String,
       receipt: String, returnId: { type: ObjectId, ref: 'Return' },
       legacyRefund: Boolean,
+      // 'cod_upi_qr': refund of a COD order the customer paid by UPI QR at the door. That Razorpay
+      // payment has no Razorpay order; gatewayOrderId holds the QR id and capturedPaise the QR amount.
+      source: String, capturedPaise: Number,
       attemptCount: { type: Number, default: 0 }, requestDispatchedAt: Date,
       processedAt: Date, verifiedAt: Date, lastResult: String,
       history: [{ _id: false, status: String, at: Date, actor: ObjectId, result: String, providerId: String, receipt: String }],

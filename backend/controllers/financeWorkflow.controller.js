@@ -134,7 +134,9 @@ export const listFinanceOrders = asyncHandler(async (req, res) => {
       verifiedPaise: order.codFinance?.verifiedPaise || 0,
       shortagePaise: order.codFinance?.shortagePaise || 0, writtenOffPaise: order.codFinance?.writtenOffPaise || 0,
       outstandingPaise: ['collected', 'remittance_reported'].includes(order.codFinance?.status) ? Math.max(0, (order.codFinance?.collectedPaise || 0) - (order.codFinance?.verifiedPaise || 0)) : 0,
-      status: order.codFinance?.status || 'expected' },
+      status: order.codFinance?.status || 'expected',
+      // 'upi_qr': the customer paid by UPI QR at the door, straight to Bulkimart (no rider cash).
+      ...(order.codFinance?.method === 'upi_qr' ? { method: 'upi_qr', upiPaymentId: order.codFinance.upi?.gatewayPaymentId || null } : {}) },
     ...(rider ? { financeAutomation: undefined } : {}),
   }));
   if (exporting) {
@@ -178,7 +180,22 @@ export const getDeliveryFinance = asyncHandler(async (req, res) => {
   ]);
   return paginated(res, rows, { page, limit, total, flags: financeFlags() });
 });
-export const collectCod = asyncHandler(async (req, res) => ok(res, await recordCodEvent({ orderId: req.params.id, partnerId: req.partner._id, actorId: req.user._id, action: 'collect', input: req.body })));
+export const collectCod = asyncHandler(async (req, res) => {
+  // A UPI QR still on screen is settled (if paid after all) or closed before cash is recorded.
+  const { settleOrCloseQrBeforeCash } = await import('../services/codUpiQr.service.js');
+  const order = await Order.findOne({ _id: req.params.id, deliveryPartnerId: req.partner._id }).select('codUpiQr codFinance');
+  if (order && await settleOrCloseQrBeforeCash(order)) throw httpError(409, 'The customer already paid this order by UPI. Do not collect cash.', { code: 'COD_PAID_BY_UPI' });
+  return ok(res, await recordCodEvent({ orderId: req.params.id, partnerId: req.partner._id, actorId: req.user._id, action: 'collect', input: req.body }));
+});
+// COD paid by UPI at the door: the rider shows a one-time Razorpay QR for the amount due (services/codUpiQr.service.js).
+export const createCodQr = asyncHandler(async (req, res) => {
+  const { createCodUpiQr } = await import('../services/codUpiQr.service.js');
+  return ok(res, await createCodUpiQr({ orderId: req.params.id, partnerId: req.partner._id }));
+});
+export const getCodQr = asyncHandler(async (req, res) => {
+  const { refreshCodUpiQr } = await import('../services/codUpiQr.service.js');
+  return ok(res, await refreshCodUpiQr({ orderId: req.params.id, partnerId: req.partner._id }));
+});
 export const reportCodRemittance = asyncHandler(async (req, res) => ok(res, await recordCodEvent({ orderId: req.params.id, partnerId: req.partner._id, actorId: req.user._id, action: 'remit', input: req.body })));
 // Courier COD (audit H1): settlement only from a recorded provider remittance (finance permission, audited).
 export const recordCourierCodRemittanceAdmin = asyncHandler(async (req, res) => {

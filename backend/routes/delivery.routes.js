@@ -1,5 +1,5 @@
 import express from 'express';
-import { listFinanceOrders, listFinanceLedger, getDeliveryFinance, collectCod, reportCodRemittance } from '../controllers/financeWorkflow.controller.js';
+import { listFinanceOrders, listFinanceLedger, getDeliveryFinance, collectCod, reportCodRemittance, createCodQr, getCodQr } from '../controllers/financeWorkflow.controller.js';
 import {
   startOnboarding,
   submitStep1,
@@ -101,6 +101,9 @@ router.get('/finances/ledger', requireApprovedPartner, listFinanceLedger);
 router.get('/finances/deliveries', requireApprovedPartner, getDeliveryFinance);
 router.post('/orders/:id/cod/collect', requireApprovedPartner, collectCod);
 router.post('/orders/:id/cod/remit', requireApprovedPartner, reportCodRemittance);
+// COD paid by UPI at the door: create/reuse the one-time QR, and poll whether it was paid.
+router.post('/orders/:id/cod-qr', requireApprovedPartner, createCodQr);
+router.get('/orders/:id/cod-qr', requireApprovedPartner, getCodQr);
 
 // ---------------------------------------------------------------------------
 // QUICK COMMERCE REVERSE PICKUP — a Return's customer -> rider -> seller

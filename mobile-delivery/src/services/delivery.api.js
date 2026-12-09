@@ -187,3 +187,9 @@ export const placeById = (placeId) => api.get('/api/geo/place', { params: { id: 
 export const getHelpline = () => api.get('/api/helpline', { skipAuth: true }).then(data);
 // GET /api/training/delivery -> published how-to videos for riders (admin: Training & Coaching Videos)
 export const getTrainingVideos = () => api.get('/api/training/delivery').then(data);
+
+// ---------------------------------------------------------------- COD paid by UPI QR at the door
+// POST -> { status: 'active', amountPaise, imageUrl, closeBy } (or { status: 'paid' } if already paid). 503 COD_QR_UNAVAILABLE = collect cash.
+export const createCodQr = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/cod-qr`);
+// GET -> { status: 'none'|'active'|'expired'|'closed'|'paid', amountPaise, imageUrl?, closeBy?, paidAt? }. Polled while the QR is on screen.
+export const getCodQr = (orderId) => api.get(`/api/delivery/orders/${id(orderId)}/cod-qr`);

@@ -33,10 +33,17 @@ const providerRows = async fetchPage => {
   }
   throw conflict('Provider history requires manual reconciliation');
 };
+export const COD_UPI_SOURCE = 'cod_upi_qr';
 const captureFor = (payment, debt) => payment.captures?.find(row => row.gatewayPaymentId === debt.gatewayPaymentId);
 const verifyCapture = async (payment, debt, client) => {
   if (!Number.isSafeInteger(debt.amountPaise) || debt.amountPaise <= 0 || debt.currency !== 'INR' || !debt.gatewayPaymentId || !debt.gatewayOrderId) throw conflict('Refund debt needs a verified capture reference');
   const capture = await client.payments.fetch(debt.gatewayPaymentId);
+  if (debt.source === COD_UPI_SOURCE) {
+    // A QR payment is not tied to a Razorpay order; bind it to the exact payment and QR amount recorded at the door.
+    if (capture?.id !== debt.gatewayPaymentId || capture.status !== 'captured' || capture.currency !== 'INR' || !Number.isSafeInteger(debt.capturedPaise) || capture.amount !== debt.capturedPaise
+      || !Number.isSafeInteger(capture.amount_refunded ?? 0) || (capture.amount_refunded || 0) < 0 || (capture.amount_refunded || 0) > capture.amount || debt.amountPaise > capture.amount) throw conflict('Provider UPI payment does not match the stored obligation');
+    return capture;
+  }
   const recorded = captureFor(payment, debt);
   const expected = recorded?.amountPaise ?? Math.round(payment.amount * 100);
   if (capture?.id !== debt.gatewayPaymentId || capture.order_id !== debt.gatewayOrderId || capture.status !== 'captured' || capture.currency !== 'INR' || capture.amount !== expected || !Number.isSafeInteger(capture.amount) || !Number.isSafeInteger(capture.amount_refunded ?? 0) || (capture.amount_refunded || 0) < 0 || (capture.amount_refunded || 0) > capture.amount || debt.amountPaise > capture.amount) throw conflict('Provider capture does not match the stored obligation');
@@ -83,7 +90,19 @@ const applyRefund = async ({ paymentId, key, refund, capture, actor, allowLegacy
       record(debt, refund.status === 'processed' ? 'processed' : refund.status === 'failed' ? 'failed' : 'processing', actor, `Provider verified ${refund.status}`, refund.id);
       if (refund.status === 'processed') {
         debt.processedAt = new Date();
-        const settled = captureFor(payment, debt)?.disposition === 'settled' || (!payment.captures?.length && payment.gateway?.paymentId === capture.id);
+        const settled = debt.source !== COD_UPI_SOURCE && (captureFor(payment, debt)?.disposition === 'settled' || (!payment.captures?.length && payment.gateway?.paymentId === capture.id));
+        if (debt.source === COD_UPI_SOURCE) {
+          // One COD checkout can hold several orders, each paid by its own QR or in cash, so the capture's own
+          // refunded figure is not the checkout's. This branch runs once per obligation (the processed guard above).
+          payment.refund ||= {};
+          const total = Math.round((payment.refund.totalRefundedAmount || 0) * 100) + debt.amountPaise;
+          if (total > Math.round(payment.amount * 100)) throw conflict('Refund exceeds the original payment');
+          payment.refund.totalRefundedAmount = total / 100;
+          payment.refund.amount = debt.amountPaise / 100; payment.refund.status = 'processed';
+          payment.refund.razorpayRefId = refund.id; payment.refund.processedAt = new Date();
+          // Like wallet refunds of COD: the payment is marked refunded only once its cash/UPI is fully settled.
+          if (['paid', 'partial_refund'].includes(payment.status)) payment.status = total >= Math.round(payment.amount * 100) ? 'refunded' : 'partial_refund';
+        }
         if (settled) {
           payment.refund ||= {};
           const verifiedDebts = payment.refundObligations.filter(row => row.status === 'processed' && row.gatewayPaymentId === capture.id);
@@ -249,6 +268,35 @@ export const ensureReturnObligation = async (paymentId, ret, amountPaise) => {
         const reserved = payment.refundObligations.filter(row => row.gatewayPaymentId === capture.gatewayPaymentId && row.status !== 'failed').reduce((sum, row) => sum + row.amountPaise, 0);
         if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0 || reserved + amountPaise > capture.amountPaise) throw conflict('Return obligations exceed captured funds');
         payment.refundObligations.push({ key, orderId: ret.orderId, returnId: ret._id, gatewayOrderId: capture.gatewayOrderId, gatewayPaymentId: capture.gatewayPaymentId, amountPaise, currency: 'INR', reason: 'Item return', createdAt: new Date(), status: 'pending', receipt: receiptFor(paymentId, key) });
+        await payment.save({ session });
+      }
+    });
+  } finally { await session.endSession(); }
+  return key;
+};
+
+/**
+ * Return refund for a COD order the customer paid by UPI QR at the door (owner decision 2026-12-09, point 5):
+ * the money goes back to the same UPI payment through Razorpay, like an online order, not to the wallet.
+ * The obligation points at the QR's captured payment, recorded on the order by recordCodGatewayCollection.
+ */
+export const ensureCodUpiReturnObligation = async (paymentId, ret, amountPaise) => {
+  const session = await mongoose.startSession(); const key = `RETURN:${ret._id}`;
+  try {
+    await session.withTransaction(async () => {
+      const payment = await Payment.findById(paymentId).session(session);
+      if (!payment || payment.method !== 'cod' || String(payment.userId) !== String(ret.customerId)) throw conflict('Original COD payment is required');
+      const order = await Order.findOne({ _id: ret.orderId, paymentId: payment._id, userId: ret.customerId }).session(session);
+      if (!order) throw conflict('Return payment ownership mismatch');
+      const cash = order.codFinance, upi = cash?.upi;
+      if (cash?.method !== 'upi_qr' || !['verified', 'allocated'].includes(cash.status) || !upi?.gatewayPaymentId || !upi.qrId || !Number.isSafeInteger(upi.amountPaise) || upi.amountPaise <= 0) throw conflict('A verified UPI payment at the door is required');
+      const prior = payment.refundObligations.find(row => row.key === key);
+      if (prior && (prior.amountPaise !== amountPaise || String(prior.returnId) !== String(ret._id) || prior.gatewayPaymentId !== upi.gatewayPaymentId || prior.source !== COD_UPI_SOURCE)) throw conflict('Return obligation evidence mismatch');
+      if (!prior) {
+        const reserved = payment.refundObligations.filter(row => row.gatewayPaymentId === upi.gatewayPaymentId && row.status !== 'failed').reduce((sum, row) => sum + row.amountPaise, 0);
+        if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0 || reserved + amountPaise > upi.amountPaise) throw conflict('Return refunds exceed what the customer paid by UPI');
+        payment.refundObligations.push({ key, orderId: ret.orderId, returnId: ret._id, gatewayOrderId: upi.qrId, gatewayPaymentId: upi.gatewayPaymentId, amountPaise, currency: 'INR',
+          reason: 'Item return (COD paid by UPI at door)', source: COD_UPI_SOURCE, capturedPaise: upi.amountPaise, createdAt: new Date(), status: 'pending', receipt: receiptFor(paymentId, key) });
         await payment.save({ session });
       }
     });

@@ -5,13 +5,17 @@ import { LocationPicker } from '../../../components/LocationPicker';
 import DateInput from '../../../components/DateInput';
 import { submitDeliveryPayoutStep } from '../utils/onboarding';
 import { normalizeRiderDocument, vehicleNumberError, drivingLicenceError, VEHICLE_NUMBER_EXAMPLE, DRIVING_LICENCE_EXAMPLE } from '../../../../../backend/shared/riderDocuments.mjs';
+import bicycleIcon from '../../../assets/vehicles/bicycle.webp';
+import bikeIcon from '../../../assets/vehicles/bike.webp';
+import autoIcon from '../../../assets/vehicles/three_wheeler.webp';
+import carIcon from '../../../assets/vehicles/car.webp';
 
 /** What the server accepts, with labels a rider recognises. */
 const VEHICLES = [
-  { value: 'bicycle', icon: '🚲', name: 'Bicycle',       note: 'No licence needed' },
-  { value: 'bike',    icon: '🏍️', name: 'Bike / Scooter', note: 'Licence required' },
-  { value: 'auto',    icon: '🛺', name: 'Auto',           note: 'Licence required' },
-  { value: 'car',     icon: '🚗', name: 'Car',            note: 'Licence required' },
+  { value: 'bicycle', icon: bicycleIcon, name: 'Bicycle',       note: 'No licence needed' },
+  { value: 'bike',    icon: bikeIcon,    name: 'Bike / Scooter', note: 'Licence required' },
+  { value: 'auto',    icon: autoIcon,    name: 'Auto',           note: 'Licence required' },
+  { value: 'car',     icon: carIcon,     name: 'Car',            note: 'Licence required' },
 ];
 
 const MAX_FILE_MB = 5;
@@ -273,7 +277,7 @@ export const DeliveryOnboardingPage = () => {
                   className={`delivery-vehicle-card ${onboardingForm.vehicleType === v.value ? 'selected' : ''}`}
                   onClick={() => !busy && set('vehicleType', v.value)}
                 >
-                  <span className="delivery-vehicle-icon">{v.icon}</span>
+                  <img className="delivery-vehicle-icon" src={v.icon} alt="" aria-hidden="true" width="56" height="56" />
                   <span className="delivery-vehicle-name">{v.name}</span>
                   <span className="delivery-vehicle-limit">{v.note}</span>
                 </div>
