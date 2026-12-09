@@ -13,7 +13,8 @@ import User from '../models/User.js';
 import Admin from '../models/Admin.js';
 import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
-import { sendPushNotification, sendBulkNotification } from './fcm.service.js';
+import { sendPushNotification, sendBulkNotification, sendDataMessage } from './fcm.service.js';
+import { isSellerQuickRing, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES } from '../constants/pushCapabilities.js';
 
 // Fine-grained business-event constants — stored on Notification.event.
 export const NOTIFICATION_EVENT = {
@@ -218,17 +219,20 @@ export const pushToUser = async (userId, { title, message, data, image }, Model 
 
     const fcmData = stringifyData({ ...data, recipientId: String(userId) });
 
-    for (const web of [true, false]) {
-      const group = tokens.filter(token => (user.pushTokens?.find(t => t.token === token)?.platform === 'web' || (!user.pushTokens?.length && user.fcmPlatform === 'web')) === web);
+    // A seller's Quick order rings natively (repeating) on app builds that support it; others get the plain push.
+    const nativeRingCapable = token => isSellerQuickRing(data) && Boolean(user.pushTokens?.find(t => t.token === token)?.capabilities?.includes(SELLER_NATIVE_RING_CAPABILITY));
+    for (const [web, nativeRing] of [[true, false], [false, false], [false, true]]) {
+      const group = tokens.filter(token => (user.pushTokens?.find(t => t.token === token)?.platform === 'web' || (!user.pushTokens?.length && user.fcmPlatform === 'web')) === web
+        && (web || nativeRingCapable(token) === nativeRing));
       if (!group.length) continue;
       if (group.length === 1) {
-        const result = await sendPushNotification(group[0], { title, body: message, data: fcmData, image, web });
+        const result = await sendPushNotification(group[0], { title, body: message, data: fcmData, image, web, nativeRing });
         if (!result.success) {
           console.error('[NOTIFICATION] FCM send failed:', result.errorCode || 'delivery_failed');
           if (INVALID_TOKEN_CODES.has(result.errorCode)) await deactivateToken(userId, group[0], Model);
         }
       } else {
-        const result = await sendBulkNotification(group, { title, body: message, data: fcmData, image, web });
+        const result = await sendBulkNotification(group, { title, body: message, data: fcmData, image, web, nativeRing });
         if (!result.success) {
           console.error('[NOTIFICATION] FCM bulk send failed:', result.errorCode || 'delivery_failed');
         } else if (result.responses) {
@@ -333,7 +337,7 @@ const notifyCore = async (userId, roomKind, roomId, opts = {}) => {
     createdAt: record?.createdAt || new Date(),
   });
 
-  pushToUser(userId, { title: roomKind === 'seller' && event === 'ORDER_CREATED' ? 'New Bulkimart Order' : title,
+  pushToUser(userId, { title: roomKind === 'seller' && event === 'ORDER_CREATED' && metadata?.orderType !== 'grocery' ? 'New Bulkimart Order' : title,
     message, data: { event, route, ...metadata, notificationId: record?._id, audience: roomKind }, image: media?.url });
 
   return record;
@@ -397,8 +401,11 @@ export const notifyAllAdmins = async (opts = {}) => {
  * (legacy) and `POST /api/notifications/tokens` (canonical) both call this
  * instead of each upserting the User document themselves.
  */
-export const registerPushToken = async (userId, token, platform, sessionRole, Model = User, deviceId = null) => {
+export const registerPushToken = async (userId, token, platform, sessionRole, Model = User, deviceId = null, capabilities = undefined) => {
   const tokenPlatform = platform === 'web' ? 'web' : 'app';
+  // Only known capabilities, and only for app installs; an older build that sends none keeps none.
+  const caps = Array.isArray(capabilities) && tokenPlatform === 'app' && Model === User
+    ? [...new Set(capabilities.filter(c => PUSH_CAPABILITIES.includes(c)))] : [];
 
   // One browser/app installation must belong to only the currently signed-in
   // account. This prevents a stale token from receiving another account's
@@ -442,6 +449,7 @@ export const registerPushToken = async (userId, token, platform, sessionRole, Mo
     existing.lastUsedAt = new Date();
     if (deviceId) existing.deviceId = deviceId;
     if (sessionRole) existing.sessionRoles = [...new Set([...(existing.sessionRoles || []), sessionRole])];
+    existing.capabilities = caps.length ? caps : undefined;
   } else {
     user.pushTokens.push({
       token,
@@ -450,6 +458,7 @@ export const registerPushToken = async (userId, token, platform, sessionRole, Mo
       lastUsedAt: new Date(),
       ...(deviceId ? { deviceId } : {}),
       ...(sessionRole ? { sessionRoles: [sessionRole] } : {}),
+      ...(caps.length ? { capabilities: caps } : {}),
     });
   }
 
@@ -571,4 +580,25 @@ export const notifyAdmin = async (adminId, opts = {}) => {
   }
   void pushToUser(adminId, { title, message, data: { event, route, ...metadata, notificationId: record?._id, audience: 'admin' } }, Admin);
   return record;
+};
+
+/**
+ * Stops the repeating Quick order ring on every seller device that rings natively (QA #51): sent when the
+ * order is accepted, rejected or cancelled. Silent data message; nothing is shown. Never throws.
+ */
+export const stopSellerQuickRing = async (order) => {
+  try {
+    if (!order || order.type !== 'grocery') return;
+    const sellerIds = [...new Set((order.items || []).map(i => i.sellerId && String(i.sellerId)).filter(Boolean))];
+    if (!sellerIds.length) return;
+    const sellers = await Seller.find({ _id: { $in: sellerIds } }).select('userId').lean();
+    const users = await User.find({ _id: { $in: sellers.map(s => s.userId).filter(Boolean) } }).select('pushTokens').lean();
+    const tokens = users.flatMap(u => (u.pushTokens || []).filter(t => t.active && t.platform !== 'web'
+      && t.capabilities?.includes(SELLER_NATIVE_RING_CAPABILITY)
+      && (!Array.isArray(t.sessionRoles) || t.sessionRoles.includes('seller'))).map(t => t.token));
+    if (!tokens.length) return;
+    await sendDataMessage([...new Set(tokens)], { audience: 'seller', alert: 'quick_order_ring_stop', orderId: String(order._id) });
+  } catch (error) {
+    console.warn('[NOTIFICATION] Quick order ring stop failed:', error.message);
+  }
 };

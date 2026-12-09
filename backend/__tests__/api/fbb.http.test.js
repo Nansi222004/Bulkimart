@@ -19,7 +19,7 @@ jest.unstable_mockModule('../../services/shiprocket.service.js', () => ({
   listPickupLocations: jest.fn(async () => []), addPickupLocation: jest.fn(async () => ({})),
   verifyPickupLocation, checkServiceability, createShiprocketOrder, assignCourier, generateLabel, schedulePickup: jest.fn(async () => ({ pickup_status: 1 })),
 }));
-jest.unstable_mockModule('../../services/notification.service.js', () => ({
+jest.unstable_mockModule('../../services/notification.service.js', () => ({ stopSellerQuickRing: jest.fn(async () => {}), 
   notifyUser: jest.fn(async () => {}), notifySeller: jest.fn(async () => {}), notifyRider: jest.fn(async () => {}), notifyAllAdmins: jest.fn(async () => {}),
   NOTIFICATION_EVENT: new Proxy({}, { get: (_target, key) => String(key) }),
 }));

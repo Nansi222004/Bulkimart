@@ -25,7 +25,7 @@ import {
   getPendingCounts,
   listDeliveryPartners,
   deliveryFleetStats, getDeliveryPartnerDetail, deliveryPerformanceStats, listDeliveryZones,
-  approveDeliveryPartner, rejectDeliveryPartner, suspendDeliveryPartner, setDeliveryPartnerRadius,
+  approveDeliveryPartner, rejectDeliveryPartner, suspendDeliveryPartner, setDeliveryPartnerRadius, reviewRiderBankChange, updateRiderLicenceExpiry,
   getDeliveryRates, setDeliveryRate, previewDeliveryRate, deliveryRateImpact,
   getDeliveryChargeSettingForAdmin, setDeliveryChargeSettingForAdmin,
   getRadiusSettingForAdmin, setRadiusSettingForAdmin,
@@ -283,6 +283,8 @@ router.use(['/promotions', '/promotion-packages'], (_req, res) => {
 
 router.get('/delivery-partners/:id', getDeliveryPartnerDetail);
 router.patch('/delivery-partners/:id/radius', setDeliveryPartnerRadius);
+router.patch('/delivery-partners/:id/bank-change', reviewRiderBankChange); // QA #45
+router.patch('/delivery-partners/:id/licence-expiry', updateRiderLicenceExpiry); // QA #43
 router.patch('/delivery-partners/:id/approve', approveDeliveryPartner);
 router.patch('/delivery-partners/:id/reject', rejectDeliveryPartner);
 router.patch('/delivery-partners/:id/suspend', suspendDeliveryPartner);

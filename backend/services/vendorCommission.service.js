@@ -201,13 +201,17 @@ export const calculateCommission = (eligiblePaise, rule) => {
  */
 export const calculateMarketplaceLine = (grossPaise, eligiblePaise, rule, { tcsRatePercent = 0, tdsRatePercent = 0, gstRatePercent = 0, taxableValuePaise: frozenTaxableValue } = {}) => {
   if (!Number.isSafeInteger(grossPaise) || grossPaise < eligiblePaise) throw httpError(400, 'Invalid item subtotal');
-  const { commissionPaise, taxPaise } = commissionCharge(eligiblePaise, rule);
+  // Owner decision (QA #15, 9 Dec 2026): commission is charged on the item value excluding the product's GST.
+  // Item prices include GST, so the paid price is brought back to its taxable value at the product's rate.
+  const commissionBasePaise = gstRatePercent > 0 ? roundedRatio(eligiblePaise, 10000, 10000 + moneyPaise(gstRatePercent)) : eligiblePaise;
+  const { commissionPaise, taxPaise } = commissionCharge(commissionBasePaise, rule);
   const taxableValuePaise = frozenTaxableValue ?? roundedRatio(grossPaise, 10000, 10000 + moneyPaise(gstRatePercent));
   const tcsPaise = roundedRatio(taxableValuePaise, moneyPaise(tcsRatePercent), 10000);
   const tdsPaise = roundedRatio(grossPaise, moneyPaise(tdsRatePercent), 10000);
   const deduction = commissionPaise + taxPaise + tcsPaise + tdsPaise;
   if (deduction > grossPaise) throw httpError(409, 'Commission, tax and withholding exceed the item price; policy review required');
-  return { commissionPaise, taxPaise, tcsPaise, tdsPaise, gstRatePercent, taxableValuePaise, platformDiscountPaise: grossPaise - eligiblePaise, netPaise: grossPaise - deduction };
+  return { commissionPaise, taxPaise, tcsPaise, tdsPaise, gstRatePercent, taxableValuePaise, commissionBasePaise, commissionBasis: 'eligible_item_value_excl_gst',
+    platformDiscountPaise: grossPaise - eligiblePaise, netPaise: grossPaise - deduction };
 };
 
 // Product GST rate frozen into the order; anything unusable counts as exempt (0%).

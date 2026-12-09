@@ -20,6 +20,11 @@ const deliveryPartnerSchema = new Schema(
       url:        String,
       expiryDate: Date,
     },
+    // QA #43: expiry dates an admin corrected after checking the licence document (newest last).
+    licenceExpiryChanges: {
+      type: [{ _id: false, from: Date, to: Date, by: ObjectId, byName: String, note: String, at: Date }],
+      default: undefined,
+    },
 
     // ---- Step 2: Identity ---------------------------------------------------
     aadhaar: {
@@ -61,6 +66,30 @@ const deliveryPartnerSchema = new Schema(
       upiId:       String,
       passbookUrl: String,
     },
+    /**
+     * QA #45: an approved rider's new bank details wait here until an admin checks the passbook and approves them.
+     * Payouts keep using bankDetails until then. Reviewed requests move to bankChangeHistory.
+     */
+    bankChangeRequest: {
+      type: new Schema({
+        accountNo: String, ifsc: String, holderName: String, bankName: String, upiId: String, passbookUrl: String,
+        requestedAt: Date,
+      }, { _id: false }),
+      default: undefined,
+    },
+    bankChangeHistory: {
+      type: [{
+        _id: false, status: { type: String, enum: ['approved', 'rejected', 'withdrawn'] },
+        accountLast4: String, ifsc: String, bankName: String, previousAccountLast4: String,
+        requestedAt: Date, reviewedAt: Date, reviewedBy: ObjectId, reviewedByName: String, reason: String,
+      }],
+      default: undefined,
+    },
+
+    // ---- Profile the rider keeps up to date themselves (QA #45) ------------
+    profilePhotoUrl: String,
+    emergencyContact: { name: String, phone: String, relation: String },
+    preferredLanguage: { type: String, enum: ['en', 'hi', 'bn', 'mr', 'gu', 'pa', 'ta', 'te', 'kn', 'ml', 'or'] },
 
     /**
      * How far this rider is willing to travel for a pickup, in km.

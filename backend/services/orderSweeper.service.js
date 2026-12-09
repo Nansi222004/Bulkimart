@@ -38,14 +38,13 @@ import { ORDER_STATUS, CHANNEL } from '../constants/enums.js';
  * look at it, and auto-cancelling that would destroy real business.
  */
 
-import { sweepEligibleSellerOrders } from './sellerOrderNotification.service.js';
+import { sweepEligibleSellerOrders, sellerAcceptWindowMs } from './sellerOrderNotification.service.js';
 import { sweepAdvertisingLifecycle } from './advertisingBilling.service.js';
 import { sweepFinanceAutomation } from './financeAutomation.service.js';
 const SWEEP_INTERVAL_MS = 30 * 1000;
 
 /** How long a Quick order may sit unaccepted before it is given up on. */
-const acceptWindowMs = () =>
-  (Number(process.env.SELLER_ACCEPT_WINDOW_MINUTES) || 5) * 60 * 1000;
+const acceptWindowMs = sellerAcceptWindowMs;
 
 let timer = null;
 

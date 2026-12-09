@@ -14,14 +14,29 @@ const defaults = () => ({
   payoutSchedule: 'on_request', payoutWeekday: 1, requireIndependentPayoutReviewer: true, bankVerificationMethod: '',
 });
 
+/** A complete CA confirmation (QA #31): name, 6-digit ICAI membership number, reference and a date not in the future. */
+export const withholdingConfirmed = (c) => Boolean(c && String(c.caName || '').trim().length >= 3 && /^[0-9]{6}$/.test(String(c.caMembershipNumber || ''))
+  && String(c.reference || '').trim().length >= 3 && c.confirmedOn && !Number.isNaN(new Date(c.confirmedOn).getTime()));
+
+/**
+ * TCS/TDS are applied only with a CA confirmation (QA #31). Without one the saved rates are reported back
+ * (savedTcsRatePercent / savedTdsRatePercent) but the rates every caller applies are 0, and withholdingStatus says why.
+ */
+const applyWithholdingGate = (policy) => {
+  const saved = { savedTcsRatePercent: policy.tcsRatePercent, savedTdsRatePercent: policy.tdsRatePercent };
+  if (!(policy.tcsRatePercent > 0 || policy.tdsRatePercent > 0)) return { ...policy, ...saved, withholdingStatus: 'off' };
+  if (withholdingConfirmed(policy.withholdingConfirmation)) return { ...policy, ...saved, withholdingStatus: 'active' };
+  return { ...policy, ...saved, tcsRatePercent: 0, tdsRatePercent: 0, withholdingStatus: 'awaiting_ca_confirmation' };
+};
+
 export const getFinancePolicy = async ({ session = null } = {}) => {
   const query = FinancePolicy.findById('current').lean();
   if (session) query.session(session);
   const saved = await query;
   const policy = { ...defaults(), revision: 0, configured: false };
-  if (!saved) return policy;
+  if (!saved) return applyWithholdingGate(policy);
   for (const key of FINANCE_POLICY_FIELDS) if (saved[key] !== undefined && saved[key] !== null) policy[key] = saved[key];
-  return { ...policy, revision: saved.revision, configured: true, note: saved.note, updatedBy: saved.updatedBy, updatedAt: saved.updatedAt, history: saved.history || [] };
+  return { ...applyWithholdingGate(policy), revision: saved.revision, configured: true, note: saved.note, updatedBy: saved.updatedBy, updatedAt: saved.updatedAt, history: saved.history || [] };
 };
 
 const rate = (value, name) => {
@@ -46,9 +61,22 @@ export const validateFinancePolicy = (input = {}) => {
   if (method && (method.length < 5 || method.length > 500)) throw httpError(400, 'Bank verification method must be 5–500 characters');
   const note = String(input.note || '').trim();
   if (note.length < 5 || note.length > 500) throw httpError(400, 'A change reason of 5–500 characters is required');
+  const tcsRatePercent = rate(input.tcsRatePercent, 'TCS rate'), tdsRatePercent = rate(input.tdsRatePercent, 'TDS rate');
+  let withholdingConfirmation;
+  if (tcsRatePercent > 0 || tdsRatePercent > 0) {
+    const c = input.withholdingConfirmation || {};
+    const confirmation = { caName: String(c.caName || '').trim(), caMembershipNumber: String(c.caMembershipNumber || '').trim(),
+      reference: String(c.reference || '').trim(), confirmedOn: c.confirmedOn ? new Date(c.confirmedOn) : null };
+    if (!withholdingConfirmed(confirmation)) {
+      throw httpError(400, "TCS/TDS can be switched on only after your Chartered Accountant confirms the rates: enter the CA's name, 6-digit ICAI membership number, the confirmation reference and its date");
+    }
+    if (confirmation.confirmedOn.getTime() > Date.now() + 24 * 60 * 60 * 1000) throw httpError(400, 'The CA confirmation date cannot be in the future');
+    if (confirmation.caName.length > 100 || confirmation.reference.length > 200) throw httpError(400, 'CA name or reference is too long');
+    withholdingConfirmation = confirmation;
+  }
   return {
     values: {
-      tcsRatePercent: rate(input.tcsRatePercent, 'TCS rate'), tdsRatePercent: rate(input.tdsRatePercent, 'TDS rate'),
+      tcsRatePercent, tdsRatePercent, withholdingConfirmation,
       sellerMinPayout: amount(input.sellerMinPayout, 'Seller minimum payout'), riderMinPayout: amount(input.riderMinPayout, 'Rider minimum payout'),
       // A screen that does not send it keeps the saved limit (see saveFinancePolicy).
       riderParcelDebtLimit: input.riderParcelDebtLimit === undefined || input.riderParcelDebtLimit === null || input.riderParcelDebtLimit === '' ? undefined : amount(input.riderParcelDebtLimit, 'Rider COD parcel debt limit'),
@@ -68,7 +96,10 @@ export const saveFinancePolicy = async (input, adminId) => {
     if (Number(input.revision ?? 0) !== revision) throw httpError(409, 'Finance policy changed; reload before saving');
     const previous = current ? Object.fromEntries(FINANCE_POLICY_FIELDS.map(key => [key, current[key]])) : null;
     if (values.riderParcelDebtLimit === undefined) values.riderParcelDebtLimit = current?.riderParcelDebtLimit ?? defaults().riderParcelDebtLimit;
-    const update = { $set: { ...values, revision: revision + 1, note, updatedBy: adminId } };
+    const { withholdingConfirmation, ...rest } = values;
+    // Rates switched off: the old confirmation is cleared (kept in history), so switching on again needs a new one.
+    const update = { $set: { ...rest, ...(withholdingConfirmation ? { withholdingConfirmation } : {}), revision: revision + 1, note, updatedBy: adminId },
+      ...(withholdingConfirmation ? {} : { $unset: { withholdingConfirmation: '' } }) };
     if (previous) update.$push = { history: { $each: [{ revision, changedAt: current.updatedAt, changedBy: current.updatedBy, note: current.note, values: previous }], $slice: -50 } };
     const result = await FinancePolicy.updateOne({ _id: 'current', revision }, update, { upsert: !current, session });
     if (current && !result.matchedCount) throw httpError(409, 'Finance policy changed; reload before saving');

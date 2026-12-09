@@ -1,4 +1,5 @@
 import { validateProductGstInput } from '../services/productGst.service.js';
+import { resolveNewProductGst } from '../services/productGstDefaults.service.js';
 import { assertBrandNameAllowed } from '../services/sellerBrand.service.js';
 import { checkProductAttributes, specBrandName, categoryRequiresApproval, applyVariantAttributes, parseCommonListingDetails, attributeFilterConditions, displaySpecifications } from '../services/catalogAttribute.service.js';
 import { saveSellerWholesaleOffers } from '../services/sellerWholesaleOffers.service.js';
@@ -896,7 +897,8 @@ export const createProduct = asyncHandler(async (req, res) => {
      */
     sameDay: fulfillmentType === 'physical' ? parseProductSameDay(sameDay) : undefined,
     brandName: specBrandName(attributeCheck.fields, attributeCheck.specs) || brandName,
-    ...validateProductGstInput({ gstRate: gstRate ?? 0, gstPriceType: req.body.gstPriceType ?? 'inclusive', fulfillmentType }),
+    // The seller's rate, else the category's default; never a silent 0% (QA #16).
+    ...(await resolveNewProductGst({ gstRate, gstPriceType: req.body.gstPriceType ?? 'inclusive', fulfillmentType, category, subCategory })),
     isHandmade: isHandmade === true || isHandmade === 'true',
     /**
      * QUICK COMMERCE ONLY — see Product.js's `returnable` field comment.
@@ -1187,6 +1189,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
     product.brandName = brandName;
   }
   if (gstRate !== undefined || req.body.gstPriceType !== undefined) {
+    if (gstRate !== undefined && Number(gstRate) !== product.gstRate) product.gstRateSource = 'seller';
     Object.assign(product, validateProductGstInput({ gstRate: gstRate ?? product.gstRate, gstPriceType: req.body.gstPriceType ?? product.gstPriceType ?? 'inclusive', fulfillmentType: product.fulfillmentType }));
   }
   if (isHandmade !== undefined) product.isHandmade = isHandmade === true || isHandmade === 'true';

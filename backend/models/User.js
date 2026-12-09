@@ -91,6 +91,9 @@ const userSchema = new Schema(
       // Missing on legacy installations; new registrations bind to the signed
       // entry-point roles so one portal can log out without silencing another.
       sessionRoles: { type: [String], enum: ['buyer', 'seller', 'delivery'], default: undefined },
+      // What this app build can do with a push (fcm.service.js PUSH_CAPABILITIES), e.g. the seller's repeating
+      // Quick order ring. Absent on older builds, which keep plain notifications.
+      capabilities: { type: [String], enum: ['seller_quick_ring_v2'], default: undefined },
       lastUsedAt: { type: Date, default: Date.now },
       createdAt:  { type: Date, default: Date.now },
     }],

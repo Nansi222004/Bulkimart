@@ -1,0 +1,83 @@
+package com.bulkimart.seller.alert
+
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.bulkimart.seller.MainActivity
+import com.bulkimart.seller.R
+import com.google.firebase.messaging.RemoteMessage
+import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService
+
+/**
+ * Repeating ring for a new Quick Commerce order while the app is closed or in the background (QA #51).
+ *
+ * The backend sends these as DATA messages to app builds that register the 'seller_quick_ring_v2' capability
+ * (backend/services/fcm.service.js). A data message reaches this service even when the app was swiped away, so the
+ * app builds the alert itself: high priority, FLAG_INSISTENT (the channel's sound repeats), and a timeout at the
+ * acceptance deadline `ringUntil`. It stops as soon as:
+ *  - the seller accepts, rejects, or the order is cancelled → backend sends 'quick_order_ring_stop' (below);
+ *  - the seller accepts in the app → OrderAlertModule.stopOrder;
+ *  - the 5-minute deadline passes → setTimeoutAfter.
+ * While the app is open the in-app pop-up rings instead (PushManager / orderAlert.js), so this only forwards the
+ * message to JavaScript as before. Every other message is handled exactly as before by React Native Firebase.
+ */
+class QuickOrderMessagingService : ReactNativeFirebaseMessagingService() {
+  override fun onMessageReceived(remoteMessage: RemoteMessage) {
+    val data = remoteMessage.data
+    when (data["alert"]) {
+      "quick_order_ring" -> if (!appInForeground()) showQuickOrder(this, data)
+      "quick_order_ring_stop" -> data["orderId"]?.let { cancelQuickOrder(this, it) }
+    }
+    super.onMessageReceived(remoteMessage)
+  }
+
+  private fun appInForeground(): Boolean {
+    val state = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(state)
+    return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+  }
+
+  companion object {
+    const val EXTRA_ORDER_ID = "quickOrderId"
+    private const val NOTIFICATION_ID = 7301
+    private fun tag(orderId: String) = "quick-order-$orderId"
+
+    fun showQuickOrder(context: Context, data: Map<String, String>) {
+      val orderId = data["orderId"] ?: return
+      val until = data["ringUntil"]?.toLongOrNull()
+      val remaining = until?.let { it - System.currentTimeMillis() }
+      if (remaining != null && remaining <= 0) return // deadline already passed: nothing to ring for
+      OrderAlertModule.ensureChannel(context)
+      val open = Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(EXTRA_ORDER_ID, orderId)
+      val tap = PendingIntent.getActivity(context, orderId.hashCode(), open,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+      val builder = NotificationCompat.Builder(context, OrderAlertModule.CHANNEL_ID)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(data["title"]?.takeIf { it.isNotBlank() } ?: "New Quick order received!")
+        .setContentText(data["body"]?.takeIf { it.isNotBlank() } ?: "Accept this order within 5 minutes.")
+        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setCategory(NotificationCompat.CATEGORY_CALL)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setContentIntent(tap)
+        // Tapping opens the order but keeps ringing until the order is accepted or cancelled, or the deadline.
+        .setAutoCancel(false)
+        .setOngoing(false)
+        .setOnlyAlertOnce(false)
+      if (remaining != null) builder.setTimeoutAfter(remaining)
+      val notification = builder.build().apply { flags = flags or Notification.FLAG_INSISTENT }
+      try {
+        context.getSystemService(NotificationManager::class.java)?.notify(tag(orderId), NOTIFICATION_ID, notification)
+      } catch (_: SecurityException) { /* notification permission revoked */ }
+    }
+
+    fun cancelQuickOrder(context: Context, orderId: String) {
+      try { context.getSystemService(NotificationManager::class.java)?.cancel(tag(orderId), NOTIFICATION_ID) } catch (_: Exception) { }
+    }
+  }
+}

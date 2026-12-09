@@ -1,4 +1,6 @@
 import { validateProductAttributes, specBrandName } from './catalogAttribute.service.js';
+import { PRODUCT_GST_RATES } from './productGst.service.js';
+import { MISSING_GST_MESSAGE } from './productGstDefaults.service.js';
 
 /**
  * Bulk product sheet → products, following the same rules as the Add Product form:
@@ -8,6 +10,8 @@ import { validateProductAttributes, specBrandName } from './catalogAttribute.ser
  *  - Category Fields set up by Admin are columns named "Label [code]"; required ones must be filled,
  *    option fields must use one of the configured options, per-variant fields are read per row.
  *  - Brand, Variant Name, Pack Size and Specifications are saved (they used to be dropped).
+ *  - GST Rate (%) as in the form (QA #16): the product's own rate, else the category default
+ *    (`getDefaultGst(categoryId, subCategoryId)`), else the product is refused — never a silent 0%.
  *
  * `getFields(categoryId, subCategoryId)` returns the category's resolved fields (resolveCategoryFields);
  * it is injected so this stays testable without a database.
@@ -58,7 +62,7 @@ const fieldColumns = (row) => {
   return out;
 };
 
-export async function validateBulkRows(rows, categories, imageMap = new Map(), { getFields = async () => [], blockedBrandKeys = null } = {}) {
+export async function validateBulkRows(rows, categories, imageMap = new Map(), { getFields = async () => [], blockedBrandKeys = null, getDefaultGst = async () => null } = {}) {
   const errors = [], products = [];
   const header = Object.keys(rows[0] || {});
   const required = [['Product Name', 'Name', 'product name'], ['Main Category', 'Category', 'Header Category', 'Header'], ['Sell Price (₹)', 'Price (₹)', 'Price', 'price'], ['Stock', 'stock']];
@@ -113,6 +117,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
       rowNumber, name, category, subCategory, images, fields: fieldColumns(row),
       brand: read(row, 'Brand'), description: read(row, 'Product Description', 'Description'),
       specText: read(row, 'Specifications'), tags: read(row, 'Search Tags', 'Tags'),
+      gst: read(row, 'GST Rate (%)', 'GST Rate', 'GST %', 'GST').replace(/%$/, '').trim(),
       // A 'Delivery Method' column from an older template is ignored: new products inherit the seller's default.
       variant: {
         name: read(row, 'Variant Name') || (rawPack ? `${packSize} ${unit}` : ''),
@@ -130,7 +135,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
     if (group.length > MAX_VARIANTS) issues.push(`A product can have at most ${MAX_VARIANTS} variants`);
 
     // Product-level columns come from the first row; later rows may repeat them or leave them empty.
-    for (const [prop, label] of [['brand', 'Brand'], ['description', 'Product Description'], ['specText', 'Specifications'], ['tags', 'Search Tags']]) {
+    for (const [prop, label] of [['brand', 'Brand'], ['description', 'Product Description'], ['specText', 'Specifications'], ['tags', 'Search Tags'], ['gst', 'GST Rate (%)']]) {
       const other = group.find((g) => g[prop] && first[prop] && !sameText(g[prop], first[prop]));
       if (other) issues.push(`${label} differs between row ${first.rowNumber} and row ${other.rowNumber} for the same product — fill it on the first row only`);
       else if (!first[prop]) {
@@ -140,6 +145,16 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
     }
 
     if (!first.images.length) issues.push(`Add at least one image (Primary Image) on row ${first.rowNumber}`);
+
+    let gst = null;
+    if (first.gst) {
+      if (PRODUCT_GST_RATES.includes(Number(first.gst))) gst = { gstRate: Number(first.gst), gstRateSource: 'seller' };
+      else issues.push('GST Rate (%) must be 0, 5, 12, 18 or 28');
+    } else {
+      const fallback = await getDefaultGst(first.category._id, first.subCategory?._id);
+      if (fallback) gst = { gstRate: fallback.gstRate, gstRateSource: 'category_default' };
+      else issues.push(`${MISSING_GST_MESSAGE} — fill GST Rate (%) on row ${first.rowNumber}`);
+    }
 
     if (group.length > 1) {
       const seen = new Map();
@@ -209,6 +224,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
         brandName: specBrandName(fields, attributeResult.specs) || first.brand || undefined,
         description,
         tags: first.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+        gstRate: gst.gstRate, gstPriceType: 'inclusive', gstRateSource: gst.gstRateSource,
         ...(attributeResult.specs.length ? { specs: attributeResult.specs } : {}),
         variants: variants.map(({ options: _raw, ...v }, i) => ({
           ...v,

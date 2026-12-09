@@ -6,6 +6,7 @@ import {
   changeVehicle,
   submitStep2,
   submitStep3,
+  updateMyProfileDetails, requestBankChange, withdrawBankChange,
   submitApplication,
   getMyProfile,
   updateLocation,
@@ -80,6 +81,10 @@ router.delete('/go-to', requireApprovedPartner, stopMyGoTo);
 router.get('/wallet', requireApprovedPartner, getMyWallet);
 router.post('/wallet/payments', requireApprovedPartner, payMyWallet);
 router.put('/vehicle', requireApprovedPartner, uploadSingle('license'), changeVehicle);
+// QA #45: photo, emergency contact and language change at once; new bank details wait for an admin.
+router.put('/profile/details', requireApprovedPartner, uploadSingle('photo'), updateMyProfileDetails);
+router.post('/bank-change', requireApprovedPartner, uploadSingle('passbook'), requestBankChange);
+router.delete('/bank-change', requireApprovedPartner, withdrawBankChange);
 // Restores a trip already in progress after a refresh.
 router.get('/orders/active', requireApprovedPartner, getActiveDelivery);
 router.get('/orders/pending', requireApprovedPartner, getPendingDeliveryOrders);

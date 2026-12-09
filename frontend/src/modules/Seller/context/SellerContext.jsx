@@ -261,7 +261,7 @@ export const SellerProvider = ({ children }) => {
     categoryId: '',      // a real Category _id, never a display name
     desc: '',
     brandName: '',
-    gstRate: 0, gstPriceType: 'inclusive',
+    gstRate: '', gstPriceType: 'inclusive', // QA #16: not chosen yet; the category default applies if left empty
     ebookPrice: '', ebookMrp: '', ebookStock: '',
     author: '',
     language: '',
@@ -384,7 +384,7 @@ export const SellerProvider = ({ children }) => {
       categoryId: raw.category?._id || raw.category || '',
       desc: raw.description || '',
       brandName: raw.brandName || '',
-      gstRate: raw.gstRate ?? 0,
+      gstRate: raw.gstRate ?? '',
       gstPriceType: 'inclusive',
       ebookPrice: raw.price ?? '',
       ebookMrp: raw.variants?.[0]?.mrp ?? raw.mrp ?? '',
@@ -419,7 +419,7 @@ export const SellerProvider = ({ children }) => {
   const startNewProduct = () => {
     productDraftGeneration.current++;
     setEditingProduct(null); setProductError('');
-    setNewProductForm({ fulfillmentType: 'physical', name: '', categoryId: '', desc: '', brandName: '', gstRate: 0, gstPriceType: 'inclusive', ebookPrice: '', ebookMrp: '', ebookStock: '', author: '', language: '', licenseTerms: '', variants: [{ name: 'Default', price: '', mrp: '', stock: '', unit: 'piece', weight: '' }], sameDayEnabled: false, processingMinutes: '', deliveryMethod: 'easy_ship', returnable: false, ...easyReturnsFormDefaults });
+    setNewProductForm({ fulfillmentType: 'physical', name: '', categoryId: '', desc: '', brandName: '', gstRate: '', gstPriceType: 'inclusive', ebookPrice: '', ebookMrp: '', ebookStock: '', author: '', language: '', licenseTerms: '', variants: [{ name: 'Default', price: '', mrp: '', stock: '', unit: 'piece', weight: '' }], sameDayEnabled: false, processingMinutes: '', deliveryMethod: 'easy_ship', returnable: false, ...easyReturnsFormDefaults });
     setShowAddProductModal(true);
   };
 
@@ -435,7 +435,7 @@ export const SellerProvider = ({ children }) => {
   const startNewWholesaleProduct = () => {
     productDraftGeneration.current++;
     setEditingProduct(null); setWholesaleVariantId(null); setProductError('');
-    setNewProductForm({ sellingChannels: ['wholesale'], fulfillmentType: 'physical', name: '', categoryId: '', desc: '', brandName: '', gstRate: 0, gstPriceType: 'inclusive', variants: [{ name: 'Default', price: 0, mrp: 0, stock: '', unit: 'piece', weight: '', wholesalePricing: { enabled: true, minimumQuantity: 1, quantityIncrement: 1, priceTiers: [{ minimumQuantity: 1, unitPrice: '' }] } }] });
+    setNewProductForm({ sellingChannels: ['wholesale'], fulfillmentType: 'physical', name: '', categoryId: '', desc: '', brandName: '', gstRate: '', gstPriceType: 'inclusive', variants: [{ name: 'Default', price: 0, mrp: 0, stock: '', unit: 'piece', weight: '', wholesalePricing: { enabled: true, minimumQuantity: 1, quantityIncrement: 1, priceTiers: [{ minimumQuantity: 1, unitPrice: '' }] } }] });
     setShowAddProductModal(true);
   };
 
@@ -476,7 +476,9 @@ export const SellerProvider = ({ children }) => {
       fd.append('category', form.categoryId);
       if (form.desc) fd.append('description', form.desc);
       if (form.brandName !== undefined) fd.append('brandName', form.brandName);
-      fd.append('gstRate', form.fulfillmentType === 'digital' ? 0 : form.gstRate ?? 0);
+      // QA #16: send only a chosen rate; an empty one means "use the category's default" (refused if it has none).
+      if (form.fulfillmentType === 'digital') fd.append('gstRate', 0);
+      else if (form.gstRate !== '' && form.gstRate != null) fd.append('gstRate', form.gstRate);
       fd.append('gstPriceType', 'inclusive'); // Prices always include GST.
 
       // Wholesale terms have their own narrow endpoint so normal retail
@@ -1473,7 +1475,9 @@ export const SellerProvider = ({ children }) => {
       fd.append('category', form.categoryId);
       if (form.desc) fd.append('description', form.desc);
       if (form.brandName) fd.append('brandName', form.brandName);
-      fd.append('gstRate', form.fulfillmentType === 'digital' ? 0 : form.gstRate ?? 0);
+      // QA #16: send only a chosen rate; an empty one means "use the category's default" (refused if it has none).
+      if (form.fulfillmentType === 'digital') fd.append('gstRate', 0);
+      else if (form.gstRate !== '' && form.gstRate != null) fd.append('gstRate', form.gstRate);
       fd.append('gstPriceType', 'inclusive'); // Prices always include GST.
       // A new product's own SKU is never sent — the backend always
       // auto-generates it (see Product.js's pre-validate hook), so a
@@ -1577,7 +1581,7 @@ export const SellerProvider = ({ children }) => {
       setNewProductForm({
         fulfillmentType: 'physical',
         name: '', categoryId: '', desc: '',
-        brandName: '', gstRate: 0, gstPriceType: 'inclusive',
+        brandName: '', gstRate: '', gstPriceType: 'inclusive',
         ebookPrice: '', ebookMrp: '', ebookStock: '', author: '', language: '', licenseTerms: '',
         variants: [{ name: 'Default', price: '', mrp: '', stock: '', unit: 'piece', weight: '' }],
         sameDayEnabled: false, processingMinutes: '', returnable: false,

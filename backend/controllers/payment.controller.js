@@ -228,17 +228,7 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
         }
       } catch { /* buyer notification failure is non-fatal */ }
 
-      try {
-        const { broadcastNewOrderToRiders } = await import('./deliveryPartner.controller.js');
-        const paidOrders = payment.groupRef
-          ? await Order.find({ groupRef: payment.groupRef, status: { $ne: ORDER_STATUS.CANCELLED } })
-          : (payment.orderId ? await Order.find({ _id: payment.orderId, status: { $ne: ORDER_STATUS.CANCELLED } }) : []);
-        for (const o of paidOrders) {
-          if (o.deliveryType !== 'shiprocket' && o.type === CHANNEL.GROCERY) {
-            broadcastNewOrderToRiders(o._id).catch(console.error);
-          }
-        }
-      } catch { /* rider broadcast failure is non-fatal */ }
+      // Riders are not searched at payment: only when the seller marks the order ready for pickup (QA #36).
     }
   }
   return result;

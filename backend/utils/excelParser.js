@@ -21,7 +21,8 @@ export const BULK_COLUMNS = [
   'Back Image URL',
   'Sell Price (₹)',
   'MRP Price (₹)',
-  'Stock'
+  'Stock',
+  'GST Rate (%)'
 ];
 
 /**
@@ -177,6 +178,8 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     { header: 'Sell Price (₹)', key: 'sellPrice', width: 16 },
     { header: 'MRP Price (₹)', key: 'mrpPrice', width: 16 },
     { header: 'Stock', key: 'stock', width: 14 },
+    // QA #16: the product's GST rate; empty = the category's default (Admin), and no default = the row is refused.
+    { header: 'GST Rate (%)', key: 'gstRate', width: 14 },
     // Shop All only, once delivery methods are switched on (services/deliveryMethod.service.js).
     ...(deliveryMethodColumn ? [{ header: 'Delivery Method', key: 'deliveryMethod', width: 18 }] : []),
     // One column per Category Field (Admin → Category Fields). "[code]" is how the upload finds the field.
@@ -200,6 +203,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     sellPrice: 'Required. Selling price, up to 2 decimals.',
     mrpPrice: 'Optional. Must be at least the Sell Price. Default: Sell Price.',
     stock: 'Required. Whole number, 0 or more.',
+    gstRate: 'GST rate included in the price: 0, 5, 12, 18 or 28. Fill it on the first row of the product.\nEmpty: the category\'s default GST rate set by Bulkimart is used. If the category has none, the product is not uploaded.',
     deliveryMethod: 'Optional. Easy Ship (default — Shiprocket) or Self Delivery (you deliver; prepaid orders only). Fill it on the first row of the product.',
   };
   const fieldNote = (f) => {
@@ -288,6 +292,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     99,      // Sell Price example
     149,     // MRP Price example (must be >= Sell Price)
     10,
+    18,      // GST Rate (%) example
     ...(deliveryMethodColumn ? ['Easy Ship'] : []),
   ];
 
@@ -356,6 +361,11 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     worksheet.getCell(`${colMrp}${rowIdx}`).dataValidation = {
       type: 'custom', allowBlank: true, formulae: [`${colMrp}${rowIdx}>=${colPrice}${rowIdx}`], showErrorMessage: true, errorStyle: 'stop',
       errorTitle: 'Invalid MRP Price', error: 'MRP Price must be greater than or equal to Sell Price. The MRP is the original/crossed-out price shown to customers.'
+    };
+
+    worksheet.getCell(`${columnOf('gstRate')}${rowIdx}`).dataValidation = {
+      type: 'list', allowBlank: true, formulae: ['"0,5,12,18,28"'], showErrorMessage: true, errorStyle: 'stop',
+      errorTitle: 'Invalid GST rate', error: 'Choose 0, 5, 12, 18 or 28 (or leave empty to use the category default).'
     };
 
     if (deliveryMethodColumn) {

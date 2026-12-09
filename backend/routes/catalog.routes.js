@@ -1,7 +1,7 @@
 import express from 'express';
 import {
   getCategoryFields, getCategoryFilterOptions, listAttributes, createAttribute, updateAttribute, setAttributeStatus,
-  getCategoryMappings, replaceCategoryMappings, setCategoryApproval, listCatalogAudit, uploadCatalogFileHandler,
+  getCategoryMappings, replaceCategoryMappings, setCategoryApproval, setCategoryGstDefault, listCatalogAudit, uploadCatalogFileHandler,
 } from '../controllers/catalogAttribute.controller.js';
 import { protect, requireAdmin, requireRole, requireSellerSession } from '../middlewares/auth.middleware.js';
 import { requireApprovedSeller } from '../middlewares/vendor.middleware.js';
@@ -26,3 +26,4 @@ catalogAdminRouter.put('/attributes/:id', requireCatalogPermission, updateAttrib
 catalogAdminRouter.patch('/attributes/:id/status', requireCatalogPermission, setAttributeStatus);
 catalogAdminRouter.put('/categories/:id/attributes', requireCatalogPermission, replaceCategoryMappings);
 catalogAdminRouter.patch('/categories/:id/approval', requireCatalogPermission, setCategoryApproval);
+catalogAdminRouter.patch('/categories/:id/gst-default', requireCatalogPermission, setCategoryGstDefault);

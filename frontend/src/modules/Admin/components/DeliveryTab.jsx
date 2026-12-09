@@ -3,6 +3,7 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { useAdmin } from '../context/AdminContext';
+import { RiderBankChangePanel, RiderLicenceExpiryPanel, RiderProfileTiles } from './RiderVerificationPanels';
 
 /**
  * Delivery fleet — live from GET /api/admin/delivery-partners.
@@ -609,6 +610,9 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                           </span>
                         </div>
 
+                        <RiderLicenceExpiryPanel rider={riderDetail} onChanged={() => fetchRiderDetail(riderDetail._id)} />
+                        <RiderProfileTiles rider={riderDetail} tileStyle={tileStyle} labelStyle={labelStyle} valueStyle={valueStyle} />
+
                         <div style={tileStyle}>
                           <span style={labelStyle}>Aadhaar Number</span>
                           <span style={{ ...valueStyle, fontFamily: 'monospace' }}>
@@ -841,6 +845,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                     </div>
                   )}
 
+                  {dossierTab === 'bank' && <RiderBankChangePanel rider={riderDetail} onChanged={() => fetchRiderDetail(riderDetail._id)} />}
                   {dossierTab === 'bank' && (
                     riderDetail.bank ? (
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>

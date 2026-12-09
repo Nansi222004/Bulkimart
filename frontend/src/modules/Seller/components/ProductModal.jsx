@@ -820,9 +820,10 @@ export const ProductModal = () => {
 
                 {!isDigital && <div className="onboarding-form-group">
                   <label className="onboarding-label">GST Tax Rate (%)</label>
+                  <p style={{ fontSize: 12, lineHeight: 1.5, margin: '0 0 6px', color: '#64748b' }}>Choose the rate for this product's HSN code. Not sure? Leave it empty and the category's default rate set by Bulkimart is used; if the category has none, you'll be asked to choose.</p>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {GST_RATES.map((r) => {
-                      const active = Number(newProductForm.gstRate) === r;
+                      const active = newProductForm.gstRate !== '' && newProductForm.gstRate != null && Number(newProductForm.gstRate) === r;
                       return (
                         <button
                           key={r} type="button"

@@ -1,5 +1,7 @@
 // Firebase Cloud Messaging (FCM) push notification service
 import { getMessaging } from 'firebase-admin/messaging';
+import { isSellerQuickRing, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES } from '../constants/pushCapabilities.js';
+export { isSellerQuickRing, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES };
 import { getFirebaseApp } from '../config/firebaseAdmin.js';
 import { isMockIntegrationEnabled } from '../config/runtime.js';
 
@@ -22,13 +24,13 @@ const ringsRider = (data) => RIDER_AUDIENCES.has(data?.audience) && (RIDER_RING_
  * Older seller app builds without that channel fall back to Android's default channel (default sound).
  */
 export const SELLER_QUICK_ORDER_CHANNEL = 'seller_quick_orders_v1';
-const ringsSeller = (data) => data?.audience === 'seller'
-  && ((data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery') || data?.test === 'true');
+// Seller app builds with the native repeating ring: constants/pushCapabilities.js (QA #51).
+const ringsSeller = isSellerQuickRing;
 const ringChannel = (data) => (ringsRider(data) ? RIDER_OFFER_CHANNEL : ringsSeller(data) ? SELLER_QUICK_ORDER_CHANNEL : null);
 
 // Web display belongs to the worker so it can enforce logout before showing
 // anything. Firebase's automatic notification payload bypasses that check.
-export const pushMessage = ({ title, body, data, image, web }) => {
+export const pushMessage = ({ title, body, data, image, web, nativeRing = false }) => {
   const getTopic = () => {
     if (data?.audience === 'seller' && data?.event === 'ORDER_CREATED' && data?.orderId) {
       return `order-${data.orderId}`;
@@ -43,6 +45,13 @@ export const pushMessage = ({ title, body, data, image, web }) => {
   const topic = getTopic();
   const channelId = web ? null : ringChannel(data);
   const ring = Boolean(channelId);
+  // Data-only: Android hands it to the app even when closed, and the app shows the repeating alert itself.
+  if (!web && nativeRing && ringsSeller(data)) {
+    return {
+      data: { ...data, title: String(title ?? ''), body: String(body ?? ''), alert: 'quick_order_ring' },
+      android: { priority: 'high', ttl: 15 * 60 * 1000, ...(topic ? { collapseKey: topic } : {}) },
+    };
+  }
   const android = {
     ...(topic ? { collapseKey: topic } : {}),
     ...(ring ? {
@@ -74,7 +83,7 @@ export const pushMessage = ({ title, body, data, image, web }) => {
       };
 };
 
-export const sendPushNotification = async (fcmToken, { title, body, data = {}, image, web = false }) => {
+export const sendPushNotification = async (fcmToken, { title, body, data = {}, image, web = false, nativeRing = false }) => {
   if (!fcmToken) return { success: false, error: 'No token provided' };
 
   if (isMockIntegrationEnabled('FCM_MODE')) {
@@ -87,7 +96,7 @@ export const sendPushNotification = async (fcmToken, { title, body, data = {}, i
     // `image` is FCM's own supported field on `notification` — omitted
     // entirely (not sent as `undefined`) for every push before broadcast
     // media existed, so this is additive, never a behavior change for them.
-    const message = { token: fcmToken, ...pushMessage({ title, body, data, image, web }) };
+    const message = { token: fcmToken, ...pushMessage({ title, body, data, image, web, nativeRing }) };
     const response = await messaging.send(message);
     return { success: true, response };
   } catch (error) {
@@ -96,7 +105,7 @@ export const sendPushNotification = async (fcmToken, { title, body, data = {}, i
   }
 };
 
-export const sendBulkNotification = async (tokens = [], { title, body, data = {}, image, web = false }) => {
+export const sendBulkNotification = async (tokens = [], { title, body, data = {}, image, web = false, nativeRing = false }) => {
   if (tokens.length === 0) return { success: false, error: 'No tokens provided' };
 
   if (isMockIntegrationEnabled('FCM_MODE')) {
@@ -106,7 +115,7 @@ export const sendBulkNotification = async (tokens = [], { title, body, data = {}
 
   try {
     const messaging = getMessaging(getFirebaseApp());
-    const response = await messaging.sendEachForMulticast({ tokens, ...pushMessage({ title, body, data, image, web }) });
+    const response = await messaging.sendEachForMulticast({ tokens, ...pushMessage({ title, body, data, image, web, nativeRing }) });
     return {
       success: true,
       failureCount: response.failureCount,
@@ -121,6 +130,23 @@ export const sendBulkNotification = async (tokens = [], { title, body, data = {}
     };
   } catch (error) {
     console.error('FCM Bulk Push Failed:', error.code || 'delivery_failed');
+    return { success: false, error: error.message, errorCode: error.code };
+  }
+};
+
+/** A silent, high-priority data message (no visible notification), e.g. to stop a seller's Quick order ring. */
+export const sendDataMessage = async (tokens = [], data = {}) => {
+  if (!tokens.length) return { success: false, error: 'No tokens provided' };
+  if (isMockIntegrationEnabled('FCM_MODE')) {
+    console.log(`[MOCK FCM DATA] ${tokens.length} data message(s) suppressed | ${data.alert || data.event || 'data'}`);
+    return { success: true };
+  }
+  try {
+    const messaging = getMessaging(getFirebaseApp());
+    const response = await messaging.sendEachForMulticast({ tokens, data, android: { priority: 'high', ttl: 15 * 60 * 1000 } });
+    return { success: true, failureCount: response.failureCount, successCount: response.successCount };
+  } catch (error) {
+    console.error('FCM data message failed:', error.code || 'delivery_failed');
     return { success: false, error: error.message, errorCode: error.code };
   }
 };

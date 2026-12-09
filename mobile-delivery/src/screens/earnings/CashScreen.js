@@ -11,7 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import * as deliveryApi from '../../services/delivery.api';
 import { codReportLimitPaise, formatPaise, rupeesToPaise } from '../../utils/money';
 import { formatDateTime } from '../../utils/format';
-import { CASH_LABEL, CASH_TONE, LEDGER_BUCKET } from '../../utils/status';
+import { CASH_LABEL, CASH_TONE, LEDGER_BUCKET, LEDGER_BUCKET_SHORT } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
@@ -28,7 +28,7 @@ const words = (value) => (value ? String(value).replace(/_/g, ' ').replace(/^./,
 function Stat({ label, value, tone }) {
   return (
     <View style={styles.stat}>
-      <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
       <Text style={[styles.statValue, tone ? { color: tone } : null]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
     </View>
   );
@@ -102,11 +102,13 @@ export default function CashScreen() {
         <Text style={styles.heroLabel}>{Number.isFinite(serverOutstanding) ? 'Cash in hand' : 'Cash in hand (this page)'}</Text>
         <Text style={styles.heroAmount}>{formatPaise(outstanding)}</Text>
         <Text style={styles.heroNote}>{outstanding > 0 ? 'Hand this to Bulkimart. You can withdraw earnings once it is cleared.' : 'No COD cash with you. Your earnings can be withdrawn.'}</Text>
+        {/* QA #52: the chips are the rider's EARNINGS, a separate ledger from the COD cash above; never added to it. */}
+        {state.balances.length ? <Text style={styles.heroChipsTitle}>Your earnings (separate from this cash)</Text> : null}
         {state.balances.length ? (
           <View style={styles.heroChips}>
             {state.balances.map((b) => (
               <View key={b._id?.bucket} style={styles.heroChip}>
-                <Text style={styles.heroChipLabel} numberOfLines={1}>{LEDGER_BUCKET[b._id?.bucket] || words(b._id?.bucket)}</Text>
+                <Text style={styles.heroChipLabel} numberOfLines={2}>{LEDGER_BUCKET_SHORT[b._id?.bucket] || words(b._id?.bucket)}</Text>
                 <Text style={styles.heroChipValue}>{formatPaise(Math.round(Number(b.amount) * 100))}</Text>
               </View>
             ))}
@@ -254,6 +256,7 @@ const styles = StyleSheet.create({
   heroLabel: { fontSize: 14, fontWeight: '600', color: '#bfe9fb' },
   heroAmount: { fontSize: 34, fontWeight: '800', color: colors.white },
   heroNote: { fontSize: 13, lineHeight: 18, color: '#dbeafe' },
+  heroChipsTitle: { color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '700', marginTop: spacing.md },
   heroChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   heroChip: { flexGrow: 1, flexBasis: '45%', backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: radius.md, padding: spacing.sm },
   heroChipLabel: { fontSize: 12, color: '#bfe9fb' },

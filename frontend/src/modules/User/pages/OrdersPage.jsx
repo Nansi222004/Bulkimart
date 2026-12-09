@@ -27,7 +27,7 @@ const CHANNEL_LABEL = {
 };
 
 const STATUS_LABEL = {
-  placed: 'Order Placed', confirmed: 'Confirmed', preparing: 'Confirmed',
+  placed: 'Order Placed', confirmed: 'Confirmed', preparing: 'Preparing',
   dispatched: 'Dispatched', out_for_delivery: 'Out for Delivery',
   delivered: 'Delivered', cancelled: 'Cancelled',
   return_requested: 'Return Requested', returned: 'Returned', refunded: 'Refunded',
@@ -90,7 +90,8 @@ const OrdersPage = () => {
       img: first.image || '',
       qty: o.items?.reduce((n, i) => n + i.qty, 0) || 0,
       total: o.pricing?.totalAmount ?? 0,
-      status: STATUS_LABEL[o.status] || o.status,
+      // QA #54: the real stage; a packed Quick order reads "Ready for pickup", as the seller and admin see it.
+      status: o.status === 'dispatched' && o.type === 'grocery' ? 'Ready for pickup' : STATUS_LABEL[o.status] || o.status,
       statusType: STATUS_CLASS[o.status] || 'pending',
       dateText: new Date(o.createdAt).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' }),
       // Wholesale is a sales channel on Shop All orders, so it is checked first.
@@ -112,7 +113,7 @@ const OrdersPage = () => {
   // Filter orders based on search query
   const q = searchQuery.trim().toLowerCase();
   const filteredOrders = rows.filter((o) =>
-    (statusFilter === 'all' || o.raw.status === statusFilter || (statusFilter === 'confirmed' && o.raw.status === 'preparing')) &&
+    (statusFilter === 'all' || o.raw.status === statusFilter) &&
     (channelFilter === 'all' || o.channel === channelFilter) &&
     (!q || o.productName.toLowerCase().includes(q) ||
     o.status.toLowerCase().includes(q) ||
@@ -253,7 +254,7 @@ const OrdersPage = () => {
       {filtersOpen && <div id="orders-filters" className="orders-filter-panel">
         <label>Order status<select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
           <option value="all">All statuses</option>
-          {Object.entries(STATUS_LABEL).filter(([value]) => value !== 'preparing').map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(STATUS_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <label>Storefront<select value={channelFilter} onChange={event => setChannelFilter(event.target.value)}>
           <option value="all">All storefronts</option>

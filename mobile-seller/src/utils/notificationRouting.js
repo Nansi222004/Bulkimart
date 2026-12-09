@@ -37,4 +37,7 @@ export function notificationTarget(n = {}) {
 }
 
 /** A new Quick Commerce order (backend: sellerOrderNotification metadata.orderType 'grocery'). Only these ring. */
-export const isQuickOrderPush = (data) => data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery';
+export const isQuickOrderPush = (data) => data?.alert === 'quick_order_ring' || (data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery');
+
+/** The backend's "stop ringing" message: the Quick order was accepted or cancelled (possibly on another device). */
+export const isQuickOrderRingStop = (data) => data?.alert === 'quick_order_ring_stop';

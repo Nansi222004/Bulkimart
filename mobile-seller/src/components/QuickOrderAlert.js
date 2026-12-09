@@ -2,19 +2,18 @@ import React, { useEffect } from 'react';
 import { Modal, StyleSheet, Vibration, View } from 'react-native';
 import { Text } from './AppText';
 import AppButton from './AppButton';
-import { ring } from '../services/orderAlert';
 import { colors, radius, spacing, type } from '../theme';
 
 /**
- * Shown while the app is open when a new Quick Commerce order arrives (PushManager). Rings and vibrates until the
- * seller taps "View order" or "Later". Shop All orders never open this; they keep the quiet top banner.
+ * Shown while the app is open when a new Quick Commerce order arrives (PushManager). The ring itself belongs to the
+ * order (services/orderAlert ringOrder): it keeps going after this pop-up closes, until the seller accepts or rejects
+ * the order, it is cancelled or its accept deadline passes (QA #51). Shop All orders never open this.
  */
 export default function QuickOrderAlert({ alert, onView, onClose }) {
   useEffect(() => {
     if (!alert) return undefined;
     Vibration.vibrate([0, 600, 400, 600]);
-    const stopRing = ring();
-    return () => { Vibration.cancel(); stopRing(); };
+    return () => Vibration.cancel();
   }, [alert]);
 
   if (!alert) return null;
@@ -23,11 +22,11 @@ export default function QuickOrderAlert({ alert, onView, onClose }) {
       <View style={styles.backdrop}>
         <View style={styles.box}>
           <Text style={styles.badge}>QUICK COMMERCE</Text>
-          <Text style={type.title}>New order received</Text>
+          <Text style={type.title}>{alert.title || 'New Quick order received!'}</Text>
           {alert.body ? <Text style={[type.body, styles.gap]}>{alert.body}</Text> : null}
-          <Text style={[type.small, styles.gap]}>Accept and pack it quickly: the customer expects fast delivery.</Text>
+          <Text style={[type.small, styles.gap]}>The alert keeps ringing until you accept or reject this order.</Text>
           <View style={styles.row}>
-            <AppButton title="Later" variant="outline" onPress={onClose} style={styles.flex} />
+            <AppButton title="Close" variant="outline" onPress={onClose} style={styles.flex} />
             <AppButton title="View order" variant="accent" onPress={onView} style={styles.flex} />
           </View>
         </View>

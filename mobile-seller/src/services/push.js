@@ -41,7 +41,9 @@ export async function requestPushPermission() {
 
 async function sendToken(token) {
   const deviceId = await getDeviceId();
-  await api.post('/api/notifications/tokens', { token, platform: 'android', deviceId });
+  // seller_quick_ring_v2: this build rings for Quick orders itself (QuickOrderMessagingService), so the backend sends
+  // it data-only Quick order messages that repeat until accept / cancel / deadline (QA #51).
+  await api.post('/api/notifications/tokens', { token, platform: 'android', deviceId, capabilities: Platform.OS === 'android' ? ['seller_quick_ring_v2'] : [] });
   await AsyncStorage.setItem(KEYS.token, token);
 }
 

@@ -71,7 +71,7 @@ export const saveFcmToken = asyncHandler(async (req, res) => {
   }
   const tokenPlatform = await (req.userType === 'admin'
     ? (deviceId ? registerPushToken(req.user._id, token, platform, 'admin', Admin, deviceId) : registerPushToken(req.user._id, token, platform, 'admin', Admin))
-    : (deviceId ? registerPushToken(req.user._id, token, platform, req.tokenRole || 'buyer', User, deviceId) : registerPushToken(req.user._id, token, platform, req.tokenRole || 'buyer')));
+    : registerPushToken(req.user._id, token, platform, req.tokenRole || 'buyer', User, deviceId || null, req.body.capabilities));
   ok(res, { platform: tokenPlatform }, "Push token saved");
 });
 

@@ -76,7 +76,8 @@ export const applyFieldDefaults = (form, fields) => {
 };
 
 export const emptyForm = () => ({
-  name: '', categoryId: '', desc: '', brandName: '', gstRate: 0,
+  // QA #16: GST starts unchosen; left empty, the category's default rate applies (refused if it has none).
+  name: '', categoryId: '', desc: '', brandName: '', gstRate: '',
   variants: [{ ...blankVariant(), name: 'Default' }],
   specs: {}, ...commonDefaults, videos: [],
   sameDayEnabled: false, processingMinutes: '', returnable: false, returnWindowDays: '',
@@ -90,7 +91,7 @@ export const formFromProduct = (raw) => ({
   categoryId: String(raw.category?._id || raw.category || ''),
   desc: raw.description || '',
   brandName: raw.brandName || '',
-  gstRate: raw.gstRate ?? 0,
+  gstRate: raw.gstRate ?? '',
   variants: raw.variants?.length
     ? raw.variants.map((v) => ({ _id: v._id, name: v.name ?? '', price: v.price ?? '', mrp: v.mrp ?? '', stock: v.stock ?? '', unit: v.unit || 'piece', weight: v.weight ?? '', sku: v.sku, options: valuesFrom(v.options), images: v.images || [] }))
     : [{ name: 'Default', price: raw.price ?? '', mrp: raw.mrp ?? '', stock: raw.stock ?? '', unit: raw.unit || 'piece', weight: raw.weight ?? '', options: {} }],
@@ -122,7 +123,8 @@ export function validateProductForm(form, ctx) {
   if (!name) errs.general.push('Product Title is required');
   else if (name.length < 3) errs.general.push('Product Title must be at least 3 characters');
 
-  if (!GST_RATES.includes(Number(form.gstRate))) errs.general.push('Choose a GST rate');
+  const gstChosen = form.gstRate !== '' && form.gstRate != null;
+  if (gstChosen && !GST_RATES.includes(Number(form.gstRate))) errs.general.push('Choose a GST rate');
 
   if (form.returnable && !blank(form.returnWindowDays)) {
     const days = Number(form.returnWindowDays);
@@ -236,7 +238,7 @@ export function buildCreateFormData(form, channel, images) {
   fd.append('category', form.categoryId);
   if (form.desc) fd.append('description', form.desc);
   if (form.brandName) fd.append('brandName', form.brandName);
-  fd.append('gstRate', String(form.gstRate ?? 0));
+  if (form.gstRate !== '' && form.gstRate != null) fd.append('gstRate', String(form.gstRate));
   fd.append('gstPriceType', 'inclusive'); // Prices always include GST.
   fd.append('variants', JSON.stringify(form.variants.map((v) => variantPayload(v, false))));
   appendDetails(fd, form);
@@ -258,7 +260,7 @@ export function buildUpdateFormData(form, channel, images) {
   fd.append('category', form.categoryId);
   if (form.desc) fd.append('description', form.desc);
   fd.append('brandName', form.brandName ?? '');
-  fd.append('gstRate', String(form.gstRate ?? 0));
+  if (form.gstRate !== '' && form.gstRate != null) fd.append('gstRate', String(form.gstRate));
   fd.append('gstPriceType', 'inclusive');
   fd.append('variants', JSON.stringify(form.variants.map((v) => variantPayload(v, true))));
   appendDetails(fd, form);

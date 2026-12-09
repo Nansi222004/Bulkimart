@@ -25,7 +25,10 @@ export default function TaxStatementScreen() {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Text style={type.small}>
-        TCS (GST, {data.tcsRatePercent}% of your sales excluding GST) and TDS (income tax, {data.tdsRatePercent}% of your sales) are deposited with the government in your name. Claim them when you file your GST return and income-tax return.
+        {/* QA #31: rates are shown as deducted only once Bulkimart's CA confirmed them (withholdingActive). */}
+        {data.withholdingActive
+          ? `TCS (GST, ${data.tcsRatePercent}% of your sales excluding GST) and TDS (income tax, ${data.tdsRatePercent}% of your sales) are deposited with the government in your name. Claim them when you file your GST return and income-tax return.`
+          : 'Bulkimart does not deduct TCS or TDS from your sales at the moment. Deductions start only after Bulkimart’s Chartered Accountant confirms the rates, and you will be told before they start.'}
       </Text>
       {missing.length ? <InlineNotice tone="warning">Add your {missing.join(' and ')} in your profile so the tax is credited to you.</InlineNotice> : null}
       {!months.length ? <Text style={type.small}>No sales recorded in the last 12 months.</Text> : months.map((row) => (

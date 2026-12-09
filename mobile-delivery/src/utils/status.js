@@ -54,6 +54,8 @@ export const LEDGER_BUCKET = {
   settled: 'Paid to you',
   pending: 'Pending',
 };
+// Short forms for small chips, where the long labels were cut off (QA #53).
+export const LEDGER_BUCKET_SHORT = { held: 'On hold', eligible: 'Available', reserved: 'Requested', settled: 'Paid', pending: 'Pending' };
 
 export const PAYOUT_TONE = { pending: 'warning', approved: 'info', processing: 'info', completed: 'success', paid: 'success', rejected: 'danger', failed: 'danger' };
 

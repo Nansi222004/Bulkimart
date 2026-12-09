@@ -21,6 +21,20 @@ const values = {
   payoutWeekday: { type: Number, min: 0, max: 6, default: 1 },
   requireIndependentPayoutReviewer: { type: Boolean, default: true },
   bankVerificationMethod: { type: String, trim: true, maxlength: 500, default: '' },
+  /**
+   * QA #31 (owner decision 2026-12-09): TCS/TDS are deducted only after Bulkimart's Chartered Accountant confirms
+   * the rates. A non-zero rate cannot be saved without this, and a saved rate without it is never applied
+   * (services/financePolicy.service.js). Kept per revision in history.
+   */
+  withholdingConfirmation: {
+    type: new Schema({
+      caName: { type: String, trim: true, maxlength: 100 },
+      caMembershipNumber: { type: String, trim: true, maxlength: 6 },
+      reference: { type: String, trim: true, maxlength: 200 },
+      confirmedOn: Date,
+    }, { _id: false }),
+    default: undefined,
+  },
 };
 
 const financePolicySchema = new Schema({

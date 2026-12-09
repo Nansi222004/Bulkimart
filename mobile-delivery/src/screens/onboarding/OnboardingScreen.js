@@ -6,6 +6,7 @@ import AppInput from '../../components/AppInput';
 import AppButton from '../../components/AppButton';
 import Card from '../../components/Card';
 import DocumentPhotoField from '../../components/DocumentPhotoField';
+import DatePickerField from '../../components/DatePickerField';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
@@ -145,7 +146,8 @@ export default function OnboardingScreen({ navigation }) {
           {needsLicence ? (
             <>
               <AppInput label="Driving licence number" required value={vehicle.licenseNo} onChangeText={(t) => setVehicle((s) => ({ ...s, licenseNo: t }))} autoCapitalize="characters" placeholder="MH3120230001234" />
-              <AppInput label="Licence valid until (YYYY-MM-DD)" value={vehicle.licenseExpiry} onChangeText={(t) => setVehicle((s) => ({ ...s, licenseExpiry: t.replace(/[^\d-]/g, '').slice(0, 10) }))} keyboardType="numbers-and-punctuation" placeholder="2030-12-31" />
+              {/* QA #53: a picker, not typed text, so the keyboard never hides it and the format is always right. */}
+              <DatePickerField label="Licence valid until" value={vehicle.licenseExpiry} minDate={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} onChange={(d) => setVehicle((s) => ({ ...s, licenseExpiry: d }))} hint="The expiry date printed on your licence." />
               <DocumentPhotoField label="Driving licence photo" required value={vehicle.licenseFile} alreadyOnFile={Boolean(p.drivingLicense?.url)} onChange={(f) => setVehicle((s) => ({ ...s, licenseFile: f }))} />
             </>
           ) : null}

@@ -5,6 +5,7 @@ import Card from '../../components/Card';
 import AppButton from '../../components/AppButton';
 import AppInput from '../../components/AppInput';
 import DocumentPhotoField from '../../components/DocumentPhotoField';
+import DatePickerField from '../../components/DatePickerField';
 import { InlineNotice } from '../../components/StateViews';
 import * as deliveryApi from '../../services/delivery.api';
 import { VEHICLE_TYPES, drivingLicenceError, normalizeRiderDocument, vehicleNumberError } from '../../utils/riderDocuments';
@@ -49,7 +50,8 @@ export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
     <AppInput label={v.vehicleType === 'bicycle' ? 'Bicycle identifier' : 'Vehicle number'} required value={v.vehicleNo} onChangeText={(t) => setV((s) => ({ ...s, vehicleNo: t }))} autoCapitalize="characters" placeholder="MH31AB1234" />
     {needsLicence ? <>
       <AppInput label="Driving licence number" required value={v.licenseNo} onChangeText={(t) => setV((s) => ({ ...s, licenseNo: t }))} autoCapitalize="characters" placeholder="MH3120230001234" />
-      <AppInput label="Licence valid until (YYYY-MM-DD)" value={v.licenseExpiry} onChangeText={(t) => setV((s) => ({ ...s, licenseExpiry: t.replace(/[^\d-]/g, '').slice(0, 10) }))} keyboardType="numbers-and-punctuation" placeholder="2030-12-31" />
+      {/* QA #53: a picker, not typed text, so the keyboard never hides it and the format is always right. */}
+      <DatePickerField label="Licence valid until" value={v.licenseExpiry} minDate={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} onChange={(d) => setV((s) => ({ ...s, licenseExpiry: d }))} hint="The expiry date printed on your licence." />
       <DocumentPhotoField label="Driving licence photo" required value={v.licenseFile} alreadyOnFile={Boolean(p.drivingLicense?.url)} onChange={(f) => setV((s) => ({ ...s, licenseFile: f }))} />
     </> : null}
     {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}

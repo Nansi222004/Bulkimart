@@ -14,7 +14,7 @@ function HelpRow({ icon, tint, title, subtitle, onPress, last }) {
       <View style={[styles.iconTile, { backgroundColor: tint }]}><Text style={styles.icon}>{icon}</Text></View>
       <View style={styles.rowText}>
         <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={styles.rowSub} numberOfLines={1}>{subtitle}</Text>
+        <Text style={styles.rowSub} numberOfLines={2}>{subtitle}</Text>
       </View>
       <Text style={styles.chevron}>›</Text>
     </Pressable>

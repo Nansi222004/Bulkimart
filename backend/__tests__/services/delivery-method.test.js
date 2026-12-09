@@ -84,7 +84,7 @@ describe('delivery method rules', () => {
 
 describe('bulk upload delivery method column', () => {
   const category = { _id: 'cat1', name: 'Gadgets', parent: null };
-  const row = (extra) => ({ 'Product Name': 'Fixture Lamp', 'Main Category': 'Gadgets', 'Sell Price (₹)': 100, Stock: 5, 'Primary Image URL': 'https://img.example/lamp.jpg', ...extra });
+  const row = (extra) => ({ 'Product Name': 'Fixture Lamp', 'Main Category': 'Gadgets', 'Sell Price (₹)': 100, Stock: 5, 'GST Rate (%)': 18, 'Primary Image URL': 'https://img.example/lamp.jpg', ...extra });
 
   // Revision 2026-11-29: new products inherit the seller's registered default, so an older template's
   // "Delivery Method" column is accepted but ignored — never read, and never a reason to refuse a sheet.
@@ -109,6 +109,6 @@ describe('bulk upload delivery method column', () => {
     expect(await headersOf()).not.toContain('Delivery Method');
     const headers = await headersOf({ deliveryMethodColumn: true });
     expect(headers).toContain('Delivery Method');
-    expect(headers.indexOf('Delivery Method')).toBe(headers.indexOf('Stock') + 1);
+    expect(headers.indexOf('Delivery Method')).toBe(headers.indexOf('GST Rate (%)') + 1);
   });
 });

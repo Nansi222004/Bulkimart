@@ -135,10 +135,10 @@ export const VENDOR_CANCELLABLE_STATUSES = [
 // explicitly marked the parcel ready. This is intentionally the same for
 // Quick and Shop All manual delivery; early offer/claim made assignment look
 // successful while the parcel was still being packed.
-export const riderClaimableStatuses = (channel) =>
-  channel === CHANNEL.GROCERY
-    ? [ORDER_STATUS.PLACED, ORDER_STATUS.CONFIRMED, ORDER_STATUS.PREPARING, ORDER_STATUS.DISPATCHED]
-    : [ORDER_STATUS.DISPATCHED];
+// QA #36 (9 Dec 2026): Quick used to be claimable from `placed`, so riders were searched before the store had
+// even accepted. Owner decision: never search or assign before the seller marks the order ready for pickup.
+// eslint-disable-next-line no-unused-vars
+export const riderClaimableStatuses = (channel) => [ORDER_STATUS.DISPATCHED];
 
 /**
  * One rider's response to being offered one order — distinct from

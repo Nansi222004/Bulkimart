@@ -89,8 +89,8 @@ android {
         applicationId "com.Bulkimart.seller"  // exact casing of the Firebase client
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 18
-        versionName "1.0.17"
+        versionCode 19
+        versionName "1.0.18"
     }
     signingConfigs {
         debug {
@@ -129,6 +129,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth-api-phone:18.0.2")
     // Fused location for one-off store pins (src/main/java/.../location/StoreLocationModule.kt).
     implementation("com.google.android.gms:play-services-location:21.0.1")
+    // Repeating Quick order ring (src/main/java/.../alert/QuickOrderMessagingService.kt) reads RemoteMessage.
+    // Same BoM as @react-native-firebase/app (sdkVersions.android.firebase) so only one version is resolved.
+    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
+    implementation("com.google.firebase:firebase-messaging")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

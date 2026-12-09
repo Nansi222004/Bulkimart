@@ -306,7 +306,11 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
   const mainSteps = [
     { label: 'Order Placed', desc: 'We have received your order.', status: 'placed' },
     { label: 'Confirmed', desc: 'Seller has accepted your order.', status: 'confirmed' },
-    { label: 'Dispatched', desc: 'Ready for rider pickup.', status: 'dispatched' },
+    // QA #54: Preparing is its own stage, and a packed Quick order is "Ready for pickup", as the seller sees it.
+    { label: 'Preparing', desc: selectedOrder.type === 'grocery' ? 'The store is packing your items.' : 'The seller is packing your order.', status: 'preparing' },
+    selectedOrder.type === 'grocery'
+      ? { label: 'Ready for pickup', desc: 'Packed and waiting for the rider.', status: 'dispatched' }
+      : { label: 'Dispatched', desc: 'Your order has left the seller.', status: 'dispatched' },
     { label: 'Out for Delivery', desc: 'Rider is on the way to your address.', status: 'out_for_delivery' },
     { label: 'Delivered', desc: 'Order successfully delivered.', status: 'delivered' },
   ];
@@ -379,7 +383,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
               const stepIndex = statusSequence.indexOf(step.status);
               const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
               const entry = selectedOrder.timeline?.find(t => t.status === step.status);
-              return <Step key={step.status} done={isDone} label={step.label} desc={`${step.desc}${entry ? ` • ${formatTime(entry.timestamp)}` : ''}`} connector={idx < 5} connectorDone={isDone && idx < currentIndex} primary={primary} />;
+              return <Step key={step.status} done={isDone} label={step.label} desc={`${step.desc}${entry ? ` • ${formatTime(entry.timestamp)}` : ''}`} connector={idx < mainSteps.length - 1} connectorDone={isDone && idx < currentIndex} primary={primary} />;
             })}
           {!isCancelled && Object.values(returnsByItem).flat().map(ret => {
             if (['REJECTED', 'CANCELLED'].includes(ret.status)) return <Step key={ret._id} failed label={`${ret.status === 'REJECTED' ? 'Return Rejected' : 'Return Cancelled'} — ${ret.productName}`} desc={ret.rejectionReason || `Return ${ret.returnNumber} did not proceed.`} primary={primary} />;

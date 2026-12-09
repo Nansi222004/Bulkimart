@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
  * a signed printable page, and an append-only activity log.
  */
 const notifyUser = jest.fn(async () => {});
-jest.unstable_mockModule('../../services/notification.service.js', () => ({
+jest.unstable_mockModule('../../services/notification.service.js', () => ({ stopSellerQuickRing: jest.fn(async () => {}), 
   notifyUser, notifySeller: jest.fn(async () => {}), notifyRider: jest.fn(async () => {}), notifyAllAdmins: jest.fn(async () => {}), notifyAdmins: jest.fn(async () => {}),
   NOTIFICATION_EVENT: new Proxy({}, { get: (_target, key) => String(key) }),
 }));

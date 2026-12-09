@@ -26,7 +26,7 @@ import { resolveTip } from '../services/tip.service.js';
 import { resolveCampaignPricesForProducts, campaignUnitPrice } from '../services/campaign.service.js';
 import { isWithinRadius } from '../services/radius.service.js';
 import { forwardGeocode } from '../services/geocode.service.js';
-import { notifyUser, notifySeller, NOTIFICATION_EVENT } from '../services/notification.service.js';
+import { notifyUser, notifySeller, stopSellerQuickRing, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { convertExchangeToRefundInSession, notifyConversion } from '../services/returnExchange.service.js';
 
 /**
@@ -810,10 +810,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     }
 
     await publishEligibleSellerOrder(order._id);
-    if (paymentMethod !== 'online' && order.deliveryType !== 'shiprocket' && order.type === CHANNEL.GROCERY) {
-      const { broadcastNewOrderToRiders } = await import('./deliveryPartner.controller.js');
-      broadcastNewOrderToRiders(order._id).catch(console.error);
-    }
+    // Riders are searched only once the seller marks the order ready for pickup (QA #36), never at placement.
   } catch {
     console.warn('[NOTIFICATION] Eligible order notification reconciliation will retry.');
   }
@@ -1063,10 +1060,6 @@ export const createUnifiedOrder = asyncHandler(async (req, res) => {
           route: '/orders',
         }).catch((e) => console.error('[NOTIFICATION] notifyUser (unified order) failed:', e.message));
 
-        if (order.deliveryType !== 'shiprocket' && order.type === CHANNEL.GROCERY) {
-          const { broadcastNewOrderToRiders } = await import('./deliveryPartner.controller.js');
-          broadcastNewOrderToRiders(order._id).catch(console.error);
-        }
       }
     }
     // One confirmation email for the whole basket (one order per seller). Online: after payment (payment.controller).
@@ -1637,6 +1630,8 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
     console.error('Socket emit failed on cancel:', e.message);
   }
 
+  // Cancelled (auto, customer, admin or the seller's own rejection): the Quick order ring stops (QA #51).
+  stopSellerQuickRing(order);
   console.log(`[ORDER CANCELLED] ${order.orderNo} — ${reason}`);
   return { ok: true };
 };

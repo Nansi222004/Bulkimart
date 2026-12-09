@@ -20,6 +20,8 @@ import { deliveryCounts } from '../../utils/deliveryCounts';
 import VehicleChangeCard from './VehicleChangeCard';
 import HelpCard from './HelpCard';
 import NotificationsCard from './NotificationsCard';
+import PersonalDetailsCard from './PersonalDetailsCard';
+import BankChangeCard from './BankChangeCard';
 import { colors, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
 
@@ -36,8 +38,8 @@ const licenceDaysLeft = (p) => {
 /**
  * Profile (web DeliveryProfilePage). Read from GET /api/delivery/me.
  * Editable after approval, as on the server: delivery pincodes (PUT /service-area, versioned)
- * and base location (PUT /location). Vehicle, licence, Aadhaar and bank details are locked after
- * approval (assertEditable) — changes go through support. KYC documents are never displayed;
+ * and base location (PUT /location). Licence, Aadhaar and vehicle are locked after
+ * approval (vehicle: Change vehicle; bank: BankChangeCard, checked by an admin — QA #45). KYC documents are never displayed;
  * the app only says whether each one is on file. Bank numbers show the last four digits only.
  */
 export default function ProfileScreen({ navigation }) {
@@ -137,8 +139,10 @@ export default function ProfileScreen({ navigation }) {
         })()} />
       </Card>
 
-      {duty.licenseExpired ? <InlineNotice tone="error">Your driving licence expired on {formatDate(p.drivingLicense?.expiryDate)}. Renew it and contact support to update it before going online.</InlineNotice>
+      {duty.licenseExpired ? <InlineNotice tone="error">Your driving licence expired on {formatDate(p.drivingLicense?.expiryDate)}. Renew it, then add the new expiry date under Change vehicle (or ask support) before going online.</InlineNotice>
         : licenceDaysLeft(p) !== null ? <InlineNotice tone="warning">Your driving licence expires on {formatDate(p.drivingLicense.expiryDate)} ({licenceDaysLeft(p) === 0 ? 'today' : `in ${licenceDaysLeft(p)} day${licenceDaysLeft(p) === 1 ? '' : 's'}`}). Renew it and update it under Change vehicle so you can keep going online.</InlineNotice> : null}
+
+      <PersonalDetailsCard profile={p} onSaved={refreshProfile} toast={toast} />
 
       <Card title="Vehicle and documents">
         <KeyValueRow label="Vehicle" value={capitalize(p.vehicleType) || '—'} />
@@ -185,7 +189,8 @@ export default function ProfileScreen({ navigation }) {
         <KeyValueRow label="IFSC" value={p.bankDetails?.ifsc || 'Not added'} />
         {p.bankDetails?.upiId ? <KeyValueRow label="UPI" value="Linked" /> : null}
         <KeyValueRow label="Payout cycle" value={p.finance?.payoutSchedule === 'weekly' ? 'Weekly, automatic' : p.finance?.payoutSchedule ? 'When you request it' : '—'} />
-        <AppButton small variant="outline" title="Request a bank change" onPress={() => navigation.navigate('Support', { subject: 'Bank account change request' })} />
+        {/* QA #45: a new account waits for an admin's check; payouts use the current one until then. */}
+        <BankChangeCard profile={p} onSaved={refreshProfile} toast={toast} />
       </Card>
 
       {p.status === 'approved' ? <NotificationsCard toast={toast} /> : null}

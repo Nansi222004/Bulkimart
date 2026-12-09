@@ -152,7 +152,7 @@ export const setAttributeStatus = asyncHandler(async (req, res) => {
 
 export const getCategoryMappings = asyncHandler(async (req, res) => {
   if (!isId(req.params.id)) throw httpError(400, 'Invalid category');
-  const category = await Category.findById(req.params.id).select('name parent type requireProductApproval').lean();
+  const category = await Category.findById(req.params.id).select('name parent type requireProductApproval defaultGstRate').lean();
   if (!category) throw httpError(404, 'Category not found');
   const own = await CategoryAttribute.find({ category: category._id }).populate('attribute').sort({ sortOrder: 1 }).lean();
   // What a seller will actually see here: inherited parent fields plus this category's own.
@@ -263,6 +263,27 @@ export const setCategoryApproval = asyncHandler(async (req, res) => {
     audit(req, 'category.approval', 'category', category._id, `${category.name}: admin approval ${category.requireProductApproval ? 'required' : 'not required'} for new listings`, { requireProductApproval: before }, { requireProductApproval: category.requireProductApproval });
   }
   return ok(res, { _id: category._id, requireProductApproval: category.requireProductApproval }, 'Saved');
+});
+
+/**
+ * The GST rate new products in this category (and subcategories without their own) get when the seller does not
+ * choose one (QA #16). null removes it: sellers must then choose. Existing products are never changed.
+ */
+export const setCategoryGstDefault = asyncHandler(async (req, res) => {
+  if (!isId(req.params.id)) throw httpError(400, 'Invalid category');
+  const raw = req.body?.defaultGstRate;
+  const next = raw === null || raw === '' ? null : Number(raw);
+  if (next !== null && ![0, 5, 12, 18, 28].includes(next)) throw httpError(400, 'Default GST rate must be 0, 5, 12, 18 or 28, or empty');
+  const category = await Category.findById(req.params.id).select('name defaultGstRate');
+  if (!category) throw httpError(404, 'Category not found');
+  const before = category.defaultGstRate ?? null;
+  category.defaultGstRate = next === null ? undefined : next;
+  await category.save();
+  if (before !== next) {
+    audit(req, 'category.gst_default', 'category', category._id,
+      `${category.name}: default GST rate for new products ${next === null ? 'removed' : `set to ${next}%`}`, { defaultGstRate: before }, { defaultGstRate: next });
+  }
+  return ok(res, { _id: category._id, defaultGstRate: next }, 'Saved');
 });
 
 export const auditCategoryChange = (req, action, category, summary) => audit(req, action, 'category', category._id, summary);

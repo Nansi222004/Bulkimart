@@ -7,6 +7,7 @@ import { postLedgerEntry } from './sellerLedger.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { getFinancePolicy } from './financePolicy.service.js';
 import { riderLedgerBalances } from './deliveryPayout.service.js';
+import { riderCodCashBalances } from './riderCashEligibility.service.js';
 import { httpError } from '../utils/response.js';
 
 /**
@@ -112,16 +113,21 @@ async function statement(partnerId, limit = 100) {
 }
 
 export async function riderWalletView(partnerId) {
-  const [balances, policy, pending, recent, rows] = await Promise.all([
+  const [balances, policy, pending, recent, rows, orderCash] = await Promise.all([
     riderLedgerBalances(partnerId), getFinancePolicy(),
     RiderCashPayment.findOne({ partnerId, status: 'pending' }).lean(),
     RiderCashPayment.find({ partnerId }).sort({ createdAt: -1 }).limit(10).lean(),
     statement(partnerId),
+    riderCodCashBalances([partnerId]),
   ]);
   const balancePaise = balances.held + balances.eligible;
+  // QA #52: two separate things, never added together. The wallet is the rider's own money (earnings, less COD
+  // PARCEL cash they keep); orderCodCashPaise is cash from SHOP orders the rider still holds for Bulkimart (tracked
+  // per order, Earnings → COD cash). Withdrawals wait until that cash is handed over (payoutBlockers cod_outstanding).
+  const orderCodCashPaise = orderCash.get(String(partnerId)) || 0;
   const limitPaise = paiseOf(policy.riderParcelDebtLimit ?? 500);
   return {
-    balancePaise, owedPaise: Math.max(0, -balancePaise),
+    balancePaise, owedPaise: Math.max(0, -balancePaise), orderCodCashPaise,
     availablePaise: Math.max(0, balances.eligible), onHoldPaise: balances.held,
     debtLimitPaise: limitPaise, cashParcelsBlocked: balancePaise <= -limitPaise,
     pendingPayment: pending ? paymentView(pending) : null,

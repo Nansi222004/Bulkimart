@@ -98,7 +98,7 @@ export const listSellerLedger = asyncHandler(async (req, res) => {
 export const getSellerOrderFinance = asyncHandler(async (req, res) => {
   const seller = await ownSeller(req);
   const order = await Order.findOne({ _id: req.params.id, 'items.sellerId': seller._id })
-    .select('_id orderNo groupRef type pricing fulfillment shiprocket financialSnapshot productTax financialPosting items._id items.name').lean();
+    .select('_id orderNo groupRef type status pricing fulfillment shiprocket financialSnapshot productTax financialPosting items._id items.name').lean();
   if (!order) throw httpError(404, 'Order not found');
   const [snapshot, entries] = await Promise.all([
     QuickCommerceFinancialSnapshot.findOne({ orderId: order._id, sellerId: seller._id }).lean(),
@@ -108,14 +108,16 @@ export const getSellerOrderFinance = asyncHandler(async (req, res) => {
   const itemNames = new Map((order.items || []).map(item => [String(item._id), item.name]));
   const merchandise = order.financialSnapshot ? { ...order.financialSnapshot, lines: order.financialSnapshot.lines
     .filter(line => String(line.sellerId) === String(seller._id)).map(line => ({ ...line, itemName: itemNames.get(String(line.itemId)) || null })) } : null;
-  return ok(res, { orderId: order._id, orderNo: order.orderNo, snapshot, merchandise, productTax: order.productTax ? summarizeProductGst(order.productTax.lines.filter(line => String(line.sellerId) === String(seller._id))) : null, financialPosting: order.financialPosting, entries });
+  return ok(res, { orderId: order._id, orderNo: order.orderNo, status: order.status, snapshot, merchandise, productTax: order.productTax ? summarizeProductGst(order.productTax.lines.filter(line => String(line.sellerId) === String(seller._id))) : null, financialPosting: order.financialPosting, entries });
 });
 
 // Monthly TCS/TDS withheld from this seller, for their own GST/income-tax filing.
 export const getSellerTaxStatement = asyncHandler(async (req, res) => {
   const seller = await ownSeller(req);
   const [statement, policy] = await Promise.all([sellerTaxStatement({ sellerId: seller._id }), getFinancePolicy()]);
-  return ok(res, { ...statement, gstin: seller.gstin || '', pan: seller.pan || '', tcsRatePercent: policy.tcsRatePercent, tdsRatePercent: policy.tdsRatePercent });
+  return ok(res, { ...statement, gstin: seller.gstin || '', pan: seller.pan || '', tcsRatePercent: policy.tcsRatePercent, tdsRatePercent: policy.tdsRatePercent,
+    // QA #31: 'active' only once Bulkimart's CA confirmed the rates; otherwise nothing is deducted.
+    withholdingActive: policy.withholdingStatus === 'active' });
 });
 
 export const requestSellerPayout = asyncHandler(async (req, res) => {

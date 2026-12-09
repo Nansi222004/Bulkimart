@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import com.bulkimart.seller.R
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -52,6 +53,21 @@ class OrderAlertModule(private val reactContext: ReactApplicationContext) : Reac
   fun stop() {
     release()
     clearOfferNotifications(reactContext)
+  }
+
+  /** Stops the closed-app alert for one Quick order (accepted or cancelled while the seller is in the app). */
+  @ReactMethod
+  fun stopOrder(orderId: String) {
+    QuickOrderMessagingService.cancelQuickOrder(reactContext, orderId)
+  }
+
+  /** The order a tapped Quick order alert should open (once), or null. Read on start and on resume. */
+  @ReactMethod
+  fun takeLaunchOrderId(promise: Promise) {
+    val intent = reactContext.currentActivity?.intent
+    val id = intent?.getStringExtra(QuickOrderMessagingService.EXTRA_ORDER_ID)
+    intent?.removeExtra(QuickOrderMessagingService.EXTRA_ORDER_ID)
+    promise.resolve(id)
   }
 
   /** Opens Android's settings page for the Quick Commerce orders channel (sound / volume with the app closed). */

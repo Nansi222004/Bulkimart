@@ -142,6 +142,8 @@ export const ROUTE_RULES = [
   // Shipment exceptions are gated by manage_finance today (admin.routes.js), so they sit under finance.
   { match: /^\/api\/admin\/shipment-exceptions(\/|$)/, module: 'finance' },
   { match: /^\/api\/admin\/returns(\/|$)/, module: 'returns' },
+  // A rider's new bank account (QA #45) and a checked licence expiry (QA #43) are verifications, not plain edits.
+  { match: /^\/api\/admin\/delivery-partners\/[^/]+\/(bank-change|licence-expiry)$/, methods: ['PATCH'], module: 'delivery', action: 'approve' },
   { match: /^\/api\/admin\/(delivery-partners|delivery-zones|delivery-live|delivery-history|delivery-performance|delivery-assignments)(\/|$)/, module: 'delivery' },
   { match: /^\/api\/admin\/parcel-delivery(\/|$)/, module: 'parcels' },
   { match: /^\/api\/admin\/(finance|financial-reconciliation|payment-recovery|payment-attempt-recovery|payment-refund-obligations|vendor-payouts|vendor-earnings|vendor-sales|seller-balances|seller-ledger|rider-payouts|rider-wallets|delivery-payouts|delivery-rates|delivery-charge|cod-charge)(\/|$)/, module: 'finance' },

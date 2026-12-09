@@ -67,7 +67,9 @@ export default function WalletCard({ navigation, compact = false, reloadKey }) {
   return (
     <Card title="Wallet" style={owes ? styles.owingCard : undefined}>
       <Text style={[styles.big, owes ? styles.negative : styles.positive]}>{owes ? `−${rupees(wallet.owedPaise)}` : rupees(wallet.balancePaise)}</Text>
-      <Text style={type.small}>{owes ? `You owe Bulkimart ${rupees(wallet.owedPaise)} from COD parcel cash. It clears automatically from your next earnings, or pay it now.` : 'Nothing owed. COD parcel cash minus your earning shows here as an amount you owe.'}</Text>
+      <Text style={type.small}>{owes ? `You owe Bulkimart ${rupees(wallet.owedPaise)} from COD parcel cash. It clears automatically from your next earnings, or pay it now.` : 'Your earnings after COD parcel cash. No parcel cash is owed.'}</Text>
+      {/* QA #52: shop-order COD cash is Bulkimart's money the rider holds; it is not part of the wallet above. */}
+      {wallet.orderCodCashPaise > 0 ? <InlineNotice tone="warning">Separately, you hold {rupees(wallet.orderCodCashPaise)} COD cash from shop orders. That is Bulkimart's money, not your earnings: hand it over (Earnings → COD cash). Withdrawals open once it is cleared.</InlineNotice> : null}
       {wallet.cashParcelsBlocked ? <InlineNotice tone="error">You reached the {rupees(wallet.debtLimitPaise)} limit, so you get no new cash parcels until it comes down. Online parcels and orders still come.</InlineNotice> : null}
 
       {wallet.pendingPayment ? (

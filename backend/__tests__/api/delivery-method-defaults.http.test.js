@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
  * existing switching rules (FBB is one-way, needs approval, charges and no open orders).
  */
 const notifyAllAdmins = jest.fn(async () => {});
-jest.unstable_mockModule('../../services/notification.service.js', () => ({
+jest.unstable_mockModule('../../services/notification.service.js', () => ({ stopSellerQuickRing: jest.fn(async () => {}), 
   notifyUser: jest.fn(async () => {}), notifySeller: jest.fn(async () => {}), notifyRider: jest.fn(async () => {}), notifyAllAdmins, notifyAdmins: jest.fn(async () => {}),
   NOTIFICATION_EVENT: new Proxy({}, { get: (_target, key) => String(key) }),
 }));
@@ -97,11 +97,11 @@ beforeEach(async () => {
   const adminId = id();
   await Admin.collection.insertOne({ _id: adminId, name: 'Ops', email: 'ops@example.test', password: 'x', role: 'admin', permissions: ['manage_warehouse', 'manage_finance'], isActive: true });
   admin = await Admin.findById(adminId);
-  const parent = await Category.create({ name: 'Home', slug: 'home', type: 'ecommerce', isActive: true });
-  ecomLeaf = await Category.create({ name: 'Lamps', slug: 'lamps', type: 'ecommerce', parent: parent._id, isActive: true });
-  groceryLeaf = await Category.create({ name: 'Vegetables', slug: 'vegetables', type: 'grocery', isActive: true });
-  food = await Category.create({ name: 'Food', slug: 'food', type: 'ecommerce', isActive: true });
-  snacks = await Category.create({ name: 'Snacks', slug: 'snacks', type: 'ecommerce', parent: food._id, isActive: true });
+  const parent = await Category.create({ defaultGstRate: 18,  name: 'Home', slug: 'home', type: 'ecommerce', isActive: true });
+  ecomLeaf = await Category.create({ defaultGstRate: 18,  name: 'Lamps', slug: 'lamps', type: 'ecommerce', parent: parent._id, isActive: true });
+  groceryLeaf = await Category.create({ defaultGstRate: 18,  name: 'Vegetables', slug: 'vegetables', type: 'grocery', isActive: true });
+  food = await Category.create({ defaultGstRate: 18,  name: 'Food', slug: 'food', type: 'ecommerce', isActive: true });
+  snacks = await Category.create({ defaultGstRate: 18,  name: 'Snacks', slug: 'snacks', type: 'ecommerce', parent: food._id, isActive: true });
   await Warehouse.create({ code: 'MUM-1', name: 'Bulkimart Mumbai', address: { line1: 'Unit 4', city: 'Mumbai', state: 'Maharashtra', pincode: '400070', lat: 19.07, lng: 72.88 }, phone: '9876500099', shiprocketPickupLocation: 'BKM-MUM' });
   await saveChargeConfig({ input: { storage: { amount: 1 }, packaging: { amount: 4, basis: 'per_order' }, fulfillment: { amount: 2, basis: 'per_unit' }, reason: 'Fixture FBB rates' }, adminId: admin._id });
 });

@@ -16,7 +16,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
  *   - catalog configuration needs manage_catalog like finance and warehouse (no role "admin" exception);
  *   - nothing else changes: an existing admin keeps reaching the admin APIs it reached before.
  */
-jest.unstable_mockModule('../../services/notification.service.js', () => ({
+jest.unstable_mockModule('../../services/notification.service.js', () => ({ stopSellerQuickRing: jest.fn(async () => {}), 
   notifyUser: jest.fn(async () => {}), notifySeller: jest.fn(async () => {}), notifyRider: jest.fn(async () => {}), notifyAllAdmins: jest.fn(async () => {}), notifyAdmins: jest.fn(async () => {}),
   registerPushToken: jest.fn(async () => ({})), removePushToken: jest.fn(async () => ({})), pushStatusFor: jest.fn(async () => ({})), sendTestPush: jest.fn(async () => ({})),
   NOTIFICATION_EVENT: new Proxy({}, { get: (_target, key) => String(key) }),

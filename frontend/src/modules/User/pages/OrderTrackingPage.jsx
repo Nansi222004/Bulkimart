@@ -837,10 +837,12 @@ export const OrderTrackingPage = () => {
               [
                 { label: 'Order Placed', desc: 'We have received your order.', status: 'placed' },
                 { label: 'Confirmed', desc: 'Seller has accepted your order.', status: 'confirmed' },
-                // "Preparing" is not shown. It is still a real status the shop
-                // moves through — it just says nothing a customer can act on,
-                // sitting between "accepted" and "ready".
-                { label: 'Dispatched', desc: 'Ready for rider pickup.', status: 'dispatched' },
+                // QA #54: Preparing is shown. Hiding it left a preparing order reading "Confirmed" while the shop and
+                // admin saw Preparing; a packed Quick order is "Ready for pickup", as the seller sees it.
+                { label: 'Preparing', desc: selectedOrder.type === 'grocery' ? 'The store is packing your items.' : 'The seller is packing your order.', status: 'preparing' },
+                selectedOrder.type === 'grocery'
+                  ? { label: 'Ready for pickup', desc: 'Packed and waiting for the rider.', status: 'dispatched' }
+                  : { label: 'Dispatched', desc: 'Your order has left the seller.', status: 'dispatched' },
                 { label: 'Out for Delivery', desc: 'Rider is on the way to your address.', status: 'out_for_delivery' },
                 { label: 'Delivered', desc: 'Order successfully delivered.', status: 'delivered' }
               ].map((step, idx) => {

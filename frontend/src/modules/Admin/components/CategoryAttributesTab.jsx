@@ -215,6 +215,21 @@ export default function CategoryAttributesTab() {
     } catch (e) { say('error', e.message); } finally { setSavingApproval(false); }
   };
 
+  // QA #16: GST rate for new products here when the seller does not choose one. Empty = sellers must choose.
+  const [savingGst, setSavingGst] = useState(false);
+  const saveGstDefault = async (value) => {
+    setSavingGst(true);
+    try {
+      const defaultGstRate = value === '' ? null : Number(value);
+      await adminPatch(`/catalog/categories/${categoryId}/gst-default`, { defaultGstRate });
+      setMapping((m) => ({ ...m, category: { ...m.category, defaultGstRate } }));
+      say('success', defaultGstRate === null
+        ? `No default GST rate for ${mapping?.category?.name}: sellers must choose one (or a parent category's default applies).`
+        : `New products in ${mapping?.category?.name} get ${defaultGstRate}% GST when the seller does not choose a rate. Existing products are unchanged.`);
+      loadAudit();
+    } catch (e) { say('error', e.message); } finally { setSavingGst(false); }
+  };
+
   return (
     <div style={{ padding: 16, maxWidth: 1200 }}>
       <h2 style={{ margin: '0 0 4px' }}>Category Fields</h2>
@@ -245,6 +260,15 @@ export default function CategoryAttributesTab() {
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '8px 0', padding: 10, border: '1px solid #e2e8f0', borderRadius: 8 }}>
             <input type="checkbox" disabled={savingApproval} checked={Boolean(mapping.category?.requireProductApproval)} onChange={(e) => toggleApproval(e.target.checked)} />
             <span><b>Require admin approval</b> for new listings in this category and its subcategories (e.g. Jewellery, Food). They wait in Products → Pending review until approved.</span>
+          </label>
+        ) : null}
+        {mapping ? (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '8px 0', padding: 10, border: '1px solid #e2e8f0', borderRadius: 8, flexWrap: 'wrap' }}>
+            <span style={{ flex: '1 1 320px' }}><b>Default GST rate</b> for new products when the seller does not choose one. Subcategories without their own use this. Check the HSN classification before setting it; existing products are not changed.</span>
+            <select aria-label="Default GST rate" disabled={savingGst} value={mapping.category?.defaultGstRate ?? ''} onChange={(e) => saveGstDefault(e.target.value)} style={{ ...input, width: 200 }}>
+              <option value="">No default (seller must choose)</option>
+              {[0, 5, 12, 18, 28].map((r) => <option key={r} value={r}>{r}%</option>)}
+            </select>
           </label>
         ) : null}
         {mapping ? (

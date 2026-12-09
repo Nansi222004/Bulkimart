@@ -8,7 +8,7 @@ import express from 'express';
 import request from 'supertest';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 const notify = jest.fn(async () => ({}));
-jest.unstable_mockModule('../services/notification.service.js', () => ({
+jest.unstable_mockModule('../services/notification.service.js', () => ({ stopSellerQuickRing: jest.fn(async () => {}), 
   notifyUser: notify, notifySeller: notify, notifyRider: notify, notifyAllAdmins: notify, NOTIFICATION_EVENT: {},
 }));
 jest.unstable_mockModule('../socket/rooms.js', () => ({

@@ -16,6 +16,7 @@ import { ORDER_LABEL, actionsFor, byCourier, sellerPricingRows, sellerTimeline }
 import { addressText, detailMoney, fullDate, statusText } from '../../utils/format';
 import { spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
+import { stopOrderRing } from '../../services/orderAlert';
 
 const FBB_STAGE = { awaiting_acceptance: 'Waiting for Bulkimart to accept', accepted: 'Accepted by Bulkimart', picking: 'Being picked in the warehouse', packed: 'Packed in the warehouse', handed_over: 'Left the warehouse' };
 
@@ -50,6 +51,8 @@ export default function OrderDetailScreen({ route, navigation }) {
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+  // A Quick order rings until it leaves "placed": accepted, rejected or cancelled (QA #51).
+  useEffect(() => { if (order?._id && order.status !== 'placed') stopOrderRing(order._id); }, [order?._id, order?.status]);
   // Background refresh only while this screen is visible. Returning from delivery setup re-reads at once.
   const firstFocus = useRef(true);
   useFocusEffect(useCallback(() => {

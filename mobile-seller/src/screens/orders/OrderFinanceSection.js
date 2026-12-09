@@ -47,13 +47,15 @@ export default function OrderFinanceSection({ orderId, paymentMethod }) {
       ) : (
         <View style={styles.gap}>
           <ProductGst tax={record.productTax} />
-          {record.merchandise ? (
+          {record.status === 'cancelled' && !record.financialPosting ? (
+            <InlineNotice tone="info">Order cancelled — you earn nothing from this order and nothing was deducted from you.</InlineNotice>
+          ) : record.merchandise ? (
             <>
               <Text style={type.body}>Status: {POSTING[record.financialPosting] || (paymentMethod === 'cod' ? 'Not added yet — added once the rider hands the COD cash to Bulkimart and it is checked' : 'Not added yet — added once the order is delivered and payment is confirmed')}</Text>
               {record.merchandise.lines.map((line) => {
                 const discount = Object.values(line.allocatedDiscounts).reduce((sum, value) => sum + (Number.isSafeInteger(value) ? value : 0), 0);
                 const funded = record.merchandise.discountFunding === 'platform';
-                const rate = line.rule && (line.rule.method === 'fixed' ? `₹${line.rule.value} per item` : `${line.rule.value}%`);
+                const rate = line.rule && (line.rule.method === 'fixed' ? `₹${line.rule.value} per item` : `${line.rule.value}%${Number.isSafeInteger(line.commissionBasePaise) && line.commissionBasePaise !== line.eligiblePaise ? ` of ${paiseMoney(line.commissionBasePaise)} excl. GST` : ''}`);
                 return (
                   <View key={line.itemId} style={styles.line}>
                     <Text style={type.label}>{line.itemName || 'Product'}{line.qty ? ` × ${line.qty}` : ''}</Text>

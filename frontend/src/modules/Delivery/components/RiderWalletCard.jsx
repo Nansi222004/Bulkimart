@@ -68,7 +68,8 @@ export default function RiderWalletCard({ compact = false }) {
   return <section style={owes ? owingBox : box} aria-label="Wallet">
     <span className="delivery-card-title">Wallet</span>
     <strong style={{ fontSize: 28, color: owes ? red : green }}>{owes ? `−${rupees(wallet.owedPaise)}` : rupees(wallet.balancePaise)}</strong>
-    <p style={{ margin: 0, fontSize: 13 }}>{owes ? `You owe Bulkimart ${rupees(wallet.owedPaise)} from COD parcel cash. It clears automatically from your next earnings, or pay it now.` : 'Nothing owed. COD parcel cash minus your earning shows here as an amount you owe.'}</p>
+    <p style={{ margin: 0, fontSize: 13 }}>{owes ? `You owe Bulkimart ${rupees(wallet.owedPaise)} from COD parcel cash. It clears automatically from your next earnings, or pay it now.` : 'Your earnings after COD parcel cash. No parcel cash is owed.'}</p>
+    {wallet.orderCodCashPaise > 0 && <p role="status" style={{ margin: 0, fontSize: 13, color: '#92400e' }}>Separately, you hold {rupees(wallet.orderCodCashPaise)} COD cash from shop orders. That is Bulkimart's money, not your earnings: hand it over under COD cash. Withdrawals open once it is cleared.</p>}
     {wallet.cashParcelsBlocked && <p role="alert" style={{ margin: 0, color: red, fontWeight: 700, fontSize: 13 }}>You reached the {rupees(wallet.debtLimitPaise)} limit, so you get no new cash parcels until it comes down. Online parcels and orders still come.</p>}
     {wallet.pendingPayment ? <p role="status" style={{ margin: 0, fontSize: 13 }}>Waiting for approval: {rupees(wallet.pendingPayment.amountPaise)} by {wallet.pendingPayment.method === 'upi' ? 'UPI' : 'cash'} (ref {wallet.pendingPayment.reference}), sent {when(wallet.pendingPayment.createdAt)}.</p>
       : lastRejected ? <p style={{ margin: 0, fontSize: 13, color: '#92400e' }}>Your payment of {rupees(lastRejected.amountPaise)} was not approved: {lastRejected.rejectReason}</p> : null}

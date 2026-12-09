@@ -17,9 +17,15 @@ import Svg, { Line } from 'react-native-svg';
 
 export const CHANNEL_LABEL = { grocery: 'Quick', ecommerce: 'Shop All' };
 export const STATUS_LABEL = {
-  placed: 'Order Placed', confirmed: 'Confirmed', preparing: 'Confirmed', dispatched: 'Dispatched', out_for_delivery: 'Out for Delivery',
+  placed: 'Order Placed', confirmed: 'Confirmed', preparing: 'Preparing', dispatched: 'Dispatched', out_for_delivery: 'Out for Delivery',
   delivered: 'Delivered', cancelled: 'Cancelled', return_requested: 'Return Requested', returned: 'Returned', refunded: 'Refunded',
 };
+
+/**
+ * QA #54: the customer sees the stage the order is really in. "Preparing" is not "Confirmed", and a Quick order the
+ * store has packed is "Ready for pickup" (waiting for the rider), the same words the seller and admin see.
+ */
+export const orderStatusLabel = (status, type) => (status === 'dispatched' && type === 'grocery' ? 'Ready for pickup' : STATUS_LABEL[status] || status);
 const STATUS_CLASS = { delivered: 'delivered', cancelled: 'cancelled', returned: 'cancelled', refunded: 'cancelled', placed: 'pending', confirmed: 'confirmed', preparing: 'confirmed', dispatched: 'shipped', out_for_delivery: 'shipped', return_requested: 'pending' };
 const STATUS_COLOR = { delivered: '#172b4d', cancelled: '#172b4d', pending: '#b45309', confirmed: '#1d4ed8', shipped: '#166534' };
 
@@ -58,13 +64,13 @@ export default function OrdersScreen() {
     return {
       id: o._id, orderNo: o.orderNo, productName: extra > 0 ? `${first.name} +${extra} more` : (first.name || 'Order'),
       img: first.image || '', qty: o.items?.reduce((n, i) => n + i.qty, 0) || 0, total: o.pricing?.totalAmount ?? 0,
-      status: STATUS_LABEL[o.status] || o.status, statusType: STATUS_CLASS[o.status] || 'pending',
+      status: orderStatusLabel(o.status, o.type), statusType: STATUS_CLASS[o.status] || 'pending',
       dateText: new Date(o.createdAt).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' }),
       channel: o.salesChannel === 'wholesale' ? 'Wholesale' : CHANNEL_LABEL[o.type] || 'Order', delivery: deliveryLabelFor(o), raw: o,
     };
   });
   const q = searchQuery.trim().toLowerCase();
-  const filtered = rows.filter(o => (statusFilter === 'all' || o.raw.status === statusFilter || (statusFilter === 'confirmed' && o.raw.status === 'preparing'))
+  const filtered = rows.filter(o => (statusFilter === 'all' || o.raw.status === statusFilter)
     && (channelFilter === 'all' || o.channel === channelFilter)
     && (!q || o.productName.toLowerCase().includes(q) || o.status.toLowerCase().includes(q) || (o.orderNo || '').toLowerCase().includes(q)));
   const onRefresh = async () => { setRefreshing(true); try { await fetchOrders(); } finally { setRefreshing(false); } };
@@ -94,7 +100,7 @@ export default function OrdersScreen() {
     </View>
     {filtersOpen && <View style={styles.filterPanel}>
       <SelectField label="Order status" value={statusFilter} onChange={setStatusFilter} style={{ flexGrow: 1, flexBasis: 140 }}
-        options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_LABEL).filter(([value]) => value !== 'preparing').map(([value, label]) => ({ value, label }))]} />
+        options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} />
       <SelectField label="Storefront" value={channelFilter} onChange={setChannelFilter} style={{ flexGrow: 1, flexBasis: 140 }}
         options={[{ value: 'all', label: 'All storefronts' }, ...[...Object.values(CHANNEL_LABEL), 'Wholesale'].map(label => ({ value: label, label }))]} />
       <Pressable onPress={() => { setStatusFilter('all'); setChannelFilter('all'); }} style={styles.panelBtn}><Text style={{ color: primary, fontWeight: '700' }}>Clear filters</Text></Pressable>

@@ -208,6 +208,8 @@ const productSchema = new Schema(
     // undefined the way an optional field would be.
     gstRate: { type: Number, default: 0, enum: [0, 5, 12, 18, 28] },
     gstPriceType: { type: String, enum: ['inclusive'], default: 'inclusive' },
+    // Where gstRate came from (QA #16): the seller's choice, or the category's default. Absent on older products.
+    gstRateSource: { type: String, enum: ['seller', 'category_default'] },
     // Absent = a single-SKU listing, same shape as every product created
     // before variants existed.
     variants: { type: [productVariantSchema], default: undefined },

@@ -6,6 +6,9 @@ import { notifySeller, NOTIFICATION_EVENT } from './notification.service.js';
 import { emitToSeller } from '../socket/rooms.js';
 import { alertAdminsNewFbbOrder } from './fbbAdminAlerts.service.js';
 
+/** How long a seller has to accept a Quick order before it is auto-cancelled (orderSweeper.service.js). */
+export const sellerAcceptWindowMs = () => (Number(process.env.SELLER_ACCEPT_WINDOW_MINUTES) || 5) * 60 * 1000;
+
 let indexReady;
 export const ensureSellerNotificationIndex = () => indexReady ||= Notification.collection.createIndex(
   { dedupeKey: 1 }, { name: 'notification_dedupe_key_unique', unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } },
@@ -23,12 +26,18 @@ export async function publishEligibleSellerOrder(orderId) {
     if (!seller?.userId?.isActive || !seller.userId.roles?.includes('seller')) continue;
     const dedupeKey = `seller-order-ready:${order._id}:${sellerId}`;
     if (await Notification.exists({ dedupeKey })) continue;
+    // Quick: the acceptance window starts now (COD at placement, online at verified payment), so the ring
+    // stops by itself at this deadline even if the stop message never arrives (QA #50, #51).
+    const quick = order.type === 'grocery';
+    const minutes = Math.round(sellerAcceptWindowMs() / 60000);
     const record = await notifySeller(sellerId, {
       event: NOTIFICATION_EVENT.ORDER_CREATED,
       dedupeKey,
-      title: 'New order received', message: `Order ${order.orderNo} is ready for your review.`,
+      title: quick ? 'New Quick order received!' : 'New order received',
+      message: quick ? `Accept this order within ${minutes} minutes. Order ${order.orderNo}` : `Order ${order.orderNo} is ready for your review.`,
       // orderType 'grocery' (Quick Commerce) makes the push ring in the seller app (fcm.service.js::ringsSeller).
-      metadata: { orderId: order._id, orderType: order.type }, route: `/seller/orders/${order._id}`,
+      metadata: { orderId: order._id, orderType: order.type, ...(quick ? { ringUntil: String(Date.now() + sellerAcceptWindowMs()) } : {}) },
+      route: `/seller/orders/${order._id}`,
     });
     if (record) emitToSeller(sellerId, 'new_order', { orderId: order._id, orderNo: order.orderNo, channel: order.type, placedAt: order.createdAt });
   }

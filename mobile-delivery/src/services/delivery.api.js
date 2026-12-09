@@ -193,3 +193,27 @@ export const getTrainingVideos = () => api.get('/api/training/delivery').then(da
 export const createCodQr = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/cod-qr`);
 // GET -> { status: 'none'|'active'|'expired'|'closed'|'paid', amountPaise, imageUrl?, closeBy?, paidAt? }. Polled while the QR is on screen.
 export const getCodQr = (orderId) => api.get(`/api/delivery/orders/${id(orderId)}/cod-qr`);
+
+// QA #45 (approved): PUT /api/delivery/profile/details multipart — emergencyContact (JSON or null), preferredLanguage,
+// photo (file). Takes effect at once.
+export function updateProfileDetails({ emergencyContact, preferredLanguage, photo } = {}) {
+  const fd = new FormData();
+  if (emergencyContact !== undefined) fd.append('emergencyContact', JSON.stringify(emergencyContact));
+  if (preferredLanguage) fd.append('preferredLanguage', preferredLanguage);
+  if (photo) fd.append('photo', file(photo));
+  return api.put('/api/delivery/profile/details', fd, multipart).then(data);
+}
+
+// QA #45 (approved): POST /api/delivery/bank-change multipart — new bank details + passbook photo. Waits for an
+// admin; payouts keep using the current account until it is approved. DELETE withdraws a waiting request.
+export function requestBankChange({ accountNo, ifsc, holderName, bankName, upiId, passbook }) {
+  const fd = new FormData();
+  fd.append('accountNo', accountNo);
+  fd.append('ifsc', ifsc);
+  fd.append('holderName', holderName);
+  fd.append('bankName', bankName);
+  if (upiId) fd.append('upiId', upiId);
+  if (passbook) fd.append('passbook', file(passbook));
+  return api.post('/api/delivery/bank-change', fd, multipart);
+}
+export const withdrawBankChange = () => api.delete('/api/delivery/bank-change');

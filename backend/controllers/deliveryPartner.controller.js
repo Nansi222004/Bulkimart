@@ -53,6 +53,26 @@ const requireProfile = async (userId) => {
 };
 
 /** Editing after submission would let a rider swap documents post-approval. */
+/** Bank / UPI details a rider typed, checked and cleaned (registration and QA #45 bank change). */
+export const parseBankInput = ({ accountNo, ifsc, holderName, bankName, upiId } = {}) => {
+  if (!accountNo || !ifsc || !holderName || !bankName) {
+    throw httpError(400, 'Bank account details are required so we can pay you');
+  }
+  if (!/^\d{6,18}$/.test(String(accountNo).trim())) {
+    throw httpError(400, 'Bank account number must contain 6 to 18 digits');
+  }
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(ifsc).trim().toUpperCase())) {
+    throw httpError(400, 'Please provide a valid 11-character IFSC code');
+  }
+  if (String(holderName).trim().length < 2) throw httpError(400, 'Please provide the account holder name');
+  if (String(bankName).trim().length < 2) throw httpError(400, 'Please provide the bank name');
+  if (upiId && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z]{2,64}$/.test(String(upiId).trim())) {
+    throw httpError(400, 'Please provide a valid UPI ID');
+  }
+  return { accountNo: String(accountNo).trim(), ifsc: String(ifsc).trim().toUpperCase(), holderName: String(holderName).trim(),
+    bankName: String(bankName).trim(), upiId: upiId ? String(upiId).trim() : undefined };
+};
+
 const assertEditable = (partner) => {
   if ([VENDOR_STATUS.APPROVED, VENDOR_STATUS.SUSPENDED].includes(partner.status)) {
     throw httpError(400, 'Your details are locked. Contact support to change them.');
@@ -260,20 +280,7 @@ export const submitStep3 = asyncHandler(async (req, res) => {
   const bad = list.find((z) => !/^\d{6}$/.test(z));
   if (bad) throw httpError(400, `"${bad}" is not a valid 6-digit pincode`);
 
-  if (!accountNo || !ifsc || !holderName || !bankName) {
-    throw httpError(400, 'Bank account details are required so we can pay you');
-  }
-  if (!/^\d{6,18}$/.test(String(accountNo))) {
-    throw httpError(400, 'Bank account number must contain 6 to 18 digits');
-  }
-  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(ifsc).trim().toUpperCase())) {
-    throw httpError(400, 'Please provide a valid 11-character IFSC code');
-  }
-  if (String(holderName).trim().length < 2) throw httpError(400, 'Please provide the account holder name');
-  if (String(bankName).trim().length < 2) throw httpError(400, 'Please provide the bank name');
-  if (upiId && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z]{2,64}$/.test(String(upiId).trim())) {
-    throw httpError(400, 'Please provide a valid UPI ID');
-  }
+  parseBankInput({ accountNo, ifsc, holderName, bankName, upiId });
 
   // Where the rider is based. Two ways in, and both are legitimate:
   //   - the GPS button filled lat/lng for them
@@ -323,6 +330,82 @@ export const submitStep3 = asyncHandler(async (req, res) => {
 
   await partner.save();
   return ok(res, partner, 'Service area, radius and payout details saved');
+});
+
+// ---------------------------------------------------------------------------
+// QA #45: what an approved rider may change. Photo, emergency contact and language take effect at once; new bank
+// details wait for an admin (admin.controller.js reviewRiderBankChange) and payouts use the old ones until then.
+// ---------------------------------------------------------------------------
+export const RIDER_LANGUAGES = ['en', 'hi', 'bn', 'mr', 'gu', 'pa', 'ta', 'te', 'kn', 'ml', 'or'];
+
+// @route   PUT /api/delivery/profile/details   (multipart: optional 'photo')
+export const updateMyProfileDetails = asyncHandler(async (req, res) => {
+  const partner = await requireProfile(req.user._id);
+  const { preferredLanguage } = req.body;
+  let emergencyContact = req.body.emergencyContact;
+  if (typeof emergencyContact === 'string') {
+    try { emergencyContact = JSON.parse(emergencyContact); } catch { throw httpError(400, 'Invalid emergency contact'); }
+  }
+  if (emergencyContact !== undefined) {
+    if (emergencyContact === null || (!emergencyContact.name && !emergencyContact.phone)) {
+      partner.emergencyContact = undefined;
+    } else {
+      const name = String(emergencyContact.name || '').trim();
+      const phone = String(emergencyContact.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      const relation = String(emergencyContact.relation || '').trim();
+      if (name.length < 2 || name.length > 60) throw httpError(400, 'Enter the emergency contact’s name');
+      if (!/^[6-9]\d{9}$/.test(phone)) throw httpError(400, 'Enter a 10-digit mobile number for the emergency contact');
+      const own = await User.findById(req.user._id).select('phone').lean();
+      if (own?.phone && String(own.phone).slice(-10) === phone) throw httpError(400, 'The emergency contact must be someone else’s number');
+      if (relation.length > 30) throw httpError(400, 'Relation is too long');
+      partner.emergencyContact = { name, phone, relation: relation || undefined };
+    }
+  }
+  if (preferredLanguage !== undefined) {
+    if (!RIDER_LANGUAGES.includes(preferredLanguage)) throw httpError(400, 'Choose a supported language');
+    partner.preferredLanguage = preferredLanguage;
+  }
+  if (req.file) {
+    if (!/^image\//.test(req.file.mimetype || '')) throw httpError(400, 'Profile photo must be an image');
+    partner.profilePhotoUrl = await uploadToCloudinary(req.file.buffer, `delivery-photo/${req.user._id}`, mediaContext(req, req.file));
+  }
+  await partner.save();
+  return ok(res, { profilePhotoUrl: partner.profilePhotoUrl, emergencyContact: partner.emergencyContact, preferredLanguage: partner.preferredLanguage }, 'Profile updated');
+});
+
+// @route   POST /api/delivery/bank-change   (multipart: 'passbook' required)
+export const requestBankChange = asyncHandler(async (req, res) => {
+  const partner = await requireProfile(req.user._id);
+  if (partner.status !== VENDOR_STATUS.APPROVED) throw httpError(400, 'Bank details can be changed here once your registration is approved');
+  if (partner.bankChangeRequest?.requestedAt) throw httpError(409, 'Your earlier bank change is still waiting for Bulkimart’s check. Withdraw it first to send a new one.');
+  const bank = parseBankInput(req.body);
+  const current = partner.bankDetails || {};
+  if (bank.accountNo === current.accountNo && bank.ifsc === current.ifsc && (bank.upiId || '') === (current.upiId || '')) {
+    throw httpError(400, 'These are already your bank details');
+  }
+  if (!req.file) throw httpError(400, 'Upload a passbook page or cancelled cheque for the new account');
+  const passbookUrl = await uploadToCloudinary(req.file.buffer, `delivery-bank/${req.user._id}`, mediaContext(req, req.file));
+  partner.bankChangeRequest = { ...bank, passbookUrl, requestedAt: new Date() };
+  await partner.save();
+  notifyAllAdmins({
+    event: NOTIFICATION_EVENT.SYSTEM, title: 'Rider bank details to check',
+    message: `A rider asked to change their payout bank account (ending ${bank.accountNo.slice(-4)}). Check the passbook and approve or reject it.`,
+    route: `/admin/delivery?rider=${partner._id}`, dedupeKey: `rider-bank-change:${partner._id}:${partner.bankChangeRequest.requestedAt.getTime()}`,
+  }).catch(() => {});
+  return ok(res, { bankChangeRequest: { ...partner.bankChangeRequest.toObject(), accountNo: `XXXX${bank.accountNo.slice(-4)}` } },
+    'Sent to Bulkimart. Your payouts use your current account until the new one is approved.');
+});
+
+// @route   DELETE /api/delivery/bank-change
+export const withdrawBankChange = asyncHandler(async (req, res) => {
+  const partner = await requireProfile(req.user._id);
+  const pending = partner.bankChangeRequest;
+  if (!pending?.requestedAt) throw httpError(404, 'No bank change is waiting');
+  partner.bankChangeHistory = [...(partner.bankChangeHistory || []), { status: 'withdrawn', accountLast4: String(pending.accountNo || '').slice(-4),
+    ifsc: pending.ifsc, bankName: pending.bankName, requestedAt: pending.requestedAt, reviewedAt: new Date() }].slice(-20);
+  partner.bankChangeRequest = undefined;
+  await partner.save();
+  return ok(res, null, 'Bank change withdrawn');
 });
 
 // @desc    Submit for admin verification

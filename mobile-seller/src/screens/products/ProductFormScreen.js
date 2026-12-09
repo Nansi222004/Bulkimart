@@ -280,10 +280,11 @@ export default function ProductFormScreen({ route, navigation }) {
         <AppInput label="Product title" required value={form.name} maxLength={200} editable={!saving} onChangeText={(t) => set('name', t)} />
         {productFields.some((f) => f.code === 'brand') ? null : <><AppInput label="Brand" value={form.brandName} maxLength={100} editable={!saving} onChangeText={(t) => set('brandName', t)} /><BrandHelp onPress={openBrands} /></>}
         <AppInput label="Description" value={form.desc} multiline editable={!saving} onChangeText={(t) => set('desc', t)} />
-        <Text style={type.label}>GST rate (prices include GST) *</Text>
+        <Text style={type.label}>GST rate (prices include GST)</Text>
+        <Text style={type.small}>Choose the rate for this product's HSN code. Not sure? Leave it empty and the category's default rate set by Bulkimart is used; if the category has none, you'll be asked to choose.</Text>
         <View style={styles.gstRow} accessibilityRole="radiogroup">
           {GST_RATES.map((rate) => {
-            const active = Number(form.gstRate) === rate;
+            const active = form.gstRate !== '' && form.gstRate != null && Number(form.gstRate) === rate;
             return (
               <Pressable key={rate} accessibilityRole="radio" accessibilityState={{ checked: active }} disabled={saving}
                 onPress={() => set('gstRate', rate)} style={[styles.gst, active && styles.gstActive]}>

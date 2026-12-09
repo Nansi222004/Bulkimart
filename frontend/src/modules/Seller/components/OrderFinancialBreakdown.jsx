@@ -30,11 +30,12 @@ export default function OrderFinancialBreakdown({ orderId, paymentMethod }) {
   return <section className="seller-order-section" aria-label="Order financial breakdown"><h3>Your earnings from this order</h3>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setRetry(retry + 1)}>Retry</button></p> : !record ? <p role="status">Loading financial records…</p> : <>
       <ProductGstBreakdown tax={record.productTax} whenMissing="Product GST was not recorded for this older order." />
-      {record.merchandise ? <><p>Status: {{ held: 'Earned — on hold until the return window ends', eligible: 'Available to withdraw', reversed: 'Refunded to customer' }[record.financialPosting] || (paymentMethod === 'cod' ? 'Not added yet — added once the rider hands the COD cash to Bulkimart and it is checked' : 'Not added yet — added once the order is delivered and payment is confirmed')}</p>
+      {record.status === 'cancelled' && !record.financialPosting ? <p role="status"><strong>Order cancelled — you earn nothing from this order and nothing was deducted from you.</strong></p>
+      : record.merchandise ? <><p>Status: {{ held: 'Earned — on hold until the return window ends', eligible: 'Available to withdraw', reversed: 'Refunded to customer' }[record.financialPosting] || (paymentMethod === 'cod' ? 'Not added yet — added once the rider hands the COD cash to Bulkimart and it is checked' : 'Not added yet — added once the order is delivered and payment is confirmed')}</p>
         {record.merchandise.lines.map(line => {
           const discount = Object.values(line.allocatedDiscounts).reduce((sum, value) => sum + (Number.isSafeInteger(value) ? value : 0), 0);
           const funded = record.merchandise.discountFunding === 'platform';
-          const rate = line.rule && (line.rule.method === 'fixed' ? `₹${line.rule.value} per item` : `${line.rule.value}%`);
+          const rate = line.rule && (line.rule.method === 'fixed' ? `₹${line.rule.value} per item` : `${line.rule.value}%${Number.isSafeInteger(line.commissionBasePaise) && line.commissionBasePaise !== line.eligiblePaise ? ` of ${money(line.commissionBasePaise)} excl. GST` : ''}`);
           return <div key={line.itemId} style={{ padding: 12, borderBottom: '1px solid #cde9ed', overflowWrap: 'anywhere' }}>
           <p><strong>{line.itemName || 'Product'}</strong>{line.qty ? ` × ${line.qty}` : ''}</p>
           <p>Item price: {money(line.grossPaise)}</p>

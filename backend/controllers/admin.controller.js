@@ -974,12 +974,24 @@ export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
       : null,
 
     bank: p.bankDetails,
+    // QA #45: new bank details waiting for an admin, and earlier decisions.
+    pendingBank: p.bankChangeRequest?.requestedAt ? p.bankChangeRequest.toObject() : null,
+    bankChangeHistory: p.bankChangeHistory || [],
+    // QA #43: expiry corrections admins made after checking the licence.
+    licenceExpiryChanges: p.licenceExpiryChanges || [],
+    profile: {
+      photoUrl: p.profilePhotoUrl || null,
+      emergencyContact: p.emergencyContact?.phone ? p.emergencyContact : null,
+      preferredLanguage: p.preferredLanguage || null,
+    },
 
     documents: [
       { label: 'Driving Licence', url: p.drivingLicense?.url, category: 'Licence' },
       { label: 'Aadhaar — Front', url: p.aadhaar?.frontUrl, category: 'KYC' },
       { label: 'Aadhaar — Back', url: p.aadhaar?.backUrl, category: 'KYC' },
       { label: 'Bank Passbook', url: p.bankDetails?.passbookUrl, category: 'Bank' },
+      { label: 'New bank passbook (waiting for approval)', url: p.bankChangeRequest?.passbookUrl, category: 'Bank' },
+      { label: 'Profile photo', url: p.profilePhotoUrl, category: 'Profile' },
     ].filter((d) => d.url),
 
     metrics: {
@@ -991,6 +1003,76 @@ export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
     // Ledger balances (authoritative) for riders on the finance workflow.
     finance: await riderFinancialSummary(p),
   }));
+});
+
+/**
+ * QA #45: approve or reject an approved rider's new bank details after checking the passbook.
+ * PATCH /api/admin/delivery-partners/:id/bank-change { decision: 'approve' | 'reject', reason? }
+ * Approval replaces the payout account; a payout already requested keeps the account it recorded.
+ */
+export const reviewRiderBankChange = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
+  const { decision } = req.body || {};
+  const reason = String(req.body?.reason || '').trim();
+  if (!['approve', 'reject'].includes(decision)) throw httpError(400, 'Choose approve or reject');
+  if (decision === 'reject' && reason.length < 5) throw httpError(400, 'Give the rider a reason of at least 5 characters');
+  const partner = await DeliveryPartner.findById(req.params.id);
+  if (!partner) throw httpError(404, 'Delivery partner not found');
+  const pending = partner.bankChangeRequest;
+  if (!pending?.requestedAt) throw httpError(409, 'No bank change is waiting for this rider');
+  const entry = {
+    status: decision === 'approve' ? 'approved' : 'rejected', accountLast4: String(pending.accountNo || '').slice(-4), ifsc: pending.ifsc,
+    bankName: pending.bankName, previousAccountLast4: String(partner.bankDetails?.accountNo || '').slice(-4), requestedAt: pending.requestedAt,
+    reviewedAt: new Date(), reviewedBy: req.user._id, reviewedByName: req.user.name || req.user.email, reason: reason || undefined,
+  };
+  if (decision === 'approve') {
+    partner.bankDetails = { accountNo: pending.accountNo, ifsc: pending.ifsc, holderName: pending.holderName, bankName: pending.bankName,
+      upiId: pending.upiId || undefined, passbookUrl: pending.passbookUrl };
+  }
+  partner.bankChangeHistory = [...(partner.bankChangeHistory || []), entry].slice(-20);
+  partner.bankChangeRequest = undefined;
+  await partner.save();
+  notifyRider(partner._id, {
+    event: NOTIFICATION_EVENT.SYSTEM,
+    title: decision === 'approve' ? 'New bank account approved' : 'Bank change not approved',
+    message: decision === 'approve' ? `Payouts now go to your account ending ${entry.accountLast4}.` : `Your new bank details were not approved: ${reason}`,
+    route: '/delivery/profile', dedupeKey: `rider-bank-review:${partner._id}:${entry.reviewedAt.getTime()}`,
+  }).catch(() => {});
+  return ok(res, { status: entry.status, accountLast4: entry.accountLast4 }, decision === 'approve' ? 'New bank details approved' : 'Bank change rejected');
+});
+
+/**
+ * QA #43: correct a rider's licence expiry after checking the licence document. Only the date changes (the licence
+ * and vehicle numbers keep their own validation in the rider's vehicle change); the date must be in the future, so
+ * an expired licence can never be marked valid. Each change is kept in licenceExpiryChanges.
+ * PATCH /api/admin/delivery-partners/:id/licence-expiry { expiryDate: 'YYYY-MM-DD', documentChecked: true, note }
+ */
+export const updateRiderLicenceExpiry = asyncHandler(async (req, res) => {
+  await assertRecordAccess(req, 'delivery', req.params.id);
+  const { expiryDate, documentChecked } = req.body || {};
+  const note = String(req.body?.note || '').trim();
+  if (documentChecked !== true) throw httpError(400, 'Confirm you checked the expiry date on the licence document');
+  if (note.length < 5 || note.length > 300) throw httpError(400, 'Write what you checked (5–300 characters)');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(expiryDate || ''))) throw httpError(400, 'Enter the expiry date as on the licence');
+  // End of that day, India time: a licence is valid through its expiry date.
+  const to = new Date(`${expiryDate}T23:59:59.999+05:30`);
+  if (Number.isNaN(to.getTime())) throw httpError(400, 'Enter a real date');
+  if (to <= new Date()) throw httpError(400, 'This licence has expired. An expired licence cannot be used for deliveries; ask the rider to renew it.');
+  if (to.getFullYear() > new Date().getFullYear() + 40) throw httpError(400, 'That expiry date is too far ahead');
+  const partner = await DeliveryPartner.findById(req.params.id);
+  if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.vehicleType === 'bicycle' || !partner.drivingLicense?.no) throw httpError(400, 'This rider has no driving licence on file');
+  if (!partner.drivingLicense?.url) throw httpError(400, 'No licence document on file to check');
+  const from = partner.drivingLicense.expiryDate || null;
+  partner.drivingLicense.expiryDate = to;
+  partner.licenceExpiryChanges = [...(partner.licenceExpiryChanges || []), { from, to, by: req.user._id, byName: req.user.name || req.user.email, note, at: new Date() }].slice(-50);
+  await partner.save();
+  notifyRider(partner._id, {
+    event: NOTIFICATION_EVENT.SYSTEM, title: 'Licence expiry updated',
+    message: `Bulkimart checked your licence: it is valid until ${expiryDate.split('-').reverse().join('-')}.`,
+    route: '/delivery/profile', dedupeKey: `rider-licence-expiry:${partner._id}:${to.getTime()}`,
+  }).catch(() => {});
+  return ok(res, { licenceExpiry: to, licenceExpired: false }, 'Licence expiry updated');
 });
 
 // @desc    Approve a rider — this is what unlocks the rider app

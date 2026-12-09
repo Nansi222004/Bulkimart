@@ -290,7 +290,11 @@ const maskDeliveryShape = (d, maskedSet, policy) => {
       out.baseLocation = { ...out.baseLocation, address: out.baseLocation.address ? '••••••' : out.baseLocation.address, landmark: out.baseLocation.landmark ? '••••••' : out.baseLocation.landmark };
     }
   }
+  if (maskedSet.has('delivery_contact') && out.profile?.emergencyContact?.phone) {
+    out.profile = { ...out.profile, emergencyContact: { ...out.profile.emergencyContact, phone: maskPhoneValue(out.profile.emergencyContact.phone, dDigits) } };
+  }
   if (maskedSet.has('delivery_bank')) {
+    if (out.pendingBank) out.pendingBank = maskBankDetails(out.pendingBank, bDigits);
     if (out.bank) out.bank = maskBankDetails(out.bank, bDigits);
     if (out.bankDetails) out.bankDetails = maskBankDetails(out.bankDetails, bDigits);
     if (out.payoutMethod) out.payoutMethod = maskBankDetails(out.payoutMethod, bDigits);

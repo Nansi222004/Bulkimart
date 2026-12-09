@@ -106,7 +106,7 @@ export default function EarningsScreen({ navigation }) {
           <View style={styles.chips}>
             {[['On hold', finance.balances.onHold], ['Requested', finance.balances.requested], ['Paid to you', finance.balances.paid]].map(([label, value]) => (
               <View key={label} style={styles.chip}>
-                <Text style={styles.chipLabel} numberOfLines={1}>{label}</Text>
+                <Text style={styles.chipLabel} numberOfLines={2}>{label}</Text>
                 <Text style={styles.chipValue} numberOfLines={1} adjustsFontSizeToFit>{formatRupees(value)}</Text>
               </View>
             ))}

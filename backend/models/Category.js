@@ -17,6 +17,11 @@ const categorySchema = new Schema(
     description: String,
     /** New listings here (and in its subcategories) wait in Admin → Products → Pending review before going live. */
     requireProductApproval: { type: Boolean, default: false },
+    /**
+     * GST rate a new product here gets when the seller does not choose one (QA #16). Subcategories without their
+     * own inherit the nearest parent's. Absent = no default: the seller must choose (services/productGstDefaults).
+     */
+    defaultGstRate: { type: Number, enum: [0, 5, 12, 18, 28] },
 
     /**
      * How a HEADER category paints itself in the customer's app.

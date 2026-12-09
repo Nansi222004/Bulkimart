@@ -92,6 +92,8 @@ export const ConsumerOrdersTab = () => {
     items: (o.items || []).length,
     amount: o.pricing?.totalAmount ?? 0,
     statusKey: o.status,
+    // QA #54: same words as the customer and seller see; a packed Quick order is waiting for its rider.
+    statusText: o.status === 'dispatched' && o.type === 'grocery' ? 'ready for pickup' : String(o.status || '').replace(/_/g, ' '),
     placedOn: o.createdAt ? new Date(o.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—',
     courier: o.shiprocket?.courier || null,
     tracking: o.shiprocket?.awb || null,
@@ -225,7 +227,7 @@ export const ConsumerOrdersTab = () => {
                     <td style={{ padding: '12px 16px', color: 'var(--sa-text-primary)', fontWeight: 800 }}>₹{row.amount.toLocaleString('en-IN')}</td>
                     <td style={{ padding: '12px 16px' }}>
                       <span style={{ fontSize: 10.5, fontWeight: 800, padding: '3px 9px', borderRadius: 10, backgroundColor: statusColor.bg, color: statusColor.fg, textTransform: 'capitalize' }}>
-                        {row.statusKey.replace(/_/g, ' ')}
+                        {row.statusText}
                       </span>
                     </td>
                     <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)', fontWeight: 600 }}>{row.placedOn}</td>
@@ -279,7 +281,7 @@ export const ConsumerOrdersTab = () => {
                 ['Channel', selectedOrder.channel],
                 ['Items', selectedOrder.items],
                 ['Total Amount', `₹${selectedOrder.amount.toLocaleString('en-IN')}`],
-                ['Status', selectedOrder.statusKey.replace(/_/g, ' ')],
+                ['Status', selectedOrder.statusText],
                 ['Placed On', selectedOrder.placedOn],
                 ...(selectedOrder.shopName ? [['Seller / Shop', selectedOrder.shopName]] : []),
                 ...(selectedOrder.courier ? [['Courier Partner', selectedOrder.courier]] : []),

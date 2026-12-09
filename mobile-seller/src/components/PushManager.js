@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { navigateTo } from '../navigation/navigationRef';
-import { isQuickOrderPush, notificationTarget } from '../utils/notificationRouting';
+import { isQuickOrderPush, isQuickOrderRingStop, notificationTarget } from '../utils/notificationRouting';
 import { getInitialNotification, onForegroundMessage, onNotificationOpened, onTokenRefresh, syncPushIfEnabled } from '../services/push';
-import { stopRingingNow } from '../services/orderAlert';
+import { ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrderId } from '../services/orderAlert';
 import { showBanner } from './AppDialog';
 import QuickOrderAlert from './QuickOrderAlert';
 
@@ -10,8 +11,11 @@ import QuickOrderAlert from './QuickOrderAlert';
  * Mounted only inside the approved seller stack, so every target screen exists.
  * - Registers this device for push on sign-in (unless the seller turned it off); follows token refreshes.
  * - Notification tapped (background / app closed) → open the matching screen and stop the tray ringtone.
+ * - Quick order alert tapped (app closed; native QuickOrderMessagingService) → open that order. Its ring goes on
+ *   until the order is accepted / rejected (OrderDetailScreen), cancelled or past its deadline (QA #51).
  * - Foreground message:
- *   - new Quick Commerce order → a pop-up that rings until the seller taps "View order" or "Later";
+ *   - new Quick Commerce order → ring for that order + a pop-up;
+ *   - "stop ringing" (accepted / cancelled, maybe on another device) → stop that order's ring;
  *   - anything else → a banner at the top of the screen (tap to open); it hides by itself and never blocks.
  *   Android doesn't show a tray notification while the app is open.
  */
@@ -21,18 +25,34 @@ export default function PushManager() {
   useEffect(() => {
     let active = true;
     syncPushIfEnabled().catch(() => {});
+    const openLaunchOrder = () => takeLaunchOrderId().then((orderId) => {
+      if (active && orderId) setTimeout(() => navigateTo({ screen: 'OrderDetail', params: { id: orderId } }), 300);
+    });
+    openLaunchOrder();
+    const appState = AppState.addEventListener('change', (state) => { if (state === 'active') openLaunchOrder(); });
     const unsubscribers = [
+      () => appState.remove(),
       onTokenRefresh(),
       onNotificationOpened((message) => { stopRingingNow(); navigateTo(notificationTarget(message?.data)); }),
       onForegroundMessage((message) => {
-        const target = notificationTarget(message?.data);
-        if (isQuickOrderPush(message?.data)) {
-          setQuickOrder({ target, body: message?.notification?.body || '', key: message?.messageId || String(Date.now()) });
+        const data = message?.data || {};
+        if (isQuickOrderRingStop(data)) {
+          stopOrderRing(data.orderId);
+          setQuickOrder((current) => (current?.orderId === String(data.orderId) ? null : current));
+          return;
+        }
+        const target = notificationTarget(data);
+        if (isQuickOrderPush(data)) {
+          ringOrder(data.orderId, data.ringUntil);
+          setQuickOrder({
+            target, orderId: String(data.orderId || ''), title: message?.notification?.title || data.title,
+            body: message?.notification?.body || data.body || '', key: message?.messageId || String(Date.now()),
+          });
           return;
         }
         showBanner({
-          title: message?.notification?.title || 'Bulkimart Seller',
-          body: message?.notification?.body || '',
+          title: message?.notification?.title || data.title || 'Bulkimart Seller',
+          body: message?.notification?.body || data.body || '',
           onPress: target ? () => navigateTo(target) : undefined,
         });
       }),

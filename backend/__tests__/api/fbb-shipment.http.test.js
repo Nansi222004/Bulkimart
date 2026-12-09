@@ -18,7 +18,7 @@ import { requestContext } from '../../middlewares/requestContext.middleware.js';
  * Same harness as fbb.http.test.js.
  */
 const notifyAllAdmins = jest.fn(async () => []);
-jest.unstable_mockModule('../../services/notification.service.js', () => ({
+jest.unstable_mockModule('../../services/notification.service.js', () => ({ stopSellerQuickRing: jest.fn(async () => {}), 
   notifyUser: jest.fn(async () => {}), notifySeller: jest.fn(async () => {}), notifyRider: jest.fn(async () => {}), notifyAllAdmins,
   NOTIFICATION_EVENT: new Proxy({}, { get: (_target, key) => String(key) }),
 }));

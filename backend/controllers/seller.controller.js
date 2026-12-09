@@ -7,7 +7,7 @@ import { financialTransaction } from '../services/financeSafety.service.js';
 import { storePickup, pickupLocationError, pickupCoordinates } from '../services/storePickup.service.js';
 import { saveWholesaleTransition } from '../services/wholesaleLifecycle.service.js';
 import { parseStoreProfile } from '../services/sellerProfile.service.js';
-import { notifyAllAdmins, notifyUser, NOTIFICATION_EVENT } from '../services/notification.service.js';
+import { notifyAllAdmins, notifyUser, stopSellerQuickRing, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { sellerOrderActions, shipmentLocked } from '../services/sellerOrderActions.service.js';
 import { sellerOrderAmounts } from '../services/sellerOrderAmounts.service.js';
 import { eligiblePaymentStages, orderPaymentReady, sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
@@ -959,6 +959,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     }
     order.vendorDecision = { status: 'accepted', sellerId: seller._id, decidedAt: new Date() };
     await saveOrderState();
+    stopSellerQuickRing(order);
     return res.status(200).json({
       success: true,
       message: 'Order already confirmed.',
@@ -1100,6 +1101,8 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   }
 
   await saveOrderState();
+  // Accepted: stop the repeating Quick order ring on the seller's other devices too (QA #51).
+  if (status === ORDER_STATUS.CONFIRMED) stopSellerQuickRing(order);
 
   // NHCONE Coins (Phase 7) — no immediate credit on delivery anymore. Every
   // item was just stamped `coinRewardStatus: 'PENDING'` above (the
