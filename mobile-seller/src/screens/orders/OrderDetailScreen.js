@@ -124,10 +124,9 @@ export default function OrderDetailScreen({ route, navigation }) {
   return (
     <Screen onRefresh={() => load()} refreshing={false}>
       <Card title={order.orderNo} right={<StatusPill status={order.status} label={order.displayStatus || ORDER_LABEL[order.status] || order.status} />}>
-        <Text style={type.small} selectable>Reference: {order._id}</Text>
         <KeyValueRow label="Placed" value={fullDate(order.placedAt)} />
         <KeyValueRow label="Storefront" value={order.channel === 'grocery' ? 'Quick Commerce' : 'E-Commerce'} />
-        <KeyValueRow label="Payment" value={`${order.paymentMethod} · ${order.paymentStatus}`} />
+        <KeyValueRow label="Payment" value={`${{ cod: 'Cash on delivery', wallet: 'Bulkimart Wallet' }[order.paymentMethod] || 'Online payment'} · ${statusText(order.paymentStatus)}`} />
         {order.cancellationReason ? <InlineNotice tone="error">Cancellation/rejection reason: {order.cancellationReason}</InlineNotice> : null}
         {(returnReason || returnDescription) ? (
           <InlineNotice tone="warning">
@@ -157,7 +156,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         {!order.pricing ? <Text style={type.small}>Full basket pricing is withheld for multi-store orders.</Text> : null}
       </Card>
 
-      <OrderFinanceSection orderId={order._id} paymentMethod={order.paymentMethod} />
+      <OrderFinanceSection orderId={order._id} paymentMethod={order.paymentMethod} status={order.status} />
 
       <Card title={`Order items (${order.items?.length || 0})`}>
         {(order.items || []).map((item, index) => (

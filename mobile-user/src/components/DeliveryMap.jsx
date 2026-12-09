@@ -113,7 +113,8 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
   // Recomputed from the rider's live position on every fix, so it counts down as they get closer.
   // Falls back to the trip's stored estimate until the first fix arrives.
   const liveEta = rider ? liveEtaMinutes({ rider: { ...rider, location: here }, shop, home, stage }) : null;
-  const arrivingIn = liveEta ?? (rider?.leg === 'to_customer' && etaMin ? etaMin : null);
+  // No ETA once the rider is at the door ("Arrived · Arriving in 2 min" contradicted itself, QA #68).
+  const arrivingIn = stage === 'arrived_at_customer' ? null : liveEta ?? (rider?.leg === 'to_customer' && etaMin ? etaMin : null);
   const usualEta = quickEtaMinutes(shop, home);
 
   useEffect(() => {

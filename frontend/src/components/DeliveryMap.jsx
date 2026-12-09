@@ -440,7 +440,8 @@ export const DeliveryMap = ({
               {/* An ETA is only meaningful once the parcel is actually moving
                   towards the customer; before pickup it would be counting down
                   to the wrong place. */}
-              {etaMin && rider.leg === 'to_customer' && (
+              {/* No ETA once the rider is at the door: "Arrived · ~2 min" contradicted itself (QA #68). */}
+              {etaMin && rider.leg === 'to_customer' && stage !== 'arrived_at_customer' && (
                 <span style={{ opacity: 0.75, fontWeight: 700 }}> · ~{etaMin} min</span>
               )}
             </div>

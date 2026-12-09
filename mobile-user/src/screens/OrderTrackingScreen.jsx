@@ -382,7 +382,8 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
             : mainSteps.map((step, idx) => {
               const stepIndex = statusSequence.indexOf(step.status);
               const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
-              const entry = selectedOrder.timeline?.find(t => t.status === step.status);
+              // The rider's pickup is recorded as "picked_up"; it is the moment the order went out (QA #68).
+              const entry = selectedOrder.timeline?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
               return <Step key={step.status} done={isDone} label={step.label} desc={`${step.desc}${entry ? ` • ${formatTime(entry.timestamp)}` : ''}`} connector={idx < mainSteps.length - 1} connectorDone={isDone && idx < currentIndex} primary={primary} />;
             })}
           {!isCancelled && Object.values(returnsByItem).flat().map(ret => {

@@ -566,7 +566,9 @@ export function UserProvider({ children }) {
         if (/E11000|duplicate key|customerId_1/i.test(serverMessage)) return { ok: false, message: 'We couldn’t update your cart right now. Please try again in a moment.' };
         return { ok: false, message: serverMessage || 'Could not update your cart' };
       }
-      if (payload.data?.channel === cartChannel) setServerCart(payload.data);
+      // Priced without the delivery address (flat fee); fetch it again with the address so the cart
+      // shows the charge the order will have (QA #61).
+      if (payload.data?.channel === cartChannel) await refreshCart();
       refreshCartSummary();
       return { ok: true, data: payload.data, message: payload.message };
     } catch (err) {

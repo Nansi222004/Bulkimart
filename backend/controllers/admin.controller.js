@@ -36,6 +36,7 @@ import { mediaContext } from '../services/media.service.js';
 import { notifyRequester } from './ticket.controller.js';
 import { NOTIFICATION_EVENT, notifyRider, notifyAllAdmins } from '../services/notification.service.js';
 import DeliveryPayout from '../models/DeliveryPayout.js';
+import Parcel from '../models/ParcelDelivery.js';
 import SellerPayout from '../models/SellerPayout.js';
 import { DELIVERY_PAYOUT_STATUS, DELIVERY_METHOD, DELIVERY_METHODS } from '../constants/enums.js';
 import { orderDeliveryMethod, shipmentView } from '../services/deliveryMethod.service.js';
@@ -853,6 +854,12 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
     DeliveryPartner.distinct('baseLocation.city', state ? { 'baseLocation.state': state } : {}),
   ]);
 
+  // Parcel trips, so the card shows the same lifetime total as the rider app (QA #69: admin 16, app 24).
+  const parcelTrips = new Map((await Parcel.aggregate([
+    { $match: { partnerId: { $in: partners.map((p) => p._id) }, status: 'delivered' } },
+    { $group: { _id: '$partnerId', trips: { $sum: 1 } } },
+  ])).map((row) => [String(row._id), row.trips]));
+
   const rows = await maskPayloadForRequest(req, 'delivery', partners.map((p) => ({
     _id: p._id,
     name: p.userId?.name || p.bankDetails?.holderName || '—',
@@ -865,6 +872,7 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
     onboardingStep: p.onboardingStep,
     isAvailable: p.isAvailable,
     totalDeliveries: p.totalDeliveries,
+    parcelDeliveries: parcelTrips.get(String(p._id)) || 0,
     rating: p.rating,
     submittedAt: p.updatedAt,
     approvedAt: p.approvedAt,

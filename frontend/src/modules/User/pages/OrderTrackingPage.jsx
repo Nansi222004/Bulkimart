@@ -858,7 +858,8 @@ export const OrderTrackingPage = () => {
                  */
                 const stepIndex = statusSequence.indexOf(step.status);
                 const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
-                const dbTimelineEntry = selectedOrder.timeline?.find(t => t.status === step.status);
+                // The rider's pickup is recorded as "picked_up"; it is the moment the order went out (QA #68).
+                const dbTimelineEntry = selectedOrder.timeline?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
                 const timeText = dbTimelineEntry 
                   ? formatTime(dbTimelineEntry.timestamp)
                   : null;

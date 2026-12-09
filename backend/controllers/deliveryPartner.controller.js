@@ -1548,6 +1548,10 @@ export const cancelDelivery = asyncHandler(async (req, res) => {
   return ok(res, { status: 'rejected' }, 'Delivery cancelled — the order has been released for reassignment');
 });
 
+// Arrival check (QA #67): how close the rider must be, and how old their last location may be.
+const ARRIVAL_RADIUS_KM = 0.5;
+const ARRIVAL_FIX_MAX_AGE_MS = 3 * 60 * 1000;
+
 // @desc    Update delivery stage / status (Heading to store -> Arrived -> Picked Up / In Transit)
 // @route   PATCH /api/delivery/orders/:id/status
 // @access  Private (Approved riders only)
@@ -1557,14 +1561,32 @@ export const updateDeliveryStatus = asyncHandler(async (req, res) => {
     throw httpError(400, 'Invalid status update');
   }
 
-  const order = await Order.findById(req.params.id).select('deliveryPartnerId deliveryId userId deliveryMethod');
+  const order = await Order.findById(req.params.id).select('deliveryPartnerId deliveryId userId deliveryMethod shippingAddress.lat shippingAddress.lng');
   if (!order || String(order.deliveryPartnerId) !== String(req.partner._id)) {
     throw httpError(404, 'No active delivery assignment found');
   }
 
-  const delivery = await Delivery.findById(order.deliveryId).select('status');
+  const delivery = await Delivery.findById(order.deliveryId).select('status pickupLocation partnerLocation');
   if (!delivery) {
     throw httpError(404, 'Delivery record not found');
+  }
+
+  // QA #67: "I have reached the store" was accepted 3.7 km away. Arrival is refused only when the
+  // rider's live location is recent and clearly far off; with no recent fix (GPS indoors, app just
+  // opened) it is allowed, so a weak signal never blocks a delivery.
+  if (status === 'arrived_at_store' || status === 'arrived_at_customer') {
+    const target = status === 'arrived_at_store' ? pickupCoordinates(delivery.pickupLocation) : pickupCoordinates(order.shippingAddress);
+    // The newest of the trip ping (Delivery.partnerLocation) and the duty ping (currentLocation).
+    const duty = (await DeliveryPartner.findById(req.partner._id).select('currentLocation').lean())?.currentLocation;
+    const trip = delivery.partnerLocation;
+    const time = point => (point?.updatedAt ? new Date(point.updatedAt).getTime() : 0);
+    const here = time(trip) >= time(duty) ? trip : duty;
+    const fresh = here?.updatedAt && Date.now() - new Date(here.updatedAt).getTime() <= ARRIVAL_FIX_MAX_AGE_MS;
+    const km = fresh && target ? distanceKm(here, target) : undefined;
+    if (km !== undefined && km > ARRIVAL_RADIUS_KM) {
+      const place = status === 'arrived_at_store' ? 'the store' : "the customer's address";
+      throw httpError(409, `You are ${km.toFixed(1)} km from ${place}. Mark arrival when you are there.`);
+    }
   }
 
   const NOTES = {

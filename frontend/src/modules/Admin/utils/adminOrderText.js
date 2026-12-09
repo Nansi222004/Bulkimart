@@ -26,7 +26,17 @@ export const paymentMethodLabel = method => (method ? METHOD_LABEL[method] || wo
 export const paymentStatusLabel = order => {
   const status = order?.paymentId?.status || order?.paymentStatus;
   const cancelled = order?.status === 'cancelled';
-  if (order?.paymentMethod === 'cod' && (!status || status === 'pending')) return cancelled ? 'Not collected (order cancelled)' : 'Collect cash on delivery';
+  if (order?.paymentMethod === 'cod' && (!status || status === 'pending')) {
+    // The same wording the seller app uses (seller.controller codPaymentStatus): once delivered the
+    // rider holds the cash, so "Collect cash on delivery" was wrong on a delivered order.
+    const cash = order?.codFinance?.status;
+    if (cancelled && (!cash || cash === 'expected')) return 'Not collected (order cancelled)';
+    if (cash === 'collected') return 'Cash collected by rider';
+    if (cash === 'remittance_reported') return 'Cash handed to Bulkimart, being checked';
+    if (cash === 'verified' || cash === 'allocated') return 'Cash received by Bulkimart';
+    if (cash === 'discrepancy' || cash === 'disputed') return 'Cash under review by Bulkimart';
+    return ['placed', 'confirmed', 'preparing', 'dispatched', 'out_for_delivery'].includes(order?.status) ? 'Collect cash on delivery' : 'Cash collected by rider';
+  }
   const label = { pending: cancelled ? 'Not paid (order cancelled)' : 'Waiting for payment', paid: 'Paid', completed: 'Paid', captured: 'Paid', failed: 'Failed', refunded: 'Refunded', partial_refund: 'Partly refunded' }[status];
   return label || (status ? words(status) : 'Not recorded');
 };

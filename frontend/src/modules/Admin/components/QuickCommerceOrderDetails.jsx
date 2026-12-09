@@ -1,6 +1,6 @@
 import { returnOptionLabel, returnOptionRule } from '../../../components/EasyReturnBadge';
 import React from 'react';
-import { quickCommerceOrderRow } from '../utils/quickCommerceOrderDisplay';
+import { quickCommerceOrderRow, timeTaken } from '../utils/quickCommerceOrderDisplay';
 import { orderDiscountRows } from '../../../utils/orderDiscounts';
 import { orderDate, orderMoney, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, sellerDecisionLabel, statusWords } from '../utils/adminOrderText';
 
@@ -49,7 +49,7 @@ export default function QuickCommerceOrderDetails({ order }) {
     <section><h4>Delivery partner & progress</h4><Rows values={[
       ['Store / hub', row.hub], ['Rider', row.rider], ['Rider phone', rider?.userId?.phone],
       ['Vehicle', [rider?.vehicleType, rider?.vehicleNo].filter(Boolean).join(' ') || 'Not recorded'],
-      ['Delivery status', delivery?.status ? statusWords(delivery.status) : 'Not recorded'], ['Promised by', date(order.delivery?.promisedBy)],
+      ['Delivery status', delivery?.status ? statusWords(delivery.status) : 'Not recorded'], ['Time taken', timeTaken(order)],
       ['Started on', date(delivery?.startTime)], ['Completed on', date(delivery?.endTime)],
       ['Delivery OTP verified', delivery?.otpVerified == null ? 'Not recorded' : delivery.otpVerified ? 'Yes' : 'No'],
     ]} /></section>

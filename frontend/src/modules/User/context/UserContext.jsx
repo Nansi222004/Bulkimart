@@ -1056,7 +1056,10 @@ export const UserProvider = ({ children }) => {
 
       // The server returns the cart it just changed, which may not be the one
       // on screen — adding a grocery item while browsing Shop All, for example.
-      if (payload.data?.channel === cartChannel) setServerCart(payload.data);
+      // Its prices are not shown: the change is priced without the delivery address, so a Quick
+      // cart showed the flat delivery fee (₹20) while the order charged by distance (₹40). The cart
+      // is fetched again with the address, the same way the order will be priced (QA #61).
+      if (payload.data?.channel === cartChannel) await refreshCart();
       refreshCartSummary();
       return { ok: true, data: payload.data, message: payload.message };
     } catch (err) {

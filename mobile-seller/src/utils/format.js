@@ -42,7 +42,10 @@ export const dateTime = (value) =>
     ? new Date(value).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
     : '—';
 
-export const fullDate = (value) => (value ? new Date(value).toLocaleString('en-IN') : 'Not recorded');
+// "9 Dec 2026, 10:51 pm" in India time, as admin shows it (was "9/12/2026, 10:51:52 pm").
+export const fullDate = (value) => (value
+  ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  : 'Not recorded');
 
 export const statusText = (value) =>
   String(value || 'Not recorded').replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase());

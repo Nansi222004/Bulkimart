@@ -104,11 +104,18 @@ async function statement(partnerId, limit = 100) {
       { type: 'payout_reservation', bucket: 'eligible', direction: 'debit' },
       { type: 'payout_settlement', bucket: 'eligible', direction: 'credit' }, // a cancelled payout returning
     ],
-  }).sort({ createdAt: -1 }).limit(limit).select('type direction bucket amount description reference metadata createdAt').lean();
+  }).sort({ createdAt: -1 }).limit(limit).select('type direction bucket amount description reference metadata createdAt deliveryId').lean();
+  // An order earning is posted "held" and later moved to "eligible" by a separate release entry
+  // (orderFinance releaseDeliveryEarning). Without checking that, every old earning still read
+  // "(on hold)" although it was withdrawable.
+  const heldIds = rows.filter((r) => r.bucket === 'held' && r.deliveryId).map((r) => r.deliveryId);
+  const released = new Set(heldIds.length ? (await SellerLedgerEntry.find({
+    partnerId, account: 'rider_payable', type: 'adjustment', bucket: 'held', direction: 'debit', deliveryId: { $in: heldIds },
+  }).select('deliveryId').lean()).map((r) => String(r.deliveryId)) : []);
   return rows.map((r) => ({
     _id: r._id, type: r.type, at: r.createdAt, description: r.description, reference: r.reference,
     amountPaise: (r.direction === 'credit' ? 1 : -1) * Math.round(r.amount * 100),
-    onHold: r.bucket === 'held', parcelDeliveryId: r.metadata?.parcelDeliveryId,
+    onHold: r.bucket === 'held' && !released.has(String(r.deliveryId)), parcelDeliveryId: r.metadata?.parcelDeliveryId,
   }));
 }
 

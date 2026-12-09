@@ -24,6 +24,11 @@ const draftFor = ({ channel, vendorType, categoryId, productId }, current) => {
   return rule ? { ...empty, ...scope, method: rule.method, value: rule.value, minimum: rule.minimum ?? '', maximum: rule.maximum ?? '',
     taxTreatment: rule.taxTreatment, taxRate: rule.taxRate, isActive: rule.isActive } : { ...empty, ...scope };
 };
+// "Needs review" marks orders an admin must act on, matching the overview count (automation stopped)
+// plus real problems. Waiting for COD cash or for earnings to be added is normal and not flagged:
+// every unconfirmed COD order, even a cancelled one, was marked "Needs review".
+const REVIEW_CODES = ['commission_rule_missing', 'discount_funding_policy_missing', 'cash_discrepancy', 'needs_admin_review'];
+const needsReview = row => Boolean(row.financeAutomation?.lastError || row.exceptions?.some(code => REVIEW_CODES.includes(code)));
 const titles = { commissions: 'Commission', orders: 'All orders', cod: 'COD cash', ledger: 'Ledger & checks', payouts: 'Rider payouts' };
 const subtitles = {
   commissions: 'Set platform commission charged on vendor sales. Sellers receive their full price, and discounts are funded by the platform.',
@@ -309,8 +314,8 @@ export default function FinanceWorkflowTab({ initialTab = 'commissions', hideNav
           <td><strong>{row.orderNo}</strong>{(row.display?.channel || row.channel) && <small className="finance-row-secondary">{CHANNEL_NAMES[row.display?.channel || row.channel] || row.channel}</small>}</td>
           <td><span className="finance-status-badge">{row.status}</span></td>
           <td><strong>{rupees(row.cash.expectedPaise)}</strong><small className="finance-row-secondary">{row.paymentMethod !== 'cod' ? 'Prepaid' : row.cash.method === 'upi_qr' ? 'COD · paid by UPI at door' : 'Cash on delivery'}</small></td>
-          <td>{row.paymentMethod === 'cod' ? <span className={'finance-status-badge finance-cash-' + row.cash.status}>{label(COD_STATUS, row.cash.status)}</span> : 'Prepaid'}</td>
-          <td><span>{row.financialPosting ? label(POSTING, row.financialPosting) : 'Earnings not added yet'}</span>{(row.exceptions?.length > 0 || row.financeAutomation?.lastError) && <small className="finance-row-review">Needs review</small>}</td>
+          <td>{row.paymentMethod === 'cod' ? <span className={'finance-status-badge finance-cash-' + row.cash.status}>{String(row.status).toLowerCase() === 'cancelled' && row.cash.status === 'expected' ? 'Not collected (order cancelled)' : label(COD_STATUS, row.cash.status)}</span> : 'Prepaid'}</td>
+          <td><span>{row.financialPosting ? label(POSTING, row.financialPosting) : 'Earnings not added yet'}</span>{needsReview(row) && <small className="finance-row-review">Needs review</small>}</td>
           <td><button type="button" className="finance-view-details" disabled={busy} onClick={() => { setSelection(null); setMessage(''); setDetailSection('summary'); setDetailId(row._id); }}>View details</button></td>
         </tr>)}
         {!rows.length && <tr><td colSpan={tab === 'ledger' || tab === 'payouts' ? 5 : 6}>{busy ? 'Loading…' : readError ? 'Orders could not be loaded. Please try again.' : ['orders','cod'].includes(tab) ? 'No orders match these filters.' : 'Nothing to show here.'}</td></tr>}

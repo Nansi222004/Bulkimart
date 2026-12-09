@@ -345,7 +345,12 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
         available: l.available,
         fulfillmentType: l.fulfillmentType,
         deliveryMethod: l.deliveryMethod,
-        priceChanged: Number(l.basePrice ?? l.price) !== Number(l.product?.fulfillmentType === 'digital' ? l.price : lines.find(line => String(line._id) === String(l._id))?.price),
+        // A retail cart line stores the list price it was added at, so it is compared with today's
+        // list price. Comparing it with the campaign price flagged every item on a deal as
+        // "Price changed" the moment it was added (QA #3).
+        priceChanged: l.product?.fulfillmentType === 'digital' || purchaseMode === 'wholesale'
+          ? Number(l.basePrice ?? l.price) !== Number(l.product?.fulfillmentType === 'digital' ? l.price : lines.find(line => String(line._id) === String(l._id))?.price)
+          : Number(l.originalPrice ?? l.basePrice ?? l.price) !== Number(lines.find(line => String(line._id) === String(l._id))?.price),
         stock: l.inventory?.stock,
         type: l.product?.type || l.channel,
         sellerId: l.product?.sellerId || l.sellerId,

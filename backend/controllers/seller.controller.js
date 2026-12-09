@@ -744,7 +744,10 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
       version: o.__v,
       permittedActions: (o.items || []).every(i => String(i.sellerId) === String(seller._id)) ? sellerOrderActions(releasedDelivery ? { ...o, deliveryId: null } : o, o.paymentMethod === 'cod' || payments.get(String(o.paymentId))?.status === 'paid') : [],
       displayStatus: o.deliveryType === 'external' && o.status === 'dispatched' ? 'Handed to your courier'
-        : !COURIER_DELIVERY_TYPES.includes(o.deliveryType) && o.status === 'dispatched' ? (o.deliveryPartnerId ? 'Delivery assigned' : 'Awaiting rider acceptance') : o.status === 'preparing' && o.fulfillment?.readyAt ? 'Ready for pickup' : o.status,
+        : !COURIER_DELIVERY_TYPES.includes(o.deliveryType) && o.status === 'dispatched' ? (o.deliveryPartnerId ? 'Delivery assigned' : 'Awaiting rider acceptance') : o.status === 'preparing' && o.fulfillment?.readyAt ? 'Ready for pickup'
+        // Otherwise none: the seller app and web fall back to their own labels ("New", "Delivered");
+        // sending the raw status showed "placed" / "delivered" to sellers.
+        : undefined,
       pricing: (o.items || []).every(i => String(i.sellerId) === String(seller._id)) ? o.pricing : undefined,
       store: { name: seller.storeDetails?.name || seller.businessName, pickupAddress: seller.storeDetails, pickupLocation: seller.thirdPartyFulfillment?.shiprocketPickupLocation, pickupEnabled: seller.thirdPartyFulfillment?.enabled },
       cancellationReason: o.cancelReason || o.vendorDecision?.reason,

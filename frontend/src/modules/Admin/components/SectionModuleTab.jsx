@@ -233,7 +233,7 @@ export const SectionModuleTab = ({ moduleId }) => {
     'qcom-orders': {
       title: 'Quick Commerce Express Orders',
       desc: 'Quick Commerce orders, packed by local stores and delivered by Bulkimart riders.',
-      columns: ['Order ID', 'Customer', 'Store', 'Rider', 'Promised by', 'Amount', 'Status'],
+      columns: ['Order ID', 'Customer', 'Store', 'Rider', 'Time taken', 'Amount', 'Status'],
       data: moduleId === 'qcom-orders' ? customerOrders.filter(o => o.type === 'grocery').map(quickCommerceOrderRow) : []
     },
 
@@ -405,6 +405,9 @@ export const SectionModuleTab = ({ moduleId }) => {
                           setSelectedRow(row);
                           if (isOrderModule) {
                             setSelectedOrder(customerOrders.find(order => (order.orderNo || order._id) === row.id));
+                            // The list may be minutes old; reload it so the open order shows its live status
+                            // (a delivered order otherwise still read "Ready for pickup", OTP not verified).
+                            refreshOrders();
                           }
                         }}
                       >

@@ -245,7 +245,9 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                   <div className="admin-item-row">
                     <span className="admin-item-label">Jobs & rating</span>
                     <span className="admin-item-value" style={{ fontWeight: 700 }}>
-                      {r.totalDeliveries || 0} deliveries
+                      {/* Same lifetime total as the rider app: orders and return pickups plus parcels (QA #69). */}
+                      {(r.totalDeliveries || 0) + (r.parcelDeliveries || 0)} deliveries
+                      {r.parcelDeliveries ? ` (${r.totalDeliveries || 0} orders/returns · ${r.parcelDeliveries} parcels)` : ''}
                       {r.rating ? ` · ⭐ ${r.rating}` : ''}
                     </span>
                   </div>
