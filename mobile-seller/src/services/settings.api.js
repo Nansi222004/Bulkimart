@@ -52,3 +52,7 @@ export const saveSelfDeliveryArea = (area) => api.put('/api/sellers/self-deliver
   if (!body?.data) throw new Error(body?.message || 'Could not save the delivery area');
   return body.data;
 });
+
+// PUT /api/sellers/delivery-default { method, fbbChargesAccepted?, acceptedChargeVersion? } → data { changed, from, to, deliveryDefault }.
+// The store's default delivery method for NEW products; existing products and orders are unchanged. Approved sellers only.
+export const changeDeliveryDefault = (body) => api.put('/api/sellers/delivery-default', body).then((res) => res?.data || null);

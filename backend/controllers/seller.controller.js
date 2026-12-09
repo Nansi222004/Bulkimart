@@ -70,7 +70,7 @@ const applyRegistrationDeliveryMethod = async (seller, body) => {
   const parsed = parseRegistrationDeliveryMethod(body, { salesChannels: seller.salesChannels || [], chargeVersion: config?.version ?? null });
   if (!editable) {
     const current = DELIVERY_METHODS.includes(seller.defaultDeliveryMethod) ? seller.defaultDeliveryMethod : DELIVERY_METHOD.EASY_SHIP;
-    if (parsed.method !== current) throw httpError(409, 'Your default delivery method was set at registration and cannot be changed. You can change the delivery method of individual products from Products.', { code: 'DEFAULT_DELIVERY_METHOD_LOCKED' });
+    if (parsed.method !== current) throw httpError(409, 'Your default delivery method was set at registration. After approval you can change it from Store profile → Default delivery method, and individual products from Products.', { code: 'DEFAULT_DELIVERY_METHOD_LOCKED' });
     return;
   }
   seller.defaultDeliveryMethod = parsed.method;
@@ -426,8 +426,25 @@ export const getRegistrationDeliveryMethods = asyncHandler(async (req, res) => {
       requiresChargeAcceptance: value === DELIVERY_METHOD.FBB,
     })),
     fbbCharges,
-    changeableLater: false,
+    // After approval the store's default can be changed from Store profile (PUT /api/sellers/delivery-default).
+    changeableLater: true,
   } });
+});
+
+// @desc    Change the store's default delivery method (new products only; existing products and orders unchanged)
+// @route   PUT /api/sellers/delivery-default { method, fbbChargesAccepted?, acceptedChargeVersion? }
+// @access  Private (approved seller)
+export const changeDeliveryDefault = asyncHandler(async (req, res) => {
+  const seller = req.seller || await Seller.findOne({ userId: req.user._id });
+  if (!seller) throw httpError(404, 'Seller profile not found');
+  const { changeSellerDefaultDeliveryMethod } = await import('../services/sellerDeliveryDefault.service.js');
+  const result = await changeSellerDefaultDeliveryMethod({ seller, userId: req.user._id, body: req.body || {} });
+  const label = DELIVERY_METHOD_LABELS[result.to];
+  res.status(200).json({
+    success: true,
+    message: result.changed ? `Default delivery method changed to ${label}. New products will use it.` : `Your default delivery method is already ${label}.`,
+    data: { changed: result.changed, from: result.from, to: result.to, deliveryDefault: await deliveryDefaultFor(result.seller) },
+  });
 });
 
 export const getMySellerProfile = asyncHandler(async (req, res) => {

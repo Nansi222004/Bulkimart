@@ -4,8 +4,8 @@ import { apiUrl } from '../../../utils/api';
 /**
  * Delivery method on the product form — read-only.
  *
- * A new physical Shop All product always uses the seller's registered default delivery method (chosen once at
- * registration). The server decides it; the form never sends one. When the default is Fulfilled by Bulkimart
+ * A new physical Shop All product always uses the seller's registered default delivery method (chosen at
+ * registration, changeable from Store profile). The server decides it; the form never sends one. When the default is Fulfilled by Bulkimart
  * the form shows the current FBB charges for the seller to accept (the accepted version travels with the
  * request), and says plainly when FBB is still waiting for Bulkimart's approval.
  *

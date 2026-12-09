@@ -164,7 +164,8 @@ export const deliveryMethodOptions = (seller) => {
 /* ---------------------------------------------------------------- seller default ----------------------------- */
 
 /**
- * The seller's registered default delivery method (Seller.defaultDeliveryMethod), chosen once at registration.
+ * The seller's default delivery method (Seller.defaultDeliveryMethod), chosen at registration; an approved seller
+ * can change it later (services/sellerDeliveryDefault.service.js), which affects new products only.
  * Sellers registered before this existed have none and default to Easy Ship; their existing products keep
  * whatever method each already has. Every NEW physical Shop All product inherits this value on the server.
  */
@@ -230,7 +231,8 @@ export const sellerDeliveryDefaultView = (seller, { readiness, selfDeliveryAreaS
     method,
     label: LABELS[method],
     registered: DELIVERY_METHODS.includes(seller.defaultDeliveryMethod),
-    changeable: false,
+    // An approved seller can change the default (PUT /api/sellers/delivery-default); new products only.
+    changeable: seller.status === 'approved',
     status: 'active',
     nextSteps: [],
   };

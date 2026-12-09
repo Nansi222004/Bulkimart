@@ -181,7 +181,7 @@ export const SellerProvider = ({ children }) => {
 
   const [panNumber, setPanNumber] = useState(() => initialSessionDraft?.panNumber || '');
   const [gstDecision, setGstDecision] = useState(() => ({ choice: '', gstin: '', contactName: '', message: '', consent: false, ...initialSessionDraft?.gstDecision }));
-  // Default delivery method for Shop All products, chosen once at registration (Easy Ship / Self Delivery / FBB).
+  // Default delivery method for Shop All products, chosen at registration, changeable later from Store profile (Easy Ship / Self Delivery / FBB).
   // The registered default delivery method, read-only, with what it still needs (GET /api/sellers/me → deliveryDefault).
   const [sellerDeliveryDefault, setSellerDeliveryDefault] = useState(null);
   const [deliveryChoice, setDeliveryChoice] = useState(() => ({ method: '', fbbChargesAccepted: false, ...initialSessionDraft?.deliveryChoice }));

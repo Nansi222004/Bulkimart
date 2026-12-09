@@ -21,16 +21,36 @@ async function ensureLocationPermission() {
     : 'Allow location access to pin your store. Your typed address stays as it is.');
 }
 
-/** One high-accuracy fix, same options as the web ProfileTab (15 s timeout, no cached position). */
-export async function currentPosition() {
-  await ensureLocationPermission();
+// By default this library uses Android's raw GPS provider when high accuracy is asked for:
+// indoors GPS rarely gets a fix in time, so the tap timed out. Google's fused provider mixes
+// GPS, Wi-Fi and cell towers and answers indoors in a few seconds. On phones without Play
+// Services the library keeps the plain Android provider by itself.
+Geolocation.setRNConfiguration({ skipPermissionRequests: true, locationProvider: 'playServices' });
+
+function getPosition(options) {
   return new Promise((resolve, reject) => {
     Geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      (err) => reject(new LocationError(err?.code === 3 ? 'Getting your location took too long. Move near a window and try again.'
-        : err?.code === 2 ? 'Location is unavailable. Turn on location services and try again.'
-          : 'Could not get your location.')),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+      reject,
+      options,
     );
   });
+}
+
+/** A precise fix first; if that times out, a Wi-Fi/cell fix (or one up to a minute old) instead of an error. */
+export async function currentPosition() {
+  await ensureLocationPermission();
+  try {
+    return await getPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+  } catch (err) {
+    if (err?.code === 1) throw new LocationError('Allow location access to pin your store. Your typed address stays as it is.');
+    if (err?.code !== 2 && err?.code !== 3) throw new LocationError('Could not get your location.');
+  }
+  try {
+    return await getPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+  } catch (err) {
+    throw new LocationError(err?.code === 3 ? 'Getting your location took too long. Move near a window and try again.'
+      : err?.code === 2 ? 'Location is unavailable. Turn on location services and try again.'
+        : 'Could not get your location.');
+  }
 }

@@ -29,8 +29,8 @@ android {
         applicationId "com.Bulkimart.delivery"  // exact casing of the Firebase Android client
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 8
-        versionName "1.0.7"
+        versionCode 9
+        versionName "1.0.8"
     }
     signingConfigs {
         debug {

@@ -2,7 +2,7 @@ import { httpError } from '../utils/response.js';
 
 // Account identity and approval never pass through the store-profile editor.
 export function parseStoreProfile(body) {
-  // The default delivery method is chosen once at registration and is never editable by the seller.
+  // The default delivery method is set at registration and changed only through PUT /api/sellers/delivery-default, never profile editing.
   for (const field of ['status', 'wholesaleChannel', 'salesChannels', 'userId', '_id', 'businessName', 'approvedAt', 'approvedBy', 'rejectionReason', 'bankDetails', 'aadhaar',
     'defaultDeliveryMethod', 'defaultDeliveryMethodSetAt', 'fbbRegistration', 'fbbPilot']) {
     if (Object.hasOwn(body, field)) throw httpError(400, `${field} cannot be changed through profile editing`);

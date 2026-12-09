@@ -27,6 +27,7 @@ import {
   createSellerFbbShipment,
   cancelSellerFbbShipment,
   getRegistrationDeliveryMethods,
+  changeDeliveryDefault,
 } from '../controllers/seller.controller.js';
 import { listSellerReturns, getSellerReturn, sellerDecideReturnCtrl, assignRiderForReturn, sellerConfirmReturnReceived, selectReturnPickup, refreshReturnCourier, cancelReturnPickup, getReturnPickupOptions } from '../controllers/return.controller.js';
 import {
@@ -150,6 +151,8 @@ router.post('/orders/:id/fulfillment/external', requireApprovedSeller, dispatchE
 router.patch('/orders/:id/fulfillment/external', requireApprovedSeller, updateExternalCourier);
 router.get('/self-delivery-area', requireApprovedSeller, getSelfDeliveryArea);
 router.put('/self-delivery-area', requireApprovedSeller, updateSelfDeliveryArea);
+// The store's default delivery method (new products only); the seller decides, no admin approval.
+router.put('/delivery-default', requireApprovedSeller, changeDeliveryDefault);
 // Fulfilled by Bulkimart: warehouse stock and receipts (read only), charges, and advance payment of what is owed.
 router.get('/fbb', requireApprovedSeller, getSellerFbb);
 router.post('/fbb/payments', requireApprovedSeller, startSellerFbbPayment);

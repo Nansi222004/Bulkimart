@@ -26,6 +26,8 @@ jest.unstable_mockModule('../../services/cloudinary.service.js', () => ({
   deleteFromCloudinary: jest.fn(async () => {}),
 }));
 
+const { requireApprovedSeller } = await import('../../middlewares/vendor.middleware.js');
+const { default: SellerDeliveryDefaultChange } = await import('../../models/SellerDeliveryDefaultChange.js');
 const [{ default: productRoutes }, sellerCtl, { protect, requireSellerSession }, { errorHandler }, { JWT_SECRET }, { saveChargeConfig }, deliverySvc,
   { default: User }, { default: Admin }, { default: Seller }, { default: Product }, { default: Category }, { default: Warehouse },
   { default: DeliveryMethodChange }, { default: Order }] = await Promise.all([
@@ -44,6 +46,7 @@ sellerRoutes.get('/registration/delivery-methods', sellerCtl.getRegistrationDeli
 sellerRoutes.post('/submit', sellerCtl.submitApplication);
 sellerRoutes.get('/me', sellerCtl.getMySellerProfile);
 sellerRoutes.put('/profile', sellerCtl.updateStoreProfile);
+sellerRoutes.put('/delivery-default', requireApprovedSeller, sellerCtl.changeDeliveryDefault);
 app.use('/api/sellers', sellerRoutes);
 app.use(errorHandler);
 
@@ -117,7 +120,7 @@ describe('seller registration', () => {
     expect(self).toMatchObject({ prepaidOnly: true, cod: expect.stringMatching(/Prepaid .* only/i) });
     expect(fbb).toMatchObject({ requiresApproval: true, requiresChargeAcceptance: true, charges: expect.stringMatching(/storage, packaging and fulfilment/) });
     expect(res.body.data.fbbCharges.current).toMatchObject({ version: 1 });
-    expect(res.body.data.changeableLater).toBe(false);
+    expect(res.body.data.changeableLater).toBe(true);
   });
 
   test('submitting a Shop All application without a default delivery method is refused', async () => {
@@ -162,7 +165,7 @@ describe('seller registration', () => {
   test('the default is fixed once the application is submitted; resending the same value is harmless', async () => {
     const { headers, seller } = await registering('pending', { defaultDeliveryMethod: 'self_delivery', salesChannels: ['ecommerce'] });
     const res = await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['ecommerce'], defaultDeliveryMethod: 'easy_ship' }).expect(409);
-    expect(res.body.message).toMatch(/cannot be changed/);
+    expect(res.body.message).toMatch(/set at registration/);
     await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['ecommerce'], defaultDeliveryMethod: 'self_delivery' }).expect(200);
     expect((await Seller.findById(seller._id).lean()).defaultDeliveryMethod).toBe('self_delivery');
   });
@@ -170,7 +173,7 @@ describe('seller registration', () => {
   test('an existing seller with no registered default reads as Easy Ship and cannot pick another one', async () => {
     const { headers, seller } = await makeSeller();
     const me = await request(app).get('/api/sellers/me').set(headers).expect(200);
-    expect(me.body.deliveryDefault).toMatchObject({ method: 'easy_ship', registered: false, changeable: false, status: 'active' });
+    expect(me.body.deliveryDefault).toMatchObject({ method: 'easy_ship', registered: false, changeable: true, status: 'active' });
     await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['ecommerce', 'grocery'], defaultDeliveryMethod: 'fbb', fbbChargesAccepted: true }).expect(409);
     expect((await Seller.findById(seller._id).lean()).defaultDeliveryMethod).toBeUndefined();
   });
@@ -191,7 +194,7 @@ describe('seller profile', () => {
   test('the profile shows the default read-only and refuses any attempt to change it', async () => {
     const { headers, seller } = await makeSeller({ defaultDeliveryMethod: 'fbb' });
     const me = await request(app).get('/api/sellers/me').set(headers).expect(200);
-    expect(me.body.deliveryDefault).toMatchObject({ method: 'fbb', label: 'Fulfilled by Bulkimart', registered: true, changeable: false, status: 'pending_approval' });
+    expect(me.body.deliveryDefault).toMatchObject({ method: 'fbb', label: 'Fulfilled by Bulkimart', registered: true, changeable: true, status: 'pending_approval' });
     expect(me.body.deliveryDefault.nextSteps.join(' ')).toMatch(/approves Fulfilled by Bulkimart/);
     expect(me.body.deliveryDefault.nextSteps.join(' ')).toMatch(/receives and verifies/);
     for (const body of [{ defaultDeliveryMethod: 'easy_ship' }, { fbbPilot: { enabled: true } }, { fbbRegistration: {} }]) {
@@ -207,6 +210,77 @@ describe('seller profile', () => {
     const { headers } = await makeSeller({ defaultDeliveryMethod: 'self_delivery' });
     const me = await request(app).get('/api/sellers/me').set(headers).expect(200);
     expect(me.body.deliveryDefault).toMatchObject({ method: 'self_delivery', status: 'area_required' });
+  });
+});
+
+/* ------------------------------------------------------------------ changing the default after approval ------- */
+
+describe('an approved seller changes the default delivery method', () => {
+  const change = (headers, body) => request(app).put('/api/sellers/delivery-default').set(headers).send(body);
+
+  test('FBB (awaiting approval) → Easy Ship: new products use Easy Ship, FBB products stay, the application is withdrawn', async () => {
+    const { headers, seller } = await makeSeller({ defaultDeliveryMethod: 'fbb', fbbRegistration: { requestedAt: new Date(), chargeVersionAccepted: 1, applicationStatus: 'pending' } });
+    const fbbProduct = await makeProduct(seller, { deliveryMethod: 'fbb' });
+    const res = await change(headers, { method: 'easy_ship' }).expect(200);
+    expect(res.body.data).toMatchObject({ changed: true, from: 'fbb', to: 'easy_ship', deliveryDefault: { method: 'easy_ship', status: 'active', changeable: true } });
+    const saved = await Seller.findById(seller._id).lean();
+    expect(saved.defaultDeliveryMethod).toBe('easy_ship');
+    expect(saved.fbbRegistration).toBeUndefined();
+    expect(await methodOf(fbbProduct._id)).toBe('fbb');
+    expect(await SellerDeliveryDefaultChange.findOne({ sellerId: seller._id }).lean()).toMatchObject({ from: 'fbb', to: 'easy_ship', actorType: 'seller', fbbApplicationWithdrawn: true });
+    expect(notifyAllAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Seller left FBB as default' }));
+    const created = await createViaForm(headers).expect(201);
+    expect(created.body.product.deliveryMethod || 'easy_ship').toBe('easy_ship');
+  });
+
+  test('an approved FBB store leaving FBB keeps its FBB approval', async () => {
+    const { headers, seller } = await makeSeller({ defaultDeliveryMethod: 'fbb', fbbPilot: { enabled: true }, fbbRegistration: { applicationStatus: 'approved' } });
+    await change(headers, { method: 'easy_ship' }).expect(200);
+    expect((await Seller.findById(seller._id).lean()).fbbRegistration).toMatchObject({ applicationStatus: 'approved' });
+  });
+
+  test('Self Delivery needs the delivery area first', async () => {
+    const { headers, seller } = await makeSeller({ defaultDeliveryMethod: 'easy_ship' });
+    const refused = await change(headers, { method: 'self_delivery' }).expect(409);
+    expect(refused.body.message).toMatch(/Self Delivery area/);
+    await Seller.updateOne({ _id: seller._id }, { $set: { selfDelivery: { states: ['Maharashtra'] } } });
+    await change(headers, { method: 'self_delivery' }).expect(200);
+    expect((await Seller.findById(seller._id).lean()).defaultDeliveryMethod).toBe('self_delivery');
+  });
+
+  test('FBB needs the charges accepted and files an application; a store already approved for FBB stays approved', async () => {
+    const { headers, seller } = await makeSeller();
+    await change(headers, { method: 'fbb' }).expect(400);
+    await change(headers, { method: 'fbb', fbbChargesAccepted: true, acceptedChargeVersion: 99 }).expect(409);
+    const res = await change(headers, { method: 'fbb', fbbChargesAccepted: true, acceptedChargeVersion: 1 }).expect(200);
+    expect(res.body.data.deliveryDefault).toMatchObject({ method: 'fbb', status: 'pending_approval' });
+    const saved = await Seller.findById(seller._id).lean();
+    expect(saved.fbbRegistration).toMatchObject({ applicationStatus: 'pending', chargeVersionAccepted: 1 });
+    expect(saved.fbbPilot?.enabled).not.toBe(true);
+    expect(notifyAllAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Seller chose FBB as default' }));
+
+    const approved = await makeSeller({ fbbPilot: { enabled: true } });
+    await change(approved.headers, { method: 'fbb', fbbChargesAccepted: true }).expect(200);
+    expect((await Seller.findById(approved.seller._id).lean()).fbbRegistration).toMatchObject({ applicationStatus: 'approved' });
+  });
+
+  test('choosing the current method changes nothing; unknown methods are refused', async () => {
+    const { headers, seller } = await makeSeller({ defaultDeliveryMethod: 'easy_ship' });
+    const res = await change(headers, { method: 'easy_ship' }).expect(200);
+    expect(res.body.data.changed).toBe(false);
+    await change(headers, { method: 'drone' }).expect(400);
+    expect(await SellerDeliveryDefaultChange.countDocuments({ sellerId: seller._id })).toBe(0);
+  });
+
+  test('only approved Shop All sellers, and only Easy Ship while delivery methods are switched off', async () => {
+    const pending = await makeSeller({ status: 'pending', defaultDeliveryMethod: 'fbb' });
+    await change(pending.headers, { method: 'easy_ship' }).expect(403);
+    const quick = await makeSeller({ salesChannels: ['grocery'] });
+    await change(quick.headers, { method: 'easy_ship' }).expect(400);
+    process.env.DELIVERY_METHODS_ENABLED = 'false';
+    const { headers } = await makeSeller({ defaultDeliveryMethod: 'self_delivery', selfDelivery: { states: ['Maharashtra'] } });
+    await change(headers, { method: 'fbb', fbbChargesAccepted: true }).expect(409);
+    await change(headers, { method: 'easy_ship' }).expect(200);
   });
 });
 

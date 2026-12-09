@@ -58,7 +58,7 @@ export default function OnboardingScreen() {
   const [index, setIndex] = useState(0);
   const [showIssues, setShowIssues] = useState(false);
   const [channels, setChannels] = useState(() => (seller?.salesChannels || []).filter((c) => c === 'ecommerce' || c === 'grocery'));
-  // Default delivery method for Shop All products — chosen once here, never changeable later.
+  // Default delivery method for Shop All products — chosen here; after approval it can be changed from Profile (DeliveryDefaultCard).
   const [deliveryChoice, setDeliveryChoice] = useState(() => ({ method: seller?.defaultDeliveryMethod || '', fbbChargesAccepted: Boolean(seller?.fbbRegistration) }));
   const [deliveryInfo, setDeliveryInfo] = useState({ state: 'idle', data: null });
   const [aadhaarNo, setAadhaarNo] = useState('');
@@ -232,7 +232,7 @@ export default function OnboardingScreen() {
 
       {section.id === 'channels' && channels.includes('ecommerce') ? (
         <Card title="Default delivery method (Shop All)">
-          <Text style={type.small}>Choose one. Every new product you add uses it automatically. You cannot change this default later, but you can change individual products from Products.</Text>
+          <Text style={type.small}>Choose one. Every new product you add uses it automatically. You can change this default later from Profile, and individual products from Products.</Text>
           {deliveryInfo.state === 'loading' ? <Text style={type.small}>Loading delivery methods…</Text> : null}
           {deliveryInfo.state === 'error' ? (
             <InlineNotice tone="error">Could not load the delivery methods. <Text style={styles.on} onPress={() => setDeliveryInfo({ state: 'idle', data: null })}>Try again</Text></InlineNotice>

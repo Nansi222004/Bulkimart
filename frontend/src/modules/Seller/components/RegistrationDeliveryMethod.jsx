@@ -4,7 +4,8 @@ import { FbbChargeSummary } from './DeliveryMethodField';
 
 /**
  * Seller registration: the ONE default delivery method for the store's physical Shop All products.
- * Every new product inherits it (the server decides); it cannot be changed later from the profile. Individual
+ * Every new product inherits it (the server decides). After approval it can be changed from Store profile
+ * (mode="change", SellerDeliveryDefaultCard). Individual
  * products can still be switched from Products → Change Delivery Method.
  *
  * Options, COD rules, duties and FBB charges come from GET /api/sellers/registration/delivery-methods.
@@ -12,7 +13,8 @@ import { FbbChargeSummary } from './DeliveryMethodField';
  */
 const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sellerToken') || ''}` });
 
-export default function RegistrationDeliveryMethod({ value, onChange }) {
+export default function RegistrationDeliveryMethod({ value, onChange, mode = 'register', onCharges }) {
+  const changing = mode === 'change';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -25,7 +27,7 @@ export default function RegistrationDeliveryMethod({ value, onChange }) {
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body?.data) throw new Error(body.message || 'Could not load the delivery methods');
-        setData(body.data);
+        setData(body.data); onCharges?.(body.data.fbbCharges || null);
       })
       .catch((e) => { if (e.name !== 'AbortError') setError(e.message); });
     return () => controller.abort();
@@ -36,10 +38,11 @@ export default function RegistrationDeliveryMethod({ value, onChange }) {
   return (
     <div className="onboarding-form-group" role="radiogroup" aria-label="Default delivery method"
       style={{ border: '1.5px solid var(--border-color, #e2e8f0)', borderRadius: 12, padding: 14 }}>
-      <span className="onboarding-label">🚚 Default delivery method for Shop All products</span>
+      {!changing && <span className="onboarding-label">🚚 Default delivery method for Shop All products</span>}
       <p style={{ fontSize: 12, color: 'var(--text-secondary, #64748b)', margin: '4px 0 10px' }}>
-        Choose one. Every new product you add will use it automatically. You cannot change this default later,
-        but you can change the delivery method of individual products from Products.
+        {changing
+          ? 'Choose the method new products will use. Products you already listed keep their current method, and orders already placed are not affected.'
+          : 'Choose one. Every new product you add will use it automatically. You can change this default later from Store profile, and the delivery method of individual products from Products.'}
       </p>
       {error && (
         <p role="alert" style={{ fontSize: 12, color: '#b42318' }}>
@@ -54,7 +57,7 @@ export default function RegistrationDeliveryMethod({ value, onChange }) {
             <label key={option.value} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 10,
               border: selected ? '2px solid var(--primary)' : '1.5px solid #e2e8f0', background: selected ? 'var(--primary-light)' : '#fff',
               cursor: option.available ? 'pointer' : 'not-allowed', opacity: option.available ? 1 : 0.55 }}>
-              <input type="radio" name="defaultDeliveryMethod" value={option.value} checked={selected} disabled={!option.available}
+              <input type="radio" name={changing ? 'changeDefaultDeliveryMethod' : 'defaultDeliveryMethod'} value={option.value} checked={selected} disabled={!option.available}
                 onChange={() => pick(option.value)} style={{ marginTop: 3 }} />
               <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
                 <strong style={{ fontSize: 13.5 }}>{option.label}</strong>

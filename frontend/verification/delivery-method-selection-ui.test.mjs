@@ -53,7 +53,7 @@ test('the registration picker lists the three methods with COD rules and asks FB
     h.requests[0].resolve({ success: true, data: OPTIONS }); await h.settle();
     assert.deepEqual(radios(h.tree).map((r) => r.props.value), ['easy_ship', 'self_delivery', 'fbb']);
     assert.match(text(h.tree), /Prepaid \(online payment\) orders only/);
-    assert.match(text(h.tree), /cannot change this default later/);
+    assert.match(text(h.tree), /change this default later from Store profile/);
     radios(h.tree).find((r) => r.props.value === 'fbb').props.onChange(); h.rerender();
     assert.deepEqual(changes.at(-1), { method: 'fbb', fbbChargesAccepted: false });
     assert.match(text(h.tree), /does not switch it on straight away/);
