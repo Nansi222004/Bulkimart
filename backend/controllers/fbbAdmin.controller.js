@@ -202,11 +202,16 @@ export const createReceiptAdmin = asyncHandler(async (req, res) => {
 });
 export const listShipments = asyncHandler(async (req, res) => {
   const status = ['in_transit', 'received', 'cancelled'].includes(req.query.status) ? req.query.status : undefined;
-  return ok(res, await listShipmentsAdmin({ status }));
+  const { filter: scope } = await buildScopedMongoFilter(req, 'inventory_fbb', {});
+  return ok(res, await listShipmentsAdmin({ status, scope }));
 });
 
 /* ---- Bulkimart pickups (warehouse permission) ----------------------------------------------------------------- */
-export const listPickups = asyncHandler(async (req, res) => ok(res, await listPickupsAdmin({ status: req.query.status, q: req.query.q, ...page(req) })));
+// Lists follow the same record scope as opening one pickup (getPickup): "assigned" staff see only their pickups.
+export const listPickups = asyncHandler(async (req, res) => {
+  const { filter: scope } = await buildScopedMongoFilter(req, 'inventory_fbb', {});
+  return ok(res, await listPickupsAdmin({ status: req.query.status, q: req.query.q, ...page(req), scope }));
+});
 export const getPickup = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'inventory_fbb', req.params.id);
   return ok(res, await maskPayloadForRequest(req, 'orders', await getPickupAdmin(req.params.id)));

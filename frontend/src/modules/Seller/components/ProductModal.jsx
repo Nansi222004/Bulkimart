@@ -616,14 +616,10 @@ export const ProductModal = () => {
           <div className="pm-sidebar-footer" style={{ ...S.sidebarFooter, ...(wholesaleOnly ? { display: 'none' } : {}) }}>
             {!isDigital && !wholesaleProductEditor && <>
               <label style={S.sideLabel}>Status</label>
-              <select
-                value={newProductForm.status || 'Published'}
-                onChange={(e) => setNewProductForm({ ...newProductForm, status: e.target.value })}
-                style={S.statusSelect}
-              >
-                <option value="Published">Published</option>
-                <option value="Draft">Draft</option>
-              </select>
+              {/* Read-only: the Save Draft / Publish buttons decide the status. A select here was never sent and showed drafts as Published. */}
+              <p role="status" style={{ ...S.statusSelect, margin: 0 }}>
+                {!isEditing ? 'New listing' : isDraftProduct ? 'Draft (customers cannot see it)' : editingProduct?.status === 'approved' ? 'Published' : editingProduct?.status === 'rejected' ? 'Rejected' : 'Waiting for admin review'}
+              </p>
 
               <label style={{ ...S.sideLabel, marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                 <input

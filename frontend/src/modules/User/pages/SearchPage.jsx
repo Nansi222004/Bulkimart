@@ -227,7 +227,7 @@ const SearchPage = () => {
                   </div>
                   <p className="search-page-result-name">{p.name}</p>
                   <p className="search-page-result-shop">{p.sellerId?.storeDetails?.name || p.sellerId?.businessName || ''}</p>
-                  <p className="search-page-result-price">{formatCurrency(p.price)}</p>
+                  <p className="search-page-result-price">{formatCurrency(Number(p.campaignPrice) > 0 ? p.campaignPrice : p.price)}</p>
                 </div>
               ))}
             </div>{imageMode && imageMeta.total > imageMeta.limit && <div className="image-search-pagination"><button disabled={loading || imageMeta.page <= 1} onClick={() => { void runImageSearch(imageFile, imageMeta.page - 1).catch(() => {}); }}>Previous</button><span>Page {imageMeta.page}</span><button disabled={loading || imageMeta.page * imageMeta.limit >= imageMeta.total} onClick={() => { void runImageSearch(imageFile, imageMeta.page + 1).catch(() => {}); }}>Next</button></div>}</>
@@ -268,7 +268,7 @@ const SearchPage = () => {
                     <div key={p._id} className="search-page-result-card" onClick={() => openProduct(p)}>
                       <div className="search-page-result-img-wrap"><img src={p.images?.[0]} alt={p.name} /></div>
                       <p className="search-page-result-name">{p.name}</p>
-                      <p className="search-page-result-price">{formatCurrency(p.price)}</p>
+                      <p className="search-page-result-price">{formatCurrency(Number(p.campaignPrice) > 0 ? p.campaignPrice : p.price)}</p>
                     </div>
                   ))}
                 </div>

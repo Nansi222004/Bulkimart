@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { authGet, authPut } from '../../../utils/adminApi';
 import FinanceReview from './FinanceReview';
 import { hint, WEEKDAYS } from './financeText';
@@ -20,6 +20,9 @@ export default function FinancePolicySettings() {
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const load = async () => { setLoading(true); setError(''); try { const { data } = await authGet('/api/admin/finance/policy'); setPolicy(data.policy); setDraft(fromPolicy(data.policy)); } catch (e) { setError(e.message); } finally { setLoading(false); } };
   useEffect(() => { load(); }, []);
+  // The error sits at the top of a long form: bring it into view when it appears (QA #31).
+  const errorRef = useRef(null);
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); }, [error]);
   const edit = (key, value) => setDraft(old => ({ ...old, [key]: value }));
   const editCa = (key, value) => setDraft(old => ({ ...old, withholdingConfirmation: { ...(old.withholdingConfirmation || emptyCa), [key]: value } }));
   const withholding = Number(draft.tcsRatePercent) > 0 || Number(draft.tdsRatePercent) > 0;
@@ -46,7 +49,7 @@ export default function FinancePolicySettings() {
   if (loading) return <p role="status">Loading payout and tax policy…</p>;
   return <section className="finance-workflow"><h2>Payouts & tax</h2>
     <p>How and when sellers and riders get paid, and the tax Bulkimart withholds from seller sales.</p>
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {error && <p role="alert" ref={errorRef}>{error}</p>}{message && <p role="status">{message}</p>}
     {policy && !policy.configured && <p className="finance-notice">Not saved yet. Until you save, no TCS/TDS is withheld, sellers have no minimum payout and riders need ₹{policy.riderMinPayout}.</p>}
     {review ? <FinanceReview title="Review payout and tax policy" values={{ 'TCS rate': `${draft.tcsRatePercent}%`, 'TDS rate': `${draft.tdsRatePercent}%`, 'Seller minimum payout': `₹${draft.sellerMinPayout}`, 'Rider minimum payout': `₹${draft.riderMinPayout}`, 'Most a rider can owe from COD parcels': `₹${draft.riderParcelDebtLimit}`,
       Schedule: draft.payoutSchedule === 'weekly' ? `Weekly, every ${WEEKDAYS[draft.payoutWeekday]}` : 'When the seller or rider requests', 'Second admin confirms payouts': draft.requireIndependentPayoutReviewer ? 'Yes' : 'No', 'Bank account check': draft.bankVerificationMethod || 'Not set', ...(withholding ? { 'Confirmed by CA': `${ca.caName} (ICAI ${ca.caMembershipNumber}), ref. ${ca.reference}, ${ca.confirmedOn}` } : {}), Reason: draft.note }}

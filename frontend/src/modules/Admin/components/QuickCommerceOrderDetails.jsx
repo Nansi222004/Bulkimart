@@ -2,9 +2,11 @@ import { returnOptionLabel, returnOptionRule } from '../../../components/EasyRet
 import React from 'react';
 import { quickCommerceOrderRow } from '../utils/quickCommerceOrderDisplay';
 import { orderDiscountRows } from '../../../utils/orderDiscounts';
+import { orderDate, orderMoney, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, sellerDecisionLabel, statusWords } from '../utils/adminOrderText';
 
-const money = value => typeof value === 'number' && Number.isFinite(value) ? `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : 'Not recorded';
-const date = value => value ? new Date(value).toLocaleString('en-IN') : 'Not recorded';
+// Plain words and Indian dates, never stored codes (QA #35).
+const money = value => typeof value === 'number' ? orderMoney(value) : 'Not recorded';
+const date = orderDate;
 const address = value => [...new Set([value?.line1, value?.line2, value?.address, value?.city, value?.state, value?.pincode].filter(Boolean))].join(', ') || 'Not recorded';
 function Rows({ values }) {
   return <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10 }}>
@@ -20,10 +22,10 @@ export default function QuickCommerceOrderDetails({ order }) {
   if (!pricing.discountRepresentation && !pricing.discount && pricing.couponDiscount > 0) discounts.push(['Coupon discount', pricing.couponDiscount]);
   return <div className="admin-qcom-order-details">
     <section><h4>Order & payment</h4><Rows values={[
-      ['Order ID', row.id], ['Reference', String(order._id)], ['Status', row.status], ['Placed on', date(order.createdAt)],
-      ['Updated on', date(order.updatedAt)], ['Payment method', order.paymentMethod],
-      ['Payment status', order.paymentId?.status || (order.paymentMethod === 'cod' ? 'Pay on delivery' : 'Not recorded')],
-      ['Seller decision', order.vendorDecision?.status],
+      ['Order ID', row.id], ['Status', orderStatusLabel(order.status, order.type)], ['Placed on', date(order.createdAt)],
+      ['Updated on', date(order.updatedAt)], ['Payment method', paymentMethodLabel(order.paymentMethod)],
+      ['Payment status', paymentStatusLabel(order)],
+      ['Seller decision', sellerDecisionLabel(order)],
     ]} /></section>
     <section><h4>Customer & delivery address</h4><Rows values={[
       ['Customer', row.customer], ['Phone', order.shippingAddress?.phone || order.userId?.phone], ['Address', address(order.shippingAddress)],
@@ -42,16 +44,16 @@ export default function QuickCommerceOrderDetails({ order }) {
       ['Delivery charge', money(pricing.deliveryCharge)],
       ...(pricing.tipAmount > 0 ? [['Tip', money(pricing.tipAmount)]] : []),
       ...(pricing.codFeeTotal > 0 ? [[pricing.codFeeDescription || 'COD Handling Fee', `${money(pricing.codFeeTotal)}${pricing.codFeeTaxAmount > 0 ? ` (fee ${money(pricing.codFeeAmount)} + GST ${money(pricing.codFeeTaxAmount)})` : ''} · Bulkimart income, not seller earnings`]] : []),
-      ['Total Amount', row.amount],
+      [order.status === 'cancelled' ? 'Order total (cancelled)' : 'Total Amount', row.amount],
     ]} /></section>
     <section><h4>Delivery partner & progress</h4><Rows values={[
       ['Store / hub', row.hub], ['Rider', row.rider], ['Rider phone', rider?.userId?.phone],
       ['Vehicle', [rider?.vehicleType, rider?.vehicleNo].filter(Boolean).join(' ') || 'Not recorded'],
-      ['Delivery status', delivery?.status], ['Promised by', date(order.delivery?.promisedBy)],
+      ['Delivery status', delivery?.status ? statusWords(delivery.status) : 'Not recorded'], ['Promised by', date(order.delivery?.promisedBy)],
       ['Started on', date(delivery?.startTime)], ['Completed on', date(delivery?.endTime)],
       ['Delivery OTP verified', delivery?.otpVerified == null ? 'Not recorded' : delivery.otpVerified ? 'Yes' : 'No'],
     ]} /></section>
     {(order.cancelReason || order.vendorDecision?.reason) && <p>Cancellation / rejection reason: {order.cancelReason || order.vendorDecision.reason}</p>}
-    <section><h4>Status timeline</h4>{order.timeline?.length ? <ol>{order.timeline.map((event, index) => <li key={index}>{event.status} · {date(event.timestamp || event.at || event.createdAt)}{event.note ? ` · ${event.note}` : ''}</li>)}</ol> : <p>No status timeline recorded.</p>}</section>
+    <section><h4>Status timeline</h4>{order.timeline?.length ? <ol>{order.timeline.map((event, index) => <li key={index}>{orderStatusLabel(event.status, order.type)} · {date(event.timestamp || event.at || event.createdAt)}{event.note ? ` · ${event.note}` : ''}</li>)}</ol> : <p>No status timeline recorded.</p>}</section>
   </div>;
 }

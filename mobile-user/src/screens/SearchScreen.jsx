@@ -35,7 +35,7 @@ function ResultCard({ product, onPress, showShop = true }) {
     <View style={styles.cardImg}>{image ? <Image source={{ uri: mediaUrl(typeof image === 'string' ? image : image?.url) }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}</View>
     <Text numberOfLines={2} style={[styles.cardName, { color: theme.textPrimary }]}>{product.name}</Text>
     {showShop ? <Text numberOfLines={1} style={styles.cardShop}>{product.sellerId?.storeDetails?.name || product.sellerId?.businessName || ''}</Text> : null}
-    <Text style={[styles.cardPrice, { color: theme.textPrimary }]}>{formatCurrency(product.price)}</Text>
+    <Text style={[styles.cardPrice, { color: theme.textPrimary }]}>{formatCurrency(Number(product.campaignPrice) > 0 ? product.campaignPrice : product.price)}</Text>
   </Pressable>;
 }
 

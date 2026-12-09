@@ -1,3 +1,5 @@
+import { orderMoney, orderStatusLabel } from './adminOrderText';
+
 const text = value => typeof value === 'string' ? value.trim() : '';
 const completed = order => ['delivered', 'returned', 'refunded'].includes(order.status);
 
@@ -34,9 +36,8 @@ export function ecommerceOrderRow(order) {
     id: order.orderNo || order._id,
     customer: order.userId?.name || order.userId?.phone || 'Customer',
     items: (order.items || []).length,
-    amount: amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount))
-      ? `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : 'Amount not recorded',
+    amount: orderMoney(amount) === 'Not recorded' ? 'Amount not recorded' : orderMoney(amount),
     ...ecommerceDeliveryDisplay(order),
-    status: order.status || 'Unknown',
+    status: orderStatusLabel(order.status, order.type),
   };
 }

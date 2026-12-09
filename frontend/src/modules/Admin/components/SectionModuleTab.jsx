@@ -4,6 +4,7 @@ import { useAdmin } from '../context/AdminContext';
 import { ecommerceOrderRow } from '../utils/ecommerceOrderDisplay';
 import { quickCommerceOrderRow } from '../utils/quickCommerceOrderDisplay';
 import QuickCommerceOrderDetails from './QuickCommerceOrderDetails';
+import { orderStatusOptions } from '../utils/adminOrderText';
 
 // Each order list is one sales channel; wholesale orders no longer appear under E-Commerce.
 const ORDER_QUERIES = {
@@ -15,7 +16,7 @@ const ORDER_QUERIES = {
 export const SectionModuleTab = ({ moduleId }) => {
   const {
     triggerToast,
-    customerOrders, customerOrdersLoading, customerOrdersError, fetchCustomerOrders,
+    customerOrders, customerOrdersLoading, customerOrdersError, customerOrdersMeta, fetchCustomerOrders,
     sellers, fetchSellers,
     products, fetchAdminProducts,
   } = useAdmin();
@@ -43,14 +44,26 @@ export const SectionModuleTab = ({ moduleId }) => {
     if (current && current !== selectedOrder) setSelectedOrder(current);
   }, [customerOrders, selectedOrder]);
 
+  // Order lists page, filter and search on the server, so every order can be reached and the count is the
+  // real total (QA #33: only the first 20 loaded and the filter searched only those).
+  const [page, setPage] = useState(1);
+  const [serverSearch, setServerSearch] = useState('');
+  useEffect(() => { setPage(1); setStatusFilter('All'); setSearch(''); setServerSearch(''); }, [moduleId]);
   useEffect(() => {
-    if (isOrderModule) {
-      const refreshOrders = () => fetchCustomerOrders(ORDER_QUERIES[moduleId]);
-      refreshOrders();
-      window.addEventListener('focus', refreshOrders);
-      return () => window.removeEventListener('focus', refreshOrders);
-    }
-  }, [moduleId, isOrderModule, fetchCustomerOrders]);
+    if (!isOrderModule) return undefined;
+    const timer = setTimeout(() => { setServerSearch(search.trim()); setPage(1); }, 400);
+    return () => clearTimeout(timer);
+  }, [search, isOrderModule]);
+  const orderQuery = isOrderModule ? { ...ORDER_QUERIES[moduleId], page, ...(statusFilter !== 'All' ? { status: statusFilter } : {}), ...(serverSearch ? { search: serverSearch } : {}) } : null;
+  const orderQueryKey = JSON.stringify(orderQuery);
+  const refreshOrders = () => orderQuery && fetchCustomerOrders(orderQuery);
+  useEffect(() => {
+    if (!orderQuery) return undefined;
+    const refresh = () => fetchCustomerOrders(orderQuery);
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [orderQueryKey, fetchCustomerOrders]);
 
   // Load backend data for inventory and vendor-performance
   useEffect(() => {
@@ -219,8 +232,8 @@ export const SectionModuleTab = ({ moduleId }) => {
 
     'qcom-orders': {
       title: 'Quick Commerce Express Orders',
-      desc: '30-minute instant delivery orders served by local dark store hubs.',
-      columns: ['Order ID', 'Customer', 'Local Hub', 'Rider Partner', 'Est SLA', 'Amount', 'Status'],
+      desc: 'Quick Commerce orders, packed by local stores and delivered by Bulkimart riders.',
+      columns: ['Order ID', 'Customer', 'Store', 'Rider', 'Promised by', 'Amount', 'Status'],
       data: moduleId === 'qcom-orders' ? customerOrders.filter(o => o.type === 'grocery').map(quickCommerceOrderRow) : []
     },
 
@@ -261,7 +274,8 @@ export const SectionModuleTab = ({ moduleId }) => {
   };
 
   // Filter rows
-  const filteredData = (currentConfig.data || []).filter(row => {
+  // Order rows arrive already filtered and searched by the server.
+  const filteredData = isOrderModule ? (currentConfig.data || []) : (currentConfig.data || []).filter(row => {
     const rowStr = JSON.stringify(row).toLowerCase();
     const matchesSearch = rowStr.includes(search.toLowerCase());
     const matchesStatus = statusFilter === 'All' || (row.status && row.status.toLowerCase().includes(statusFilter.toLowerCase()));
@@ -277,14 +291,14 @@ export const SectionModuleTab = ({ moduleId }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--sa-text-primary)' }}>{currentConfig.title}</h2>
             <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)' }}>
-              {currentConfig.data.length} Total Records
+              {isOrderModule ? (customerOrdersMeta?.total ?? currentConfig.data.length) : currentConfig.data.length} Total Records
             </span>
           </div>
           <p style={{ margin: '4px 0 0 0', fontSize: 11.5, color: 'var(--sa-text-secondary)' }}>{currentConfig.desc}</p>
         </div>
 
         {isOrderModule && (
-          <button type="button" className="sa-btn-primary" disabled={customerOrdersLoading} onClick={() => fetchCustomerOrders(ORDER_QUERIES[moduleId])}>
+          <button type="button" className="sa-btn-primary" disabled={customerOrdersLoading} onClick={refreshOrders}>
             Refresh
           </button>
         )}
@@ -319,11 +333,11 @@ export const SectionModuleTab = ({ moduleId }) => {
           />
         </div>
 
-        <select className="sa-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <select className="sa-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="All">All Statuses</option>
           {isOrderModule ? (
-            ['placed', 'confirmed', 'preparing', 'dispatched', 'out_for_delivery', 'delivered', 'cancelled', 'return_requested', 'returned', 'refunded'].map(status => (
-              <option key={status} value={status}>{status.replace(/_/g, ' ')}</option>
+            orderStatusOptions(ORDER_QUERIES[moduleId]?.type).map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
             ))
           ) : (
             <>
@@ -404,6 +418,13 @@ export const SectionModuleTab = ({ moduleId }) => {
           </tbody>
         </table>
       </div>
+      {isOrderModule && (customerOrdersMeta?.pages || 0) > 1 && (
+        <nav aria-label="Order pages" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginTop: 12, fontSize: 12 }}>
+          <button type="button" className="sa-btn-primary" disabled={customerOrdersLoading || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+          <span>Page {customerOrdersMeta.page || page} of {customerOrdersMeta.pages}</span>
+          <button type="button" className="sa-btn-primary" disabled={customerOrdersLoading || page >= customerOrdersMeta.pages} onClick={() => setPage(p => p + 1)}>Next →</button>
+        </nav>
+      )}
 
       {/* ADD NEW ENTRY MODAL */}
       {addModalOpen && (

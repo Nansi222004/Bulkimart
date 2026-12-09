@@ -9,7 +9,7 @@ export const PARCEL_VEHICLE_ICONS = ['bike', 'scooter', 'auto', 'car', 'van', 't
 export const failParcel = (message, status = 400) => { throw httpError(status, message); };
 export const flagNames = ['catalogue', 'booking', 'online_payment', 'pay_driver', 'auto_assignment', 'admin_fallback', 'fulfilment', 'refunds'];
 export const parcelFlags = () => Object.fromEntries(flagNames.map(k => [k, true]));
-export const productionParcel = () => ['production','prod','deployment-production'].includes(String(process.env.NODE_ENV).trim().toLowerCase()) || ['production','prod','deployment-production'].includes(String(process.env.DEPLOYMENT_ENV).trim().toLowerCase());
+export const productionParcel = () => ['production', 'prod', 'deployment-production'].includes(String(process.env.NODE_ENV).trim().toLowerCase()) || ['production', 'prod', 'deployment-production'].includes(String(process.env.DEPLOYMENT_ENV).trim().toLowerCase());
 export function requireParcel(kind) {
   if (!parcelFlags()[kind]) failParcel('Parcel capability is not enabled', 503);
   if (productionParcel() && kind !== 'catalogue') failParcel('Production parcel operations are release-blocked', 503);
@@ -44,8 +44,8 @@ export function validateParcelPolicy(input) {
   c.prohibitedItems = strings(input.prohibitedItems, 'prohibited items');
   if (!Array.isArray(input.areas) || !input.areas.length || input.areas.length > 100) failParcel('Explicit service areas required');
   c.areas = input.areas.map(a => { if (!a || typeof a !== 'object') failParcel('Invalid service area'); return { name: boundedText(a.name, 'Area name', 100), pincodes: strings(a.pincodes, 'pincodes').map(p => { if (!/^\d{6}$/.test(p)) failParcel('Invalid pincode'); return p; }), lat: coordinate(a.lat, 90), lng: coordinate(a.lng, 180), radiusKm: positive(a.radiusKm, 'area radius', 100) }; });
-  for (const [k, min, max] of [['basePaise',0,MAX_CHECKOUT_PAISE],['perKmPaise',0,MAX_CHECKOUT_PAISE],['minimumPaise',1,MAX_CHECKOUT_PAISE],['maximumPaise',1,MAX_CHECKOUT_PAISE],['driverBasePaise',0,MAX_CHECKOUT_PAISE],['driverPerKmPaise',0,MAX_CHECKOUT_PAISE],['quoteSeconds',30,3600],['acceptanceSeconds',15,600],['maxAttempts',1,20],['maxActiveTasks',1,10],['locationMaxAgeSeconds',30,3600]]) c[k] = integer(input[k], k, min, max);
-  for (const [k, max] of [['maxWeightKg',100],['maxDimensionCm',500],['assignmentRadiusKm',100],['maxRouteKm',500]]) c[k] = positive(input[k], k, max);
+  for (const [k, min, max] of [['basePaise', 0, MAX_CHECKOUT_PAISE], ['perKmPaise', 0, MAX_CHECKOUT_PAISE], ['minimumPaise', 1, MAX_CHECKOUT_PAISE], ['maximumPaise', 1, MAX_CHECKOUT_PAISE], ['driverBasePaise', 0, MAX_CHECKOUT_PAISE], ['driverPerKmPaise', 0, MAX_CHECKOUT_PAISE], ['quoteSeconds', 30, 3600], ['acceptanceSeconds', 15, 600], ['maxAttempts', 1, 20], ['maxActiveTasks', 1, 10], ['locationMaxAgeSeconds', 30, 3600]]) c[k] = integer(input[k], k, min, max);
+  for (const [k, max] of [['maxWeightKg', 100], ['maxDimensionCm', 500], ['assignmentRadiusKm', 100], ['maxRouteKm', 500]]) c[k] = positive(input[k], k, max);
   // ---- Dynamic pricing (all admin-set; absent on older policies, which price exactly as before)
   // Kilometres covered by the starting fee before distance charges begin.
   c.includedKm = input.includedKm === undefined || input.includedKm === null || input.includedKm === '' ? 0 : nonNegative(input.includedKm, 'included kilometres', c.maxRouteKm);
@@ -106,7 +106,7 @@ export function validateParcelPolicy(input) {
       id, name: boundedText(v.name, `${label} name`, 60),
       description: typeof v.description === 'string' ? v.description.trim().slice(0, 200) : '',
       enabled: v.enabled !== false, riderVehicleTypes,
-      icon: PARCEL_VEHICLE_ICONS.includes(v.icon) ? v.icon : ({ bicycle:'bike', bike:'bike', auto:'auto', car:'car' })[riderVehicleTypes[0]],
+      icon: PARCEL_VEHICLE_ICONS.includes(v.icon) ? v.icon : ({ bicycle: 'bike', bike: 'bike', auto: 'auto', car: 'car' })[riderVehicleTypes[0]],
       maxWeightKg: positive(v.maxWeightKg, `${label} capacity`, 50000),
       dimensionsCm: v.dimensionsCm.map(n => positive(n, `${label} size`, 1000)),
       includedKm: v.includedKm === undefined || v.includedKm === null || v.includedKm === '' ? 0 : nonNegative(v.includedKm, `${label} included kilometres`, c.maxRouteKm),
@@ -125,16 +125,16 @@ export function validateParcelPolicy(input) {
     ? PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS : integer(input.adminQueueSeconds, 'adminQueueSeconds', 0, 86400);
   if (c.adminQueueSeconds > 0 && c.adminQueueSeconds < 300) failParcel('Auto-cancel waiting time must be at least 5 minutes, or 0 to turn it off');
   // Supported initial policy combinations are intentionally explicit.
-  if (input.taxTreatment !== 'inclusive' || !['none', 'weight', undefined].includes(input.surcharges) || input.cancellationMode !== 'admin_review' || input.failureMode !== 'admin_review' || !['pickup','delivery','customer_choice'].includes(input.cashCollectionPoint) || input.partialCash !== false || typeof input.payDriverEnabled !== 'boolean') failParcel('Unsupported policy: require inclusive approved taxes, no surcharges, admin review, an approved cash collection point and exact cash');
+  if (input.taxTreatment !== 'inclusive' || !['none', 'weight', undefined].includes(input.surcharges) || input.cancellationMode !== 'admin_review' || input.failureMode !== 'admin_review' || !['pickup', 'delivery', 'customer_choice'].includes(input.cashCollectionPoint) || input.partialCash !== false || typeof input.payDriverEnabled !== 'boolean') failParcel('Unsupported policy: require inclusive approved taxes, no surcharges, admin review, an approved cash collection point and exact cash');
   Object.assign(c, { taxTreatment: 'inclusive', surcharges: c.weightTiers.length ? 'weight' : 'none', cancellationMode: 'admin_review', failureMode: 'admin_review', cashCollectionPoint: input.cashCollectionPoint, partialCash: false, payDriverEnabled: input.payDriverEnabled });
   c.taxRateBps = integer(input.taxRateBps, 'explicit inclusive tax rate in basis points', 0, 10000);
   c.payDriverCategories = strings(input.payDriverCategories, 'pay-driver categories');
   if (c.payDriverCategories.some(x => !c.categories.includes(x)) || c.minimumPaise > c.maximumPaise || c.driverBasePaise > c.maximumPaise) failParcel('Inconsistent fare or category policy');
-  if (c.maxActiveTasks !== 1 || c.categories.some(x=>c.prohibitedItems.includes(x))) failParcel('Initial parcel policy requires exclusive single-task custody and disjoint allowed/prohibited categories');
+  if (c.maxActiveTasks !== 1 || c.categories.some(x => c.prohibitedItems.includes(x))) failParcel('Initial parcel policy requires exclusive single-task custody and disjoint allowed/prohibited categories');
   return c;
 }
 export function coordinate(n, max) { if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > max) failParcel('Valid map coordinates required'); return n; }
-export const parcelCashCollectionPoints = config => config?.cashCollectionPoint === 'customer_choice' ? ['pickup','delivery'] : [config?.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery'];
+export const parcelCashCollectionPoints = config => config?.cashCollectionPoint === 'customer_choice' ? ['pickup', 'delivery'] : [config?.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery'];
 function positive(n, label, max) { if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n > max) failParcel(`Invalid ${label}`); return n; }
 function nonNegative(n, label, max) { if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > max) failParcel(`Invalid ${label}`); return n; }
 export async function currentParcelPolicy(session) {
@@ -146,15 +146,15 @@ export async function currentParcelPolicy(session) {
 export function validateParcelDetails(input, c, distance) {
   const address = (a = {}, label) => {
     if (!a || typeof a !== 'object' || Array.isArray(a)) failParcel('Complete address required');
-    const v = { address: boundedText(a.address, 'Address'), name: boundedText(a.name, 'Contact name', 100), phone: boundedText(a.phone, 'Phone', 20), pincode: boundedText(a.pincode, 'Pincode', 6), lat: coordinate(a.lat,90), lng: coordinate(a.lng,180) };
+    const v = { address: boundedText(a.address, 'Address'), name: boundedText(a.name, 'Contact name', 100), phone: boundedText(a.phone, 'Phone', 20), pincode: boundedText(a.pincode, 'Pincode', 6), lat: coordinate(a.lat, 90), lng: coordinate(a.lng, 180) };
     if (!/^\d{6}$/.test(v.pincode) || !/^\+?[1-9]\d{9,14}$/.test(v.phone)) failParcel('Valid phone and pincode required');
     const matchingAreas = c.areas.filter(x => x.pincodes.includes(v.pincode));
     if (!matchingAreas.length) failParcel(`${label} address is outside approved service areas: pincode ${v.pincode} is not approved for parcel delivery. Choose another location.`);
-    if (!matchingAreas.some(x => distance(x,v) <= x.radiusKm)) failParcel(`${label} address is outside approved service areas: the selected pin is outside the coverage radius for pincode ${v.pincode}. Check the map pin.`);
+    if (!matchingAreas.some(x => distance(x, v) <= x.radiusKm)) failParcel(`${label} address is outside approved service areas: the selected pin is outside the coverage radius for pincode ${v.pincode}. Check the map pin.`);
     return v;
   };
   if (!c.categories.includes(input.category) || input.acceptRestrictions !== true) failParcel('Select an approved category and accept parcel restrictions');
-  const instructions = typeof input.instructions === 'string' ? input.instructions.trim().slice(0,500) : '';
+  const instructions = typeof input.instructions === 'string' ? input.instructions.trim().slice(0, 500) : '';
   const vehicles = parcelVehicles(c);
   if (vehicles.length) {
     // Vehicle bookings: goods default to "<category>, up to the vehicle's capacity, in the vehicle's
@@ -169,7 +169,7 @@ export function validateParcelDetails(input, c, distance) {
   }
   const dimensions = input.dimensions;
   if (!Array.isArray(dimensions) || dimensions.length !== 3) failParcel('Three dimensions required');
-  return { pickup: address(input.pickup, 'Pickup'), dropoff: address(input.dropoff, 'Drop'), category: input.category, description: boundedText(input.description,'Parcel description'), weightKg: positive(input.weightKg,'weight',c.maxWeightKg), dimensions: dimensions.map(n => positive(n,'dimension',c.maxDimensionCm)), instructions, acceptRestrictions: true };
+  return { pickup: address(input.pickup, 'Pickup'), dropoff: address(input.dropoff, 'Drop'), category: input.category, description: boundedText(input.description, 'Parcel description'), weightKg: positive(input.weightKg, 'weight', c.maxWeightKg), dimensions: dimensions.map(n => positive(n, 'dimension', c.maxDimensionCm)), instructions, acceptRestrictions: true };
 }
 /** Whether goods described in quote details fit a vehicle. */
 export function parcelVehicleFits(details, v) {
@@ -209,8 +209,10 @@ export const parcelVehicles = c => (c?.vehicles || []).filter(v => v.enabled);
  * price already reflects what it can carry.
  */
 export function parcelVehicleConfig(c, v) {
-  return { ...c, basePaise: v.basePaise, perKmPaise: v.perKmPaise, minimumPaise: v.minimumPaise, driverBasePaise: v.driverBasePaise, driverPerKmPaise: v.driverPerKmPaise,
-    includedKm: v.includedKm || 0, distanceSlabs: [], weightTiers: [], maxWeightKg: v.maxWeightKg, maxDimensionCm: Math.max(...v.dimensionsCm) };
+  return {
+    ...c, basePaise: v.basePaise, perKmPaise: v.perKmPaise, minimumPaise: v.minimumPaise, driverBasePaise: v.driverBasePaise, driverPerKmPaise: v.driverPerKmPaise,
+    includedKm: v.includedKm || 0, distanceSlabs: [], weightTiers: [], maxWeightKg: v.maxWeightKg, maxDimensionCm: Math.max(...v.dimensionsCm)
+  };
 }
 /** What a booking records about its vehicle (frozen with the booking). */
 export const parcelVehicleSnapshot = v => ({ id: v.id, name: v.name, icon: v.icon, riderVehicleTypes: [...v.riderVehicleTypes], maxWeightKg: v.maxWeightKg, dimensionsCm: [...v.dimensionsCm] });
@@ -234,11 +236,13 @@ export function parcelFare(distanceKm, p, details = {}, vehicle) {
   const totalPaise = Math.max(c.minimumPaise, c.basePaise + distanceFee + weightSurchargePaise + handlingFeePaise);
   const driverPaise = c.driverBasePaise + driverDistance + (tier?.driverPaise || 0);
   const taxPaise = Math.round(totalPaise * c.taxRateBps / (10000 + c.taxRateBps));
-  if (!Number.isSafeInteger(totalPaise) || totalPaise > c.maximumPaise || driverPaise > totalPaise-taxPaise) failParcel('Fare or earning exceeds approved limits',409);
-  return { policyVersion: p.version, policy: structuredClone(p.config), distanceMetres: metres, basePaise: c.basePaise, distancePaise: distanceFee,
+  if (!Number.isSafeInteger(totalPaise) || totalPaise > c.maximumPaise || driverPaise > totalPaise - taxPaise) failParcel('Fare or earning exceeds approved limits', 409);
+  return {
+    policyVersion: p.version, policy: structuredClone(p.config), distanceMetres: metres, basePaise: c.basePaise, distancePaise: distanceFee,
     weightSurchargePaise, handlingFeePaise, includedKm: c.includedKm || 0,
     bands: bands.map(b => ({ fromKm: b.fromKm, toKm: b.toKm, perKmPaise: b.perKmPaise })),
-    totalPaise, taxPaise, driverPaise, platformPaise: totalPaise - taxPaise - driverPaise, currency: 'INR' };
+    totalPaise, taxPaise, driverPaise, platformPaise: totalPaise - taxPaise - driverPaise, currency: 'INR'
+  };
 }
 /**
  * A fare after the customer adds `amountPaise` as a boost. The rider receives the

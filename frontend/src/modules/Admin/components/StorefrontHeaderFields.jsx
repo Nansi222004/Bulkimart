@@ -76,6 +76,7 @@ export default function StorefrontHeaderFields({ value, onChange, deals = [], on
           <label className="studio-field">Sale start · IST<input type="datetime-local" value={local(c.startAt)} onChange={event => timer({ startAt: iso(event.target.value) })} /></label>
           <label className="studio-field">Sale end · IST<input type="datetime-local" value={local(c.endAt)} onChange={event => timer({ endAt: iso(event.target.value) })} /></label>
         </div>
+        {c.endAt && Date.parse(c.endAt) <= Date.now() && <p className="studio-help" role="alert">This sale ended on {new Date(c.endAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}. Customers now see the text below and no button. Change the end date or turn the sub-header off.</p>}
         <label className="studio-check"><input type="checkbox" checked={c.showRemaining} onChange={event => timer({ showRemaining: event.target.checked })} />During the sale, count down to the end</label>
         <label className="studio-field">After the sale ends, show (leave empty to hide)<input maxLength={60} value={c.expiredText} onChange={event => timer({ expiredText: event.target.value })} /></label>
       </>}

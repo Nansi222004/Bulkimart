@@ -49,7 +49,8 @@ export function FestiveHeader({ header, effect, now, preview = false, onNavigate
         {header.subtitle && <p>{header.subtitle}</p>}
         <div className="sf-festive-actions">
           <FestiveCountdown countdown={header.countdown} now={now} />
-          {destination.type !== 'NONE' && header.cta && <button type="button" className="sf-cta" onClick={() => onNavigate?.(destination)}>{header.cta} <span aria-hidden="true">→</span></button>}
+          {/* No "Shop … deals" button once the sale countdown has ended (QA #5). */}
+          {destination.type !== 'NONE' && header.cta && countdownState(header.countdown, now ?? Date.now()).phase !== 'after' && <button type="button" className="sf-cta" onClick={() => onNavigate?.(destination)}>{header.cta} <span aria-hidden="true">→</span></button>}
         </div>
       </div>
 

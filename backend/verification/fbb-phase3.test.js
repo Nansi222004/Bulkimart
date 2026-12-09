@@ -16,6 +16,7 @@ import WarehouseReceipt from '../models/WarehouseReceipt.js';
 import StockMovement from '../models/StockMovement.js';
 import FbbCharge from '../models/FbbCharge.js';
 import FbbChargeConfig from '../models/FbbChargeConfig.js';
+import SellerFbbSubscription from '../models/SellerFbbSubscription.js';
 import { saveCommissionVersion } from '../services/vendorCommission.service.js';
 import { createReceipt, postReceipt, requestAdjustment, decideAdjustment, convertProductToFbb, inventoryReconciliation, warehouseStockOp, fbbReadiness } from '../services/warehouse.service.js';
 import { saveChargeConfig, chargeTermsForNewOrder, fbbObligationSummary, settleFbbObligations, reverseCharge, chargeReconciliation } from '../services/fbbCharges.service.js';
@@ -77,6 +78,11 @@ beforeEach(async () => {
   const sellerId = id();
   await Seller.collection.insertOne({ _id: sellerId, userId: id(), businessName: 'Fixture store', status: 'approved', bankDetails: { upiId: 'fixture@test' }, storeDetails: { name: 'Shop', city: 'Indore', pincode: '452001', lat: 22.7, lng: 75.8 }, fbbPilot: { enabled: true } });
   seller = await Seller.findById(sellerId);
+  // New FBB products and conversions need an active paid FBB subscription (services/fbbSubscription.service.js).
+  const now = Date.now();
+  await SellerFbbSubscription.collection.insertOne({ _id: id(), subscriptionNo: 'P3-FIXTURE', sellerId, planId: id(), planSnapshot: { name: 'Fixture', durationDays: 30, includedPickups: 5, pricePaise: 49900, version: 1 },
+    status: 'paid', source: 'admin_grant', idempotencyKey: `P3-${sellerId}`, amountPaise: 0, pickupsIncluded: 5, pickupsUsed: 0,
+    startsAt: new Date(now - 86400000), expiresAt: new Date(now + 29 * 86400000), activatedAt: new Date(now - 86400000), history: [], createdAt: new Date(now - 86400000) });
   warehouse = await Warehouse.create({ code: 'BLR-1', name: 'Bulkimart Warehouse', address: { line1: 'Plot 1', city: 'Bengaluru', state: 'Karnataka', pincode: '560001', lat: 12.97, lng: 77.59 }, phone: '9876500099', shiprocketPickupLocation: 'BLR-WH' });
   const category = id();
   await Category.collection.insertOne({ _id: category, name: 'Lighting', type: 'ecommerce' });

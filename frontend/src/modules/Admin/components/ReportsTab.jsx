@@ -5,6 +5,7 @@ import { useAdminAccess } from '../context/AdminAccessContext';
 import { canDo } from '../utils/adminAccess';
 import { rupeesFromPaise as money } from './financeText';
 import { DashboardBars } from './DashboardCharts';
+import { orderStatusLabel, statusWords } from '../utils/adminOrderText';
 import DateInput from '../../../components/DateInput';
 import './ReportsTab.css';
 
@@ -117,7 +118,7 @@ export function OrderList({ rows, meta, params, onChange, loading, emptyText }) 
         <header className="sa-order-card-head">
           <div className="sa-order-card-id">
             <strong className="sa-order-no">{r.orderNo}</strong>
-            <span className="sa-order-meta">{dateTime(r.placedAt)} · <span className={`sa-report-status is-${r.status}`}>{r.status.replace(/_/g, ' ')}</span> · {PAYMENT_LABELS[r.paymentMethod] || r.paymentMethod}</span>
+            <span className="sa-order-meta">{dateTime(r.placedAt)} · <span className={`sa-report-status is-${r.status}`}>{orderStatusLabel(r.status, r.type)}</span> · {PAYMENT_LABELS[r.paymentMethod] || r.paymentMethod}</span>
             <span className="sa-order-parties">{r.customer} → {r.sellers.join(', ') || '—'}</span>
           </div>
           <div className="sa-order-card-admin"><span>Admin earning</span><strong className={r.adminEarningPaise < 0 ? 'sa-report-negative' : ''}>{money(r.adminEarningPaise)}</strong><small className={`sa-report-basis is-${r.basis}`}>{BASIS_LABELS[r.basis]}</small></div>
@@ -169,7 +170,7 @@ export function Overview({ data }) {
     <div className="sa-report-charts">
       <section className="sa-report-card"><ColumnChart title="Completed sales per day" series={data.series} field="completedSalesPaise" format={money} /></section>
       <section className="sa-report-card"><ColumnChart title="Orders placed per day" series={data.series} field="ordersPlaced" /></section>
-      <section className="sa-report-card">{data.statuses.length ? <DashboardBars title="Orders placed by current status" rows={data.statuses.map(row => ({ key: row.key, label: row.key.replace(/_/g, ' '), value: row.count }))} /> : <p className="sa-report-empty">No orders in this period.</p>}</section>
+      <section className="sa-report-card">{data.statuses.length ? <DashboardBars title="Orders placed by current status" rows={data.statuses.map(row => ({ key: row.key, label: orderStatusLabel(row.key), value: row.count }))} /> : <p className="sa-report-empty">No orders in this period.</p>}</section>
       <section className="sa-report-card">{data.vendors.length ? <DashboardBars title="Completed merchandise by vendor (top 10)" rows={data.vendors.filter(row => row.merchandisePaise !== null).map(row => ({ key: row.sellerId, label: row.name, value: row.merchandisePaise }))} formatValue={money} /> : <p className="sa-report-empty">No completed sales in this period.</p>}</section>
       <section className="sa-report-card"><ColumnChart title="Refunds completed per day" series={data.series} field="refundsPaise" format={money} /></section>
     </div>
@@ -187,7 +188,7 @@ const tableColumns = {
     { key: 'registeredAt', label: 'Registered', render: r => dateTime(r.registeredAt) },
   ],
   vendors: [
-    { key: 'name', label: 'Vendor', sort: 'name', render: r => <><strong>{r.name}</strong><small className={`sa-report-status is-${r.status}`}>{r.status.replace(/_/g, ' ')}</small>{r.incomplete && <small className="sa-report-warning">Some records need review</small>}</> },
+    { key: 'name', label: 'Vendor', sort: 'name', render: r => <><strong>{r.name}</strong><small className={`sa-report-status is-${r.status}`}>{statusWords(r.status)}</small>{r.incomplete && <small className="sa-report-warning">Some records need review</small>}</> },
     { key: 'ordersPlaced', label: 'Orders', sort: 'orders', numeric: true, render: r => `${count(r.ordersPlaced)} / ${count(r.completedOrders)} done` },
     { key: 'sales', label: 'Completed sales', sort: 'sales', numeric: true, render: r => money(r.salesPaise) },
     { key: 'refunds', label: 'Refunds', sort: 'refunds', numeric: true, render: r => money(r.refundsPaise) },
@@ -196,7 +197,7 @@ const tableColumns = {
     { key: 'settlements', label: 'Settled / pending', numeric: true, render: r => <>{money(r.settlementsPaidPaise)}<small>{money(r.settlementsPendingPaise)} pending</small></> },
   ],
   delivery: [
-    { key: 'name', label: 'Delivery partner', sort: 'name', render: r => <><strong>{r.name}</strong><small>{[r.vehicle, r.phone].filter(Boolean).join(' · ') || '—'}</small><small className={`sa-report-status is-${r.status}`}>{r.status.replace(/_/g, ' ')}</small></> },
+    { key: 'name', label: 'Delivery partner', sort: 'name', render: r => <><strong>{r.name}</strong><small>{[r.vehicle, r.phone].filter(Boolean).join(' · ') || '—'}</small><small className={`sa-report-status is-${r.status}`}>{statusWords(r.status)}</small></> },
     { key: 'assigned', label: 'Assigned', sort: 'assigned', numeric: true, render: r => count(r.assigned) },
     { key: 'delivered', label: 'Delivered / failed / rejected', sort: 'delivered', numeric: true, render: r => `${count(r.delivered)} / ${count(r.failed)} / ${count(r.rejected)}` },
     { key: 'successRate', label: 'Success', sort: 'successRate', numeric: true, render: r => percent(r.successRate) },
@@ -231,7 +232,7 @@ export function ReportOrderPage({ id }) {
         <header className="sa-order-card-head">
           <div className="sa-order-card-id">
             <h2 className="sa-order-no">{r.orderNo}</h2>
-            <span className="sa-order-meta">{dateTime(r.placedAt)} · <span className={`sa-report-status is-${r.status}`}>{r.status.replace(/_/g, ' ')}</span> · {PAYMENT_LABELS[r.paymentMethod] || r.paymentMethod}</span>
+            <span className="sa-order-meta">{dateTime(r.placedAt)} · <span className={`sa-report-status is-${r.status}`}>{orderStatusLabel(r.status, r.type)}</span> · {PAYMENT_LABELS[r.paymentMethod] || r.paymentMethod}</span>
             <span className="sa-order-parties">Customer: {r.customer}{r.customerPhone ? ` (${r.customerPhone})` : ''} · Seller: {r.sellers.join(', ') || '—'}{r.riderName ? ` · Delivery partner: ${r.riderName}` : ''}</span>
           </div>
           <div className="sa-order-card-admin"><span>Admin earning</span><strong className={r.adminEarningPaise < 0 ? 'sa-report-negative' : ''}>{money(r.adminEarningPaise)}</strong><small className={`sa-report-basis is-${r.basis}`}>{BASIS_LABELS[r.basis]}</small></div>

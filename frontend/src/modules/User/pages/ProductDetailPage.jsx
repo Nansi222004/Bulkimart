@@ -95,8 +95,9 @@ const ProductDetailPage = () => {
     return productVariants.some(item => String(item.id || item._id) === requested) ? requested : productVariants[0]?.id || productVariants[0]?._id || '';
   });
   const selectedVariant = productVariants.find((variant) => String(variant.id || variant._id) === String(selectedVariantId)) || productVariants[0] || null;
-  const selectedPrice = selectedVariant?.price ?? product?.price;
-  const selectedMrp = selectedVariant?.mrp ?? product?.mrp;
+  // The seller's own figures: the live campaign deal is applied below, never twice (cards carry the deal in `price`).
+  const selectedPrice = selectedVariant?.price ?? product?.listPrice ?? product?.price;
+  const selectedMrp = selectedVariant?.mrp ?? (product?.listMrp !== undefined ? product.listMrp : product?.mrp);
   // An e-book is unlimited unless its seller set a copy limit.
   const limitedEbook = isDigital && Boolean(product?.digital?.stockTracked || product?.raw?.digital?.stockTracked);
   const selectedStock = isDigital && !limitedEbook ? 1 : (selectedVariant?.stock ?? product?.stock);
@@ -289,7 +290,8 @@ const ProductDetailPage = () => {
   const campaignPriceForVariant = campaignDeal?.discountValue != null && selectedPrice != null
     ? Math.round(Number(selectedPrice) * (1 - Number(campaignDeal.discountValue) / 100) * 100) / 100
     : campaignDeal?.price;
-  const savingPercent = discountPercent(selectedMrp, campaignDeal ? campaignPriceForVariant : selectedPrice);
+  // Same reference as the price line: during a deal the struck price is the seller's price, otherwise the MRP (QA #1).
+  const savingPercent = campaignDeal ? discountPercent(selectedPrice, campaignPriceForVariant) : discountPercent(selectedMrp, selectedPrice);
   // Live, server-resolved return terms for the selected physical retail product.
   const [returnInfo, setReturnInfo] = useState(null);
   // Easy Returns config from the live product; when set, Add to Cart / Buy Now open the purchase popup.
@@ -559,7 +561,7 @@ const ProductDetailPage = () => {
               {productVariants.map((variant) => {
                 const id = String(variant.id || variant._id || '');
                 const attrs = (variant.attributes || []).map((attribute) => `${attribute.name}: ${attribute.value}`).join(', ');
-                return <option key={id} value={id} disabled={!isDigital && Number(variant.stock) < 1}>{variant.name}{attrs ? ` · ${attrs}` : ''}{wholesale.mode === 'retail' ? ` · ${formatCurrency(variant.price)}` : ''}{!isDigital && Number(variant.stock) < 1 ? ' · Out of stock' : ''}</option>;
+                return <option key={id} value={id} disabled={!isDigital && Number(variant.stock) < 1}>{variant.name}{attrs ? ` · ${attrs}` : ''}{wholesale.mode === 'retail' ? ` · ${formatCurrency(campaignDeal?.discountValue != null ? Math.round(Number(variant.price) * (1 - Number(campaignDeal.discountValue) / 100) * 100) / 100 : variant.price)}` : ''}{!isDigital && Number(variant.stock) < 1 ? ' · Out of stock' : ''}</option>;
               })}
             </select>
           </label>

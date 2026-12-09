@@ -44,6 +44,11 @@ export function peekCatalog(url) {
 export const normalizeProduct = (p) => {
   if (!p) return null;
   const rawVariants = Array.isArray(p.variants) ? p.variants : Array.isArray(p.raw?.variants) ? p.raw.variants : [];
+  // A live campaign deal (sent by the server with the listing) is the price the cart charges, so every card shows it,
+  // struck against the seller's own price (QA #1, #2, #23). listPrice/listMrp keep the seller's figures for the product screen.
+  const listPrice = p.listPrice ?? p.price;
+  const listMrp = p.listMrp !== undefined ? p.listMrp : p.mrp;
+  const deal = Number(p.campaignPrice) > 0 && Number(p.campaignPrice) < Number(listPrice) ? Number(p.campaignPrice) : null;
   return {
     id: String(p.id || p._id || ''),
     _id: String(p._id || p.id || ''),
@@ -57,9 +62,13 @@ export const normalizeProduct = (p) => {
     images: Array.isArray(p.images) && p.images.length ? p.images : p.image ? [p.image] : [],
     // Product videos (MP4 on Bulkimart's server), shown after the photos on the product screen.
     videos: Array.isArray(p.videos) ? p.videos.filter((v) => typeof v === 'string' && v.startsWith('https://')) : [],
-    price: p.price,
-    mrp: p.mrp,
-    discountPercent: p.discountPercent,
+    price: deal ?? listPrice,
+    mrp: deal != null ? listPrice : listMrp,
+    listPrice,
+    listMrp,
+    campaignPrice: deal,
+    campaignTitle: deal != null ? p.campaignTitle || '' : '',
+    discountPercent: deal != null ? Math.round((Number(listPrice) - deal) / Number(listPrice) * 100) : p.discountPercent,
     unit: p.unit || 'piece',
     // E-books without a seller copy limit never run out.
     stock: p.fulfillmentType === 'digital' && !p.digital?.stockTracked ? 1 : p.stock,

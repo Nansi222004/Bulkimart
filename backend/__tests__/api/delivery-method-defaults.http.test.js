@@ -28,6 +28,7 @@ jest.unstable_mockModule('../../services/cloudinary.service.js', () => ({
 
 const { requireApprovedSeller } = await import('../../middlewares/vendor.middleware.js');
 const { default: SellerDeliveryDefaultChange } = await import('../../models/SellerDeliveryDefaultChange.js');
+const { default: SellerFbbSubscription } = await import('../../models/SellerFbbSubscription.js');
 const [{ default: productRoutes }, sellerCtl, { protect, requireSellerSession }, { errorHandler }, { JWT_SECRET }, { saveChargeConfig }, deliverySvc,
   { default: User }, { default: Admin }, { default: Seller }, { default: Product }, { default: Category }, { default: Warehouse },
   { default: DeliveryMethodChange }, { default: Order }] = await Promise.all([
@@ -65,6 +66,15 @@ const makeSeller = async (extra = {}) => {
   await Seller.collection.insertOne({ _id: sellerId, userId: user._id, businessName: `Store ${phoneSeq}`, status: 'approved', salesChannels: ['ecommerce', 'grocery'],
     storeDetails: { name: `Store ${phoneSeq}`, pincode: '400001', city: 'Mumbai', state: 'Maharashtra', lat: 19.1, lng: 72.9 }, ...extra });
   await User.updateOne({ _id: user._id }, { $set: { sellerId } });
+  // FBB-enabled sellers also hold an active paid FBB subscription, which new FBB products and conversions need
+  // (fbbSubscription.service.js; its own rules are tested in fbb-subscription-qa). These tests check delivery methods.
+  if (extra.fbbPilot?.enabled) {
+    const now = Date.now();
+    await SellerFbbSubscription.collection.insertOne({ _id: id(), subscriptionNo: `DM-${randomUUID().slice(0, 8)}`, sellerId, planId: id(),
+      planSnapshot: { name: 'Fixture', durationDays: 30, includedPickups: 5, pricePaise: 49900, version: 1 }, status: 'paid', source: 'admin_grant',
+      idempotencyKey: `DM-${randomUUID()}`, amountPaise: 0, pickupsIncluded: 5, pickupsUsed: 0, startsAt: new Date(now - 86400000),
+      expiresAt: new Date(now + 29 * 86400000), activatedAt: new Date(now - 86400000), history: [], createdAt: new Date(now - 86400000) });
+  }
   return { user, seller: await Seller.findById(sellerId), headers: bearer(user) };
 };
 const makeProduct = async (seller, extra = {}) => {
@@ -196,7 +206,7 @@ describe('seller profile', () => {
     const me = await request(app).get('/api/sellers/me').set(headers).expect(200);
     expect(me.body.deliveryDefault).toMatchObject({ method: 'fbb', label: 'Fulfilled by Bulkimart', registered: true, changeable: true, status: 'pending_approval' });
     expect(me.body.deliveryDefault.nextSteps.join(' ')).toMatch(/approves Fulfilled by Bulkimart/);
-    expect(me.body.deliveryDefault.nextSteps.join(' ')).toMatch(/receives and verifies/);
+    expect(me.body.deliveryDefault.nextSteps.join(' ')).not.toMatch(/receives and verifies/); // later steps show once approved
     for (const body of [{ defaultDeliveryMethod: 'easy_ship' }, { fbbPilot: { enabled: true } }, { fbbRegistration: {} }]) {
       const res = await request(app).put('/api/sellers/profile').set(headers).send({ name: 'Renamed', ...body }).expect(400);
       expect(res.body.message).toMatch(/cannot be changed through profile editing/);
@@ -314,7 +324,7 @@ describe('new products inherit the seller default', () => {
   test('FBB default awaiting approval: no product is created, and it never falls back to Easy Ship', async () => {
     const { headers } = await makeSeller({ defaultDeliveryMethod: 'fbb' });
     const res = await createViaForm(headers, { extra: { fbbChargeVersion: '1' } }).expect(403);
-    expect(res.body.message).toMatch(/waiting for Bulkimart's approval/);
+    expect(res.body.message).toMatch(/awaiting approval/);
     expect(await Product.countDocuments()).toBe(0);
   });
 

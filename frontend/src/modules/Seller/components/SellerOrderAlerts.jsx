@@ -7,6 +7,8 @@ import { onForegroundMessage } from '../../../utils/firebaseMessaging';
 import ModalPortal from '../../../components/ModalPortal';
 import { sellerOrderTotal } from '../utils/sellerOrderAmounts';
 
+const ALERT_MAX_AGE_MS = 60 * 60 * 1000;
+
 export const orderReference = notification => {
   const id = notification?.metadata?.orderId || notification?.orderId;
   return /^[a-f\d]{24}$/i.test(String(id || '')) ? String(id) : null;
@@ -28,12 +30,13 @@ export default function SellerOrderAlerts() {
     // Those entries must not suppress its first eligible paid notification.
     const key = `bulkimart:seller-order-alerts:v2:${sellerProfile._id}`;
     let seen;
-    try { seen = new Set(JSON.parse(sessionStorage.getItem(key) || '[]')); } catch { seen = new Set(); }
+    // Kept across tabs and browser restarts, so a dismissed order does not pop up again (QA #58).
+    try { seen = new Set(JSON.parse(localStorage.getItem(key) || '[]')); } catch { seen = new Set(); }
     const pending = new Set(), notificationIds = new Map(); let alive = true, reconciling = false;
     const validSession = () => alive && token === localStorage.getItem('sellerToken');
     const remember = id => {
       seen.add(id);
-      try { sessionStorage.setItem(key, JSON.stringify([...seen].slice(-500))); } catch { /* In-memory dedup remains active. */ }
+      try { localStorage.setItem(key, JSON.stringify([...seen].slice(-500))); } catch { /* In-memory dedup remains active. */ }
     };
     const receive = async (hint, notificationId) => {
       const id = orderReference(hint);
@@ -45,6 +48,9 @@ export default function SellerOrderAlerts() {
         if (!validSession() || !result.ok) return;
         if (String(current.current?._id) === id) { setSelectedOrder(result.data); remember(id); return; }
         if (result.data.status !== 'placed' || (result.data.paymentMethod !== 'cod' && result.data.paymentStatus !== 'paid') || seen.has(id)) return;
+        // Only new orders pop up; older ones waiting for action stay in the Orders list (QA #58).
+        const placed = Date.parse(result.data.placedAt || result.data.createdAt || '');
+        if (Number.isFinite(placed) && Date.now() - placed > ALERT_MAX_AGE_MS) { remember(id); return; }
         setQueue(previous => previous.some(order => order._id === id) ? previous : [...previous, { ...result.data, notificationId: notificationIds.get(id) || notificationId }]);
       } finally { pending.delete(id); }
     };

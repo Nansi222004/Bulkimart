@@ -124,7 +124,11 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/gst-assistance(\/|$)/, module: 'services' },
   { match: /^\/api\/admin\/(products|wholesale)(\/|$)/, module: 'products' },
   { match: /^\/api\/admin\/(catalog|return-policies)(\/|$)/, module: 'catalog' },
-  { match: /^\/api\/admin\/fbb\/(charge-config|charges|billing)(\/|$)/, module: 'finance' },
+  // FBB charges and billing are served under /api/admin/fbb/finance/ (adminFbb.routes.js finance router). Without the
+  // finance/ prefix this rule never matched, so those pages fell through to inventory_fbb and Finance staff were
+  // refused (QA 2026-12-09, fbb-admin-rbac-qa). Reversing a charge credits the seller, so it is approval-level, like a refund.
+  { match: /^\/api\/admin\/fbb\/finance\/charges\/[^/]+\/reverse$/, methods: ['POST'], module: 'finance', action: 'approve' },
+  { match: /^\/api\/admin\/fbb\/(finance\/)?(charge-config|charges|billing)(\/|$)/, module: 'finance' },
   // Pickup packages and subscriptions sit behind manage_finance (adminFbb.routes.js finance router).
   { match: /^\/api\/admin\/fbb\/finance\/subscriptions\/[^/]+\/cancel$/, methods: ['POST'], module: 'finance', action: 'approve' },
   { match: /^\/api\/admin\/fbb\/finance\/subscriptions\/grant$/, methods: ['POST'], module: 'finance', action: 'approve' },

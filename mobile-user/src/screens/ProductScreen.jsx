@@ -132,8 +132,9 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
   const productVariants = loadedProductId === String(product.id) ? loadedVariants : (product.variants || product.raw?.variants || []);
   const [selectedVariantId, setSelectedVariantId] = useState(() => (productVariants.some(item => String(item.id || item._id) === routeVariant) ? routeVariant : String(productVariants[0]?.id || productVariants[0]?._id || '')));
   const selectedVariant = productVariants.find(v => String(v.id || v._id) === String(selectedVariantId)) || productVariants[0] || null;
-  const selectedPrice = selectedVariant?.price ?? product.price;
-  const selectedMrp = selectedVariant?.mrp ?? product.mrp;
+  // The seller's own figures: the live campaign deal is applied below, never twice (cards carry the deal in `price`).
+  const selectedPrice = selectedVariant?.price ?? product.listPrice ?? product.price;
+  const selectedMrp = selectedVariant?.mrp ?? (product.listMrp !== undefined ? product.listMrp : product.mrp);
   const limitedEbook = isDigital && Boolean(product.digital?.stockTracked || product.raw?.digital?.stockTracked);
   const selectedStock = isDigital && !limitedEbook ? 1 : (selectedVariant?.stock ?? product.stock);
   const [qty, setQty] = useState(() => getItemQty(product.id, selectedVariantId));
@@ -247,7 +248,8 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
     return () => { cancelled = true; };
   }, [product.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const campaignPriceForVariant = campaignDeal?.discountValue != null && selectedPrice != null ? Math.round(Number(selectedPrice) * (1 - Number(campaignDeal.discountValue) / 100) * 100) / 100 : campaignDeal?.price;
-  const savingPercent = discountPercent(selectedMrp, campaignDeal ? campaignPriceForVariant : selectedPrice);
+  // Same reference as the price line: during a deal the struck price is the seller's price, otherwise the MRP (QA #1).
+  const savingPercent = campaignDeal ? discountPercent(selectedPrice, campaignPriceForVariant) : discountPercent(selectedMrp, selectedPrice);
 
   const deliveryPoint = getDeliveryPoint();
   const isEcom = product.type === 'ecommerce';
@@ -573,7 +575,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
           const attrs = (variant.attributes || []).map(a => `${a.name}: ${a.value}`).join(', ');
           const out = !isDigital && Number(variant.stock) < 1;
           return <Pressable key={vid} disabled={out} onPress={() => chooseVariant(vid)} style={[styles.variantOption, vid === String(selectedVariantId) && { borderColor: primary, backgroundColor: theme.primaryLight }, out && { opacity: 0.5 }]}>
-            <Text style={{ fontSize: 14 }}>{variant.name}{attrs ? ` · ${attrs}` : ''}{wholesale.mode === 'retail' ? ` · ${formatCurrency(variant.price)}` : ''}{out ? ' · Out of stock' : ''}</Text>
+            <Text style={{ fontSize: 14 }}>{variant.name}{attrs ? ` · ${attrs}` : ''}{wholesale.mode === 'retail' ? ` · ${formatCurrency(campaignDeal?.discountValue != null ? Math.round(Number(variant.price) * (1 - Number(campaignDeal.discountValue) / 100) * 100) / 100 : variant.price)}` : ''}{out ?' · Out of stock' : ''}</Text>
           </Pressable>;
         })}
       </ScrollView>

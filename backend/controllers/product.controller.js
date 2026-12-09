@@ -20,7 +20,7 @@ import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import { parseProductSameDay, checkSameDayEligibility } from '../services/sameDay.service.js';
 import { applyApprovedRatings, approvedReviewsOf, ratingBreakdownOf } from '../services/productRatings.service.js';
-import { resolveCampaignPriceForProduct } from '../services/campaign.service.js';
+import { resolveCampaignPriceForProduct, resolveCampaignPricesForProducts } from '../services/campaign.service.js';
 import { isWithinRadius } from '../services/radius.service.js';
 import { resolveReturnPolicyForCategory } from '../services/returnPolicy.service.js';
 import { applyProductReturnSettings, easyReturnsContextFor, parseProductReturnSettings } from '../services/productReturns.service.js';
@@ -195,6 +195,20 @@ const withCustomerLegacyExclusions = async (extraAnd = []) => {
   };
 };
 
+/**
+ * Public listing rows with their live campaign deal, the same one the product page, cart and checkout apply
+ * (one batched lookup). Without it cards showed the seller's price while the cart charged the deal (QA #2, #23).
+ */
+export const publicProductsWithDeals = async (products) => {
+  const deals = await resolveCampaignPricesForProducts(products.filter(Boolean).map((product) => product._id));
+  return products.map((product) => {
+    const row = publicProduct(product);
+    const deal = row && deals.get(String(product._id));
+    if (deal) Object.assign(row, { campaignPrice: deal.campaignPrice, campaignDiscountValue: deal.discountValue, campaignTitle: deal.campaignTitle, campaignId: deal.campaignId });
+    return row;
+  });
+};
+
 // @desc    Get public active products
 // @route   GET /api/products
 // @access  Public
@@ -288,7 +302,7 @@ export const getProducts = asyncHandler(async (req, res) => {
     total,
     page: Number(page),
     limit: Number(limit),
-    products: products.map(publicProduct)
+    products: await publicProductsWithDeals(products)
   });
 });
 
@@ -315,7 +329,7 @@ export const getFeaturedProducts = asyncHandler(async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(10);
 
-  res.status(200).json(products.map(publicProduct));
+  res.status(200).json(await publicProductsWithDeals(products));
 });
 
 // @desc    Get grocery (QCommerce) products
@@ -335,7 +349,7 @@ export const getGroceryProducts = asyncHandler(async (req, res) => {
     .populate('sellerId', 'storeDetails businessName')
     .sort({ createdAt: -1 });
 
-  res.status(200).json(products.map(publicProduct));
+  res.status(200).json(await publicProductsWithDeals(products));
 });
 
 /** Turn user input into a literal, non-regex-special string before building a RegExp from it. */
@@ -408,7 +422,7 @@ export const searchProducts = asyncHandler(async (req, res) => {
     { path: 'sellerId', select: 'businessName storeDetails.name' },
   ]);
 
-  res.status(200).json(products.map(publicProduct));
+  res.status(200).json(await publicProductsWithDeals(products));
 });
 
 /**

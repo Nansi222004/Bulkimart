@@ -312,13 +312,16 @@ const SELLER_SELECT = '-idempotencyKey -invoiceDocument.fileId -invoiceDocument.
 export const sellerShipments = (sellerId) => FbbShipment.find({ sellerId }).sort({ createdAt: -1 }).limit(30)
   .populate('warehouseId', 'name code').populate('receiptId', 'receiptNo status postedAt').select(SELLER_SELECT).lean();
 
-export const listShipmentsAdmin = ({ status } = {}) => FbbShipment.find(status ? { status } : {}).sort({ createdAt: -1 }).limit(100)
+// `scope` is the caller's record-scope constraint (recordAccess.service.js buildScopedMongoFilter); {} means all records.
+const withScope = (filter, scope) => (scope && Object.keys(scope).length ? { $and: [filter, scope] } : filter);
+
+export const listShipmentsAdmin = ({ status, scope } = {}) => FbbShipment.find(withScope(status ? { status } : {}, scope)).sort({ createdAt: -1 }).limit(100)
   .populate('sellerId', 'businessName storeDetails.name').populate('warehouseId', 'name code').populate('receiptId', 'receiptNo status').select(ADMIN_SELECT).lean();
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Admin pickup requests, newest first, with filters by status and a search by pickup number or seller name. */
-export const listPickupsAdmin = async ({ status, q, page = 1, limit = 30 } = {}) => {
+export const listPickupsAdmin = async ({ status, q, page = 1, limit = 30, scope } = {}) => {
   const filter = { pickupMode: 'bulkimart_pickup', ...(['pickup_requested', 'pickup_scheduled', 'in_transit', 'received', 'cancelled'].includes(status) ? { status } : {}) };
   const search = String(q || '').trim().slice(0, 60);
   if (search) {
@@ -326,12 +329,14 @@ export const listPickupsAdmin = async ({ status, q, page = 1, limit = 30 } = {})
     const sellers = await Seller.find({ $or: [{ businessName: match }, { 'storeDetails.name': match }] }).select('_id').limit(200).lean();
     filter.$or = [{ shipmentNo: match }, { sellerId: { $in: sellers.map((s) => s._id) } }];
   }
+  // Staff limited to assigned records see only those pickups, in the list and in the status counts alike.
+  const where = withScope(filter, scope);
   const [rows, total, counts] = await Promise.all([
-    FbbShipment.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
+    FbbShipment.find(where).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
       .populate('sellerId', 'businessName storeDetails.name storeDetails.phone').populate('warehouseId', 'name code')
       .populate('subscriptionId', 'subscriptionNo planSnapshot.name').populate('receiptId', 'receiptNo status').select(ADMIN_SELECT).lean(),
-    FbbShipment.countDocuments(filter),
-    FbbShipment.aggregate([{ $match: { pickupMode: 'bulkimart_pickup' } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+    FbbShipment.countDocuments(where),
+    FbbShipment.aggregate([{ $match: withScope({ pickupMode: 'bulkimart_pickup' }, scope) }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
   ]);
   return { rows, total, page, limit, counts: Object.fromEntries(counts.map((c) => [c._id, c.n])) };
 };

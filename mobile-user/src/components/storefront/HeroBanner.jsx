@@ -206,7 +206,8 @@ export function StorefrontFestiveHeader() {
         {header.subtitle ? <Text style={{ marginTop: 8, fontSize: 12.5, lineHeight: 19, color: header.text, textShadowColor: header.background, textShadowRadius: 6 }}>{header.subtitle}</Text> : null}
         <View style={styles.festiveActions}>
           <FestiveCountdown countdown={header.countdown} background={header.background} text={header.text} />
-          {destination.type !== 'NONE' && header.cta ? <FestiveButton title={header.cta} onPress={() => navigate(destination)} bg={theme.highlight} fg={theme.highlightText} /> : null}
+          {/* No "Shop … deals" button once the sale countdown has ended (QA #5). */}
+          {destination.type !== 'NONE' && header.cta && countdownState(header.countdown, Date.now()).phase !== 'after' ? <FestiveButton title={header.cta} onPress={() => navigate(destination)} bg={theme.highlight} fg={theme.highlightText} /> : null}
         </View>
       </View>
     </View>
