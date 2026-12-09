@@ -12,7 +12,7 @@
  *   initialRelatedOrderId
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput as RNTextInput, View } from 'react-native';
+import { ActivityIndicator, Dimensions, FlatList, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput as RNTextInput, View } from 'react-native';
 import { deliveryState, STATUS_LABEL } from '../utils/supportChatCore';
 import { feedback } from '../lib/feedback';
 
@@ -23,6 +23,29 @@ const TICK = { sending: '…', sent: '✓', delivered: '✓✓', read: '✓✓',
 const TICK_LABEL = { sending: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent' };
 
 const PILL = { WAITING: ['#fff7ed', '#c2410c'], ACTIVE: ['#ecfdf5', '#047857'], RESOLVED: ['#eff6ff', '#1d4ed8'], CLOSED: ['#f1f5f9', '#64748b'] };
+
+// Android apps here are edge-to-edge, so the window no longer shrinks for the keyboard and the message box
+// would sit under it. Measure how much of this view the keyboard covers and pad the bottom by exactly that.
+function useKeyboardOverlap() {
+  const ref = useRef(null);
+  const top = useRef(null);
+  const [overlap, setOverlap] = useState(0);
+  const measure = () => {
+    if (top.current == null || !ref.current) { setOverlap(0); return; }
+    ref.current.measureInWindow((x, y, w, h) => setOverlap(Math.max(0, Math.round(y + h - top.current))));
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const show = Keyboard.addListener('keyboardDidShow', (e) => {
+      const end = e?.endCoordinates || {};
+      top.current = end.screenY > 0 ? end.screenY : Dimensions.get('screen').height - (end.height || 0);
+      measure();
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => { top.current = null; setOverlap(0); });
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return { ref, overlap, onLayout: () => { if (top.current != null) measure(); } };
+}
 
 function StatusPill({ status, Text }) {
   const [bg, fg] = PILL[status] || PILL.CLOSED;
@@ -47,6 +70,7 @@ export default function SupportChatView({
   relatedOrders = [], initialRelatedOrderId = '', autoOpen = true,
 }) {
   const c = { primary: '#08b9e8', primaryDark: '#078ccb', accent: '#ff8500', text: '#0f172a', textMuted: '#64748b', border: '#e2e8f0', surface: '#f8fafc', white: '#ffffff', error: '#dc2626', success: '#047857', ...colors };
+  const kb = useKeyboardOverlap();
   const [topic, setTopic] = useState('');
   const [orderId, setOrderId] = useState(initialRelatedOrderId);
   const [firstMessage, setFirstMessage] = useState('');
@@ -137,6 +161,7 @@ export default function SupportChatView({
 
     return (
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 0}>
+        <View ref={kb.ref} collapsable={false} onLayout={kb.onLayout} style={[styles.flex, { paddingBottom: kb.overlap }]}>
         <View style={[styles.head, { borderColor: c.border, backgroundColor: c.white }]}>
           <Pressable onPress={() => { chat.closeView(); chat.refresh(); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back to support options" style={styles.headBtn}>
             <Text style={{ fontSize: 20, color: c.text }}>←</Text>
@@ -204,6 +229,7 @@ export default function SupportChatView({
             <Pressable onPress={() => { chat.closeView(); chat.refresh(); }} style={[styles.btn, styles.btnGhost, { borderColor: c.border }]} accessibilityRole="button"><Text style={[styles.btnText, { color: c.primaryDark }]}>New chat</Text></Pressable>
           </View>
         )}
+        </View>
       </KeyboardAvoidingView>
     );
   }

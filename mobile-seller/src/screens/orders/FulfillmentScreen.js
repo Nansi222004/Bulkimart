@@ -46,6 +46,12 @@ export default function FulfillmentScreen({ route, navigation }) {
   // Self Delivery: rider or the seller's own courier, never Bulkimart's Shiprocket.
   const selfDelivery = options.deliveryMethod === 'self_delivery';
   const external = options.external || {};
+  // A Quick order is carried by a Bulkimart rider. Quick courier shipping stays hidden until it has been approved and
+  // switched on (or a courier fee for this order is already under way), so the seller only sees the choice that works.
+  const quickCourierOff = isQuick && !ship.available && (ship.feeCollection?.status || 'not_started') === 'not_started';
+  const choices = [['manual', 'Bulkimart delivery', 'Bulkimart delivery partners'],
+    ...(selfDelivery ? [['external', 'Your own courier', 'You book it; enter tracking']] : quickCourierOff ? [] : [['shiprocket', 'Shiprocket', 'Courier shipment']])];
+  const picked = choices.length === 1 ? 'manual' : choice;
 
   const finish = (body) => {
     ToastAndroid.show(body?.message || 'Delivery method saved', ToastAndroid.LONG);
@@ -92,17 +98,17 @@ export default function FulfillmentScreen({ route, navigation }) {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Text style={type.small}>Arrange fulfilment for this order. Eligibility is checked again by the server when you confirm.</Text>
-      <View style={styles.choices} accessibilityRole="radiogroup">
-        {[['manual', 'Manual delivery', 'Bulkimart delivery partners'], selfDelivery ? ['external', 'Your own courier', 'You book it; enter tracking'] : ['shiprocket', 'Shiprocket', 'Courier shipment']].map(([value, title, hint]) => (
+      {choices.length > 1 ? <View style={styles.choices} accessibilityRole="radiogroup">
+        {choices.map(([value, title, hint]) => (
           <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: choice === value }} disabled={busy}
             onPress={() => { setChoice(value); setMessage(''); }} style={[styles.choice, choice === value && styles.choiceActive]}>
             <Text style={[type.label, choice === value && styles.activeText]}>{title}</Text>
             <Text style={type.small}>{hint}</Text>
           </Pressable>
         ))}
-      </View>
+      </View> : null}
 
-      {choice === 'manual' ? (
+      {picked === 'manual' ? (
         <Card title="Active delivery partners" right={<AppButton small variant="ghost" title="Refresh" onPress={refresh} disabled={busy} />}>
           <Text style={type.small}>{manual.eligibleRiderCount || 0} on-duty eligible riders for this order</Text>
           {onlineRiders.map((rider, index) => {
@@ -120,7 +126,7 @@ export default function FulfillmentScreen({ route, navigation }) {
               </Pressable>
             );
           })}
-          {!onlineRiders.length ? <InlineNotice tone="warning">No active delivery partners right now. Refresh to check for on-duty riders with capacity and coverage for this order.</InlineNotice> : null}
+          {!onlineRiders.length && !(!manual.available && manual.reason) ? <InlineNotice tone="warning">No active delivery partners right now. Refresh to check for on-duty riders with capacity and coverage for this order.</InlineNotice> : null}
           <Text style={type.small}>Select a delivery partner to send this order to them, or leave it open to all nearby riders. The order is sent as soon as you confirm, and the rider accepts it in their delivery app.</Text>
           {!manual.available && manual.reason ? <InlineNotice tone="warning">{manual.reason}</InlineNotice> : null}
           <AppButton title={riderId ? 'Confirm & send to rider' : 'Confirm & send to nearby riders'} loading={busy} disabled={!manual.available} onPress={confirmManual} />
@@ -128,7 +134,7 @@ export default function FulfillmentScreen({ route, navigation }) {
         </Card>
       ) : null}
 
-      {choice === 'external' && selfDelivery ? (
+      {picked === 'external' && selfDelivery ? (
         <Card title="Your own courier">
           <Text style={type.small}>You book and pay the courier. Enter its tracking details so the customer can follow the parcel, then update the status as it is delivered.</Text>
           <AppInput label="Courier company" value={courier.courierName} maxLength={60} editable={!busy} onChangeText={(t) => setCourier((c) => ({ ...c, courierName: t }))} />
@@ -140,7 +146,7 @@ export default function FulfillmentScreen({ route, navigation }) {
         </Card>
       ) : null}
 
-      {choice === 'shiprocket' && !selfDelivery ? (
+      {picked === 'shiprocket' && !selfDelivery ? (
         <Card title="Shiprocket shipment">
           <Text style={type.small}>Pickup from: {addressText(ship.verifiedPickup || options.pickup)}</Text>
           {!ship.pickupLinked ? <AppButton small variant="outline" title="Check or retry pickup registration" onPress={() => navigation.navigate('PickupSync')} /> : null}

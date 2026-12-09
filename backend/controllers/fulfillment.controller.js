@@ -277,6 +277,58 @@ export const buildShiprocketOrderPayload = (order, { pickupLocation, billingEmai
   };
 };
 
+/**
+ * Hands an accepted, prepared order to Bulkimart delivery partners: the rider (if one was picked) or everyone
+ * nearby. Shared by the seller's "Choose delivery" and by Quick Commerce "Ready for pickup", which skips that
+ * choice because a Quick order is always carried by a Bulkimart rider. Callers validate the order first.
+ */
+export async function sendToBulkimartRiders(order, seller, { riderId = null, actor = 'seller', note = null } = {}) {
+  // Choosing manual delivery on a prepared parcel also sends it to riders, so
+  // the seller does not need a separate "Offer to Bulkimart riders" step.
+  const dispatchNow = order.status === ORDER_STATUS.PREPARING;
+  const nextStatus = dispatchNow ? ORDER_STATUS.DISPATCHED : order.status;
+  const now = new Date();
+  const updated = await Order.findOneAndUpdate({
+    _id: order._id, status: order.status, 'vendorDecision.status': 'accepted',
+    __v: order.__v, 'fulfillment.method': order.fulfillment?.method || null,
+    'shiprocket.orderId': null, 'shiprocket.shipmentId': null,
+    'shiprocket.status': { $nin: activeShipmentStates }, deliveryId: null, deliveryPartnerId: null,
+  }, { $set: {
+    status: nextStatus,
+    ...(dispatchNow && !order.fulfillment?.readyAt ? { 'fulfillment.readyAt': now } : {}),
+    deliveryType: 'internal', 'fulfillment.method': 'manual', 'fulfillment.selectedBy': actor,
+    'fulfillment.selectedAt': now, 'fulfillment.chargeStatus': 'not_applicable',
+    'fulfillment.requestedRiderId': riderId || null, 'fulfillment.requestedRiderNotifiedAt': null, needsManualAssignment: false,
+  }, $push: { timeline: { status: nextStatus, timestamp: now, note: note || (dispatchNow
+    ? (riderId ? 'Seller chose Bulkimart delivery and sent the order to the selected delivery partner' : 'Seller chose Bulkimart delivery and sent the order to nearby delivery partners')
+    : (riderId ? 'Seller requested a delivery partner; awaiting rider acceptance' : 'Seller selected manual delivery; riders accept after the parcel is offered')) } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
+  if (!updated) throw httpError(409, 'Order changed or a courier shipment is already being set up. Refresh before choosing delivery.');
+  if (dispatchNow) {
+    // Same customer update the separate dispatch step used to send.
+    import('../socket/rooms.js').then(({ emitToUser }) => emitToUser(updated.userId, 'order_status_updated', { orderId: updated._id, status: updated.status, timeline: updated.timeline })).catch(() => {});
+    notifyUser(updated.userId, {
+      event: NOTIFICATION_EVENT.ORDER_STATUS_UPDATED, title: 'Order update',
+      message: `Order ${updated.orderNo} is now ${updated.status}.`,
+      metadata: { orderId: updated._id }, route: '/orders',
+    }).catch(e => console.error('[NOTIFICATION] notifyUser (order status) failed:', e.message));
+  }
+  if (updated.status === ORDER_STATUS.DISPATCHED) {
+    // The broadcast pushes the requested rider an acceptable offer.
+    const { broadcastNewOrderToRiders } = await import('./deliveryPartner.controller.js');
+    broadcastNewOrderToRiders(updated._id).catch(console.error);
+  } else if (riderId) {
+    // Not offerable until dispatch, but the rider should know the job is theirs now.
+    notifyRider(riderId, {
+      event: NOTIFICATION_EVENT.RIDER_REQUESTED,
+      title: `New delivery assigned by ${seller.storeDetails?.name || seller.businessName || 'a store'}`,
+      message: `Order ${updated.orderNo} is assigned to you. You will be asked to accept it as soon as the parcel is ready for pickup.`,
+      metadata: { orderId: updated._id },
+      route: '/delivery/dashboard',
+    }).catch(e => console.error('[NOTIFICATION] notifyRider (requested) failed:', e.message));
+  }
+  return { updated, dispatchNow };
+}
+
 export const selectManualFulfillment = asyncHandler(async (req, res) => {
   const { seller, order } = await sellerAndOrder(req);
   if (!storePickup(seller)) throw pickupLocationError(seller);
@@ -305,49 +357,7 @@ export const selectManualFulfillment = asyncHandler(async (req, res) => {
       throw httpError(409, 'This delivery partner is no longer eligible. Refresh availability and select another partner.');
     }
   }
-  // Choosing manual delivery on a prepared parcel also sends it to riders, so
-  // the seller does not need a separate "Offer to Bulkimart riders" step.
-  const dispatchNow = order.status === ORDER_STATUS.PREPARING;
-  const nextStatus = dispatchNow ? ORDER_STATUS.DISPATCHED : order.status;
-  const now = new Date();
-  const updated = await Order.findOneAndUpdate({
-    _id: order._id, status: order.status, 'vendorDecision.status': 'accepted',
-    __v: order.__v, 'fulfillment.method': order.fulfillment?.method || null,
-    'shiprocket.orderId': null, 'shiprocket.shipmentId': null,
-    'shiprocket.status': { $nin: activeShipmentStates }, deliveryId: null, deliveryPartnerId: null,
-  }, { $set: {
-    status: nextStatus,
-    ...(dispatchNow && !order.fulfillment?.readyAt ? { 'fulfillment.readyAt': now } : {}),
-    deliveryType: 'internal', 'fulfillment.method': 'manual', 'fulfillment.selectedBy': req.fulfillmentActor || 'seller',
-    'fulfillment.selectedAt': now, 'fulfillment.chargeStatus': 'not_applicable',
-    'fulfillment.requestedRiderId': riderId || null, 'fulfillment.requestedRiderNotifiedAt': null, needsManualAssignment: false,
-  }, $push: { timeline: { status: nextStatus, timestamp: now, note: dispatchNow
-    ? (riderId ? 'Seller chose Bulkimart delivery and sent the order to the selected delivery partner' : 'Seller chose Bulkimart delivery and sent the order to nearby delivery partners')
-    : (riderId ? 'Seller requested a delivery partner; awaiting rider acceptance' : 'Seller selected manual delivery; riders accept after the parcel is offered') } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
-  if (!updated) throw httpError(409, 'Order changed or a courier shipment is already being set up. Refresh before choosing delivery.');
-  if (dispatchNow) {
-    // Same customer update the separate dispatch step used to send.
-    import('../socket/rooms.js').then(({ emitToUser }) => emitToUser(updated.userId, 'order_status_updated', { orderId: updated._id, status: updated.status, timeline: updated.timeline })).catch(() => {});
-    notifyUser(updated.userId, {
-      event: NOTIFICATION_EVENT.ORDER_STATUS_UPDATED, title: 'Order update',
-      message: `Order ${updated.orderNo} is now ${updated.status}.`,
-      metadata: { orderId: updated._id }, route: '/orders',
-    }).catch(e => console.error('[NOTIFICATION] notifyUser (order status) failed:', e.message));
-  }
-  if (updated.status === ORDER_STATUS.DISPATCHED) {
-    // The broadcast pushes the requested rider an acceptable offer.
-    const { broadcastNewOrderToRiders } = await import('./deliveryPartner.controller.js');
-    broadcastNewOrderToRiders(updated._id).catch(console.error);
-  } else if (riderId) {
-    // Not offerable until dispatch, but the rider should know the job is theirs now.
-    notifyRider(riderId, {
-      event: NOTIFICATION_EVENT.RIDER_REQUESTED,
-      title: `New delivery assigned by ${seller.storeDetails?.name || seller.businessName || 'a store'}`,
-      message: `Order ${updated.orderNo} is assigned to you. You will be asked to accept it as soon as the parcel is ready for pickup.`,
-      metadata: { orderId: updated._id },
-      route: '/delivery/dashboard',
-    }).catch(e => console.error('[NOTIFICATION] notifyRider (requested) failed:', e.message));
-  }
+  const { updated, dispatchNow } = await sendToBulkimartRiders(order, seller, { riderId, actor: req.fulfillmentActor || 'seller' });
   return ok(res, { status: updated.status, deliveryType: updated.deliveryType, fulfillment: updated.fulfillment }, dispatchNow ? (riderId ? 'Order sent to the selected delivery partner. They will accept it in their app.' : 'Order sent to nearby Bulkimart delivery partners.') : 'Manual Bulkimart delivery selected');
 });
 
