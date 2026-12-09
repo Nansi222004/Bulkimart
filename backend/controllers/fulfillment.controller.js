@@ -16,9 +16,6 @@ import { CHANNEL, ORDER_STATUS, DELIVERY_METHOD } from '../constants/enums.js';
 import { orderDeliveryMethod, parseExternalShipmentInput, selfDeliveryFeeCreditEnabled } from '../services/deliveryMethod.service.js';
 import { sellerUpdateExternalShipment } from '../services/externalCourier.service.js';
 import crypto from 'crypto';
-import Payment from '../models/Payment.js';
-import Snapshot from '../models/QuickCommerceFinancialSnapshot.js';
-import { requireVerifiedQuickCollection } from '../services/quickShiprocketCollection.service.js';
 import { riderIneligibility } from '../services/riderEligibility.service.js';
 import { notifyRider, notifyUser, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { canTakeAnother } from '../services/riderCapacity.service.js';
@@ -29,7 +26,6 @@ import {
   getShiprocketCapabilities, verifyPickupLocation, checkServiceability, createShiprocketOrder,
   assignCourier, generateLabel, schedulePickup,
 } from '../services/shiprocket.service.js';
-import { calculateOptionB, getQuickCommerceConfig, validateServiceFeeConfiguration } from '../services/quickCommerceFinance.service.js';
 
 export const sellerAndOrder = async (req) => {
   const seller = req.seller || await Seller.findOne({ userId: req.user._id });
@@ -115,15 +111,11 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
   const addressReady = Boolean(pickup.pincode && drop.pincode && drop.phone);
 
   // Self Delivery never uses Bulkimart's Shiprocket account: the seller delivers by rider or own courier.
+  // Quick Commerce never goes by Shiprocket either: a Quick order is always carried by a Bulkimart rider.
   const method = orderDeliveryMethod(order);
   const selfDelivery = method === DELIVERY_METHOD.SELF_DELIVERY;
-  const courierChannelAllowed = !selfDelivery && order.delivery?.mode !== 'same_day' && (order.type === CHANNEL.ECOM
-    || (order.type === CHANNEL.GROCERY && capabilities.quickCommerce));
-  const quickConfigState = order.type === CHANNEL.GROCERY ? await getQuickCommerceConfig() : null;
-  const feeSnapshot = order.type === CHANNEL.GROCERY ? await Snapshot.findOne({ orderId: order._id, sellerId: seller._id }).lean() : null;
-  const feePayment = feeSnapshot ? await Payment.findOne({ quickFeeSnapshotId: feeSnapshot._id }).select('status gateway.orderId refundObligations.status').lean() : null;
-  let quickFeeRuleConfigured = false;
-  try { validateServiceFeeConfiguration(quickConfigState?.config); quickFeeRuleConfigured = true; } catch { /* Missing approvals never imply a zero fee. */ }
+  const quickOrder = order.type === CHANNEL.GROCERY;
+  const courierChannelAllowed = !selfDelivery && order.delivery?.mode !== 'same_day' && order.type === CHANNEL.ECOM;
   let providerQuote = null;
   let providerFailure = null;
   // COD cannot go by Shiprocket yet (audit H1), so no courier quote is requested for it.
@@ -134,37 +126,21 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
         pickupPostcode: pickup.pincode, deliveryPostcode: drop.pincode,
         weight: packageWeightKg, cod: order.paymentMethod === 'cod',
       });
-      const chargeOf = (entry) => order.type === CHANNEL.GROCERY
-        ? Number(entry.freight_charge ?? Infinity)
-        : Number(entry.rate ?? entry.freight_charge ?? Infinity);
+      const chargeOf = (entry) => Number(entry.rate ?? entry.freight_charge ?? Infinity);
       const best = [...serviceability.couriers].sort((a, b) => chargeOf(a) - chargeOf(b))[0];
       if (best) {
         const courierCharge = chargeOf(best);
         if (!Number.isFinite(courierCharge)) throw new Error('Provider quote did not include freight_charge');
-        const optionB = order.type === CHANNEL.GROCERY && quickFeeRuleConfigured
-          ? calculateOptionB({
-            customerDeliveryCharge: order.pricing?.deliveryCharge || 0,
-            eligibleCourierFreight: courierCharge,
-            feeRule: quickConfigState.config.fee,
-          }) : null;
         providerQuote = {
           provider: 'shiprocket', courierId: best.courier_company_id, courierName: best.courier_name,
-          courierCharge, serviceFee: optionB?.bulkimartServiceFee || 0, currency: 'INR',
-          accountingStatus: 'estimated', optionB,
-          feeRule: order.type === CHANNEL.GROCERY ? {
-            type: quickConfigState.config.fee.type, value: quickConfigState.config.fee.value,
-            version: quickConfigState.config.fee.version, calculationBasis: quickConfigState.config.fee.calculationBasis,
-          } : null,
+          courierCharge, serviceFee: 0, currency: 'INR', accountingStatus: 'estimated',
         };
       } else providerFailure = 'No courier services this route';
     } catch { providerFailure = 'Provider serviceability check failed'; }
   }
   const shiprocketEligible = !codBlocked && capabilities.configured && pickupLinked && addressReady
     && packageWeightKg && courierChannelAllowed
-    && Boolean(providerQuote)
-    && (order.type !== CHANNEL.GROCERY || (
-      quickFeeRuleConfigured && quickConfigState.activationReady && quickConfigState.config.enabled
-    ));
+    && Boolean(providerQuote);
 
   const externalLocked = shipmentLocked || Boolean(order.deliveryId || order.deliveryPartnerId || order.fulfillment?.method);
   return ok(res, {
@@ -193,7 +169,6 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
     shiprocket: {
       available: Boolean(order.delivery?.mode !== 'same_day' && shiprocketEligible && accepted && prepared && paymentVerified
         && !['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)),
-      feeCollection: order.type === CHANNEL.GROCERY ? { snapshot: feeSnapshot, status: feePayment?.status || 'not_started', reconciliationRequired: Boolean(feePayment?.refundObligations?.length) } : undefined,
       configured: capabilities.configured,
       environment: capabilities.mode,
       pickupLinked,
@@ -203,10 +178,8 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
       packageWeightKg,
       suggestedPackage: await suggestedPackage(order),
       quote: providerQuote,
-      quickCommerceSupported: capabilities.quickCommerce,
       codUnavailable: codBlocked,
-      reason: stateReason || (selfDelivery ? 'Self Delivery orders are delivered by you — choose a Bulkimart rider or your own courier.' : codBlocked && !shipmentLocked ? SHIPROCKET_COD_MESSAGE : shipmentLocked ? 'Courier setup already exists or needs reconciliation. Refresh the order and contact support before retrying.'
-        : order.type === CHANNEL.GROCERY && (!quickConfigState.activationReady || !quickConfigState.config.enabled) ? 'Quick Commerce Shiprocket remains disabled pending approved fees, policies and seller collection reconciliation'
+      reason: quickOrder ? QUICK_RIDERS_ONLY : stateReason || (selfDelivery ? 'Self Delivery orders are delivered by you — choose a Bulkimart rider or your own courier.' : codBlocked && !shipmentLocked ? SHIPROCKET_COD_MESSAGE : shipmentLocked ? 'Courier setup already exists or needs reconciliation. Refresh the order and contact support before retrying.'
         : order.delivery?.mode === 'same_day' ? 'Same-Day requires Bulkimart delivery'
         : !capabilities.configured ? 'Shiprocket is not configured'
         : !syncReady ? pickupStatus(seller).message || 'Pickup synchronization is pending. Check the store profile.'
@@ -214,21 +187,14 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
         : !pickupLinked ? 'This vendor has no registered Shiprocket pickup location'
           : !verifiedPickup ? pickupError || 'Pickup location is not eligible in Shiprocket. Contact platform support to register/link the store pickup address.'
           : !packageWeightKg ? 'Every item requires a package weight'
-            : order.type === CHANNEL.GROCERY && !quickFeeRuleConfigured ? 'Quick Commerce third-party service fee is not configured'
-              : order.type === CHANNEL.GROCERY && !quickConfigState?.activationReady ? `Activation blocked: ${quickConfigState?.blockers?.join('; ')}`
-                : order.type === CHANNEL.GROCERY && !quickConfigState?.config?.enabled ? 'Quick Commerce third-party delivery is disabled'
                 : !addressReady ? 'Pickup or destination address is incomplete'
                   : providerFailure),
-      activation: order.type === CHANNEL.GROCERY ? {
-        enabled: Boolean(quickConfigState?.config?.enabled),
-        ready: Boolean(quickConfigState?.activationReady),
-        blockers: quickConfigState?.blockers || [],
-      } : undefined,
     },
   }, 'Fulfillment options evaluated');
 });
 
 const activeShipmentStates = ['creating', 'assigning', 'reconciliation_required'];
+const QUICK_RIDERS_ONLY = 'Quick Commerce orders are delivered by Bulkimart riders only.';
 
 /**
  * The Shiprocket "create order" body for one Bulkimart order.
@@ -332,7 +298,6 @@ export async function sendToBulkimartRiders(order, seller, { riderId = null, act
 export const selectManualFulfillment = asyncHandler(async (req, res) => {
   const { seller, order } = await sellerAndOrder(req);
   if (!storePickup(seller)) throw pickupLocationError(seller);
-  if (await Snapshot.exists({ orderId: order._id })) throw httpError(409, 'A Shiprocket fee obligation exists; reconcile it before switching delivery method');
   // A parcel already handed to the seller's own courier cannot also be offered to riders.
   if (order.deliveryType === 'external' || order.fulfillment?.method === 'external_courier') throw httpError(409, 'This order was already handed to your courier. Refresh the order.');
   const riderId = req.body?.riderId;
@@ -369,12 +334,8 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
   if (hasProviderReferences && priorEnvironment !== environment.mode) throw httpError(409, 'Shipment belongs to a different provider environment; use isolated test data and reconcile existing references');
   if (order.fulfillment?.assignmentPolicy && !order.fulfillment?.readyAt && !order.fulfillment?.method) throw httpError(409, 'Mark the parcel ready for pickup first');
   if (req.body?.confirm !== true) throw httpError(400, 'Vendor confirmation is required before shipment creation');
-  let quickCollection = null;
-  if (order.type === CHANNEL.GROCERY) {
-    const state = await getQuickCommerceConfig();
-    if (!state.config.enabled || !state.activationReady) throw httpError(409, 'Quick Commerce Shiprocket is disabled pending approved configuration and reconciliation');
-    quickCollection = await requireVerifiedQuickCollection(order, seller._id);
-  } else if (order.type !== CHANNEL.ECOM) throw httpError(409, 'Unsupported courier channel');
+  if (order.type === CHANNEL.GROCERY) throw httpError(409, QUICK_RIDERS_ONLY);
+  if (order.type !== CHANNEL.ECOM) throw httpError(409, 'Unsupported courier channel');
   if (orderDeliveryMethod(order) === DELIVERY_METHOD.SELF_DELIVERY) throw httpError(409, 'Self Delivery orders are delivered by you, not through Bulkimart Shiprocket. Choose a Bulkimart rider or your own courier.');
   if (order.deliveryType === 'external' || order.fulfillment?.method === 'external_courier') throw httpError(409, 'This order was already handed to another courier.');
   if (order.delivery?.mode === 'same_day') throw httpError(409, 'Same-Day delivery requires Bulkimart delivery; it cannot be switched to a standard courier.');
@@ -404,12 +365,11 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
     throw httpError(502, 'Could not check courier serviceability. No shipment was created; please retry later.');
   }
   if (!serviceability.available || !serviceability.couriers?.length) throw httpError(409, 'No Shiprocket courier services this route');
-  const courierCharge = entry => Number(quickCollection ? entry.freight_charge : entry.rate ?? entry.freight_charge);
+  const courierCharge = entry => Number(entry.rate ?? entry.freight_charge);
   const couriers = serviceability.couriers.filter(entry => Number.isFinite(courierCharge(entry)) && courierCharge(entry) >= 0);
   const courier = req.body?.courierId != null ? couriers.find(entry => String(entry.courier_company_id) === String(req.body.courierId))
     : [...couriers].sort((a,b) => courierCharge(a) - courierCharge(b))[0];
   if (!courier) throw httpError(409, 'The selected courier has no valid serviceable quote. Refresh delivery options.');
-  if (quickCollection && (courierCharge(courier) !== quickCollection.snapshot.eligibleCourierFreight || String(courier.courier_company_id) !== quickCollection.snapshot.providerCourierId)) throw httpError(409, 'Paid courier quote changed; platform reconciliation is required before shipment creation');
   const approvedCharge = req.body?.quotedCourierCharge;
   if (typeof approvedCharge !== 'number' || !Number.isFinite(approvedCharge) || approvedCharge < 0) {
     throw httpError(400, 'Review and confirm a courier quote before creating the shipment.');
@@ -420,7 +380,7 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
 
   // Customer price is frozen at checkout. This is a provider cost estimate,
   // not a new customer charge or an unapproved vendor ledger deduction.
-  const quote = { provider: 'shiprocket', courierCharge: courierCharge(courier), serviceFee: quickCollection?.snapshot.serviceFee.grossAmount || 0, currency: 'INR',
+  const quote = { provider: 'shiprocket', courierCharge: courierCharge(courier), serviceFee: 0, currency: 'INR',
     customerDeliveryCharge: order.pricing?.deliveryCharge || 0, customerAdditionalCharge: 0, quotedAt: new Date(), billingPolicy: 'checkout_charge_unchanged' };
   const operationId = crypto.randomUUID();
   const locked = await Order.updateOne({
@@ -457,7 +417,7 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
     if (!assigned?.awb) throw new Error('Provider did not confirm a waybill');
     const saved = await Order.updateOne(owner, { $set: {
       deliveryType: 'shiprocket', 'fulfillment.method': 'shiprocket', 'fulfillment.selectedBy': req.fulfillmentActor || 'seller',
-      'fulfillment.selectedAt': new Date(), 'fulfillment.vendorConfirmedAt': new Date(), 'fulfillment.chargeStatus': quickCollection ? 'collected' : 'not_applicable',
+      'fulfillment.selectedAt': new Date(), 'fulfillment.vendorConfirmedAt': new Date(), 'fulfillment.chargeStatus': 'not_applicable',
       'shiprocket.awb': assigned.awb, 'shiprocket.courier': assigned.courier_name || courier.courier_name,
       'shiprocket.trackingUrl': assigned.tracking_url, 'shiprocket.status': 'awb_assigned', 'shiprocket.lastError': null,
     } });

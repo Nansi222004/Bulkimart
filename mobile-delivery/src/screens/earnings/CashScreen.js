@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -10,18 +10,35 @@ import { InlineNotice, LoadingView } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import * as deliveryApi from '../../services/delivery.api';
 import { codReportLimitPaise, formatPaise, rupeesToPaise } from '../../utils/money';
+import { formatDateTime } from '../../utils/format';
 import { CASH_LABEL, CASH_TONE, LEDGER_BUCKET } from '../../utils/status';
-import { colors, spacing, type } from '../../theme';
+import { colors, radius, spacing, type } from '../../theme';
 
 /**
  * COD cash and verified earnings (web DeliveryFinancePanel). Rider-scoped by the server.
  *   GET  /finances/cod, /finances/ledger, /finances/deliveries   (paginated)
  *   POST /orders/:id/cod/collect | remit { amount, method:'cash', reference, reason }
  * A report is a claim; Bulkimart verifies it. Cash stays "with you" until an admin confirms receipt.
+ * Laid out as three tabs (COD cash, Earnings, Trips) so each list reads as rows, not paragraphs.
  */
+const TABS = [['cod', 'COD cash'], ['ledger', 'Earnings'], ['trips', 'Trips']];
+
+const words = (value) => (value ? String(value).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
+
+function Stat({ label, value, tone }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[styles.statValue, tone ? { color: tone } : null]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    </View>
+  );
+}
+
 export default function CashScreen() {
   const { profile, refreshProfile } = useAuth();
   const [page, setPage] = useState(1);
+  const [tab, setTab] = useState('cod');
+  const [howOpen, setHowOpen] = useState(false);
   const [state, setState] = useState({ loading: true, error: '', cod: [], ledger: [], balances: [], trips: [], pages: 1, enabled: false });
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState({ amount: '', reference: '', reason: '' });
@@ -77,24 +94,56 @@ export default function CashScreen() {
   const pageOutstanding = state.cod.reduce((sum, row) => sum + (Number(row.cash?.outstandingPaise) || 0), 0);
   const outstanding = Number.isFinite(serverOutstanding) ? Math.round(serverOutstanding * 100) : pageOutstanding;
 
+  const empty = (text) => (!state.loading && !state.error ? <Text style={styles.empty}>{text}</Text> : null);
+
   return (
     <Screen refreshing={state.loading && !state.cod.length} onRefresh={() => { load(page); refreshProfile(); }}>
-      <InlineNotice>COD cash belongs to Bulkimart until you hand it over; it is not your earning. After an OTP delivery, report what the customer paid, then hand the cash over and report the deposit or receipt reference. You can withdraw earnings only when you hold no COD cash.</InlineNotice>
+      <View style={styles.hero}>
+        <Text style={styles.heroLabel}>{Number.isFinite(serverOutstanding) ? 'Cash in hand' : 'Cash in hand (this page)'}</Text>
+        <Text style={styles.heroAmount}>{formatPaise(outstanding)}</Text>
+        <Text style={styles.heroNote}>{outstanding > 0 ? 'Hand this to Bulkimart. You can withdraw earnings once it is cleared.' : 'No COD cash with you. Your earnings can be withdrawn.'}</Text>
+        {state.balances.length ? (
+          <View style={styles.heroChips}>
+            {state.balances.map((b) => (
+              <View key={b._id?.bucket} style={styles.heroChip}>
+                <Text style={styles.heroChipLabel} numberOfLines={1}>{LEDGER_BUCKET[b._id?.bucket] || words(b._id?.bucket)}</Text>
+                <Text style={styles.heroChipValue}>{formatPaise(Math.round(Number(b.amount) * 100))}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+
+      <Pressable onPress={() => setHowOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: howOpen }} style={styles.how}>
+        <Text style={styles.howTitle}>How COD cash works</Text>
+        <Text style={styles.howToggle}>{howOpen ? 'Hide' : 'Show'}</Text>
+      </Pressable>
+      {howOpen ? (
+        <View style={styles.steps}>
+          {['Collect the cash from the customer at the door.', 'Report what the customer paid.', 'Hand the cash to Bulkimart and report the deposit or receipt reference.', 'Once Bulkimart confirms it, you can withdraw your earnings.'].map((s, i) => (
+            <View key={s} style={styles.step}><Text style={styles.stepNo}>{i + 1}</Text><Text style={[type.body, styles.flex]}>{s}</Text></View>
+          ))}
+          <Text style={type.small}>COD cash belongs to Bulkimart; it is not your earning.</Text>
+        </View>
+      ) : null}
+
       {!state.enabled && !state.loading && !state.error ? <InlineNotice tone="warning">Cash reporting is awaiting policy approval. Contact operations for existing cash obligations.</InlineNotice> : null}
       {state.error ? <InlineNotice tone="error">{state.error}</InlineNotice> : null}
       {notice ? <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice> : null}
 
-      <Card title={Number.isFinite(serverOutstanding) ? 'Cash with you (all orders)' : 'Cash with you (this page)'}>
-        <Text style={styles.big}>{formatPaise(outstanding)}</Text>
-        {state.balances.map((b) => (
-          <Text key={b._id?.bucket} style={type.body}>{LEDGER_BUCKET[b._id?.bucket] || b._id?.bucket}: {formatPaise(Math.round(Number(b.amount) * 100))}</Text>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {TABS.map(([key, label]) => (
+          <Pressable key={key} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }} style={[styles.tab, tab === key && styles.tabActive]}>
+            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+          </Pressable>
         ))}
-      </Card>
+      </View>
 
-      {state.loading && !state.cod.length ? <LoadingView message="Loading COD records…" /> : null}
+      {state.loading && !state.cod.length ? <LoadingView message="Loading records…" /> : null}
 
-      {selected ? (
-        <Card title={`${selected.orderNo} · ${isHandover ? 'Handover report' : 'Collection report'}`}>
+      {tab === 'cod' && selected ? (
+        <Card title={isHandover ? 'Report cash handover' : 'Report cash collection'}>
+          <Text style={type.small}>{selected.orderNo}</Text>
           <AppInput label="Amount (₹)" value={form.amount} keyboardType="decimal-pad" onChangeText={(t) => setForm((f) => ({ ...f, amount: t.replace(/[^\d.]/g, '') }))}
             error={overLimit ? `Cannot be more than ${formatPaise(limitPaise)} — the ${isHandover ? 'cash you collected' : 'order amount'}.` : invalidAmount ? 'Enter an amount with at most two decimals.' : ''}
             hint={isHandover ? `The cash you are handing over (you collected ${formatPaise(selected.cash.collectedPaise)}).` : `The exact cash collected from the customer (${formatPaise(selected.cash.duePaise ?? selected.cash.expectedPaise)}).`} />
@@ -109,43 +158,90 @@ export default function CashScreen() {
         </Card>
       ) : null}
 
-      {state.cod.map((row) => (
-        <Card key={row._id} title={row.orderNo} right={<StatusPill tone={CASH_TONE[row.cash?.status] || 'neutral'} label={CASH_LABEL[row.cash?.status] || row.cash?.status} />}>
-          <Text style={type.small}>Order amount {formatPaise(row.cash?.expectedPaise)}{row.cash?.duePaise !== undefined ? ` · cash due ${formatPaise(row.cash.duePaise)}` : ''}</Text>
-          <Text style={type.small}>You collected {formatPaise(row.cash?.collectedPaise)} · You handed over {formatPaise(row.cash?.reportedPaise)}</Text>
-          <Text style={type.small}>Bulkimart received {formatPaise(row.cash?.verifiedPaise)} · Still with you {formatPaise(row.cash?.outstandingPaise)}</Text>
-          {row.status === 'delivered' && ['expected', 'collected'].includes(row.cash?.status) ? (
-            <AppButton small variant="outline" disabled={busy || !state.enabled} title={row.cash.status === 'collected' ? 'Report cash handover' : 'Report cash collection'}
-              onPress={() => { setSelected(row); setNotice(null); setForm({ amount: '', reference: '', reason: '' }); }} />
-          ) : null}
-        </Card>
-      ))}
-      {!state.loading && !state.cod.length && !state.error ? <Text style={type.small}>No COD orders on this page.</Text> : null}
+      {tab === 'cod' ? (
+        <>
+          {state.cod.map((row) => {
+            const cash = row.cash || {};
+            const withYou = Number(cash.outstandingPaise) || 0;
+            return (
+              <View key={row._id} style={styles.item}>
+                <View style={styles.itemHead}>
+                  <View style={styles.flex}>
+                    <Text style={styles.itemTitle}>{row.orderNo}</Text>
+                    {row.createdAt ? <Text style={type.small}>{formatDateTime(row.createdAt)}</Text> : null}
+                  </View>
+                  <Text style={styles.itemAmount}>{formatPaise(cash.duePaise ?? cash.expectedPaise)}</Text>
+                </View>
+                <StatusPill tone={CASH_TONE[cash.status] || 'neutral'} label={CASH_LABEL[cash.status] || words(cash.status)} />
+                <View style={styles.grid}>
+                  <Stat label="You collected" value={formatPaise(cash.collectedPaise)} />
+                  <Stat label="You handed over" value={formatPaise(cash.reportedPaise)} />
+                  <Stat label="Bulkimart received" value={formatPaise(cash.verifiedPaise)} tone={colors.success} />
+                  <Stat label="Still with you" value={formatPaise(withYou)} tone={withYou > 0 ? colors.orangeDark : undefined} />
+                </View>
+                {row.status === 'delivered' && ['expected', 'collected'].includes(cash.status) ? (
+                  <AppButton small disabled={busy || !state.enabled} title={cash.status === 'collected' ? 'Report cash handover' : 'Report cash collection'}
+                    onPress={() => { setSelected(row); setNotice(null); setForm({ amount: '', reference: '', reason: '' }); }} />
+                ) : null}
+              </View>
+            );
+          })}
+          {!state.cod.length ? empty('No COD orders on this page.') : null}
+        </>
+      ) : null}
 
-      <Card title="Earning and payout history">
-        {state.ledger.length ? state.ledger.map((e) => (
-          <Text key={e._id} style={type.small}>{e.description} · {LEDGER_BUCKET[e.bucket] || e.bucket} · {e.direction === 'credit' ? '+' : '−'}{formatPaise(Math.round(Number(e.amount) * 100))} · {e.reference || e.entryNo}</Text>
-        )) : <Text style={type.small}>No ledger entries on this page.</Text>}
-      </Card>
+      {tab === 'ledger' ? (
+        <View style={styles.list}>
+          {state.ledger.map((e) => {
+            const credit = e.direction === 'credit';
+            return (
+              <View key={e._id} style={styles.entry}>
+                <View style={[styles.entryIcon, { backgroundColor: credit ? colors.successLight : colors.errorLight }]}>
+                  <Text style={[styles.entryIconText, { color: credit ? colors.success : colors.error }]}>{credit ? '+' : '−'}</Text>
+                </View>
+                <View style={styles.flex}>
+                  <Text style={type.label} numberOfLines={2}>{e.description || words(e.type)}</Text>
+                  <Text style={type.small}>{LEDGER_BUCKET[e.bucket] || words(e.bucket)}{e.createdAt ? ` · ${formatDateTime(e.createdAt)}` : ''}</Text>
+                  {e.reference || e.entryNo ? <Text style={styles.ref} numberOfLines={1}>Ref {e.reference || e.entryNo}</Text> : null}
+                </View>
+                <Text style={[styles.entryAmount, { color: credit ? colors.success : colors.error }]}>{credit ? '+' : '−'}{formatPaise(Math.round(Number(e.amount) * 100))}</Text>
+              </View>
+            );
+          })}
+          {!state.ledger.length ? empty('No earning or payout entries on this page.') : null}
+        </View>
+      ) : null}
 
-      <Card title="Delivery earning calculations">
-        {state.trips.length ? state.trips.map((t) => (
-          <View key={t._id} style={styles.trip}>
-            <Text style={type.label}>{t.status} · {t.financialEarningStatus || 'Historical record; reconciliation required'}</Text>
-            {t.ratesUsed?.rateId ? (
-              <Text style={type.small}>
-                Base {formatPaise(Math.round(t.ratesUsed.base * 100))} · {formatPaise(Math.round(t.ratesUsed.perKm * 100))}/km · Distance {Number.isFinite(t.route?.distanceKm) ? `${t.route.distanceKm.toFixed(2)} km` : 'awaiting verification'} · Earned {Number.isFinite(t.partnerEarnings) ? formatPaise(Math.round(t.partnerEarnings * 100)) : 'awaiting calculation'}
-              </Text>
-            ) : <Text style={type.small}>Rate evidence requires reconciliation. No amount is inferred.</Text>}
-          </View>
-        )) : <Text style={type.small}>No delivery records on this page.</Text>}
-      </Card>
+      {tab === 'trips' ? (
+        <View style={styles.list}>
+          {state.trips.map((t) => {
+            const earned = Number.isFinite(t.partnerEarnings);
+            return (
+              <View key={t._id} style={styles.entry}>
+                <View style={styles.flex}>
+                  <Text style={type.label}>{words(t.status)}{t.endTime ? ` · ${formatDateTime(t.endTime)}` : ''}</Text>
+                  {t.ratesUsed?.rateId ? (
+                    <Text style={type.small}>
+                      Base {formatPaise(Math.round(t.ratesUsed.base * 100))} + {formatPaise(Math.round(t.ratesUsed.perKm * 100))}/km × {Number.isFinite(t.route?.distanceKm) ? `${t.route.distanceKm.toFixed(2)} km` : 'distance pending'}
+                    </Text>
+                  ) : <Text style={type.small}>Rate details are being checked.</Text>}
+                  <Text style={styles.ref}>{words(t.financialEarningStatus) || 'Older record — being checked'}</Text>
+                </View>
+                <Text style={[styles.entryAmount, { color: earned ? colors.success : colors.textMuted }]}>{earned ? formatPaise(Math.round(t.partnerEarnings * 100)) : '—'}</Text>
+              </View>
+            );
+          })}
+          {!state.trips.length ? empty('No delivery records on this page.') : null}
+        </View>
+      ) : null}
 
-      <View style={styles.row}>
-        <AppButton small variant="outline" style={styles.flex} title="Previous" disabled={state.loading || page <= 1} onPress={() => setPage((p) => p - 1)} />
-        <Text style={[type.body, styles.pageText]}>Page {page} of {state.pages}</Text>
-        <AppButton small variant="outline" style={styles.flex} title="Next" disabled={state.loading || page >= state.pages} onPress={() => setPage((p) => p + 1)} />
-      </View>
+      {state.pages > 1 ? (
+        <View style={styles.row}>
+          <AppButton small variant="outline" style={styles.flex} title="Previous" disabled={state.loading || page <= 1} onPress={() => setPage((p) => p - 1)} />
+          <Text style={[type.body, styles.pageText]}>Page {page} of {state.pages}</Text>
+          <AppButton small variant="outline" style={styles.flex} title="Next" disabled={state.loading || page >= state.pages} onPress={() => setPage((p) => p + 1)} />
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -154,6 +250,38 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   pageText: { textAlign: 'center', minWidth: 110 },
-  big: { fontSize: 28, fontWeight: '800', color: colors.orangeDark },
-  trip: { paddingVertical: spacing.xs, borderTopWidth: 1, borderTopColor: colors.border },
+  hero: { backgroundColor: colors.deepBlue, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.xs },
+  heroLabel: { fontSize: 14, fontWeight: '600', color: '#bfe9fb' },
+  heroAmount: { fontSize: 34, fontWeight: '800', color: colors.white },
+  heroNote: { fontSize: 13, lineHeight: 18, color: '#dbeafe' },
+  heroChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  heroChip: { flexGrow: 1, flexBasis: '45%', backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: radius.md, padding: spacing.sm },
+  heroChipLabel: { fontSize: 12, color: '#bfe9fb' },
+  heroChipValue: { fontSize: 16, fontWeight: '800', color: colors.white },
+  how: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.aquaLight, borderRadius: radius.md, paddingHorizontal: spacing.lg, minHeight: 48 },
+  howTitle: { fontSize: 15, fontWeight: '700', color: colors.deepBlue },
+  howToggle: { fontSize: 14, fontWeight: '700', color: colors.primaryDark },
+  steps: { backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.sm },
+  step: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
+  stepNo: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.primaryDark, color: colors.white, textAlign: 'center', fontWeight: '800', lineHeight: 24, fontSize: 13 },
+  tabs: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.pill, padding: 4, borderWidth: 1, borderColor: colors.border },
+  tab: { flex: 1, minHeight: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  tabActive: { backgroundColor: colors.deepBlue },
+  tabText: { fontSize: 15, fontWeight: '700', color: colors.textSecondary },
+  tabTextActive: { color: colors.white },
+  item: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.sm },
+  itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  itemTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
+  itemAmount: { fontSize: 20, fontWeight: '800', color: colors.deepBlue },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  stat: { flexGrow: 1, flexBasis: '45%', backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.sm },
+  statLabel: { fontSize: 12, color: colors.textSecondary },
+  statValue: { fontSize: 16, fontWeight: '800', color: colors.text },
+  list: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.lg },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
+  entryIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  entryIconText: { fontSize: 20, fontWeight: '800' },
+  entryAmount: { fontSize: 16, fontWeight: '800' },
+  ref: { fontSize: 12, color: colors.textMuted },
+  empty: { ...type.small, textAlign: 'center', paddingVertical: spacing.lg },
 });

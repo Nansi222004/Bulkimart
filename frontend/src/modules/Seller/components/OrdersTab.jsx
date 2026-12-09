@@ -1,5 +1,4 @@
 import ModalPortal from '../../../components/ModalPortal';
-import ShiprocketFeePayment from './ShiprocketFeePayment';
 import OrderFinancialBreakdown from './OrderFinancialBreakdown';
 import OrderInvoices from '../../../components/finance/OrderInvoices';
 import { apiUrl } from '../../../utils/api';
@@ -730,8 +729,8 @@ export const OrdersTab = ({ detailPage = false }) => {
               <button type="button" aria-pressed={deliveryChoice === 'manual'} aria-controls="seller-manual-delivery" disabled={Boolean(busyId)} onClick={() => setDeliveryChoice('manual')}><span className="seller-delivery-choice-icon" aria-hidden="true"><Bike size={24} /></span><span><strong>Manual Delivery</strong><small>View active delivery boys</small></span><span className="seller-delivery-choice-indicator" aria-hidden="true">{deliveryChoice === 'manual' ? '✓' : '→'}</span></button>
               {fulfillmentOptions.deliveryMethod === 'self_delivery'
                 ? <button type="button" aria-pressed={deliveryChoice === 'external'} aria-controls="seller-external-delivery" disabled={Boolean(busyId)} onClick={() => setDeliveryChoice('external')}><span className="seller-delivery-choice-icon" aria-hidden="true"><Package size={24} /></span><span><strong>Your own courier</strong><small>You book it; enter tracking</small></span><span className="seller-delivery-choice-indicator" aria-hidden="true">{deliveryChoice === 'external' ? '✓' : '→'}</span></button>
-                // Quick orders go by Bulkimart rider; Quick courier shipping stays hidden until approved and switched on.
-                : fulfillmentOptions.channel === 'grocery' && !fulfillmentOptions.shiprocket?.available && (fulfillmentOptions.shiprocket?.feeCollection?.status || 'not_started') === 'not_started' ? null
+                // Quick orders are always carried by a Bulkimart rider: no courier choice.
+                : fulfillmentOptions.channel === 'grocery' ? null
                 : <button type="button" aria-pressed={deliveryChoice === 'shiprocket'} aria-controls="seller-shiprocket-delivery" disabled={Boolean(busyId)} onClick={() => setDeliveryChoice('shiprocket')}><span className="seller-delivery-choice-icon" aria-hidden="true"><Package size={24} /></span><span><strong>Use Shiprocket</strong><small>Courier delivery & tracking</small></span><span className="seller-delivery-choice-indicator" aria-hidden="true">{deliveryChoice === 'shiprocket' ? '✓' : '→'}</span></button>}
             </div>
             {deliveryChoice === 'external' && fulfillmentOptions.deliveryMethod === 'self_delivery' && (
@@ -762,9 +761,8 @@ export const OrdersTab = ({ detailPage = false }) => {
               <a className="seller-delivery-profile-link" href="/seller/profile">Check or update the store pickup location</a>
             </div>}
 
-            {deliveryChoice === 'shiprocket' && fulfillmentOptions.deliveryMethod !== 'self_delivery' && <div id="seller-shiprocket-delivery" className="seller-delivery-panel" aria-label="Shiprocket delivery">
+            {deliveryChoice === 'shiprocket' && fulfillmentOptions.deliveryMethod !== 'self_delivery' && fulfillmentOptions.channel !== 'grocery' && <div id="seller-shiprocket-delivery" className="seller-delivery-panel" aria-label="Shiprocket delivery">
               <h3>Shiprocket shipment</h3>
-              {fulfilling.channel === 'grocery' && <ShiprocketFeePayment key={fulfilling._id} orderId={fulfilling._id} provider={fulfillmentOptions.shiprocket || {}} onRefresh={() => loadAvailability(fulfilling, true)} />}
               <div className="seller-delivery-route"><div><span>Pickup from</span><p>{addressText(fulfillmentOptions.shiprocket?.verifiedPickup || fulfillmentOptions.pickup)}</p></div><span aria-hidden="true">→</span><div><span>Deliver to</span><p>{addressText(fulfillmentOptions.destination)}</p></div></div>
               {!fulfillmentOptions.shiprocket?.pickupLinked && <p><a href="/seller/profile">Check or retry pickup synchronization in your store profile</a></p>}
               <p style={{ fontSize: 11, color: '#64748b' }}>{fulfillmentOptions.shiprocket?.reason || 'Serviceability is checked before any shipment is created.'}</p>
@@ -775,9 +773,6 @@ export const OrdersTab = ({ detailPage = false }) => {
                   {fulfilling.channel === 'ecommerce' && <div>Provider estimate only. The customer's checkout delivery charge stays unchanged; no additional customer charge or new vendor deduction is applied here.</div>}
                 </div>
               )}
-              {fulfillmentOptions.shiprocket?.activation?.blockers?.length > 0 && <div style={{ padding: 10, marginBottom: 10, borderRadius: 8, background: '#fff7ed', color: '#9a3412', fontSize: 11 }}>
-                Live Quick third-party shipping is disabled: {fulfillmentOptions.shiprocket.activation.blockers.join('; ')}.
-              </div>}
               <div className="seller-parcel-fields">{['length', 'breadth', 'height'].map((field) => (
                 <label key={field}><span>{field[0].toUpperCase() + field.slice(1)} (cm)</span><input className="onboarding-input" style={{ marginBottom: 8 }} type="number" min="0.51" max="500" step="any"
                   placeholder={`${field[0].toUpperCase() + field.slice(1)} (cm)`} value={packageSize[field]}
@@ -785,7 +780,7 @@ export const OrdersTab = ({ detailPage = false }) => {
               ))}</div>
               {fulfillmentOptions.shiprocket?.suggestedPackage && <p style={{ fontSize: 11, color: '#64748b', margin: '0 0 8px' }}>Filled in from the package size saved on this product. Measure the packed parcel and correct it if needed.</p>}
               <button className="primary-onboarding-btn" style={{ width: '100%' }}
-                disabled={!fulfillmentOptions.shiprocket?.available || !fulfillmentOptions.shiprocket?.quote || (fulfilling.channel === 'grocery' && fulfillmentOptions.shiprocket?.feeCollection?.status !== 'paid') || busyId === fulfilling._id}
+                disabled={!fulfillmentOptions.shiprocket?.available || !fulfillmentOptions.shiprocket?.quote || busyId === fulfilling._id}
                 onClick={async () => {
                   if (Object.values(packageSize).some((value) => !Number.isFinite(Number(value)) || Number(value) <= 0.5 || Number(value) > 500)) return triggerToast?.('Enter dimensions greater than 0.5 cm and at most 500 cm');
                   return ui.perform(`Create a Shiprocket shipment with estimated courier freight ${money(fulfillmentOptions.shiprocket.quote.courierCharge)}? The customer's total stays unchanged.`, async () => {

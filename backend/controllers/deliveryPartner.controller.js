@@ -185,7 +185,9 @@ export const changeVehicle = asyncHandler(async (req, res) => {
   if (busy) throw httpError(409, 'Finish your current delivery before changing your vehicle');
 
   const nextNo = normalizeRiderDocument(vehicleNo);
-  if (partner.vehicleType === vehicleType && partner.vehicleNo === nextNo && !req.file && (!needsLicence || normalizeRiderDocument(licenseNo) === partner.drivingLicense?.no)) {
+  const dayOf = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+  const sameExpiry = !needsLicence || !licenseExpiry || dayOf(licenseExpiry) === dayOf(partner.drivingLicense?.expiryDate);
+  if (partner.vehicleType === vehicleType && partner.vehicleNo === nextNo && !req.file && sameExpiry && (!needsLicence || normalizeRiderDocument(licenseNo) === partner.drivingLicense?.no)) {
     return ok(res, partner, 'No changes to save');
   }
   const url = req.file

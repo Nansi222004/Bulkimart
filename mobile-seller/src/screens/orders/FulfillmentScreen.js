@@ -9,7 +9,6 @@ import { ErrorView, InlineNotice, LoadingView } from '../../components/StateView
 import useApiResource from '../../hooks/useApiResource';
 import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOptions, selectManualFulfillment } from '../../services/fulfillment.api';
 import { addressText, orderMoney } from '../../utils/format';
-import ShiprocketFeeCard from './ShiprocketFeeCard';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
 
@@ -46,11 +45,9 @@ export default function FulfillmentScreen({ route, navigation }) {
   // Self Delivery: rider or the seller's own courier, never Bulkimart's Shiprocket.
   const selfDelivery = options.deliveryMethod === 'self_delivery';
   const external = options.external || {};
-  // A Quick order is carried by a Bulkimart rider. Quick courier shipping stays hidden until it has been approved and
-  // switched on (or a courier fee for this order is already under way), so the seller only sees the choice that works.
-  const quickCourierOff = isQuick && !ship.available && (ship.feeCollection?.status || 'not_started') === 'not_started';
+  // A Quick order is always carried by a Bulkimart rider: no courier choice.
   const choices = [['manual', 'Bulkimart delivery', 'Bulkimart delivery partners'],
-    ...(selfDelivery ? [['external', 'Your own courier', 'You book it; enter tracking']] : quickCourierOff ? [] : [['shiprocket', 'Shiprocket', 'Courier shipment']])];
+    ...(isQuick ? [] : selfDelivery ? [['external', 'Your own courier', 'You book it; enter tracking']] : [['shiprocket', 'Shiprocket', 'Courier shipment']])];
   const picked = choices.length === 1 ? 'manual' : choice;
 
   const finish = (body) => {
@@ -146,15 +143,13 @@ export default function FulfillmentScreen({ route, navigation }) {
         </Card>
       ) : null}
 
-      {picked === 'shiprocket' && !selfDelivery ? (
+      {picked === 'shiprocket' && !selfDelivery && !isQuick ? (
         <Card title="Shiprocket shipment">
           <Text style={type.small}>Pickup from: {addressText(ship.verifiedPickup || options.pickup)}</Text>
           {!ship.pickupLinked ? <AppButton small variant="outline" title="Check or retry pickup registration" onPress={() => navigation.navigate('PickupSync')} /> : null}
           <Text style={type.small}>{ship.reason || 'Serviceability is checked before any shipment is created.'}</Text>
           <Text style={type.small}>Weight from order item snapshots: {ship.packageWeightKg || 'Unavailable'} kg</Text>
-          {ship.activation?.blockers?.length ? <InlineNotice tone="warning">Live Quick third-party shipping is disabled: {ship.activation.blockers.join('; ')}.</InlineNotice> : null}
-          {isQuick ? <ShiprocketFeeCard orderId={orderId} provider={ship} onPaid={refresh} /> : null}
-          {!isQuick && ship.quote ? (
+          {ship.quote ? (
             <InlineNotice tone="info">Estimated courier freight: {orderMoney(ship.quote.courierCharge)}. Provider estimate only. The customer's checkout delivery charge stays unchanged.</InlineNotice>
           ) : null}
           <View style={styles.dims}>
@@ -165,7 +160,7 @@ export default function FulfillmentScreen({ route, navigation }) {
           </View>
           {ship.suggestedPackage ? <Text style={type.small}>Filled in from the package size saved on this product. Measure the packed parcel and correct it if needed.</Text> : null}
           <AppButton title="Create Shiprocket shipment" loading={busy}
-            disabled={!ship.available || !ship.quote || (isQuick && ship.feeCollection?.status !== 'paid')}
+            disabled={!ship.available || !ship.quote}
             onPress={confirmShiprocket} />
         </Card>
       ) : null}

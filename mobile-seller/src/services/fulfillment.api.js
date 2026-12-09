@@ -7,7 +7,7 @@ const requireId = (id) => { if (!isObjectId(id)) throw new Error('Invalid order 
 
 // GET /api/sellers/orders/:id/fulfillment-options →
 // data { manual{available,reason,eligibleRiderCount,riders[{id,name,contact,availability,online}]},
-//        shiprocket{available,reason,quote{courierCharge},packageWeightKg,pickupLinked,verifiedPickup,activation{blockers},feeCollection{status}}, pickup }
+//        shiprocket{available,reason,quote{courierCharge},packageWeightKg,pickupLinked,verifiedPickup}, pickup }
 export async function getFulfillmentOptions(orderId) {
   const body = await api.get(`/api/sellers/orders/${requireId(orderId)}/fulfillment-options`);
   if (!body?.data) throw new Error(body?.message || 'Could not evaluate fulfillment options');
@@ -32,18 +32,6 @@ export const dispatchExternalCourier = (orderId, details) =>
 //                                                 | { action:'delivery_failed', reason }
 export const updateExternalCourier = (orderId, body) =>
   api.patch(`/api/sellers/orders/${requireId(orderId)}/fulfillment/external`, body);
-
-// Quick Commerce Shiprocket seller fee (backend/controllers/quickShiprocketFee.controller.js).
-// GET → data { snapshot, payment }
-export async function getShiprocketFee(orderId) {
-  const body = await api.get(`/api/sellers/orders/${requireId(orderId)}/shiprocket-fee`);
-  return body?.data || {};
-}
-// POST { confirm:true, reviewedTotal, feeVersion } → data { status, checkout?, snapshot }
-export async function startShiprocketFeePayment(orderId, reviewedTotal, feeVersion) {
-  const body = await api.post(`/api/sellers/orders/${requireId(orderId)}/shiprocket-fee`, { confirm: true, reviewedTotal, feeVersion }, { timeout: 45000 });
-  return body?.data || {};
-}
 
 // GET /api/sellers/orders/:id/invoice → data (one server-built invoice)
 export async function getOrderInvoice(orderId) {

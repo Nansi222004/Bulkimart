@@ -1,4 +1,3 @@
-import { initiateQuickShiprocketFee, verifyQuickShiprocketFee, getQuickShiprocketFee } from '../controllers/quickShiprocketFee.controller.js';
 import { deleteMySellerAccount } from '../controllers/accountManagement.controller.js';
 import { getProfile, updateProfile } from '../controllers/user.controller.js';
 import express from 'express';
@@ -125,9 +124,6 @@ router.put('/profile', uploadFields([
 // Everything above this line is onboarding and stays open to any signed-in user,
 // otherwise they could never complete registration or check their own status.
 // ---------------------------------------------------------------------------
-router.post('/shiprocket-fees/verify', requireApprovedSeller, verifyQuickShiprocketFee);
-router.get('/orders/:id/shiprocket-fee', requireApprovedSeller, getQuickShiprocketFee);
-router.post('/orders/:id/shiprocket-fee', requireApprovedSeller, initiateQuickShiprocketFee);
 router.get('/dashboard', requireApprovedSeller, getDashboard);
 router.get('/orders', requireApprovedSeller, getSellerOrders);
 // Shop All bulk processing: accept / start preparing several orders, and a read-only pick list with packing slips.

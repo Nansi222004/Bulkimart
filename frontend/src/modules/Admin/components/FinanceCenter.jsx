@@ -2,7 +2,6 @@ import HistoricalFinancePanel from './HistoricalFinancePanel';
 import React, { useEffect, useState } from 'react';
 import FinanceWorkflowTab from './FinanceWorkflowTab';
 import DeliveryRatesTab, { CustomerDeliveryChargeCard } from './DeliveryRatesTab';
-import QuickThirdPartySettingsTab from './QuickThirdPartySettingsTab';
 import SellerLedgerAdminTab from './SellerLedgerAdminTab';
 import FinanceOverview from './FinanceOverview';
 import CourierCostsPanel from './CourierCostsPanel';
@@ -13,14 +12,14 @@ import './FinanceCenter.css';
 export const financeAreas = {
   overview: { label: 'Overview', description: 'What needs your attention and where the money stands.', views: [['overview', 'Overview']] },
   orders: { label: 'Orders & COD', description: 'Each order’s money breakdown. Earnings move on their own; only orders that need you are flagged.', views: [['orders', 'All orders'], ['cod', 'COD cash']] },
-  payouts: { label: 'Payouts', description: 'What Bulkimart owes sellers and riders, and the payout requests to pay.', views: [['seller-payouts', 'Seller payouts'], ['earnings', 'Seller balances'], ['payouts', 'Rider payouts'], ['rider-earnings', 'Rider balances'], ['courier-payments', 'Shiprocket fee payments']] },
-  settings: { label: 'Settings', description: 'Rates and rules. Every change is saved as a new version with your reason; past orders keep their old rates.', views: [['commissions', 'Commission'], ['rates', 'Rider pay'], ['charges', 'Customer delivery charge'], ['shiprocket', 'Shiprocket fee'], ['policies', 'Payouts & tax']] },
+  payouts: { label: 'Payouts', description: 'What Bulkimart owes sellers and riders, and the payout requests to pay.', views: [['seller-payouts', 'Seller payouts'], ['earnings', 'Seller balances'], ['payouts', 'Rider payouts'], ['rider-earnings', 'Rider balances']] },
+  settings: { label: 'Settings', description: 'Rates and rules. Every change is saved as a new version with your reason; past orders keep their old rates.', views: [['commissions', 'Commission'], ['rates', 'Rider pay'], ['charges', 'Customer delivery charge'], ['policies', 'Payouts & tax']] },
   reports: { label: 'Reports', description: 'The full ledger, automatic checks, tax and accounting exports, and orders placed before the finance system started.', views: [['ledger', 'Ledger & checks'], ['courier-costs', 'Courier costs'], ['tax', 'Tax reports'],['accounting', 'Accounting export'], ['historical', 'Old orders']] },
 };
 
 export const legacyFinanceViews = {
   'app-settings': 'commissions', 'finance-operations': 'overview',
-  'quick-third-party-settings': 'shiprocket', 'delivery-rates': 'rates',
+  'quick-third-party-settings': 'commissions', 'delivery-rates': 'rates',
   'vendor-earnings': 'earnings', 'vendor-payouts': 'seller-payouts', payouts: 'seller-payouts',
   'delivery-earnings': 'rider-earnings', 'rider-payouts': 'payouts',
 };
@@ -51,7 +50,6 @@ export default function FinanceCenter({ legacyTab }) {
   else if (view === 'accounting') content = <AccountingExportPanel />;
   else if (view === 'rates') content = <DeliveryRatesTab includeCustomer={false} />;
   else if (view === 'charges') content = <CustomerDeliveryChargeCard />;
-  else if (view === 'shiprocket' || view === 'courier-payments') content = <QuickThirdPartySettingsTab view={view === 'shiprocket' ? 'settings' : 'records'} />;
   else if (view === 'earnings' || view === 'seller-payouts') content = <SellerLedgerAdminTab view={view === 'earnings' ? 'earnings' : 'payouts'} />;
   else if (view === 'policies') content = <FinancePolicySettings />;
   else content = <FinanceWorkflowTab initialTab={view === 'rider-earnings' ? 'ledger' : view} hideNavigation account={view === 'rider-earnings' ? 'rider_payable' : ''} />;

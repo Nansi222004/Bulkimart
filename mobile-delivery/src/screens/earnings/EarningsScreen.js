@@ -5,7 +5,6 @@ import { v4 as uuidv4 } from 'uuid';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
 import AppButton from '../../components/AppButton';
-import KeyValueRow from '../../components/KeyValueRow';
 import StatusPill from '../../components/StatusPill';
 import { InlineNotice } from '../../components/StateViews';
 import WalletCard from '../../components/WalletCard';
@@ -15,7 +14,7 @@ import { useToast } from '../../components/Toast';
 import * as deliveryApi from '../../services/delivery.api';
 import { formatRupees } from '../../utils/money';
 import { deliveryCounts } from '../../utils/deliveryCounts';
-import { formatDateTime, formatTime, maskAccount } from '../../utils/format';
+import { capitalize, formatDateTime, formatTime, maskAccount } from '../../utils/format';
 import { PAYOUT_TONE } from '../../utils/status';
 import { colors, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
@@ -29,6 +28,8 @@ import { showAlert } from '../../components/AppDialog';
  * when the server says finance.payoutActionsEnabled. The payout request reuses one idempotency
  * key per amount, so a retry after a timeout cannot create a second request.
  */
+const PAYOUT_LABEL = { pending: 'Requested', approved: 'Approved', processing: 'Processing', completed: 'Paid', paid: 'Paid', rejected: 'Rejected', failed: 'Failed' };
+
 export default function EarningsScreen({ navigation }) {
   const { profile, refreshProfile } = useAuth();
   const { summary, summaryError, loadSummary } = useDuty();
@@ -91,24 +92,28 @@ export default function EarningsScreen({ navigation }) {
   return (
     <Screen edges={[]} refreshing={refreshing} onRefresh={onRefresh}>
       <WalletCard navigation={navigation} reloadKey={walletKey} />
-      <Card title="Withdrawable balance">
-        <Text style={styles.big}>{finance ? formatRupees(available) : '—'}</Text>
+      <Card style={styles.hero}>
+        <Text style={styles.heroLabel}>Withdrawable balance</Text>
+        <Text style={styles.heroAmount}>{finance ? formatRupees(available) : '—'}</Text>
         <AppButton title={requesting ? 'Requesting…' : hasPending ? 'Request pending' : 'Cash out to bank'} loading={requesting}
           disabled={!finance || !finance.payoutActionsEnabled || !(available > 0) || hasPending} onPress={requestPayout} />
-        <Text style={type.small}>{profile?.bankDetails?.accountNo ? `Bank ${profile.bankDetails.bankName || ''} ${maskAccount(profile.bankDetails.accountNo)}` : profile?.bankDetails?.upiId ? 'UPI account linked' : 'No bank or UPI on file.'}</Text>
-        {finance?.payoutSchedule === 'weekly' ? <Text style={type.small}>Payouts are sent automatically every week.</Text> : null}
+        <Text style={styles.heroNote}>{profile?.bankDetails?.accountNo ? `Bank ${profile.bankDetails.bankName || ''} ${maskAccount(profile.bankDetails.accountNo)}` : profile?.bankDetails?.upiId ? 'UPI account linked' : 'No bank or UPI on file.'}</Text>
+        {finance?.payoutSchedule === 'weekly' ? <Text style={styles.heroNote}>Payouts are sent automatically every week.</Text> : null}
         {finance?.payoutBlockers?.length ? (
-          <View style={styles.blockers}>{finance.payoutBlockers.map((b) => <Text key={b.code} style={type.small}>• {b.message}</Text>)}</View>
+          <View style={styles.blockers}>{finance.payoutBlockers.map((b) => <Text key={b.code} style={styles.blockerText}>• {b.message}</Text>)}</View>
         ) : null}
         {finance?.balances ? (
-          <>
-            <KeyValueRow label="On hold" value={formatRupees(finance.balances.onHold)} />
-            <KeyValueRow label="Payout requested" value={formatRupees(finance.balances.requested)} />
-            <KeyValueRow label="Paid to you" value={formatRupees(finance.balances.paid)} />
-          </>
+          <View style={styles.chips}>
+            {[['On hold', finance.balances.onHold], ['Requested', finance.balances.requested], ['Paid to you', finance.balances.paid]].map(([label, value]) => (
+              <View key={label} style={styles.chip}>
+                <Text style={styles.chipLabel} numberOfLines={1}>{label}</Text>
+                <Text style={styles.chipValue} numberOfLines={1} adjustsFontSizeToFit>{formatRupees(value)}</Text>
+              </View>
+            ))}
+          </View>
         ) : null}
         {finance?.legacyUnverified > 0 ? <InlineNotice tone="warning">{formatRupees(finance.legacyUnverified)} in older earnings needs finance review before it can be withdrawn.</InlineNotice> : null}
-        <AppButton small variant="outline" title="COD cash and earning records" onPress={() => navigation.navigate('Cash')} />
+        <AppButton small variant="outline" style={styles.heroLink} title="COD cash and earning records" onPress={() => navigation.navigate('Cash')} />
       </Card>
 
       <Card title="Today">
@@ -160,11 +165,13 @@ export default function EarningsScreen({ navigation }) {
         {payouts.rows.map((p) => (
           <View key={p._id} style={styles.trip}>
             <View style={styles.flex}>
-              <Text style={type.label}>{formatRupees(p.amount)}</Text>
-              <Text style={type.small}>{formatDateTime(p.createdAt)}{p.transactionRef ? ` · Ref ${p.transactionRef}` : ''}</Text>
+              <Text style={styles.payoutAmount}>{formatRupees(p.amount)}</Text>
+              <Text style={type.small}>Requested {formatDateTime(p.createdAt)}</Text>
+              {p.processedAt ? <Text style={type.small}>{p.status === 'rejected' ? 'Rejected' : 'Paid'} {formatDateTime(p.processedAt)}</Text> : null}
+              {p.transactionRef ? <Text style={styles.ref} numberOfLines={1}>Bank ref {p.transactionRef}</Text> : null}
               {p.rejectionReason ? <Text style={[type.small, { color: colors.error }]}>{p.rejectionReason}</Text> : null}
             </View>
-            <StatusPill tone={PAYOUT_TONE[p.status] || 'neutral'} label={p.status} />
+            <StatusPill tone={PAYOUT_TONE[p.status] || 'neutral'} label={PAYOUT_LABEL[p.status] || capitalize(p.status)} />
           </View>
         ))}
         {payouts.page < payouts.pages ? <AppButton small variant="outline" title="Load more" loading={payouts.loading} onPress={() => loadPayouts(payouts.page + 1)} /> : null}
@@ -176,7 +183,19 @@ export default function EarningsScreen({ navigation }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   big: { fontSize: 30, fontWeight: '800', color: colors.deepBlue },
-  blockers: { gap: 2 },
+  blockers: { gap: 2, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 8, padding: spacing.sm },
+  blockerText: { fontSize: 13, lineHeight: 18, color: '#fde68a' },
+  hero: { backgroundColor: colors.deepBlue, borderColor: colors.deepBlue },
+  heroLabel: { fontSize: 14, fontWeight: '600', color: '#bfe9fb' },
+  heroAmount: { fontSize: 34, fontWeight: '800', color: colors.white },
+  heroNote: { fontSize: 13, lineHeight: 18, color: '#dbeafe' },
+  heroLink: { backgroundColor: colors.white },
+  chips: { flexDirection: 'row', gap: spacing.sm },
+  chip: { flex: 1, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 8, padding: spacing.sm },
+  chipLabel: { fontSize: 12, color: '#bfe9fb' },
+  chipValue: { fontSize: 15, fontWeight: '800', color: colors.white },
+  payoutAmount: { fontSize: 17, fontWeight: '800', color: colors.text },
+  ref: { fontSize: 12, color: colors.textMuted },
   trip: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   week: { flexDirection: 'row', gap: spacing.xs, height: 110, alignItems: 'flex-end', marginTop: spacing.sm },
   dayCol: { flex: 1, alignItems: 'center', gap: 4, height: '100%' },

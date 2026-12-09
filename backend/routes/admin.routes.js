@@ -86,8 +86,6 @@ import { getLiveDispatch, getDeliveryHistory, exportDeliveryHistory } from '../c
 import { getShipmentExceptions, getShipmentEvents, resolveShipmentExceptionAdmin, getExternalShipmentIssues, resolveExternalShipmentAdmin } from '../controllers/shipmentException.controller.js';
 import adminFbbRoutes from './adminFbb.routes.js';
 import {
-  getQuickCommerceDeliveryConfigAdmin, updateQuickCommerceDeliveryConfigAdmin,
-  listQuickShiprocketFeesAdmin,
   listSellerLedgerAdmin, getSellerBalancesAdmin, getOrderFinanceAdmin,
   listFinancialReconciliationAdmin, listSellerPayoutsLedgerAdmin, settleSellerPayoutLedgerAdmin,
   rejectSellerPayoutLedgerAdmin,
@@ -107,7 +105,7 @@ router.use('/campaigns', marketingPermission);
 router.use('/fbb', adminFbbRoutes);
 // All finance surfaces, including legacy aliases and recovery controls.
 router.use((req, res, next) => {
-  if (/^\/(finance(?:\/|$)|reports(?:\/|$)|vendor-(?:sales|earnings|payouts)(?:\/|$)|seller-(?:balances|ledger)(?:\/|$)|orders\/[^/]+\/financial-breakdown|financial-reconciliation|quick-commerce-(?:third-party-config|shiprocket-fees)|payment-(?:refund-obligations|attempt-recovery|recovery)|delivery-payouts|rider-payouts|rider-wallets(?:\/|$)|delivery-rates|delivery-charge|cod-charge|returns\/[^/]+\/(?:refund|cod-settle)|shipment-exceptions(?:\/|$))/.test(req.path)) return requireFinancePermission(req, res, next);
+  if (/^\/(finance(?:\/|$)|reports(?:\/|$)|vendor-(?:sales|earnings|payouts)(?:\/|$)|seller-(?:balances|ledger)(?:\/|$)|orders\/[^/]+\/financial-breakdown|financial-reconciliation|payment-(?:refund-obligations|attempt-recovery|recovery)|delivery-payouts|rider-payouts|rider-wallets(?:\/|$)|delivery-rates|delivery-charge|cod-charge|returns\/[^/]+\/(?:refund|cod-settle)|shipment-exceptions(?:\/|$))/.test(req.path)) return requireFinancePermission(req, res, next);
   next();
 });
 router.patch('/vendor-payouts/:id/beneficiary-review', verifySellerPayoutBeneficiaryAdmin);
@@ -174,9 +172,6 @@ router.patch('/vendor-payouts/:id/reject', rejectSellerPayoutLedgerAdmin);
 router.get('/seller-ledger', listSellerLedgerAdmin);
 router.get('/orders/:id/financial-breakdown', getOrderFinanceAdmin);
 router.get('/financial-reconciliation', listFinancialReconciliationAdmin);
-router.get('/quick-commerce-third-party-config', getQuickCommerceDeliveryConfigAdmin);
-router.get('/quick-commerce-shiprocket-fees', listQuickShiprocketFeesAdmin);
-router.patch('/quick-commerce-third-party-config', updateQuickCommerceDeliveryConfigAdmin);
 router.get('/sellers', listSellers);
 // Seller brand registrations (before /sellers/:id). 'decision' makes approve/reject/revoke a Sellers approve action.
 router.get('/sellers/brands', sellerBrands.adminListBrands);

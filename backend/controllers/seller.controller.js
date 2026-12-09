@@ -842,18 +842,13 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
 
 /**
  * A Quick Commerce order is always carried by a Bulkimart rider, so "Ready for pickup" sends it straight to
- * nearby riders instead of asking the seller to choose a delivery method. The seller keeps the old choice only
- * when Quick courier shipping has been approved and switched on, when the store has no pinned pickup location
- * (the choice screen explains how to fix that), or when a courier fee is already in progress.
+ * nearby riders instead of asking the seller to choose a delivery method. Quick orders never go by courier.
+ * The seller sends it by hand only when the store has no pinned pickup location (the delivery screen explains
+ * how to fix that) or when another change won the race.
  * Returns the dispatched order, or null when the seller should choose delivery as before.
  */
 async function sendQuickOrderToRiders(order, seller) {
   if (order.type !== CHANNEL.GROCERY || !storePickup(seller)) return null;
-  const { getQuickCommerceConfig } = await import('../services/quickCommerceFinance.service.js');
-  const quick = await getQuickCommerceConfig();
-  if (quick.config?.enabled && quick.activationReady) return null;
-  const { default: Snapshot } = await import('../models/QuickCommerceFinancialSnapshot.js');
-  if (await Snapshot.exists({ orderId: order._id })) return null;
   const { sendToBulkimartRiders } = await import('./fulfillment.controller.js');
   try {
     const { updated } = await sendToBulkimartRiders(order, seller, { note: 'Quick order ready — sent to nearby Bulkimart delivery partners' });

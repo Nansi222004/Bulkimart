@@ -32,7 +32,6 @@ import { redeemReservedCoins, releaseReservedCoins } from '../services/coin.serv
 import { COIN_REFERENCE_TYPE } from '../constants/enums.js';
 import { activateDigitalEntitlements } from '../services/digitalEntitlement.service.js';
 import { publishPaymentSellerOrders } from '../services/sellerOrderNotification.service.js';
-import { settleQuickShiprocketCollection } from '../services/quickShiprocketCollection.service.js';
 
 const publishSellerPaymentResult = async payment => {
   try { await publishPaymentSellerOrders(payment); }
@@ -53,7 +52,8 @@ const publishSellerPaymentResult = async payment => {
 export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, errorCode, gatewayPaymentId, amountPaise, currency }) => {
   if (payment.gstAssistanceRequestId) { const { settleGstPayment } = await import('../services/gstPayment.service.js'); return { status: await settleGstPayment(payment._id, { state, orderId: gatewayOrderId, paymentId: gatewayPaymentId, amountPaise, currency }) }; }
   if(payment.advertising)throw httpError(409,'Advertising requires its dedicated settlement handler');
-  if (payment.quickFeeSnapshotId) return settleQuickShiprocketCollection({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency });
+  // Quick Commerce Shiprocket fees were retired (Quick orders go by Bulkimart riders only); a stray one is reconciled by hand.
+  if (payment.quickFeeSnapshotId) throw httpError(409, 'Quick Commerce Shiprocket fee payments are retired; reconcile this payment manually');
   // Seller's advance payment of FBB service charges (never a customer order payment).
   if (payment.fbbObligationSellerId) { const { settleFbbObligationPayment } = await import('../services/fbbCharges.service.js'); return settleFbbObligationPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Seller's FBB pickup subscription (its own collection account; never an order or an FBB charge payment).

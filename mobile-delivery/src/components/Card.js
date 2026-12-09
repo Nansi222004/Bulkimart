@@ -8,8 +8,8 @@ export default function Card({ title, right, children, onPress, style, accessibi
     <>
       {(title || right) ? (
         <View style={styles.header}>
-          {title ? <Text style={type.heading}>{title}</Text> : <View />}
-          {right}
+          {title ? <Text style={[type.heading, styles.title]}>{title}</Text> : <View style={styles.title} />}
+          {right ? <View style={styles.right}>{right}</View> : null}
         </View>
       ) : null}
       {children}
@@ -29,4 +29,7 @@ export default function Card({ title, right, children, onPress, style, accessibi
 const styles = StyleSheet.create({
   card: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  // Long titles wrap and a long badge shrinks, so nothing is cut off at the card edge.
+  title: { flex: 1, flexShrink: 1 },
+  right: { flexShrink: 1, maxWidth: '60%', alignItems: 'flex-end' },
 });
