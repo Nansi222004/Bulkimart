@@ -8,8 +8,10 @@ import {
   resolveRequester, isValidCategory, assertRelatedEntitiesOwned,
   generateTicketNumber, assertRequesterTransition, loadOwnedTicket,
 } from '../services/ticket.service.js';
-import { notifyUser, notifyAllAdmins, NOTIFICATION_EVENT } from '../services/notification.service.js';
-import { TICKET_STATUS, TICKET_MAX_ATTACHMENTS, TICKET_CATEGORIES_BY_ROLE } from '../constants/enums.js';
+import Seller from '../models/Seller.js';
+import DeliveryPartner from '../models/DeliveryPartner.js';
+import { notifyUser, notifySeller, notifyRider, notifyAllAdmins, NOTIFICATION_EVENT } from '../services/notification.service.js';
+import { TICKET_STATUS, TICKET_MAX_ATTACHMENTS, TICKET_CATEGORIES_BY_ROLE, TICKET_REQUESTER_ROLE } from '../constants/enums.js';
 
 export const uploadAttachments = async (files = [], req = null) => {
   if (!files.length) return [];
@@ -35,19 +37,27 @@ export const uploadAttachments = async (files = [], req = null) => {
 };
 
 /**
- * Notifies the ticket's original requester. Always routed through
- * `notifyUser` (the requester's own userId) rather than notifySeller/
- * notifyShg/notifyRider — those exist to resolve a *vendor record id* down
- * to its owning User for a socket room; here the User is already known
- * directly (`Ticket.userId`), and DB persistence + FCM (the two reliable
- * channels) both work identically either way. The one thing this trades
- * away is the live 'notification_new' socket ping landing in a seller/shg/
- * rider-room-scoped dashboard instantly — it still arrives on that role's
- * next poll/open, so nothing is lost, only delayed slightly for that one
- * best-effort channel.
+ * Notifies the ticket's original requester in the app they raised it from.
+ * The notification's audience decides which bell shows it and which session's
+ * push tokens get it, so a rider's ticket must go through notifyRider and a
+ * seller's through notifySeller — notifyUser would file it under the customer
+ * app, where the rider/seller never sees it. Same rule as live support chat.
  */
-export const notifyRequester = (ticket, opts) =>
-  notifyUser(ticket.userId, opts).catch((e) => console.error('[TICKET] notify requester failed:', e.message));
+export const notifyRequester = async (ticket, opts) => {
+  try {
+    if (ticket.requesterRole === TICKET_REQUESTER_ROLE.DELIVERY) {
+      const partner = await DeliveryPartner.findOne({ userId: ticket.userId }).select('_id').lean();
+      if (partner) return await notifyRider(partner._id, opts);
+    } else if (ticket.requesterRole === TICKET_REQUESTER_ROLE.SELLER) {
+      const seller = await Seller.findOne({ userId: ticket.userId }).select('_id').lean();
+      if (seller) return await notifySeller(seller._id, opts);
+    }
+    return await notifyUser(ticket.userId, opts);
+  } catch (e) {
+    console.error('[TICKET] notify requester failed:', e.message);
+    return null;
+  }
+};
 
 // @desc    Which categories the caller may currently pick from — role is
 //          derived entirely from the authenticated session
