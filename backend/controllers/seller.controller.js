@@ -1092,13 +1092,13 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   /**
    * Return & Refund — Phase 3: the courier-carried counterpart to
    * deliveryPartner.controller.js::verifyDeliveryOtp's own delivery stamp.
-   * Guarded the same way the Coins block just below is — only on an actual
+   * Guarded so it runs only on an actual
    * DISPATCHED-ish -> DELIVERED transition, which `currentStatus !==
    * DELIVERED` plus the transition-table check above already guarantee
    * happens at most once per order.
    */
   if (status === ORDER_STATUS.DELIVERED && currentStatus !== ORDER_STATUS.DELIVERED) {
-    // Return window and Coins eligibility — the same stamps Shiprocket's confirmed delivery applies
+    // Return window — the same stamps Shiprocket's confirmed delivery applies
     // (courierTracking.service.js::stampDelivered); see deliveryPartner.controller.js for the rider case.
     stampDelivered(order, new Date());
   }
@@ -1106,12 +1106,6 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   await saveOrderState();
   // Accepted: stop the repeating Quick order ring on the seller's other devices too (QA #51).
   if (status === ORDER_STATUS.CONFIRMED) stopSellerQuickRing(order);
-
-  // NHCONE Coins (Phase 7) — no immediate credit on delivery anymore. Every
-  // item was just stamped `coinRewardStatus: 'PENDING'` above (the
-  // courier/Shiprocket-carried case; deliveryPartner.controller.js's
-  // verifyDeliveryOtp does the identical stamp for the rider-carried case);
-  // the return-window-aware sweeper decides and credits it later.
 
   // Socket notification to the buyer
   try {
@@ -1128,9 +1122,6 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
       metadata: { orderId: order._id },
       route: '/orders',
     }).catch((e) => console.error('[NOTIFICATION] notifyUser (order status) failed:', e.message));
-
-    // NHCONE Coins (Phase 7) — no synchronous credit at this point anymore,
-    // so no "Coins added" notification fires here either (see Phase 7 note above).
 
     /**
      * Ring riders only for the orders our own riders carry.

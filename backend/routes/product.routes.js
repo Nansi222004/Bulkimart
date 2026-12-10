@@ -42,9 +42,9 @@ const router = express.Router();
 router.use('/search-by-image', imageSearchRouter());
 
 // Bulk Product Upload & Template routes (declared before /:id)
-router.get('/bulk/template', protect, requireRole('seller', 'admin'), downloadBulkTemplate);
+router.get('/bulk/template', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, downloadBulkTemplate);
 // The seller app opens this signed 10-minute link in the phone browser to save the template.
-router.get('/bulk/template-link', protect, requireRole('seller', 'admin'), getBulkTemplateLink);
+router.get('/bulk/template-link', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, getBulkTemplateLink);
 router.get('/bulk/template/download', downloadBulkTemplateWithLink);
 router.post('/bulk/upload', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, uploadBulkFiles, processBulkUpload);
 // One product video (MP4, stored on our server) — the product form then sends its URL in `videos`.
@@ -80,10 +80,10 @@ router.get('/:id/delivery-options', getProductDeliveryOptions);
 
 // Keep this fixed path above /:id: Express otherwise treats "seller" as a
 // product id and the seller's own listing request fails with a CastError.
-router.get('/seller/mine', protect, requireRole('seller'), getMyProducts);
+router.get('/seller/mine', protect, requireRole('seller'), requireSellerSession, requireApprovedSeller, getMyProducts);
 // Which delivery methods the product form may offer (Easy Ship / Self Delivery / FBB). Fixed path, above /:id.
-router.get('/seller/delivery-methods', protect, requireRole('seller', 'admin'), getDeliveryMethodOptions);
-router.get('/seller/fbb-charges', protect, requireRole('seller', 'admin'), getFbbChargePreview);
+router.get('/seller/delivery-methods', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, getDeliveryMethodOptions);
+router.get('/seller/fbb-charges', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, getFbbChargePreview);
 router.post('/:id/fbb-conversion', protect, requireRole('seller'), requireSellerSession, requireApprovedSeller, convertToFbb);
 // Change Delivery Method from the product list: several products (fixed path) or one. The seller's registered default never changes.
 router.post('/delivery-method/bulk', protect, requireRole('seller'), requireSellerSession, requireApprovedSeller, bulkChangeDeliveryMethod);
@@ -99,14 +99,14 @@ router.get('/reviews/mine', protect, getMyReviewedProductIds);
 // "Category Return Window" display. Declared before `/:id` for the same
 // reason as `/reviews/mine` above: Express would otherwise treat
 // "category-return-policy" as an `:id`.
-router.get('/category-return-policy', protect, requireRole('seller'), getCategoryReturnPolicyForSeller);
+router.get('/category-return-policy', protect, requireRole('seller'), requireSellerSession, requireApprovedSeller, getCategoryReturnPolicyForSeller);
 
 // Seller-owned, terms-only write; never accepts retail price or stock fields.
 router.patch('/:id/wholesale-pricing', protect, requireRole('seller'), requireSellerSession, requireApprovedSeller, updateProductWholesalePricing);
 
 router.get('/:id', getProductById);
 // Actual e-book bytes use private local storage, never the image CDN.
-router.post('/:id/digital-file', protect, requireRole('seller'), requireApprovedSeller, uploadEbookFile('file'), uploadDigitalProductFile);
+router.post('/:id/digital-file', protect, requireRole('seller'), requireSellerSession, requireApprovedSeller, uploadEbookFile('file'), uploadDigitalProductFile);
 // Public: approved reviews + the star breakdown a product page renders.
 router.get('/:id/reviews', getProductReviews);
 // Signed-in: whether this customer may review (verified purchase, not their own store, not already reviewed).
@@ -120,7 +120,7 @@ router.put('/:id', protect, requireRole('seller', 'admin'), requireSellerSession
 router.patch('/:id/channels', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, updateProductChannelStatus);
 router.patch('/:id/stock', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, adjustProductStock);
 router.get('/:id/stock-history', protect, requireRole('seller', 'admin'), requireSellerSession, getProductStockHistory);
-router.delete('/:id', protect, requireRole('seller', 'admin'), deleteProduct);
+router.delete('/:id', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, deleteProduct);
 
 router.post('/:id/reviews', protect, uploadReviewImages, addProductReview);
 router.post('/:id/faqs', protect, askProductQuestion);

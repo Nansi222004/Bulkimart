@@ -1742,7 +1742,7 @@ export const generateDeliveryOtp = asyncHandler(async (req, res) => {
   // Only the customer is told the code.
   try {
     const { emitToUser } = await import('../socket/rooms.js');
-    emitToUser(order.userId, 'otp_ready', { otp });
+    emitToUser(order.userId, 'otp_ready', { orderId: String(order._id), otp });
     // The OTP itself never goes in the notification title/body/data — a lock
     // screen or notification tray is a worse place for it than the in-app
     // socket payload it already travels in.
@@ -1917,16 +1917,7 @@ export const verifyDeliveryOtp = asyncHandler(async (req, res) => {
         const eligibleUntil = returnEligible && Number.isFinite(returnWindowDays) && returnWindowDays > 0
           ? new Date(deliveredAt.getTime() + returnWindowDays * 24 * 60 * 60 * 1000)
           : null;
-        return {
-          ...plain, deliveredAt, returnEligibleUntil: eligibleUntil,
-          // NHCONE Coins (Phase 7) — no longer credited here. This item
-          // enters PENDING and waits for its own return window (or, for a
-          // non-returnable item, becomes due immediately) — the sweeper
-          // (services/coin.service.js::processReturnWindowRewards) decides
-          // and credits it later, once any Return on it has resolved.
-          coinRewardStatus: 'PENDING',
-          coinRewardEligibleAt: eligibleUntil || deliveredAt,
-        };
+        return { ...plain, deliveredAt, returnEligibleUntil: eligibleUntil };
       });
 
       const orderResult = await Order.updateOne(
@@ -1974,10 +1965,6 @@ export const verifyDeliveryOtp = asyncHandler(async (req, res) => {
         },
         { session }
       );
-
-      // NHCONE Coins (Phase 7) — no immediate credit here anymore. Every
-      // item was just stamped `coinRewardStatus: 'PENDING'` above; the
-      // return-window-aware sweeper decides and credits it later.
 
       completed = true;
     });
@@ -2027,11 +2014,6 @@ export const verifyDeliveryOtp = asyncHandler(async (req, res) => {
       metadata: { orderId: order._id },
       route: '/orders',
     }).catch((e) => console.error('[NOTIFICATION] notifyUser (order delivered) failed:', e.message));
-
-    // NHCONE Coins (Phase 7) — no longer credited synchronously here, so no
-    // "Coins added" notification fires at this exact moment either; the
-    // sweeper's own credit path can send one later if that becomes needed
-    // (Section 28 — not overbuilt in this phase).
 
     const sellerId = order.items.find(i => i.sellerId)?.sellerId;
     if (sellerId) {

@@ -140,6 +140,7 @@ export const alertRiderPickupAssigned = (partnerId, shipment, { changed = false 
   title: changed ? 'Stock pickup updated' : 'Stock pickup assigned',
   message: `Collect ${shipment.packageDetails?.boxes || ''} boxes from ${shipment.pickupAddress?.storeName || 'the seller'}, ${[shipment.pickupAddress?.line, shipment.pickupAddress?.city, shipment.pickupAddress?.pincode].filter(Boolean).join(', ')} (${shipment.pickupAddress?.phone || ''}) on ${shipment.pickupDispatch?.pickupDate} ${SLOT[shipment.pickupDispatch?.slot] || ''} and bring them to the Bulkimart warehouse. Pickup ${shipment.shipmentNo}.`,
   metadata: { shipmentId: shipment._id },
+  route: '/delivery/dashboard',
 }).catch(logFailure('rider pickup'));
 
 export const alertRiderPickupReleased = (partnerId, shipment) => notifyRider(partnerId, {
@@ -148,6 +149,7 @@ export const alertRiderPickupReleased = (partnerId, shipment) => notifyRider(par
   title: 'Stock pickup cancelled',
   message: `You no longer need to collect pickup ${shipment.shipmentNo}.`,
   metadata: { shipmentId: shipment._id },
+  route: '/delivery/dashboard',
 }).catch(logFailure('rider pickup release'));
 
 /** An FBB Service Subscription was paid (or granted): it is active now or queued after the current one. */

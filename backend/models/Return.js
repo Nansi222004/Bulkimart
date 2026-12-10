@@ -153,7 +153,6 @@ const returnSchema = new Schema(
       allocatedLegacyDiscount: Number,
       allocatedCdsDiscount:     Number,
       allocatedCoinDiscount:    Number,
-      allocatedCoinsCount:      Number, // whole Coins to restore via coin.service.js::refundRedeemedCoins
       refundAmount:             Number,
     },
     refundAmount:        Number, // mirrors refundBreakdown.refundAmount — kept flat for existing readers (admin list/detail, customer UI)

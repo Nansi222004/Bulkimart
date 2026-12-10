@@ -11,7 +11,7 @@ const ObjectId = Schema.Types.ObjectId;
  * header themselves).
  *
  * One document per header category (`categoryId` unique), mutated in place —
- * unlike DeliveryChargeSetting/CoinConfig this is NOT an append-only history
+ * unlike DeliveryChargeSetting this is NOT an append-only history
  * table, because nothing here needs to reconstruct "what the policy looked
  * like on any given day": that job belongs entirely to the SNAPSHOT frozen
  * onto each order item at purchase time (Phase 3), which this document must

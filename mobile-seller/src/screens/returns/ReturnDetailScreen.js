@@ -112,7 +112,7 @@ export default function ReturnDetailScreen({ route, navigation }) {
               const url = httpsUrl(f.url);
               if (!url) return null;
               return f.mimeType === 'application/pdf'
-                ? <Pressable key={f.url} accessibilityRole="link" onPress={() => Linking.openURL(url)} style={styles.pdf}><Text style={styles.pdfText}>📄 {f.fileName || 'Attachment (PDF)'}</Text></Pressable>
+                ? <Pressable key={f.url} accessibilityRole="link" onPress={() => Linking.openURL(url).catch(() => {})} style={styles.pdf}><Text style={styles.pdfText}>📄 {f.fileName || 'Attachment (PDF)'}</Text></Pressable>
                 : <Pressable key={f.url} accessibilityRole="imagebutton" accessibilityLabel={f.fileName || 'Return photo'} onPress={() => setPhoto(url)}><Image source={{ uri: url }} style={styles.photo} /></Pressable>;
             })}
           </ScrollView>
@@ -140,7 +140,7 @@ export default function ReturnDetailScreen({ route, navigation }) {
             <KeyValueRow label="AWB" value={ret.awbNumber || 'Booking confirmation pending'} />
             <KeyValueRow label="Tracking" value={ret.reverseBooking?.trackingState || ret.reverseBooking?.state || '—'} />
             {ret.reverseBooking?.error ? <InlineNotice tone="warning">{ret.reverseBooking.error}</InlineNotice> : null}
-            {trackingUrl ? <AppButton small variant="outline" title="Track courier" onPress={() => Linking.openURL(trackingUrl)} /> : null}
+            {trackingUrl ? <AppButton small variant="outline" title="Track courier" onPress={() => Linking.openURL(trackingUrl).catch(() => {})} /> : null}
             <AppButton small variant="outline" title="Refresh courier tracking" disabled={busy} onPress={() => act(() => refreshReturnCourier(ret._id), 'Tracking refreshed')} />
           </>
         ) : null}

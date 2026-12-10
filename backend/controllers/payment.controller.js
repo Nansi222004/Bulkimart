@@ -28,8 +28,6 @@ import { settlePackagingOrderPayment } from './packaging.controller.js';
 import { settleWalletTopupPayment } from './wallet.controller.js';
 import { settleRazorpayWalletTopup } from '../services/walletTopup.service.js';
 import { settleRazorpayRefundWebhook } from '../services/return.service.js';
-import { redeemReservedCoins, releaseReservedCoins } from '../services/coin.service.js';
-import { COIN_REFERENCE_TYPE } from '../constants/enums.js';
 import { activateDigitalEntitlements } from '../services/digitalEntitlement.service.js';
 import { publishPaymentSellerOrders } from '../services/sellerOrderNotification.service.js';
 
@@ -60,7 +58,7 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
   if (payment.fbbSubscriptionId) { const { settleFbbSubscriptionPayment } = await import('../services/fbbSubscription.service.js'); return settleFbbSubscriptionPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Exact Razorpay capture replay is a no-op; distinct successes still need
   // financial reconciliation after settlement/failure. Other provider signals
-  // retain their pending-only transition and one-time Coins effects.
+  // retain their pending-only transition.
   const capturedRazorpay = state === 'COMPLETED' && (payment.gateway?.provider === 'razorpay' || payment.gatewayAttempts?.some(row => row.provider === 'razorpay' && row.gatewayOrderId === gatewayOrderId));
   const knownCaptureId = gatewayPaymentId || paymentDetails?.[0]?.id;
   if (capturedRazorpay && payment.captures?.some(row => row.gatewayPaymentId === knownCaptureId && row.gatewayOrderId === gatewayOrderId && row.amountPaise === amountPaise && currency === 'INR')) {
@@ -96,7 +94,7 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
           fresh.captures = [{ gatewayOrderId, gatewayPaymentId: captureId, amountPaise: attempt.amountPaise, currency: 'INR', disposition: 'settled', receivedAt: fresh.paidAt || new Date() }];
           await fresh.save({ session }); result = { changed: false, status: fresh.status }; return;
         }
-        const extra = Boolean(fresh.checkoutAbandonedAt) || ['paid', 'partial_refund', 'refunded'].includes(fresh.status) || attempt.status === 'failed' || (fresh.status === 'failed' && fresh.coinsUsed > 0);
+        const extra = Boolean(fresh.checkoutAbandonedAt) || ['paid', 'partial_refund', 'refunded'].includes(fresh.status) || attempt.status === 'failed';
         fresh.captures ||= [];
         fresh.captures.push({ gatewayOrderId, gatewayPaymentId: captureId, amountPaise: attempt.amountPaise, currency: 'INR', disposition: extra ? 'refund_required' : 'settled', receivedAt: new Date() });
         const recorded = fresh.gatewayAttempts?.find(row => row.gatewayOrderId === gatewayOrderId);
@@ -141,25 +139,6 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
           }, { session });
         }
 
-        /**
-         * NHCONE Coins — RESERVED -> REDEEMED, exactly once, in the same
-         * transaction as the order confirmation above. `fresh.coinsUsed` is
-         * 0 on every payment that never used Coins (every payment before
-         * this field existed, included), so this is a no-op for them.
-         * Guarded by the same outer `payment.status !== PENDING` idempotency
-         * this function already relies on — a repeated webhook/status-poll
-         * never reaches this a second time for the same payment.
-         */
-        if (fresh.coinsUsed > 0 && fresh.orderId) {
-          await redeemReservedCoins({
-            userId: fresh.userId, amount: fresh.coinsUsed,
-            referenceType: COIN_REFERENCE_TYPE.ORDER, referenceId: String(fresh.orderId),
-            idempotencyKey: `REDEEM:${fresh.orderId}`,
-            description: `Coins used on order ${fresh.orderId}`,
-            session,
-          });
-        }
-
         const targetOrder = fresh.groupRef
           ? await Order.findOne({ groupRef: fresh.groupRef }).sort({ createdAt: 1 }).session(session)
           : (fresh.orderId ? await Order.findById(fresh.orderId).session(session) : null);
@@ -179,18 +158,6 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
         await fresh.save({ session });
         // The order is left as `placed` on purpose — the shopper can retry
         // without rebuilding the cart. Cancelling it would return the stock.
-
-        // NHCONE Coins — RESERVED -> AVAILABLE. The customer gets their
-        // Coins back; nothing about the cash/order retry logic above changes.
-        if (fresh.coinsUsed > 0 && fresh.orderId) {
-          await releaseReservedCoins({
-            userId: fresh.userId, amount: fresh.coinsUsed,
-            referenceType: COIN_REFERENCE_TYPE.ORDER, referenceId: String(fresh.orderId),
-            idempotencyKey: `RELEASE:${fresh.orderId}`,
-            description: `Payment failed for order ${fresh.orderId} — Coins released`,
-            session,
-          });
-        }
         result = { changed: true, status: 'failed' };
       }
     });

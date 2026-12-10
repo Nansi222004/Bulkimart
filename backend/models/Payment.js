@@ -58,10 +58,7 @@ const paymentSchema = new Schema(
     amount:         { type: Number, required: true },
     method:         { type: String, enum: ["online", "wallet", "cod"], required: true },
 
-    // NHCONE Coins redeemed against this payment's order — read by the
-    // shared settle() so it can redeem/release the matching CoinWallet
-    // reservation without a second Order lookup. 0 on every payment that
-    // didn't use Coins, which is every payment before this field existed.
+    // Coins are retired. Always 0 on new payments; kept for old records.
     coinsUsed:    { type: Number, default: 0 },
     coinDiscount: { type: Number, default: 0 },
 

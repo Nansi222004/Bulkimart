@@ -92,7 +92,6 @@ export const SellerProvider = ({ children }) => {
     const parts = pathname.split('/').filter(Boolean);
     // This context only runs once signed in: a leftover /seller/login (or /register) address means the dashboard.
     if (parts[0] === 'seller' && ['login', 'register', 'signin', 'sign-in'].includes(parts[1])) {
-      window.history.replaceState(null, '', '/seller' + window.location.search);
       return 'dashboard';
     }
     if (parts[1] && parts[0] === 'seller') return parts[1];
@@ -100,6 +99,13 @@ export const SellerProvider = ({ children }) => {
   };
 
   const [activeTab, setActiveTabState] = useState(getTabFromPath);
+
+  useEffect(() => {
+    const parts = window.location.pathname.split('/').filter(Boolean);
+    if (parts[0] === 'seller' && ['login', 'register', 'signin', 'sign-in'].includes(parts[1])) {
+      window.history.replaceState(null, '', '/seller' + window.location.search);
+    }
+  }, []);
 
   const currentTabFromPath = getTabFromPath();
   if (activeTab !== currentTabFromPath) {
@@ -786,7 +792,7 @@ export const SellerProvider = ({ children }) => {
   const [orders, setOrders] = useState([]);
   const [orderListState, setOrderListState] = useState({ tab: 'all', search: '' });
   const orderFilter = React.useRef('all');
-  orderFilter.current = orderListState.tab === 'pending' ? 'pending' : 'all';
+  orderFilter.current = 'all';
   const orderListGeneration = React.useRef(0);
   const [orderDetailId, setOrderDetailId] = useState(() => window.location.pathname.match(/^\/seller\/orders\/([^/]+)$/)?.[1] || null);
   const [orderDetailLoading, setOrderDetailLoading] = useState(false);

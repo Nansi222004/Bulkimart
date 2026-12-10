@@ -535,7 +535,7 @@ export const updateReturnPickupStage = async ({ returnId, partnerId, status }) =
   if (!ret) throw httpError(404, 'Return not found');
   if (String(ret.pickup?.partnerId) !== String(partnerId)) throw httpError(403, 'Not your assigned pickup');
 
-  if (ret.pickupMethod === 'SHIPROCKET' || !['ASSIGNED', 'PICKED_UP'].includes(ret.pickup.status) || status !== 'arrived_at_store' && ret.pickup.status !== 'PICKED_UP') throw httpError(409, 'Pickup stage requires verified collection');
+  if (ret.pickupMethod === 'SHIPROCKET' || !['ASSIGNED', 'PICKED_UP'].includes(ret.pickup.status) || (status !== 'arrived_at_customer' && ret.pickup.status !== 'PICKED_UP')) throw httpError(409, 'Pickup stage requires verified collection');
   const delivery = await Delivery.findOneAndUpdate({ _id: ret.pickup.deliveryId, status: { $ne: 'delivered' } }, { $set: { status } }, { returnDocument: 'after' });
   if (!delivery) throw httpError(409, 'Pickup trip already completed');
   if (ret.sellerId) {

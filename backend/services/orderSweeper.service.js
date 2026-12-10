@@ -93,7 +93,7 @@ export const startOrderSweeper = () => {
     import('./cartRecovery.service.js').then((m) => m.sweepAutoCartReminders()).catch((err) => console.error('[CART REMINDER SWEEPER] failed:', err.message));
     // Admin Push Notifications Broadcaster — scheduled sends. Same sibling-
     // job pattern as the two above: its own try/catch, so a broadcast bug
-    // can never block order cancellation or Coins.
+    // can never block order cancellation.
     sweepScheduledBroadcastsOnce().catch((err) => console.error('[BROADCAST SWEEPER] failed:', err.message));
     // Finance automation throttles itself and only runs once the finance
     // release flags are on; its own catch keeps it from blocking the others.

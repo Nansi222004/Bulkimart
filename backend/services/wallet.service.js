@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { toPaise } from '../utils/money.js';
 import User from "../models/User.js";
@@ -8,6 +9,7 @@ import WalletLedger, {
 
 import { httpError } from "../utils/response.js";
 import { notifyUser, NOTIFICATION_EVENT } from "./notification.service.js";
+import { financialTransaction } from "./financeSafety.service.js";
 import { escapeRegex } from "../utils/regex.js";
 
 const generateTransactionId = () => {
@@ -359,9 +361,9 @@ export const adminCreditWallet = async ({ userId, amount, reason, adminId }) => 
 
   // Auto-generate a unique idempotencyKey so the sparse unique index never
   // receives null and causes E11000 on repeated admin adjustments.
-  const idempotencyKey = `ADMIN_CREDIT:${String(userId)}:${String(adminId)}:${Date.now()}`;
+  const idempotencyKey = `ADMIN_CREDIT:${String(userId)}:${String(adminId)}:${crypto.randomUUID()}`;
 
-  const res = await creditWallet({
+  const res = await financialTransaction((session) => creditWallet({
     userId,
     amount,
     type: WALLET_TRANSACTION_TYPE.ADMIN_CREDIT,
@@ -369,10 +371,11 @@ export const adminCreditWallet = async ({ userId, amount, reason, adminId }) => 
     referenceId: String(adminId),
     description: `Admin Credit: ${cleanReason}`,
     idempotencyKey,
+    session,
     createdBy: adminId,
     createdByModel: "Admin",
     metadata: { reason: cleanReason, adminId },
-  });
+  }));
 
   return {
     ...res,
@@ -391,20 +394,21 @@ export const adminDebitWallet = async ({ userId, amount, reason, adminId }) => {
 
   // Auto-generate a unique idempotencyKey so the sparse unique index never
   // receives null and causes E11000 on repeated admin adjustments.
-  const idempotencyKey = `ADMIN_DEBIT:${String(userId)}:${String(adminId)}:${Date.now()}`;
+  const idempotencyKey = `ADMIN_DEBIT:${String(userId)}:${String(adminId)}:${crypto.randomUUID()}`;
 
-  const res = await debitWallet({
+  const res = await financialTransaction((session) => debitWallet({
     userId,
     amount,
     type: WALLET_TRANSACTION_TYPE.ADMIN_DEBIT,
     referenceType: WALLET_REFERENCE_TYPE.ADMIN,
     referenceId: String(adminId),
-    description: `Admin Debit: ${reason.trim()}`,
+    description: `Admin Debit: ${cleanReason}`,
     idempotencyKey,
+    session,
     createdBy: adminId,
     createdByModel: "Admin",
-    metadata: { reason: reason.trim(), adminId },
-  });
+    metadata: { reason: cleanReason, adminId },
+  }));
 
   return {
     ...res,

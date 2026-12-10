@@ -1,4 +1,5 @@
 import DeliveryPartner from '../models/DeliveryPartner.js';
+import Seller from '../models/Seller.js';
 import { httpError } from '../utils/response.js';
 import { VENDOR_STATUSES } from '../constants/enums.js';
 
@@ -15,8 +16,15 @@ export async function resolveLoginSession(user, claimedRole) {
     }
     return { sessionRole: role, dashboard: '/delivery/dashboard', deliveryState: { status: partner.status, onboardingStep: partner.onboardingStep } };
   }
-  if (!['buyer', 'seller'].includes(role) || !user.roles.includes(role) || (role === 'buyer' && user.customerRegistered === false)) {
+  if (role === 'seller') {
+    const seller = await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean();
+    if (seller && (!VENDOR_STATUSES.includes(seller.status) || (seller.status === 'approved' && !user.roles.includes('seller')))) {
+      throw httpError(403, 'Seller membership could not be verified. Please sign in again or contact support.');
+    }
+    return { sessionRole: 'seller', dashboard: '/seller' };
+  }
+  if (role !== 'buyer' || !user.roles.includes('buyer') || user.customerRegistered === false) {
     throw httpError(403, 'Account role is not authorized for this session. Please sign in again.');
   }
-  return { sessionRole: role, dashboard: role === 'seller' ? '/seller' : '/' };
+  return { sessionRole: role, dashboard: '/' };
 }

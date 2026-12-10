@@ -615,9 +615,8 @@ export const createOrder = asyncHandler(async (req, res) => {
     : null;
   const payableAmount = Math.round((orderAmount + (codFee?.codFeeTotal || 0)) * 100) / 100;
 
-  // Generated up front so the Coin reservation (made inside the transaction,
-  // before the Order document exists) can reference the exact order it
-  // belongs to — Order.create below is told to use this same id.
+  // Generated up front so records written inside the transaction, before the
+  // Order document exists, can reference it — Order.create below uses this id.
   const orderId = new mongoose.Types.ObjectId();
 
   // FBB: refuse an address no courier serves from the warehouse (asked before any write; services/fbbServiceability.service.js).

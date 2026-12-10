@@ -19,7 +19,7 @@ const RETIRED_EVENT_TYPES = [
 
 // One login can shop, sell and ride. Each app lists only what was sent to it: by `audience`,
 // or, for rows written before that field existed, by the app the route opens.
-const CUSTOMER_ONLY_ROUTE = /^\/(?:parcel-delivery|legal-services|coins|profile|wallet)(?:[/?#]|$)/i;
+const CUSTOMER_ONLY_ROUTE = /^\/(?:parcel-delivery|legal-services|profile|wallet)(?:[/?#]|$)/i;
 const PARTNER_ROUTE = /^\/(?:seller|delivery|admin)(?:[/?#]|$)/i;
 
 // Filter historical seller-program messages without changing stored records.

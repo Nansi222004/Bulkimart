@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { validateProductTaxSnapshot } from "../services/productGst.service.js";
-import { ORDER_TYPES, DELIVERY_TYPES, DELIVERY_MODES, DELIVERY_METHODS, FULFILLMENT_OWNERS, PAYMENT_METHODS, OFFER_ATTEMPT_STATUSES, COIN_REWARD_STATUSES } from "../constants/enums.js";
+import { ORDER_TYPES, DELIVERY_TYPES, DELIVERY_MODES, DELIVERY_METHODS, FULFILLMENT_OWNERS, PAYMENT_METHODS, OFFER_ATTEMPT_STATUSES } from "../constants/enums.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -196,26 +196,6 @@ const orderItemSchema = new Schema({
   // Claimed atomically with the quantity reservation; released only if that exchange is rejected or cancelled.
   exchangeReturnId: { type: ObjectId, ref: 'Return' },
 
-  /**
-   * NHCONE Coins — return-window-aware earning (Phase 7). Coins are no
-   * longer credited immediately at DELIVERED; instead this item enters
-   * PENDING and a sweeper (services/orderSweeper.service.js, reusing its
-   * existing setInterval) evaluates it once `coinRewardEligibleAt` has
-   * passed AND no non-terminal Return exists for it (services/coin.service.js
-   * ::processReturnWindowRewards). Left entirely `undefined` on any item
-   * delivered before this field existed — that is what makes a legacy,
-   * already-rewarded order permanently invisible to the sweeper's query,
-   * with no backfill and no re-evaluation ever attempted.
-   */
-  coinRewardStatus:     { type: String, enum: COIN_REWARD_STATUSES },
-  // Returnable item: deliveredAt + returnWindowDays (the same instant as
-  // `returnEligibleUntil` — reused, never recomputed a second way).
-  // Non-returnable item: `deliveredAt` itself — no window to wait out.
-  coinRewardEligibleAt: Date,
-  // Frozen once computed (whichever of PENDING->ELIGIBLE resolves it) —
-  // never recomputed after that, even though recomputing it again would be
-  // deterministic; kept explicit for audit/display.
-  coinRewardAmount:     Number,
 });
 
 const timelineSchema = new Schema({
@@ -352,11 +332,8 @@ const orderSchema = new Schema(
        * rider gets 100% of the tip" a thing the code can actually state.
        */
       tipAmount:      { type: Number, default: 0 },
-      // NHCONE Coins redeemed on this order — a snapshot, not a live
-      // reference. CoinConfig (1 Coin = ₹1, max redemption %) may change
-      // later; this order must keep reading what was actually charged.
-      // The full audit trail lives in CoinTransaction (see coin.service.js);
-      // this is only the amount, never a duplicate of that ledger.
+      // Coins are retired. Always 0 on new orders; kept so old orders still
+      // add up to what the customer actually paid.
       coinsUsed:      { type: Number, default: 0 },
       coinDiscount:   { type: Number, default: 0 },
       /**
@@ -691,10 +668,6 @@ orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ status: 1 });
 // Duplicate external tracking-number check (Self Delivery courier hand-off). Sparse: only those orders carry it.
 orderSchema.index({ 'externalShipment.awb': 1 }, { sparse: true });
-// The Coins reward sweeper's own query shape (Phase 7) — only ever scans
-// items still PENDING/ELIGIBLE whose eligible-at has passed, never every
-// historical order.
-orderSchema.index({ 'items.coinRewardStatus': 1, 'items.coinRewardEligibleAt': 1 });
 
 const itemFinancialEvidence = items => JSON.stringify((items || []).map(item => ({ id: String(item._id), product: String(item.productId), seller: String(item.sellerId || ''), variant: String(item.variantId || ''), qty: item.qty, price: item.price, tax: item.productTax })));
 orderSchema.pre('save', async function () {

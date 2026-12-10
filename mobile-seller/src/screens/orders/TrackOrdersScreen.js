@@ -66,8 +66,8 @@ function TrackCard({ order, open, onToggle, onOpenOrder }) {
           ) : null}
           <Text style={type.small}>Deliver to: {[order.shippingAddress?.line1, order.shippingAddress?.line2].filter(Boolean).join(', ')} {order.shippingAddress?.city} {order.shippingAddress?.pincode}</Text>
           <View style={styles.links}>
-            {trackingUrl ? <Pressable accessibilityRole="link" onPress={() => Linking.openURL(trackingUrl)}><Text style={styles.link}>Track shipment ↗</Text></Pressable> : null}
-            {phone ? <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`tel:${phone}`)}><Text style={styles.link}>Call partner</Text></Pressable> : null}
+            {trackingUrl ? <Pressable accessibilityRole="link" onPress={() => Linking.openURL(trackingUrl).catch(() => {})}><Text style={styles.link}>Track shipment ↗</Text></Pressable> : null}
+            {phone ? <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`tel:${phone}`).catch(() => {})}><Text style={styles.link}>Call partner</Text></Pressable> : null}
             <Pressable accessibilityRole="link" onPress={onOpenOrder}><Text style={styles.link}>Order details ›</Text></Pressable>
           </View>
         </View>

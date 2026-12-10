@@ -336,7 +336,7 @@ export function UserProvider({ children }) {
         updateOrder(orderId, {});
       },
       location_update: ({ deliveryId, lat, lng }) => setActiveRider(prev => (prev && prev.deliveryId === deliveryId ? { ...prev, lat, lng } : prev)),
-      otp_ready: ({ otp }) => setActiveRider(prev => (prev ? { ...prev, otp } : null)),
+      otp_ready: ({ orderId, otp }) => setActiveRider(prev => (prev && (!orderId || String(prev.orderId) === String(orderId)) ? { ...prev, otp } : prev)),
       return_pickup_otp_ready: ({ returnId, otp }) => setReturnPickupOtp({ returnId, otp }),
       order_delivered: ({ orderId }) => {
         setActiveRider(previous => (previous && String(previous.orderId) === String(orderId) ? null : previous));

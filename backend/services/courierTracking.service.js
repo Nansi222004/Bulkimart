@@ -9,7 +9,7 @@ import { notifyUser, notifyAllAdmins, NOTIFICATION_EVENT } from './notification.
  * Shiprocket forward-shipment tracking: webhook scans and scheduled reconciliation drive the order through its
  * existing courier transitions (dispatched → out_for_delivery → delivered), and shipment problems are flagged
  * for an admin decision. Nothing here refunds, restocks, cancels or posts finance: delivery stamps the same
- * fields a seller's manual "Delivered" always did (return window, Coins), and finance automation picks the
+ * fields a seller's manual "Delivered" always did (return window), and finance automation picks the
  * order up exactly as before. Return pickups are tracked separately (returnCourier.service.js).
  */
 
@@ -106,7 +106,7 @@ export const logCourierEvent = (entry) => CourierEventLog.create(entry).catch((e
 
 /**
  * The delivery stamps, shared by a seller's manual "Delivered" (non-Shiprocket couriers) and Shiprocket's
- * confirmation: delivered time, each item's return window and Coins eligibility. Unchanged from the rules the
+ * confirmation: delivered time and each item's return window. Unchanged from the rules the
  * seller path always applied, so return eligibility and finance timing are identical either way.
  */
 export const stampDelivered = (order, deliveredAt = new Date()) => {
@@ -118,8 +118,6 @@ export const stampDelivered = (order, deliveredAt = new Date()) => {
       : null;
     item.deliveredAt = deliveredAt;
     item.returnEligibleUntil = eligibleUntil;
-    item.coinRewardStatus = 'PENDING';
-    item.coinRewardEligibleAt = eligibleUntil || deliveredAt;
   }
 };
 

@@ -377,15 +377,16 @@ const runApprovedExecution = async ({ doc, executor, meta }) => {
   if (!requester || !requester.isActive) {
     throw httpError(409, 'Requester account is disabled; request cannot execute');
   }
+  const executorId = executor?._id || doc.decidedBy || doc.requestedBy;
   if (doc.operation === 'customer_refund') {
-    const ret = await processReturnRefund({ returnId: doc.recordId, adminId: doc.requestedBy });
+    const ret = await processReturnRefund({ returnId: doc.recordId, adminId: executorId });
     return {
       afterSnapshot: { status: ret.status, refundStatus: ret.refundStatus, refundAmount: ret.refundAmount, refundTransactionId: ret.refundTransactionId || null },
       result: { returnId: ret._id, status: ret.status, refundStatus: ret.refundStatus },
     };
   }
   if (doc.operation === 'cod_settlement') {
-    const ret = await markCodRefundSettled({ returnId: doc.recordId, adminId: doc.requestedBy, note: doc.payload?.note || doc.reason });
+    const ret = await markCodRefundSettled({ returnId: doc.recordId, adminId: executorId, note: doc.payload?.note || doc.reason });
     return {
       afterSnapshot: { status: ret.status, refundStatus: ret.refundStatus },
       result: { returnId: ret._id, status: ret.status, refundStatus: ret.refundStatus },
@@ -395,7 +396,7 @@ const runApprovedExecution = async ({ doc, executor, meta }) => {
     const res = await processRefundObligation({
       paymentId: doc.recordId,
       key: doc.payload?.key,
-      actor: doc.requestedBy,
+      actor: executorId,
       reconcile: Boolean(doc.payload?.reconcile),
       providerRefundId: doc.payload?.providerRefundId,
     });
@@ -407,7 +408,7 @@ const runApprovedExecution = async ({ doc, executor, meta }) => {
   if (doc.operation === 'seller_payout') {
     const payout = await executeSellerPayoutSettlement({
       payoutId: doc.recordId,
-      actorId: doc.requestedBy,
+      actorId: executorId,
       transactionRef: doc.payload?.transactionRef,
       reason: doc.payload?.reason || doc.reason,
       verified: doc.payload?.verified !== false,
@@ -417,9 +418,9 @@ const runApprovedExecution = async ({ doc, executor, meta }) => {
   if (doc.operation === 'rider_payout') {
     const payout = await resolveVerifiedRiderPayout({
       payoutId: doc.recordId,
-      actorId: doc.requestedBy,
+      actorId: executorId,
       complete: true,
-      input: { transactionRef: doc.payload?.transactionRef, reason: doc.payload?.reason || doc.reason },
+      input: { transactionRef: doc.payload?.transactionRef, reason: doc.payload?.reason || doc.reason, verified: doc.payload?.verified !== false },
     });
     return { afterSnapshot: { status: payout.status, transactionRef: payout.transactionRef }, result: payout };
   }
@@ -440,7 +441,7 @@ const runApprovedExecution = async ({ doc, executor, meta }) => {
         amount,
         reference: doc.requestNo,
         description: `Approved adjustment (${doc.requestNo}): ${description}`.slice(0, 250),
-        postedBy: doc.requestedBy,
+        postedBy: executorId,
         postedByRole: 'admin',
         metadata: { source: 'maker-checker-approval', approvalRequestId: doc._id, approvedBy: doc.decidedBy },
       }, { session });

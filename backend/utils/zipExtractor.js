@@ -84,7 +84,7 @@ export function extractZip(buffer) {
 
     // Move to next record header
     offset = dataStart + compressedSize;
-    if (hasDataDescriptor && buffer.readUInt32LE(offset) === 0x08074b50) {
+    if (hasDataDescriptor && offset + 4 <= buffer.length && buffer.readUInt32LE(offset) === 0x08074b50) {
       offset += 16;
     }
   }

@@ -52,7 +52,7 @@ export default function ProductFormScreen({ route, navigation }) {
   const [fbbPreview, setFbbPreview] = useState(null);
   useEffect(() => {
     let live = true;
-    if (channel === 'ecommerce') getDeliveryMethodOptions().then((data) => { if (live) setDeliveryOptions(data); });
+    if (channel === 'ecommerce') getDeliveryMethodOptions().then((data) => { if (live) setDeliveryOptions(data); }).catch(() => {});
     return () => { live = false; };
   }, [channel]);
   const inheritedMethod = !isEditing && channel === 'ecommerce' ? (deliveryOptions?.sellerDefault || null) : null;
@@ -141,7 +141,7 @@ export default function ProductFormScreen({ route, navigation }) {
       })
       .catch(() => { if (!cancelled) setFieldsState('error'); });
     return () => { cancelled = true; };
-  }, [category.id, fieldsAttempt]);
+  }, [category.id, fieldsAttempt, isEditing]);
   // Opening "My brands" from here re-reads the fields on return, so a brand approved meanwhile shows in the list.
   const brandsOpenedRef = useRef(false);
   useEffect(() => navigation.addListener('focus', () => {

@@ -96,7 +96,7 @@ export const OrderTrackingPage = () => {
         ui.notify(`Added "${item.name}" to cart!`, { type: 'success' });
         if (res.data?.channel) {
           switchCartChannel?.(res.data.channel);
-          setActiveMode?.(res.data.channel === 'grocery' ? 'quick' : 'shop');
+          setActiveMode?.(res.data.channel === 'grocery' ? 'quick' : 'shop-all');
         }
         setSelectedOrder(null);
         setActiveNav('cart');
@@ -155,7 +155,7 @@ export const OrderTrackingPage = () => {
 
     // A status change should land immediately, not on the next poll.
     const onStatus = (payload) => {
-      if (String(payload.orderId) === String(orderId)) load();
+      if (payload && String(payload.orderId) === String(orderId)) load();
     };
     socket.on('order_status_updated', onStatus);
     socket.on('rider_assigned', onStatus);

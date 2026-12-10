@@ -168,7 +168,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
     loadTrack();
     const settled = ['delivered', 'cancelled', 'returned', 'refunded'];
     const timer = setInterval(() => { if (!settled.includes(track?.status) && AppState.currentState === 'active') loadTrack(); }, 15000);
-    const onStatus = payload => { if (String(payload.orderId) === String(orderId)) loadTrack(); };
+    const onStatus = payload => { if (payload && String(payload.orderId) === String(orderId)) loadTrack(); };
     const events = ['order_status_updated', 'rider_assigned', 'order_delivered', 'delivery_status_updated', 'otp_ready'];
     events.forEach(event => socket.on(event, onStatus));
     return () => { clearInterval(timer); events.forEach(event => socket.off(event, onStatus)); };

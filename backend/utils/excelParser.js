@@ -574,7 +574,8 @@ export function generateBulkTemplateCSV(categoriesTree = []) {
     q('quickmart-07c8bc-back.jpg'),
     q('99'),
     q('149'),
-    q('10')
+    q('10'),
+    q('18')
   ].join(','));
 
   return lines.join('\n');

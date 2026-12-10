@@ -49,7 +49,7 @@ export const processRefundRecovery = asyncHandler(async (req, res) => {
   await assertDirectExecutionAllowed({ operation: 'refund_recovery', amount: paymentDoc?.amount || 0, req });
   const { key, providerRefundId } = body(req, ['key', 'providerRefundId']);
   const result = await processRefundObligation({ paymentId, key, actor: req.user._id, reconcile: req.path.endsWith('/reconcile'), providerRefundId });
-  // Existing Return completion (including allocated Coins) remains centralized.
+  // Existing Return completion remains centralized.
   if (result.providerRefundId && ['processed', 'failed'].includes(result.status)) await settleRazorpayRefundWebhook({ refundId: result.providerRefundId, state: result.status === 'processed' ? 'COMPLETED' : 'FAILED' });
   return ok(res, result, result.status === 'processed' ? 'Provider-verified refund completed' : 'Refund outcome recorded; inspect status before further action');
 });

@@ -20,6 +20,7 @@ import { canDo, effectiveAccess, isRoleAccount } from './adminRbac.service.js';
 import { assertRecordAccess, buildScopedMongoFilter, getRecordScopeContext, resolveActorDepartmentId } from './recordAccess.service.js';
 import { writeAudit } from './adminSecurity.service.js';
 import { httpError } from '../utils/response.js';
+import { campaignLifecycle } from './campaign.service.js';
 
 /**
  * RBAC Phase 2 — Centralized Record Assignment & Assignment History service.
@@ -33,12 +34,12 @@ const MODULE_MODELS = {
   products: { model: Product, select: 'name status price createdAt', label: (d) => d.name || String(d._id) },
   inventory_fbb: { model: FbbShipment, select: 'shipmentNo status createdAt', label: (d) => d.shipmentNo || String(d._id) },
   delivery: { model: DeliveryPartner, select: 'vehicleType vehicleNo status createdAt', label: (d) => d.vehicleNo || String(d._id) },
-  parcels: { model: ParcelDelivery, select: 'bookingNo status createdAt', label: (d) => d.bookingNo || String(d._id) },
+  parcels: { model: ParcelDelivery, select: 'reference status createdAt', label: (d) => d.reference || String(d._id) },
   finance: { model: SellerPayout, select: 'payoutNo amount status createdAt', label: (d) => d.payoutNo || String(d._id) },
   returns: { model: Return, select: 'returnNumber status refundAmount createdAt', label: (d) => d.returnNumber || String(d._id) },
   support: { model: Ticket, select: 'ticketNumber subject status createdAt assignedAdmin', label: (d) => d.ticketNumber || d.subject || String(d._id) },
-  marketing: { model: Campaign, select: 'title status createdAt', label: (d) => d.title || String(d._id) },
-  services: { model: ServiceApplication, select: 'applicationNumber status createdAt', label: (d) => d.applicationNumber || String(d._id) },
+  marketing: { model: Campaign, select: 'name isDraft isEnabled startAt endAt createdAt', label: (d) => d.name || String(d._id), status: (d) => campaignLifecycle(d) },
+  services: { model: ServiceApplication, select: 'snapshot.name status createdAt', label: (d) => d.snapshot?.name || String(d._id) },
 };
 
 const assertAssignableModule = (module) => {
@@ -342,7 +343,7 @@ export const listAssignableRecords = async ({ module, filterType = 'all', assign
     return {
       _id: d._id,
       label: cfg.label(d),
-      status: d.status || null,
+      status: cfg.status ? cfg.status(d) : (d.status || null),
       createdAt: d.createdAt || null,
       assignment: a && a.status === 'active'
         ? { assignedAdmin: a.assignedAdminId, department: a.departmentId, assignedAt: a.assignedAt, note: a.note }

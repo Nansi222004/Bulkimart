@@ -43,7 +43,6 @@
     "accounts:cleanup:apply": "node scripts/accountCleanup.mjs --apply --confirm=BULKIMART_ACCOUNT_CLEANUP",
     "accounts:verify-seller-registration": "node tests/verifySellerRegistration.mjs",
     "accounts:verify-cleanup": "node scripts/verifyAccountCleanup.mjs",
-    "accounts:repair-references": "node scripts/repairCleanupReferences.mjs",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config __tests__/jest.config.js",
     "test:shiprocket-fees": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config verification/jest.config.js --runInBand --runTestsByPath verification/quick-shiprocket-fee.test.js",
     "test:cart-recovery": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config verification/jest.config.js --runInBand --runTestsByPath verification/cart-recovery.test.js"

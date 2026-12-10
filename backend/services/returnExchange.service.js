@@ -292,14 +292,19 @@ export const createExchangeReplacement = async (returnId) => {
       metadata: { returnId: ret._id, returnNumber: ret.returnNumber, orderId: replacement._id },
       route: `/orders/${replacement._id}`,
     }).catch(() => {});
-    if (ret.sellerId) notifySeller(ret.sellerId, {
-      event: NOTIFICATION_EVENT.ORDER_CREATED,
-      title: 'Exchange replacement to send',
-      message: `Order ${replacement.orderNo} is a free replacement for exchange ${ret.returnNumber} (${ret.productName} × ${ret.quantity}). Accept and send it like a normal order; there is no payment to collect.`,
-      metadata: { orderId: replacement._id, returnId: ret._id },
-      route: `/seller/orders/${replacement._id}`,
-      dedupeKey: `EXCHANGE_REPLACEMENT:${replacement._id}:seller`,
-    }).catch(() => {});
+    if (ret.sellerId) {
+      const isWarehouseFbb = replacement.origin?.kind === 'warehouse';
+      notifySeller(ret.sellerId, {
+        event: isWarehouseFbb ? NOTIFICATION_EVENT.SYSTEM : NOTIFICATION_EVENT.ORDER_CREATED,
+        title: isWarehouseFbb ? 'FBB exchange replacement created' : 'Exchange replacement to send',
+        message: isWarehouseFbb
+          ? `Order ${replacement.orderNo} is a free replacement for exchange ${ret.returnNumber} (${ret.productName} × ${ret.quantity}). It will be fulfilled from the Bulkimart warehouse — no action is required from you.`
+          : `Order ${replacement.orderNo} is a free replacement for exchange ${ret.returnNumber} (${ret.productName} × ${ret.quantity}). Accept and send it like a normal order; there is no payment to collect.`,
+        metadata: { orderId: replacement._id, returnId: ret._id },
+        route: `/seller/orders/${replacement._id}`,
+        dedupeKey: `EXCHANGE_REPLACEMENT:${replacement._id}:seller`,
+      }).catch(() => {});
+    }
   }
   return { converted: false, ...outcome };
 };

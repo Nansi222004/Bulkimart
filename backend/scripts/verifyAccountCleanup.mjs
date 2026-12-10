@@ -45,7 +45,6 @@ try {
     orderUsers: await dangling('orders', 'userId', 'users'),
     paymentUsers: await dangling('payments', 'userId', 'users'),
     walletLedgerUsers: await dangling('walletledgers', 'userId', 'users'),
-    coinWalletUsers: await dangling('coinwallets', 'userId', 'users'),
     productSellers: await dangling('products', 'sellerId', 'sellers'),
     orderItemSellers: itemSellerRows.map((row) => String(row.missingId)),
     orderDeliveryPartners: await dangling('orders', 'deliveryPartnerId', 'deliverypartners'),
@@ -53,7 +52,7 @@ try {
   };
   const targetCollection = {
     sellerUsers: 'users', deliveryUsers: 'users', orderUsers: 'users', paymentUsers: 'users',
-    walletLedgerUsers: 'users', coinWalletUsers: 'users', productSellers: 'sellers',
+    walletLedgerUsers: 'users', productSellers: 'sellers',
     orderItemSellers: 'sellers', orderDeliveryPartners: 'deliverypartners', deliveryPartners: 'deliverypartners',
   };
   const classifiedDangling = Object.fromEntries(Object.entries(danglingIds).map(([key, ids]) => {

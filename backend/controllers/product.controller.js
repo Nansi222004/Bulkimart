@@ -11,7 +11,7 @@ import { publicProduct } from '../utils/publicProduct.js';
 import { assertWholesaleBuyer, quoteWholesaleVariant, wholesaleAvailability } from '../services/wholesaleEligibility.service.js';
 import Product from '../models/Product.js';
 import Category from '../models/Category.js';
-import { CHANNEL, CHANNELS, APPROVAL, LOW_STOCK_THRESHOLD, WHOLESALE_CHANNEL } from '../constants/enums.js';
+import { CHANNEL, CHANNELS, APPROVAL, LOW_STOCK_THRESHOLD, WHOLESALE_CHANNEL, VENDOR_STATUS } from '../constants/enums.js';
 import { httpError, ok, created, getPagination } from '../utils/response.js';
 import Seller from '../models/Seller.js';
 import Order from '../models/Order.js';
@@ -687,7 +687,7 @@ const assertOwnsProduct = async (product, req) => {
   let authorized = false;
   if (product.sellerId && req.userType !== 'admin') {
     const seller = await Seller.findOne({ userId: req.user._id });
-    if (seller && product.sellerId.toString() === seller._id.toString()) authorized = true;
+    if (seller && seller.status === VENDOR_STATUS.APPROVED && product.sellerId.toString() === seller._id.toString()) authorized = true;
   }
   if (!authorized && req.userType !== 'admin') {
     throw httpError(403, 'Not authorized to edit this product');

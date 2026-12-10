@@ -10,8 +10,6 @@ import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import Return from '../models/Return.js';
 import WalletLedger from '../models/WalletLedger.js';
-import CoinWallet from '../models/CoinWallet.js';
-import CoinTransaction from '../models/CoinTransaction.js';
 import Product from '../models/Product.js';
 import SellerPayout from '../models/SellerPayout.js';
 import DeliveryPayout from '../models/DeliveryPayout.js';
@@ -41,8 +39,7 @@ const countSnapshot = async () => ({
   activeDeliveryPartners: await DeliveryPartner.countDocuments({ status: { $in: ['approved', 'pending', 'under_review', 'incomplete'] } }),
   preserved: {
     orders: await Order.countDocuments(), payments: await Payment.countDocuments(), returns: await Return.countDocuments(),
-    walletLedgers: await WalletLedger.countDocuments(), coinWallets: await CoinWallet.countDocuments(),
-    coinTransactions: await CoinTransaction.countDocuments(), products: await Product.countDocuments(),
+    walletLedgers: await WalletLedger.countDocuments(), products: await Product.countDocuments(),
     sellerPayouts: await SellerPayout.countDocuments(), deliveryPayouts: await DeliveryPayout.countDocuments(),
     deliveries: await Delivery.countDocuments(),
   },

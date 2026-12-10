@@ -288,26 +288,14 @@ export const verifySellerOTP = asyncHandler(async (req, res) => {
   const verification = verifyOTP(phone, otp);
   if (!verification.valid) throw otpFailure(verification);
 
-  if (!user) {
-    // Automatically create user account for a new seller registering their store
-    user = await User.create({
-      phone,
-      roles: ["buyer", "seller"],
-      wallet: { balance: 0, transactions: [] }
-    });
-  } else if (Array.isArray(user.roles) && !user.roles.includes('seller')) {
-    user.roles.push('seller');
-    if (typeof user.save === 'function') {
-      await user.save();
-    }
-  }
-
-  if (!user.isActive) {
+  if (user && !user.isActive) {
     res.status(403);
     throw new Error("Access denied — user account is deactivated");
   }
 
-  const seller = await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean();
+  const seller = user
+    ? await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean()
+    : null;
   if (sellerIntent === 'register' && seller) {
     throw httpError(409, 'A seller profile already exists for this mobile number. Sign in to continue.', {
       code: 'SELLER_EXISTS', sellerStatus: seller.status,
@@ -316,6 +304,17 @@ export const verifySellerOTP = asyncHandler(async (req, res) => {
   if (sellerIntent === 'login' && !seller) {
     throw httpError(404, 'No seller profile is linked to this mobile number. Choose Register Store to begin onboarding.', {
       code: 'SELLER_NOT_FOUND',
+    });
+  }
+
+  if (!user) {
+    // Automatically create user account for a new seller registering their store.
+    // Do NOT grant 'seller' role yet — admin approval grants ROLE.SELLER.
+    user = await User.create({
+      phone,
+      roles: ["buyer"],
+      customerRegistered: false,
+      wallet: { balance: 0, transactions: [] }
     });
   }
 

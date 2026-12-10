@@ -36,8 +36,8 @@ function ProductGst({ tax }) {
 
 export default function OrderFinanceSection({ orderId, paymentMethod, status }) {
   // Reloaded when the order status changes, so an auto-cancelled order stops showing pending earnings.
-  const loader = useCallback(async () => readOrderFinance(await getOrderFinancialBreakdown(orderId)), [orderId, status]);
-  const { data: record, error, loading, reload } = useApiResource(loader, [loader]);
+  const loader = useCallback(async () => readOrderFinance(await getOrderFinancialBreakdown(orderId)), [orderId]);
+  const { data: record, error, loading, reload } = useApiResource(loader, [loader, status]);
 
   return (
     <Card title="Your earnings from this order">

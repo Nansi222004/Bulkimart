@@ -99,7 +99,7 @@ export const requireSellerSession = (req, res, next) => {
   next();
 };
 export const requireCustomerSession = (req, res, next) => {
-  if (req.userType !== 'user' || req.tokenRole === 'seller' || !req.user.roles?.includes('buyer')) {
+  if (req.userType !== 'user' || (req.tokenRole !== undefined && req.tokenRole !== 'buyer') || !req.user.roles?.includes('buyer')) {
     throw authFailure(req, 'AUTH_ROLE_REQUIRED', 'A customer session is required', 403);
   }
   next();

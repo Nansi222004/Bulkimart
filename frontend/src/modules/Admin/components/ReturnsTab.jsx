@@ -132,23 +132,6 @@ export const ReturnsTab = () => {
     }
   };
 
-  const codSettle = async (id) => {
-    if (!codNote.trim()) return;
-    setProcessing(true);
-    try {
-      const res = await adminPost(`/returns/${id}/cod-settle`, { note: codNote.trim() });
-      triggerToast(res.message || 'Marked as refunded');
-      setDetail(res.data);
-      setShowCodSettle(false);
-      setCodNote('');
-      load();
-    } catch (err) {
-      triggerToast(err.message || 'Could not settle this COD refund', {type:'error'});
-    } finally {
-      setProcessing(false);
-    }
-  };
-
   return (
     <div style={{ padding: '20px 24px' }}>
       <div style={{ marginBottom: 20 }}>

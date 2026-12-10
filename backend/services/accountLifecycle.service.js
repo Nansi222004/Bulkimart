@@ -10,8 +10,6 @@ import Delivery from '../models/Delivery.js';
 import SellerPayout from '../models/SellerPayout.js';
 import DeliveryPayout from '../models/DeliveryPayout.js';
 import WalletLedger from '../models/WalletLedger.js';
-import CoinWallet from '../models/CoinWallet.js';
-import CoinTransaction from '../models/CoinTransaction.js';
 import Product from '../models/Product.js';
 import SellerPromotion from '../models/SellerPromotion.js';
 import CampaignParticipation from '../models/CampaignParticipation.js';
@@ -62,7 +60,7 @@ export const assessCustomerAccount = async (userOrId) => {
 
   const userId = user._id;
   const [sellerProfile, deliveryProfile, activeOrders, orders, unresolvedPayments, payments,
-    unresolvedReturns, returns, walletLedger, coinWallet, coinTransactions, carts,
+    unresolvedReturns, returns, walletLedger, carts,
     checkoutAttempts, couponRedemptions, tickets, notifications, protectedIdentity] = await Promise.all([
     Seller.countDocuments({ userId }),
     DeliveryPartner.countDocuments({ userId }),
@@ -73,8 +71,6 @@ export const assessCustomerAccount = async (userOrId) => {
     count(Return, { customerId: userId, status: { $nin: TERMINAL_RETURN_STATUSES } }),
     count(Return, { customerId: userId }),
     count(WalletLedger, { userId }),
-    CoinWallet.findOne({ userId }).select('availableCoins reservedCoins').lean(),
-    count(CoinTransaction, { userId }),
     count(Cart, { userId }),
     count(CheckoutAttempt, { userId }),
     count(CouponRedemption, { userId }),
@@ -84,16 +80,11 @@ export const assessCustomerAccount = async (userOrId) => {
   ]);
 
   const walletBalance = Number(user.wallet?.balance || 0);
-  const coinBalance = Number(coinWallet?.availableCoins || 0);
-  const reservedCoins = Number(coinWallet?.reservedCoins || 0);
   const dependencies = {
     sellerProfile, deliveryProfile, activeOrders, orders, unresolvedPayments, payments,
-    unresolvedReturns, returns, walletLedger, coinTransactions, carts, checkoutAttempts,
+    unresolvedReturns, returns, walletLedger, carts, checkoutAttempts,
     couponRedemptions, tickets, notifications,
     walletBalanceNonZero: positive(walletBalance) ? 1 : 0,
-    coinWalletExists: coinWallet ? 1 : 0,
-    coinBalanceNonZero: positive(coinBalance) ? 1 : 0,
-    reservedCoinsNonZero: positive(reservedCoins) ? 1 : 0,
     protectedAdminIdentity: protectedIdentity ? 1 : 0,
   };
 
@@ -104,13 +95,10 @@ export const assessCustomerAccount = async (userOrId) => {
     reason('UNRESOLVED_PAYMENTS', unresolvedPayments),
     reason('UNRESOLVED_RETURNS', unresolvedReturns),
     reason('WALLET_BALANCE', dependencies.walletBalanceNonZero),
-    reason('COIN_BALANCE', dependencies.coinBalanceNonZero),
-    reason('RESERVED_COINS', dependencies.reservedCoinsNonZero),
   ];
   const history = [
     reason('ORDER_HISTORY', orders), reason('PAYMENT_HISTORY', payments),
     reason('RETURN_HISTORY', returns), reason('WALLET_LEDGER', walletLedger),
-    reason('COIN_WALLET', dependencies.coinWalletExists), reason('COIN_LEDGER', coinTransactions),
     reason('ACCOUNT_REFERENCES', carts + checkoutAttempts + couponRedemptions + tickets + notifications),
   ];
   return baseAssessment('customer', userId, dependencies, blocks, history);

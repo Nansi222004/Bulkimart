@@ -24,7 +24,8 @@ export function appHrefFromWebPath(input) {
     const order = url.searchParams.get('order');
     return order && new RegExp(`^${ID}$`, 'i').test(order) ? `/support/chat?order=${order}` : '/support/chat';
   }
-  if (path === '/support' || path === '/privacy-policy') return path;
+  if (path === '/support' || /^\/support\/tickets\/[a-f\d]{24}$/i.test(path)) return '/support';
+  if (path === '/privacy-policy') return path;
   if ((m = path.match(/^\/parcel-delivery\/(book|history|track\/[a-f\d]{24})$/i))) return `/parcel-delivery?view=${encodeURIComponent(m[1])}`;
   if (path === '/profile') return '/account';
   const first = path.split('/').filter(Boolean)[0];

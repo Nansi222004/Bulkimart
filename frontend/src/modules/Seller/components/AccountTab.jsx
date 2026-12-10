@@ -323,7 +323,7 @@ export const AccountTab = () => {
                       const res = await fetch(apiUrl('/api/sellers/account'), {
                         method: 'DELETE',
                         headers: {
-                          Authorization: `Bearer ${localStorage.getItem('userToken') || localStorage.getItem('sellerToken') || ''}`,
+                          Authorization: `Bearer ${localStorage.getItem('sellerToken') || ''}`,
                         },
                       });
                       const body = await res.json().catch(() => ({}));

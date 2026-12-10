@@ -15,6 +15,11 @@ const TAB_ROUTES = {
 
 export function routeForNotification(route) {
   const raw = String(route || '');
+  const ticketMatch = raw.match(/^\/support\/tickets\/([a-f\d]{24})(?:[/?#]|$)/i);
+  if (ticketMatch) return { name: 'TicketDetail', params: { id: ticketMatch[1] } };
+  if (/^\/support(?:[/?#]|$)/i.test(raw)) {
+    return /[?&]chat=1/.test(raw) ? { name: 'SupportChat' } : TAB_ROUTES.support;
+  }
   const path = raw === '/delivery' ? '/delivery/dashboard' : raw;
   const match = path.match(/^\/delivery\/(dashboard|earnings|history|returns|profile|support|parcels)(?:[/?#]|$)/);
   if (!match) return { name: 'Notifications' };
@@ -31,4 +36,4 @@ export function routeForNotification(route) {
   return TAB_ROUTES[match[1]];
 }
 
-export const isDeliveryNotification = (n) => /^\/delivery(?:\/|$)/.test(n?.route || '');
+export const isDeliveryNotification = (n) => /^\/(?:delivery|support\/tickets)(?:\/|$)/i.test(n?.route || '');

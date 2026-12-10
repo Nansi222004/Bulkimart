@@ -1,6 +1,6 @@
 import { assertReturnReasonAllowed } from './easyReturns.service.js';
 import { itemGrossPaise, refundProductGst } from './productGst.service.js';
-import { allocatePaise, cumulativePaise, moneyPaise } from '../utils/financeMoney.js';
+import { cumulativePaise, moneyPaise } from '../utils/financeMoney.js';
 import { discountAllocation } from './orderDiscounts.service.js';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
@@ -13,7 +13,6 @@ import {
   RETURN_REFUND_STATUS, PAYMENT_METHOD, PAYMENT_STATUS, RETURN_RESOLUTION, RETURN_RESOLUTIONS,
 } from '../constants/enums.js';
 import { resolveExchangeChoice, createExchangeReplacement } from './returnExchange.service.js';
-import * as coinService from './coin.service.js';
 import { ensureReturnObligation, ensureCodUpiReturnObligation, processRefundObligation } from './paymentRecovery.service.js';
 import { refundToWallet } from './wallet.service.js';
 import { WALLET_REFERENCE_TYPE } from '../models/WalletLedger.js';
@@ -536,10 +535,8 @@ export const sellerDecideReturn = async ({ returnId, sellerId, sellerUserId, dec
  *   allocatedX   = round2(shareOfOrder × order.pricing.X)
  *
  * Historical CDS discounts are retained as a legacy order discount so old
- * returns preserve the paid amount. Coins are additionally
- * translated back into a whole-Coin count (`allocatedCoinsCount`) for
- * `coin.service.js::refundRedeemedCoins`, since Coins are an integer
- * currency, not a rupee figure.
+ * returns preserve the paid amount. The retired Coins discount on old orders
+ * is allocated the same way, so their refunds still match what was paid.
  *
  * Deliberately NOT refunded, and not fabricated:
  *   - Delivery charge — this codebase has no partial/per-item delivery
@@ -571,7 +568,7 @@ export const calculateReturnRefund = (returnDoc, order) => {
     const eligible = line?.eligiblePaise ?? grossPaise - Object.values(discounts).reduce((a,b) => a+b,0);
     return { productTax: taxLine ? refundProductGst(taxLine, before, returnDoc.quantity) : undefined, itemGrossAmount: share(grossPaise)/100, allocatedCouponDiscount: share(discounts.couponDiscount || 0)/100,
       allocatedPromotionDiscount: share(discounts.discount || 0)/100, allocatedCdsDiscount: share(discounts.cdsDiscount || 0)/100, allocatedLegacyDiscount: share(discounts.cdsDiscount || 0)/100,
-      allocatedCoinDiscount: share(discounts.coinDiscount || 0)/100, allocatedCoinsCount: share(allocatePaise(order.pricing.coinsUsed || 0, gross)[index]),
+      allocatedCoinDiscount: share(discounts.coinDiscount || 0)/100,
       refundAmount: share(eligible)/100, limitations: ['Frozen conserved merchandise allocation; delivery is excluded.'] };
   }
   const itemGrossAmount = round2(returnDoc.unitPriceSnapshot * returnDoc.quantity);
@@ -582,7 +579,6 @@ export const calculateReturnRefund = (returnDoc, order) => {
   const allocatedCouponDiscount = round2(shareOfOrder * (pricing.couponDiscount || 0));
   const allocatedLegacyDiscount = round2(shareOfOrder * (pricing.cdsDiscount || 0));
   const allocatedCoinDiscount   = round2(shareOfOrder * (pricing.coinDiscount || 0));
-  const allocatedCoinsCount     = Math.round(shareOfOrder * (pricing.coinsUsed || 0));
 
   const refundAmount = Math.max(0, round2(itemGrossAmount - allocatedCouponDiscount - allocatedLegacyDiscount - allocatedCoinDiscount));
 
@@ -592,7 +588,7 @@ export const calculateReturnRefund = (returnDoc, order) => {
   ];
   if (orderSubtotal <= 0) limitations.push('Order subtotal could not be computed from item data — discount allocation defaulted to 0.');
 
-  return { itemGrossAmount, allocatedCouponDiscount, allocatedLegacyDiscount, allocatedCdsDiscount: allocatedLegacyDiscount, allocatedCoinDiscount, allocatedCoinsCount, refundAmount, limitations };
+  return { itemGrossAmount, allocatedCouponDiscount, allocatedLegacyDiscount, allocatedCdsDiscount: allocatedLegacyDiscount, allocatedCoinDiscount, refundAmount, limitations };
 };
 
 /* ============================================================================
@@ -847,26 +843,13 @@ const creditReturnWallet = async (ret, order) => financialTransaction(async sess
   return result.transaction;
 });
 
-/** Shared terminal-success path: coin evidence and Return commit together. */
+/** Shared terminal-success path: the Return commits in one transaction. */
 const completeRefund = async (original, { refundReference, refundStatus, adminId, note }) => {
   const ret = await financialTransaction(async session => {
   const ret = await Return.findById(original._id).session(session);
   if (ret.status === RETURN_STATUS.REFUNDED) return ret;
   if (!['REFUND_PENDING', 'REFUND_FAILED'].includes(ret.status) || !ret.receivedAt || !['RESTOCKED', 'NOT_RESTOCKED'].includes(ret.restockStatus)) throw httpError(409, 'Refund finalization requires received and inspected return');
   ret.refundDestination = original.refundDestination || (ret.refundAmount === 0 ? 'none' : ret.refundDestination);
-  const breakdown = ret.refundBreakdown || {};
-  if (breakdown.allocatedCoinsCount > 0) {
-    await coinService.refundRedeemedCoins({
-      userId: ret.customerId,
-      amount: breakdown.allocatedCoinsCount,
-      referenceType: 'RETURN',
-      referenceId: ret._id,
-      idempotencyKey: `${refundIdempotencyKey(ret._id)}:COINS`,
-      description: `Coins restored for return ${ret.returnNumber}`,
-      session,
-    });
-  }
-
   const now = new Date();
   ret.status = RETURN_STATUS.REFUNDED;
   ret.refundStatus = refundStatus;

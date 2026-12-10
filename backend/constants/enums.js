@@ -315,57 +315,6 @@ export const DELIVERY_PAYOUT_STATUS = {
 };
 export const DELIVERY_PAYOUT_STATUSES = Object.values(DELIVERY_PAYOUT_STATUS);
 
-// ------------------------------------------------------------ NHCONE Coins
-/**
- * 1 Coin = ₹1 (coinValue below). Every numeric rule (earn %, redemption
- * threshold, max redemption %) is admin-configurable — see CoinConfig.js —
- * these are only the pre-configuration defaults, same role
- * DEFAULT_DELIVERY_CHARGE plays for DeliveryChargeSetting.
- */
-export const COIN_DEFAULTS = {
-  EARN_PERCENTAGE: 10,
-  COIN_VALUE: 1,
-  MINIMUM_REDEMPTION_ORDER_VALUE: 500,
-  MAXIMUM_REDEMPTION_PERCENTAGE: 20,
-};
-
-export const COIN_TRANSACTION_TYPE = {
-  EARN: 'EARN',
-  RESERVE: 'RESERVE',
-  RELEASE: 'RELEASE',
-  REDEEM: 'REDEEM',
-  REFUND: 'REFUND',
-  REVERSAL: 'REVERSAL',
-  ADJUSTMENT: 'ADJUSTMENT',
-  EXPIRY: 'EXPIRY', // reserved for future use — no automatic expiry implemented in V1
-};
-export const COIN_TRANSACTION_TYPES = Object.values(COIN_TRANSACTION_TYPE);
-
-export const COIN_REFERENCE_TYPE = {
-  RETURN: 'RETURN',
-  ORDER: 'ORDER',
-  ORDER_ITEM: 'ORDER_ITEM',
-  PAYMENT: 'PAYMENT',
-  ADMIN: 'ADMIN',
-  SYSTEM: 'SYSTEM',
-  // Historical compatibility only. Existing immutable ledger rows may carry
-  // this value; keeping it readable does not enable any new reward path.
-  REFERRAL: 'REFERRAL',
-};
-export const COIN_REFERENCE_TYPES = Object.values(COIN_REFERENCE_TYPE);
-
-// Per-order-item Coin reward lifecycle (Phase 7). Absent (undefined) on any
-// item delivered before this phase existed — deliberately never backfilled,
-// so a legacy order already credited under the old immediate-earn behavior
-// is never touched or re-evaluated (Section 20).
-export const COIN_REWARD_STATUS = {
-  PENDING:  'PENDING',  // delivered, waiting for its own return-window/active-return resolution
-  ELIGIBLE: 'ELIGIBLE', // resolved, amount computed, credit not yet confirmed written
-  CREDITED: 'CREDITED', // Coins actually credited to the wallet
-  BLOCKED:  'BLOCKED',  // resolved to a zero-value reward (e.g. fully refunded) — terminal, nothing to credit
-};
-export const COIN_REWARD_STATUSES = Object.values(COIN_REWARD_STATUS);
-
 // ------------------------------------------------------------ returns / refunds
 /**
  * A sanity ceiling on Admin-configured return windows — guards against a

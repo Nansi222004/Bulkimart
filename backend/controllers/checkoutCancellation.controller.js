@@ -2,13 +2,10 @@ import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import Cart from '../models/Cart.js';
-import CoinTransaction from '../models/CoinTransaction.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, httpError } from '../utils/response.js';
 import { mutateInventory } from '../services/inventory.service.js';
 import { releaseCoupon } from '../services/coupon.service.js';
-import { releaseReservedCoins } from '../services/coin.service.js';
-import { COIN_REFERENCE_TYPE } from '../constants/enums.js';
 
 // Keep the financial records. Undo an unpaid checkout atomically, including
 // every fulfilment order, and merge the original lines into the current carts.
@@ -61,11 +58,6 @@ export const abandonCheckoutPayment = asyncHandler(async (req, res) => {
         }
         cart.increment();
         await cart.save({ session });
-      }
-      if (payment.coinsUsed > 0 && payment.orderId && !await CoinTransaction.exists({ idempotencyKey: `RELEASE:${payment.orderId}` }).session(session)) {
-        await releaseReservedCoins({ userId: payment.userId, amount: payment.coinsUsed,
-          referenceType: COIN_REFERENCE_TYPE.ORDER, referenceId: String(payment.orderId),
-          idempotencyKey: `RELEASE:${payment.orderId}`, description: 'Checkout payment cancelled — Coins released', session });
       }
       result = { cancelled: true };
     });

@@ -19,7 +19,7 @@ try {
     targetFingerprint: createHash('sha256').update(`${target.host}/${db.databaseName}`).digest('hex'),
     environment: config.NODE_ENV, razorpayTestKeyConfigured: (config.RAZORPAY_KEY_ID || '').startsWith('rzp_test_'),
     mode: 'read-only', collections: [] };
-  for (const name of ['checkoutattempts', 'orders', 'payments', 'carts', 'coinwallets', 'walletledgers']) {
+  for (const name of ['checkoutattempts', 'orders', 'payments', 'carts', 'walletledgers']) {
     const collection = db.collection(name);
     const indexes = await collection.listIndexes().toArray().catch(error => { if (error.code === 26) return []; throw error; });
     const legacyField = { orders: 'orderId', payments: 'gatewayOrderId' }[name];

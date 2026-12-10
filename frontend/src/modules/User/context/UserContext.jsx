@@ -650,8 +650,8 @@ export const UserProvider = ({ children }) => {
       });
     },
 
-    otp_ready: ({ otp }) => {
-      setActiveRider(prev => prev ? { ...prev, otp } : null);
+    otp_ready: ({ orderId, otp }) => {
+      setActiveRider(prev => (prev && (!orderId || String(prev.orderId) === String(orderId)) ? { ...prev, otp } : prev));
     },
 
     // QUICK COMMERCE ONLY — the reverse-pickup counterpart to `otp_ready`
