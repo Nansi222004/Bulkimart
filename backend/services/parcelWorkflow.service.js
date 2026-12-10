@@ -51,13 +51,15 @@ export async function quoteParcel(customerId, input) {
   if (!vehicles.length) pricing = parcelFare(route?.distanceKm,p,details);
   else {
     // One quote prices every vehicle; the customer picks one when booking.
+    // The first real reason a vehicle could not be priced is kept, so the customer sees it.
+    let limitReason = '';
     const options = vehicles.map(v => {
       if (!parcelVehicleFits(details, v)) return { vehicleId:v.id, unavailable:'too_large' };
       try { const { policy:_policy, ...fare } = parcelFare(route?.distanceKm,p,details,v); return { vehicleId:v.id, pricing:fare }; }
-      catch { return { vehicleId:v.id, unavailable:'outside_limits' }; }
+      catch (e) { if (!limitReason && e?.message && !/exceeds approved limits/.test(e.message)) limitReason = e.message; return { vehicleId:v.id, unavailable:'outside_limits' }; }
     });
     const priced = options.filter(o => o.pricing);
-    if (!priced.length) failParcel(options.some(o => o.unavailable === 'too_large') ? 'No vehicle can carry goods of this weight or size' : 'Route distance is unsupported',409);
+    if (!priced.length) failParcel(limitReason || (options.some(o => o.unavailable === 'too_large') ? 'No vehicle can carry goods of this weight or size' : 'This route is too long for our vehicles. Choose a nearer drop point'),409);
     const cheapest = priced.reduce((a,b) => b.pricing.totalPaise < a.pricing.totalPaise ? b : a);
     pricing = { ...cheapest.pricing, policy:structuredClone(p.config), vehicleOptions:options };
   }

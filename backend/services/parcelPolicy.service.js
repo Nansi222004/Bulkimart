@@ -224,7 +224,8 @@ export const parcelVehicleSnapshot = v => ({ id: v.id, name: v.name, icon: v.ico
  * handling fee) produce exactly the previous figures.
  */
 export function parcelFare(distanceKm, p, details = {}, vehicle) {
-  if (!Number.isFinite(distanceKm) || distanceKm <= 0 || distanceKm > p.config.maxRouteKm) failParcel('Route distance is unsupported', 409);
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0) failParcel('We could not measure this route. Check the pickup and drop pins and try again', 409);
+  if (distanceKm > p.config.maxRouteKm) failParcel(`This route is ${Math.ceil(distanceKm * 10) / 10} km by road. Parcels can be sent up to ${p.config.maxRouteKm} km`, 409);
   const c = vehicle ? parcelVehicleConfig(p.config, vehicle) : p.config, metres = Math.ceil(distanceKm * 1000);
   const bands = parcelDistanceBands(metres, c);
   // One rounding per side (up to the paisa), so a single-band policy equals the old formula.
