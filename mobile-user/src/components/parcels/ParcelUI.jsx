@@ -295,10 +295,26 @@ export function ParcelLocationPicker({ value, onChange, label = 'Search address 
   </View>;
 }
 
-// Flat colour illustrations (vehicleArt.js), shape-for-shape the same as the website. `size` is the
-// picture's height; it is 1.5× as wide.
+// Bulkimart vehicle pictures (same files as the website's frontend/src/assets/vehicles). Square, transparent.
+// Keys are the parcel policy's vehicle `icon` values (backend PARCEL_VEHICLE_ICONS).
+const VEHICLE_PICTURES = {
+  bike: require('../../../assets/images/vehicles/bike.webp'),
+  scooter: require('../../../assets/images/vehicles/scooter.webp'),
+  auto: require('../../../assets/images/vehicles/three_wheeler.webp'),
+  car: require('../../../assets/images/vehicles/car.webp'),
+  van: require('../../../assets/images/vehicles/eeco.webp'),
+  truck: require('../../../assets/images/vehicles/tata_ace.webp'),
+};
+
+// A vehicle's picture, or the flat parcel-box drawing (vehicleArt.js) when there is no vehicle.
+// `size` is the old drawing's height; pictures are square and drawn 1.3× that.
 const ART_SHAPES = { path: Path, rect: Rect, circle: Circle, ellipse: Ellipse };
 export function ParcelVehicleIcon({ icon, size = 34 }) {
+  const picture = VEHICLE_PICTURES[icon];
+  if (picture) {
+    const side = Math.round(size * 1.3);
+    return <Image source={picture} style={{ width: side, height: side }} contentFit="contain" accessible={false} />;
+  }
   return <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
     <Svg viewBox={VEHICLE_ART_VIEWBOX} width={Math.round(size * 1.5)} height={size}>
       {vehicleArt(icon).map(({ t, ...attrs }, i) => { const Shape = ART_SHAPES[t]; return <Shape key={i} {...attrs} />; })}

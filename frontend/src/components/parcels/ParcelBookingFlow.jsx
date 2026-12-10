@@ -1,14 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowDownUp, ChevronRight, ChevronDown, Clock, Info, Pencil, LocateFixed, Heart, TriangleAlert, X } from 'lucide-react';
 import { VEHICLE_ART_VIEWBOX, vehicleArt } from './vehicleArt';
+import { VEHICLE_PICTURES } from './vehiclePictures';
 import ParcelLocationPicker from './ParcelLocationPicker';
 import ParcelMap from './ParcelMap';
 import { parcelRequest, parcelMoney, validParcelLocation, saveParcelPickup } from './parcelApi';
 import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, PARCEL_STEPS } from './parcelJourney';
 
-// Flat colour illustrations (vehicleArt.js), shared shape-for-shape with the customer app. `size` is the
-// picture's height; it is 1.5× as wide.
+// A vehicle's picture, or the flat parcel-box drawing (vehicleArt.js) when there is no vehicle.
+// `size` is the old drawing's height; pictures are square and drawn 1.3× that.
 export function ParcelVehicleIcon({ icon, size = 34 }) {
+  const picture = VEHICLE_PICTURES[icon];
+  if (picture) {
+    const side = Math.round(size * 1.3);
+    return <span className={'parcel-vehicle-icon icon-' + icon} aria-hidden="true">
+      <img src={picture} alt="" width={side} height={side} loading="lazy" decoding="async" style={{ objectFit: 'contain', display: 'block' }} />
+    </span>;
+  }
   const Shape = { path: 'path', rect: 'rect', circle: 'circle', ellipse: 'ellipse' };
   return <span className={'parcel-vehicle-icon icon-' + (icon || 'parcel')} aria-hidden="true">
     <svg viewBox={VEHICLE_ART_VIEWBOX} width={Math.round(size * 1.5)} height={size} focusable="false">
