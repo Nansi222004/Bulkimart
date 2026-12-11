@@ -18,6 +18,9 @@ export default function DutySetupSheet({ visible, mode = 'duty', onReady, onClos
   const [rows, setRows] = useState(null);
   const [busyKey, setBusyKey] = useState('');
   const [autostartOpened, setAutostartOpened] = useState(false);
+  // "Draw over apps" was opened but is still off: on Android 13+ an app installed from an APK file (not the Play
+  // Store) has that switch greyed out until "Allow restricted settings" is chosen on its App info page.
+  const [overlayTried, setOverlayTried] = useState(false);
   const readyCalled = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -27,7 +30,7 @@ export default function DutySetupSheet({ visible, mode = 'duty', onReady, onClos
   }, [onReady]);
 
   useEffect(() => {
-    if (!visible) { readyCalled.current = false; setRows(null); setAutostartOpened(false); return undefined; }
+    if (!visible) { readyCalled.current = false; setRows(null); setAutostartOpened(false); setOverlayTried(false); return undefined; }
     refresh();
     const sub = AppState.addEventListener('change', (next) => { if (next === 'active') refresh(); });
     return () => sub.remove();
@@ -38,6 +41,7 @@ export default function DutySetupSheet({ visible, mode = 'duty', onReady, onClos
     try {
       await enableDutySetting(key);
       if (key === 'autostart') setAutostartOpened(true);
+      if (key === 'overlay') setOverlayTried(true);
     } finally {
       setBusyKey('');
       refresh();
@@ -67,11 +71,23 @@ export default function DutySetupSheet({ visible, mode = 'duty', onReady, onClos
                   <View style={styles.rowText}>
                     <Text style={type.label}>{row.title}</Text>
                     <Text style={type.small}>{row.body}</Text>
+                    {row.key === 'overlay' && !row.ok && overlayTried ? (
+                      <Text style={[type.small, styles.hint]}>
+                        Switch greyed out or “App was denied access”? Tap App info, then ⋮ (top right) → “Allow restricted settings”, then tap Enable again.
+                      </Text>
+                    ) : null}
                   </View>
                   {row.ok ? <Text style={styles.okText}>On</Text>
                     : row.key === 'autostart' && autostartOpened
                       ? <AppButton small title="Done" onPress={done} />
-                      : <AppButton small title="Enable" loading={busyKey === row.key} disabled={Boolean(busyKey)} onPress={() => enable(row.key)} />}
+                      : row.key === 'overlay' && overlayTried
+                        ? (
+                          <View style={styles.buttons}>
+                            <AppButton small variant="outline" title="App info" disabled={Boolean(busyKey)} onPress={() => enableDutySetting('appinfo')} />
+                            <AppButton small title="Enable" loading={busyKey === row.key} disabled={Boolean(busyKey)} onPress={() => enable(row.key)} />
+                          </View>
+                        )
+                        : <AppButton small title="Enable" loading={busyKey === row.key} disabled={Boolean(busyKey)} onPress={() => enable(row.key)} />}
                 </View>
               ))}
             </ScrollView>
@@ -101,5 +117,7 @@ const styles = StyleSheet.create({
   dotMissing: { backgroundColor: colors.warning },
   dotText: { color: colors.white, fontWeight: '800' },
   okText: { color: colors.success, fontWeight: '700' },
+  hint: { marginTop: spacing.xs, color: colors.warning },
+  buttons: { gap: spacing.xs },
   footer: { marginVertical: spacing.md, textAlign: 'center' },
 });

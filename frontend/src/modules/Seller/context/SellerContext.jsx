@@ -10,7 +10,8 @@ import React, { createContext, useState, useContext, useEffect, useCallback } fr
 import { apiUrl } from '../../../utils/api';
 import { socket, connectSocket, disconnectSocket } from '../../../utils/socket';
 import { stopRing } from '../../../utils/notificationSoundManager';
-import { initPushNotifications, deregisterPushToken } from '../../../utils/firebaseMessaging';
+import { initPushNotifications, deregisterPushToken, getPushDeviceId } from '../../../utils/firebaseMessaging';
+import { forgetReferralCode, savedReferralCode } from '../../../utils/referralCode';
 import {
   clearSellerDraft,
   getSellerDraftKey,
@@ -1228,7 +1229,7 @@ export const SellerProvider = ({ children }) => {
   };
 
   /** Verify the OTP and store the session the rest of the flow depends on. */
-  const verifyOtpAndLogin = async (intent = 'login') => {
+  const verifyOtpAndLogin = async (intent = 'login', referralCode = savedReferralCode('seller')) => {
     const phone = normalizePhoneInput(sellerPhone);
     const safeIntent = normalizeSellerIntent(intent);
     if (!otpCode) {
@@ -1239,7 +1240,7 @@ export const SellerProvider = ({ children }) => {
       const res = await fetch(apiUrl('/api/auth/seller/verify-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sellerOtpPayload(phone, safeIntent, otpCode)),
+        body: JSON.stringify({ ...sellerOtpPayload(phone, safeIntent, otpCode), ...(safeIntent === 'register' && referralCode ? { referralCode, deviceId: getPushDeviceId() } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1262,6 +1263,10 @@ export const SellerProvider = ({ children }) => {
 
       setOtpVerified(true);
       triggerToast('Mobile number verified.');
+      if (safeIntent === 'register' && referralCode) {
+        forgetReferralCode('seller');
+        if (body.referral && !body.referral.applied) triggerToast(body.referral.message || 'The referral code was not applied.');
+      }
 
       await fetchSellerProfile();
       await fetchMyProducts();

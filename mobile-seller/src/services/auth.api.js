@@ -13,8 +13,9 @@ export const sendSellerOtp = async (phone, intent) => {
 
 // Returns { success, token, sessionRole: 'seller', user, sellerState }.
 // Note: intent 'register' creates a User record on the server if the phone is new.
-export const verifySellerOtp = (phone, otp, intent) =>
-  api.post('/api/auth/seller/verify-otp', sellerOtpPayload(phone, intent, otp), { skipAuth: true });
+// Referral & Earn: extra = { referralCode, deviceId } when registering with a seller friend's code.
+export const verifySellerOtp = (phone, otp, intent, extra = {}) =>
+  api.post('/api/auth/seller/verify-otp', { ...sellerOtpPayload(phone, intent, otp), ...extra }, { skipAuth: true });
 
 export const getIdentity = () => api.get('/api/auth/me');
 

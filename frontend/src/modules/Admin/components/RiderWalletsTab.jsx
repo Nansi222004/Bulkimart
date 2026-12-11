@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
+import RiderJoiningFeesSection from './RiderJoiningFeesSection';
 
 /**
  * Rider wallets (COD parcels). A rider keeps their earning from parcel cash and owes
@@ -15,7 +16,7 @@ const btn = (kind) => ({ padding: '7px 12px', borderRadius: 8, fontWeight: 700, 
   border: kind === 'primary' ? 'none' : kind === 'danger' ? '1px solid #fca5a5' : '1px solid #cbd5e1',
   background: kind === 'primary' ? '#10b981' : '#fff', color: kind === 'primary' ? '#fff' : kind === 'danger' ? '#b91c1c' : '#0f172a' });
 const input = { padding: '7px 9px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, minWidth: 0 };
-const TYPE_LABEL = { parcel_earning: 'Parcel earning', parcel_cash_due: 'COD parcel cash', rider_cash_payment: 'Paid to Bulkimart', delivery_earning: 'Order earning', payout_reservation: 'Payout', payout_settlement: 'Payout returned' };
+const TYPE_LABEL = { parcel_earning: 'Parcel earning', parcel_cash_due: 'COD parcel cash', rider_cash_payment: 'Paid to Bulkimart', delivery_earning: 'Order earning', payout_reservation: 'Payout', payout_settlement: 'Payout returned', joining_fee_instalment: 'Joining fee', referral_reward: 'Referral reward', referral_reward_reversal: 'Referral reward taken back' };
 
 function PaymentRow({ p, onDone }) {
   const { triggerToast } = useAdmin();
@@ -134,6 +135,8 @@ export const RiderWalletsTab = () => {
         </table>
       </div>
     </section>
+
+    <RiderJoiningFeesSection />
   </div>;
 };
 

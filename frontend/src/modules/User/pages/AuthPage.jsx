@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useUser } from '../context/UserContext';
 import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
+import { cleanReferralCode, forgetReferralCode, savedReferralCode } from '../../../utils/referralCode';
+import { feedback } from '../../../utils/feedback';
 
 const AuthPage = () => {
   const { sendOtp, verifyOtp, updateUserProfile, setActiveNav } = useUser();
@@ -31,6 +33,7 @@ const AuthPage = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [agreeTerms, setAgreeTerms] = useState(false);
+  const [referralCode, setReferralCode] = useState(() => savedReferralCode('customer'));
 
   // Client-side phone validation
   const validatePhone = () => {
@@ -101,9 +104,14 @@ const AuthPage = () => {
     setIsLoading(true);
     setErrors({});
 
-    const result = await verifyOtp(phone.trim(), enteredOtp.trim(), isLogin, name.trim(), email.trim());
+    const result = await verifyOtp(phone.trim(), enteredOtp.trim(), isLogin, name.trim(), email.trim(), referralCode);
     
     if (result.success) {
+      if (!isLogin && referralCode) {
+        forgetReferralCode('customer');
+        // After sign-in the page and session change, which clears toasts; show the note once that has settled.
+        if (result.referral && !result.referral.applied) setTimeout(() => feedback.notify(result.referral.message || 'The referral code was not applied.', { type: 'info' }), 1200);
+      }
       // If user was registering, update profile details in backend
       if (!isLogin && (name.trim() || email.trim())) {
         const updateResult = await updateUserProfile(name.trim(), email.trim());
@@ -252,6 +260,18 @@ const AuthPage = () => {
                     required
                   />
                   {errors.email && <span className="auth-error-msg">{errors.email}</span>}
+                </div>
+
+                <div className="auth-input-group">
+                  <label htmlFor="referral-code">Referral code (optional)</label>
+                  <input
+                    type="text"
+                    id="referral-code"
+                    placeholder="Friend's code, e.g. BMAB12CD"
+                    value={referralCode}
+                    autoCapitalize="characters"
+                    onChange={(e) => setReferralCode(cleanReferralCode(e.target.value))}
+                  />
                 </div>
               </>
             )}

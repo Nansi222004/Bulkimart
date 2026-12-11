@@ -17,6 +17,13 @@ const values = {
   riderMinPayout: { type: Number, min: 0 },
   // Most a rider may owe Bulkimart from COD parcels (₹). At this debt they get no new cash parcels.
   riderParcelDebtLimit: { type: Number, min: 0 },
+  // New riders' joining fee (₹). Off until switched on; riders approved before that never pay it.
+  // joiningFeePayNow: lower price for paying online at registration (empty = same as joiningFee).
+  // joiningFeeDeductionPercent: share of each trip earning taken while a "pay from earnings" rider still owes.
+  joiningFeeEnabled: { type: Boolean },
+  joiningFee: { type: Number, min: 0 },
+  joiningFeePayNow: { type: Number, min: 0 },
+  joiningFeeDeductionPercent: { type: Number, min: 0, max: 100 },
   payoutSchedule: { type: String, enum: ['on_request', 'weekly'], default: 'on_request' },
   payoutWeekday: { type: Number, min: 0, max: 6, default: 1 },
   requireIndependentPayoutReviewer: { type: Boolean, default: true },

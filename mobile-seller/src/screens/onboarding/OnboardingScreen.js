@@ -10,6 +10,7 @@ import OptionPicker from '../../components/OptionPicker';
 import DocumentField from '../../components/DocumentField';
 import UploadProgress from '../../components/UploadProgress';
 import KeyValueRow from '../../components/KeyValueRow';
+import ReferralCodeCard from '../../components/ReferralCodeCard';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { DELIVERY_LABELS, startOnboardingBody } from '../../utils/deliveryMethod';
@@ -374,6 +375,7 @@ export default function OnboardingScreen() {
         </Card>
       ) : null}
 
+      {section.id === 'review' ? <ReferralCodeCard /> : null}
       {section.id === 'review' ? (
         <Card title="Review & submit">
           <KeyValueRow label="Sales channels" value={channels.map((c) => (c === 'grocery' ? 'Quick Commerce' : 'Shop All')).join(' + ') || '—'} />

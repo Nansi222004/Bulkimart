@@ -1,4 +1,4 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getInitialNotification as fcmInitialNotification, getMessaging, getToken, onMessage, onNotificationOpenedApp,
@@ -20,7 +20,15 @@ const fcm = () => getMessaging();
  */
 const KEYS = { enabled: 'bulkimart-seller:push-enabled', deviceId: 'bulkimart-seller:device-id', token: 'bulkimart-seller:push-token' };
 
+/**
+ * This phone's id for push registration and the referral same-phone check: Android's ANDROID_ID when available
+ * (survives a reinstall), else a random id kept in storage (older builds and failures).
+ */
 export async function getDeviceId() {
+  try {
+    const androidId = Platform.OS === 'android' ? await NativeModules.BulkimartStoreLocation?.getAndroidId?.() : null;
+    if (androidId) return `android-id:${androidId}`;
+  } catch { /* fall back to the stored id */ }
   let deviceId = await AsyncStorage.getItem(KEYS.deviceId);
   if (!deviceId) { deviceId = `android-${uuidv4()}`; await AsyncStorage.setItem(KEYS.deviceId, deviceId); }
   return deviceId;

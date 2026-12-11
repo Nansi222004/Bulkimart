@@ -37,6 +37,7 @@ import { useRefreshHandler } from '../../../utils/refreshRegistry';
 import NotificationPopup from '../../../components/NotificationPopup';
 import { openAdvertisingNotification } from '../../../components/advertising/advertisingNotifications';
 import { isSellerReturnNotification, openSellerReturn } from '../utils/returnNotification';
+import ReferEarnPanel from '../../../components/referral/ReferEarnPanel';
 
 /** Maps an Admin/business-event deep link (always `/seller/...` per
  * broadcast.service.js's own allowlist) onto this dashboard's own tab ids. */
@@ -64,6 +65,7 @@ const TAB_TITLES = {
   earnings: 'Earnings',
   faqs: 'Product FAQs',
   brands: 'My brands',
+  refer: 'Refer & Earn',
   support: 'Support & Help',
   'privacy-policy': 'Privacy Policy',
   profile: 'Profile',
@@ -132,6 +134,7 @@ export const DashboardPage = () => {
       case 'faqs':          return <FaqsTab />;
       case 'brands':        return <PageErrorBoundary name="seller-brands"><SellerBrandsTab /></PageErrorBoundary>;
       case 'campaigns':     return <PageErrorBoundary name="seller-campaigns"><CampaignOffersTab /></PageErrorBoundary>;
+      case 'refer':         return <section className="seller-tab-panel"><ReferEarnPanel tokenKey="sellerToken" /></section>;
       case 'support':       return <SupportTab />;
       case 'privacy-policy': return <section className="seller-tab-panel"><PrivacyPolicyView slug="seller-policy" /></section>;
       case 'profile':       return <ProfileTab />;

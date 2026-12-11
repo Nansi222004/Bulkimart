@@ -3,6 +3,7 @@ import { AppState, Pressable, StyleSheet, Image, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import AppButton from '../../components/AppButton';
+import AppInput from '../../components/AppInput';
 import OtpCodeInput from '../../components/OtpCodeInput';
 import PhoneNumberField from '../../components/PhoneNumberField';
 import { InlineNotice } from '../../components/StateViews';
@@ -22,6 +23,7 @@ export default function LoginScreen() {
   const { completeOtpLogin, setIntent } = useAuth();
   const [mode, setMode] = useState('login');
   const [phone, setPhone] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [otp, setOtp] = useState('');
   const [otpLength, setOtpLength] = useState(DEFAULT_OTP_LENGTH);
   const [otpSent, setOtpSent] = useState(false);
@@ -98,7 +100,7 @@ export default function LoginScreen() {
     if (otp.length !== otpLength) { setOtpError(`Enter the ${otpLength}-digit OTP sent to your mobile.`); return; }
     setBusy(true);
     try {
-      await completeOtpLogin(digits, otp, mode);
+      await completeOtpLogin(digits, otp, mode, isRegister ? referralCode.trim() : undefined);
       sms.stop();
     } catch (e) {
       setOtpError(describeOtpError(e, 'OTP verification failed.'));
@@ -132,6 +134,8 @@ export default function LoginScreen() {
             <PhoneNumberField value={phone} onChangeText={(v) => { setPhone(v); setError(''); }} editable={!busy}
               onFocus={() => hint.onFieldFocus(phone)} onPickNumber={hint.pick} canPick={hint.supported} picking={hint.picking}
               onSubmitEditing={handleSend} />
+            {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} autoCapitalize="characters" placeholder="From a seller friend"
+              onChangeText={(v) => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))} editable={!busy} /> : null}
             <AppButton title="Continue" onPress={handleSend} loading={busy} />
           </>
         ) : (

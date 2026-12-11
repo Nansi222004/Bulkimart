@@ -5,7 +5,7 @@ import { boundedFetch, portalRequest } from '../../../utils/portalRequests';
 import React, { createContext, useState, useContext, useCallback, useEffect, useRef } from 'react';
 import { apiUrl } from '../../../utils/api';
 import { socket, connectSocket, disconnectSocket } from '../../../utils/socket';
-import { initPushNotifications, deregisterPushToken } from '../../../utils/firebaseMessaging';
+import { initPushNotifications, deregisterPushToken, getPushDeviceId } from '../../../utils/firebaseMessaging';
 import { openRazorpayCheckout } from '../../../utils/razorpayCheckout';
 import { saveUserSession, clearUserSession, openSessionDashboard, captureUserSession, isCurrentUserSession } from '../../../utils/userSession';
 import { CustomerSessionContext } from '../../../utils/customerSession';
@@ -713,13 +713,13 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-  const verifyOtp = async (phone, otp, isLogin, name, email) => {
+  const verifyOtp = async (phone, otp, isLogin, name, email, referralCode = '') => {
     const snapshot = captureUserSession();
     try {
       const response = await fetch(apiUrl('/api/auth/verify-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, otp, isLogin, name, email }),
+        body: JSON.stringify({ phone, otp, isLogin, name, email, ...(!isLogin && referralCode ? { referralCode, deviceId: getPushDeviceId() } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -752,7 +752,7 @@ export const UserProvider = ({ children }) => {
         connectSocket(data.token, 'buyer', data.user._id);
         refreshWishlist();
       }
-      return { success: true, isNewUser: data.isNewUser, user: data.user };
+      return { success: true, isNewUser: data.isNewUser, user: data.user, referral: data.referral || null };
     } catch (err) {
       console.error(err);
       return { success: false, message: err.message };

@@ -337,6 +337,13 @@ export const DeliveryProfilePage = () => {
         <button
           type="button"
           className="profile-support-btn outline"
+          onClick={() => { window.history.pushState(null, '', '/delivery/refer'); window.dispatchEvent(new PopStateEvent('popstate')); }}
+        >
+          🎁 Refer &amp; Earn
+        </button>
+        <button
+          type="button"
+          className="profile-support-btn outline"
           onClick={() => { window.history.pushState(null, '', '/delivery/privacy-policy'); window.dispatchEvent(new PopStateEvent('popstate')); }}
         >
           🔒 Privacy Policy

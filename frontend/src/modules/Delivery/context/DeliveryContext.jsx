@@ -1155,13 +1155,13 @@ export const DeliveryProvider = ({ children }) => {
    * A rider who already finished onboarding must not be dropped back at step 1,
    * so this reads their existing application status and hands it back.
    */
-  const verifyRiderOtp = async (phone, otp, name, intent) => {
+  const verifyRiderOtp = async (phone, otp, name, intent, referralCode) => {
     if (!otp) return { ok: false, message: 'Please enter the OTP.' };
     try {
-      const { body, profile: d } = await completeDeliveryLogin(phone, otp, name, intent);
+      const { body, profile: d } = await completeDeliveryLogin(phone, otp, name, intent, referralCode);
 
       // Session change remounts the provider and restores all rider state from the server.
-      return { ok: true, status: d.status, step: d.onboardingStep || 1, user: body.user };
+      return { ok: true, status: d.status, step: d.onboardingStep || 1, user: body.user, referral: body.referral || null };
     } catch (err) {
       return { ok: false, message: err.message || 'Network error — is the server running?' };
     }

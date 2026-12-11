@@ -109,6 +109,16 @@ class StoreLocationModule(private val reactContext: ReactApplicationContext) : R
     } catch (_: Exception) { /* no settings screen */ }
   }
 
+  /**
+   * Settings.Secure.ANDROID_ID: the same for this app on this phone across reinstalls (changes only on a factory reset).
+   * Used as the device id for push registration and the referral same-phone check.
+   */
+  @ReactMethod
+  fun getAndroidId(promise: Promise) {
+    val id = runCatching { Settings.Secure.getString(reactApplicationContext.contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull()
+    promise.resolve(if (id.isNullOrBlank() || id == "9774d56d682e549c") null else id)
+  }
+
   private fun toMap(location: Location) = Arguments.createMap().apply {
     putDouble("latitude", location.latitude)
     putDouble("longitude", location.longitude)

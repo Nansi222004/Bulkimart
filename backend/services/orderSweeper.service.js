@@ -98,6 +98,9 @@ export const startOrderSweeper = () => {
     // Finance automation throttles itself and only runs once the finance
     // release flags are on; its own catch keeps it from blocking the others.
     sweepFinanceAutomation().catch((err) => console.error('[FINANCE SWEEPER] failed:', err.message));
+    // Referral & Earn: steps reached (deliveries, first orders past their return window), paused rewards on resume.
+    // Self-throttled to every 5 minutes.
+    import('./referral.service.js').then((m) => m.sweepReferralsOnce()).catch((err) => console.error('[REFERRAL SWEEPER] failed:', err.message));
   }, SWEEP_INTERVAL_MS);
 
   // Do not hold the process open on its own account — a shutdown should not

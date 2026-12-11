@@ -296,6 +296,10 @@ export const approveSeller = asyncHandler(async (req, res) => {
   // in but requireRole('seller') still rejects them, so the dashboard stays locked.
   await User.findByIdAndUpdate(seller.userId, { $addToSet: { roles: ROLE.SELLER } });
 
+  // Referral & Earn: credits the referrer's "store approved" step (the sweeper also picks this up). Not awaited: approval never waits on it.
+  const { onRefereeApproved } = await import('../services/referral.service.js');
+  void onRefereeApproved('seller', seller.userId).catch((error) => console.error('[REFERRAL] seller approval update failed:', error?.message || error));
+
   // A seller who chose Fulfilled by Bulkimart at registration also needs a separate FBB approval, which only
   // becomes possible now. Say so, and leave a notification that opens the FBB review list.
   const fbbApplicationPending = seller.defaultDeliveryMethod === 'fbb' && seller.fbbPilot?.enabled !== true
@@ -926,10 +930,14 @@ export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
   const licenceExpired = Boolean(
     p.drivingLicense?.expiryDate && new Date(p.drivingLicense.expiryDate) < new Date()
   );
+  const { joiningFeeForAdmin } = await import('../services/riderJoiningFee.service.js');
+  const joiningFee = await joiningFeeForAdmin(p._id);
 
   return ok(res, await maskPayloadForRequest(req, 'delivery', {
     _id: p._id,
     status: p.status,
+    // Null for riders who joined before the joining fee, or while it is off.
+    joiningFee,
     onboardingStep: p.onboardingStep,
     rejectionReason: p.rejectionReason,
     approvedAt: p.approvedAt,
@@ -1108,6 +1116,10 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
   // CRITICAL: the role is what actually unlocks the rider app.
   await User.findByIdAndUpdate(partner.userId, { $addToSet: { roles: ROLE.DELIVERY } });
 
+  // Referral & Earn: the rider's step days start now (the sweeper also picks this up). Not awaited: approval never waits on it.
+  const { onRefereeApproved } = await import('../services/referral.service.js');
+  void onRefereeApproved('rider', partner.userId).catch((error) => console.error('[REFERRAL] rider approval update failed:', error?.message || error));
+
   return ok(res, { _id: partner._id, status: partner.status, approvedAt: partner.approvedAt },
     'Delivery partner approved');
 });
@@ -1129,8 +1141,13 @@ export const rejectDeliveryPartner = asyncHandler(async (req, res) => {
 
   await User.findByIdAndUpdate(partner.userId, { $pull: { roles: ROLE.DELIVERY } });
 
-  return ok(res, { _id: partner._id, status: partner.status, rejectionReason: reason },
-    'Delivery partner rejected');
+  // Joining fee: paid online → refunded automatically; not paid → the rider chooses again when resubmitting.
+  const { onRiderApplicationRejected } = await import('../services/riderJoiningFee.service.js');
+  const joiningFee = await onRiderApplicationRejected({ partnerId: partner._id, adminId: req.user._id, reason })
+    .catch((error) => { console.error('[JOINING_FEE] refund on rejection failed:', error?.message || error); return { error: true }; });
+
+  return ok(res, { _id: partner._id, status: partner.status, rejectionReason: reason, joiningFee },
+    joiningFee?.refundCount ? 'Delivery partner rejected. The joining fee is being refunded.' : 'Delivery partner rejected');
 });
 
 // @desc    Suspend an approved rider

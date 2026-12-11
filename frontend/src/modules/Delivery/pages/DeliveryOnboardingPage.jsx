@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useDelivery } from '../context/DeliveryContext';
 import BrandLogo from '../../../components/BrandLogo';
 import { LocationPicker } from '../../../components/LocationPicker';
@@ -12,6 +12,8 @@ import carIcon from '../../../assets/vehicles/car.webp';
 import vanIcon from '../../../assets/vehicles/eeco.webp';
 import truckIcon from '../../../assets/vehicles/tata_ace.webp';
 import { useRiderVehicleTypes } from '../utils/riderVehicleTypes';
+import JoiningFeeCard from '../components/JoiningFeeCard';
+import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
 
 /** What the server accepts, with labels a rider recognises. */
 const VEHICLES = [
@@ -216,6 +218,10 @@ export const DeliveryOnboardingPage = () => {
     triggerToast('Service area and payout details saved.');
     setOnboardingStep(4);
   };
+
+  // Joining fee (when the admin has it on): Submit waits until the rider has chosen how to pay.
+  const [feeState, setFeeState] = useState({ required: false, pending: true });
+  const onFeeState = useCallback((next) => setFeeState({ ...next, pending: false }), []);
 
   const doSubmit = async () => {
     setBusy(true);
@@ -682,11 +688,15 @@ export const DeliveryOnboardingPage = () => {
               </div>
             </div>
 
+            <ReferralCodeBox tokenKey="deliveryToken" who="rider friend" />
+            <JoiningFeeCard mode="register" onState={onFeeState} />
+            {feeState.required && <p className="delivery-step-desc">Choose how to pay the joining fee to send your application.</p>}
+
             <div className="delivery-btn-row">
               <button className="delivery-secondary-action-btn" onClick={() => setOnboardingStep(3)} disabled={busy}>
                 Back
               </button>
-              <button className="delivery-primary-action-btn" onClick={doSubmit} disabled={busy}>
+              <button className="delivery-primary-action-btn" onClick={doSubmit} disabled={busy || feeState.pending || feeState.required}>
                 {busy ? 'Submitting…' : 'Submit Application'}
               </button>
             </div>

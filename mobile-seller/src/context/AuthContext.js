@@ -4,7 +4,7 @@ import { setApiToken, setUnauthorizedHandler, ApiError } from '../services/apiCl
 import { getIdentity, logoutSession, verifySellerOtp } from '../services/auth.api';
 import { closeSupportSocket } from '../services/supportSocket';
 import { getSellerMe } from '../services/seller.api';
-import { deregisterPush } from '../services/push';
+import { deregisterPush, getDeviceId } from '../services/push';
 
 /**
  * The server decides seller access, never local state. Ported from
@@ -108,8 +108,10 @@ export function AuthProvider({ children }) {
     return () => setUnauthorizedHandler(null);
   }, [endSession]);
 
-  const completeOtpLogin = useCallback(async (phone, otp, intent) => {
-    const result = await verifySellerOtp(phone, otp, intent);
+  const completeOtpLogin = useCallback(async (phone, otp, intent, referralCode) => {
+    // Referral & Earn: a new store may give a seller friend's code; the server never fails registration over it.
+    const extra = intent === 'register' && referralCode ? { referralCode, deviceId: await getDeviceId().catch(() => undefined) } : {};
+    const result = await verifySellerOtp(phone, otp, intent, extra);
     if (!result?.success || !result.token || result.sessionRole !== 'seller') {
       throw new ApiError(result?.message || 'Sign-in could not be confirmed. Please retry.');
     }

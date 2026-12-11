@@ -26,8 +26,8 @@ export const sendLoginOtp = async (phone, intent) => {
   const appHash = await getAppHash();
   return api.post('/api/auth/delivery/send-otp', { phone, intent, ...(appHash ? { appHash } : {}) }, { skipAuth: true });
 };
-// POST /api/auth/delivery/verify-otp { phone, otp, intent } -> { success, token, user, sessionRole, deliveryState? }
-export const verifyLoginOtp = (phone, otp, intent) => api.post('/api/auth/delivery/verify-otp', { phone, otp, intent }, { skipAuth: true, skipUnauthorizedHandler: true });
+// POST /api/auth/delivery/verify-otp { phone, otp, intent, referralCode?, deviceId? } -> { success, token, user, sessionRole, deliveryState?, referral? }
+export const verifyLoginOtp = (phone, otp, intent, extra = {}) => api.post('/api/auth/delivery/verify-otp', { phone, otp, intent, ...extra }, { skipAuth: true, skipUnauthorizedHandler: true });
 // GET /api/auth/me -> { userType, sessionRole, ... }
 export const getIdentity = () => api.get('/api/auth/me');
 
@@ -173,6 +173,14 @@ export const parcelAction = (booking, action, extra = {}) => api.post(`/api/deli
 export const getWallet = () => api.get('/api/delivery/wallet').then(data);
 // POST { amount (₹), method: 'upi'|'cash', reference, note? } — an admin approves it
 export const payWallet = (body) => api.post('/api/delivery/wallet/payments', body).then(data);
+
+// ---------------------------------------------------------------- Joining fee (registration; "pay the rest" after approval)
+// GET -> { required, terms: { feePaise, payNowPaise, deductionPercent } | null, canChange, fee: { choice, status, totalPaise, remainingPaise, ... } | null }
+export const getJoiningFee = () => api.get('/api/delivery/joining-fee').then(data);
+// POST { choice: 'pay_now' | 'from_earnings' } -> same shape as GET
+export const chooseJoiningFee = (choice) => api.post('/api/delivery/joining-fee/choice', { choice }).then(data);
+// POST -> { fee, checkout } for Razorpay (services/razorpay.js verifies it)
+export const startJoiningFeeCheckout = () => api.post('/api/delivery/joining-fee/checkout', {}, { timeout: 30000 }).then(data);
 
 // ---------------------------------------------------------------- Go To (destination) mode (approved)
 // GET -> { enabled, dailyLimit, usedToday, remainingToday, corridorKm, maxDurationMinutes, active:{ destination, routeKm, expiresAt } | null }

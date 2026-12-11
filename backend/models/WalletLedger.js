@@ -11,6 +11,9 @@ export const WALLET_TRANSACTION_TYPE = {
   ADMIN_DEBIT: "ADMIN_DEBIT",
   CANCELLATION_REFUND: "CANCELLATION_REFUND",
   RETURN_REFUND: "RETURN_REFUND",
+  // Referral & Earn reward to a customer who brought in a new customer, and its reversal by an admin.
+  REFERRAL_REWARD: "REFERRAL_REWARD",
+  REFERRAL_REVERSAL: "REFERRAL_REVERSAL",
 };
 
 export const WALLET_TRANSACTION_TYPES = Object.values(WALLET_TRANSACTION_TYPE);
@@ -24,6 +27,7 @@ export const WALLET_REFERENCE_TYPE = {
   TOPUP: "TOPUP",
   PARCEL: "PARCEL",
   SERVICE: "SERVICE",
+  REFERRAL: "REFERRAL",
 };
 
 export const WALLET_REFERENCE_TYPES = Object.values(WALLET_REFERENCE_TYPE);

@@ -1,9 +1,10 @@
-// The delivery partner on a tracking map, drawn as their vehicle's picture (the same pictures customers see when
-// choosing a parcel vehicle). It glides between GPS fixes so it is seen moving, faces the way it is travelling,
-// and an arrow around it points the heading. Used by quick-commerce order tracking and parcel tracking.
+// The delivery partner on a tracking map, drawn as a small top-view vehicle (like ride-hailing apps) that turns
+// to face the way it is travelling and glides between GPS fixes so it is seen moving. Used by quick-commerce
+// order tracking and parcel tracking. The side-view pictures below are for cards (e.g. the rider card).
 import React, { useEffect, useRef, useState } from 'react';
-import { Easing, Image, StyleSheet, View } from 'react-native';
+import { Easing } from 'react-native';
 import { AnimatedRegion, MarkerAnimated } from 'react-native-maps';
+import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import { bearingDeg, distanceKm } from '../lib/deliveryEta';
 
 // Keys are the parcel policy's vehicle `icon` values (backend PARCEL_VEHICLE_ICONS).
@@ -22,51 +23,82 @@ const RIDER_VEHICLE_PICTURE = { bicycle: 'bike', bike: 'bike', auto: 'auto', car
 export const vehiclePictureKey = ({ icon, vehicleType } = {}) =>
   (VEHICLE_MAP_PICTURES[icon] && icon) || RIDER_VEHICLE_PICTURE[vehicleType] || 'bike';
 
+// Top-view drawings on a 48×48 canvas, nose pointing up (north); the map rotates them to the heading.
+const SHADOW = <Ellipse cx="25" cy="26" rx="11" ry="20" fill="rgba(0,0,0,0.18)" />;
+const TOP_VIEWS = {
+  bike: <G>
+    <Ellipse cx="25" cy="26" rx="6" ry="18" fill="rgba(0,0,0,0.18)" />
+    <Rect x="21.5" y="5" width="5" height="9" rx="2.5" fill="#1f2937" />
+    <Rect x="21.5" y="34" width="5" height="9" rx="2.5" fill="#1f2937" />
+    <Rect x="14" y="13" width="20" height="3" rx="1.5" fill="#374151" />
+    <Rect x="19" y="14" width="10" height="22" rx="5" fill="#2563eb" stroke="#fff" strokeWidth="1.5" />
+    <Circle cx="24" cy="22" r="5.5" fill="#f59e0b" stroke="#fff" strokeWidth="1.5" />
+  </G>,
+  scooter: <G>
+    <Ellipse cx="25" cy="26" rx="7" ry="18" fill="rgba(0,0,0,0.18)" />
+    <Rect x="21.5" y="5" width="5" height="8" rx="2.5" fill="#1f2937" />
+    <Rect x="21.5" y="35" width="5" height="8" rx="2.5" fill="#1f2937" />
+    <Rect x="15" y="12" width="18" height="3" rx="1.5" fill="#374151" />
+    <Rect x="18" y="13" width="12" height="25" rx="6" fill="#0ea5e9" stroke="#fff" strokeWidth="1.5" />
+    <Circle cx="24" cy="23" r="5" fill="#f59e0b" stroke="#fff" strokeWidth="1.5" />
+  </G>,
+  car: <G>
+    {SHADOW}
+    <Rect x="14" y="4" width="20" height="40" rx="7" fill="#facc15" stroke="#fff" strokeWidth="1.5" />
+    <Path d="M16.5 14 Q24 10 31.5 14 L30 19 Q24 17.5 18 19 Z" fill="#1f2937" />
+    <Path d="M18 34 Q24 35.5 30 34 L31 38 Q24 40.5 17 38 Z" fill="#1f2937" />
+    <Rect x="18" y="20" width="12" height="13" rx="2" fill="#eab308" />
+  </G>,
+  auto: <G>
+    {SHADOW}
+    <Rect x="22" y="3" width="4" height="6" rx="2" fill="#1f2937" />
+    <Path d="M24 7 L33 18 L33 42 Q24 45 15 42 L15 18 Z" fill="#16a34a" stroke="#fff" strokeWidth="1.5" />
+    <Rect x="17" y="20" width="14" height="20" rx="3" fill="#facc15" />
+    <Path d="M18.5 16 L24 10 L29.5 16 Z" fill="#1f2937" />
+  </G>,
+  van: <G>
+    {SHADOW}
+    <Rect x="14" y="3" width="20" height="42" rx="5" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
+    <Path d="M16.5 10 Q24 7 31.5 10 L30.5 15 Q24 13.5 17.5 15 Z" fill="#1f2937" />
+    <Rect x="17" y="18" width="14" height="24" rx="2" fill="#e2e8f0" />
+  </G>,
+  truck: <G>
+    {SHADOW}
+    <Rect x="14" y="3" width="20" height="12" rx="4" fill="#2563eb" stroke="#fff" strokeWidth="1.5" />
+    <Path d="M16.5 8 Q24 5.5 31.5 8 L31 11 Q24 9.5 17 11 Z" fill="#1f2937" />
+    <Rect x="13" y="16" width="22" height="29" rx="2" fill="#94a3b8" stroke="#fff" strokeWidth="1.5" />
+    <Path d="M16 21 H32 M16 27 H32 M16 33 H32 M16 39 H32" stroke="#64748b" strokeWidth="1.2" />
+  </G>,
+};
+// The rider's own vehicle type maps the same way; a bicycle is drawn as a bike.
+const topViewKey = ({ icon, vehicleType } = {}) => (TOP_VIEWS[icon] && icon) || RIDER_VEHICLE_PICTURE[vehicleType] || 'bike';
+
 // The rider app sends a fix about every 5 s; gliding for slightly less than that keeps the vehicle moving
 // continuously instead of jumping. A jump this large is a reconnect, not riding, so it is not animated.
 const GLIDE_MS = 4500, TELEPORT_KM = 2, JITTER_KM = 0.005;
 
-// The pictures face left; a vehicle heading east (bearing 0–180°) is mirrored to face right.
-const facesRight = heading => heading !== null && heading > 0 && heading < 180;
-
-// A marker's picture is captured as a snapshot; it must keep updating until the image has loaded or Android shows it blank.
-function VehicleBadge({ picture, mirrored, onReady }) {
-  return <View style={styles.badge}>
-    <Image source={VEHICLE_MAP_PICTURES[picture]} style={[styles.picture, mirrored && styles.mirrored]} resizeMode="contain" onLoad={onReady} onError={onReady} fadeDuration={0} />
-  </View>;
-}
-
-export default function VehicleMarker({ point, icon, vehicleType, title = 'Your delivery partner', zIndex = 999 }) {
+/**
+ * `heading` is a hint (e.g. the first stretch of the route) used until the rider's own movement gives a direction.
+ */
+export default function VehicleMarker({ point, icon, vehicleType, heading: hint = null, title = 'Your delivery partner', zIndex = 999 }) {
   const coordinate = useRef(new AnimatedRegion({ latitude: point.lat, longitude: point.lng, latitudeDelta: 0, longitudeDelta: 0 })).current;
   const last = useRef(point);
-  const [heading, setHeading] = useState(null);
-  const [loadedKey, setLoadedKey] = useState('');
+  const [moved, setMoved] = useState(null);
+  const key = topViewKey({ icon, vehicleType });
+  // Android snapshots a marker's drawing: let it redraw briefly after the vehicle changes, then freeze it.
+  // Turning is done by the map (rotation), so the drawing itself never needs redrawing.
+  const [drawing, setDrawing] = useState(true);
+  useEffect(() => { setDrawing(true); const t = setTimeout(() => setDrawing(false), 600); return () => clearTimeout(t); }, [key]);
   useEffect(() => {
     const previous = last.current;
     if (previous.lat === point.lat && previous.lng === point.lng) return;
     const km = distanceKm(previous, point) ?? 0;
-    if (km > JITTER_KM) setHeading(bearingDeg(previous, point));
+    if (km > JITTER_KM) setMoved(bearingDeg(previous, point));
     last.current = point;
     coordinate.timing({ latitude: point.lat, longitude: point.lng, duration: km > TELEPORT_KM ? 0 : GLIDE_MS, easing: Easing.linear, useNativeDriver: false }).start();
   }, [point.lat, point.lng]); // eslint-disable-line react-hooks/exhaustive-deps
-  const picture = vehiclePictureKey({ icon, vehicleType });
-  const mirrored = facesRight(heading);
-  const key = `${picture}:${mirrored ? 'r' : 'l'}`;
-  return <>
-    {heading !== null && <MarkerAnimated coordinate={coordinate} anchor={{ x: 0.5, y: 0.5 }} flat rotation={heading} zIndex={zIndex - 1} tracksViewChanges={false} tappable={false}>
-      <View style={styles.headingRing}><View style={styles.headingArrow} /></View>
-    </MarkerAnimated>}
-    <MarkerAnimated key={key} coordinate={coordinate} title={title} anchor={{ x: 0.5, y: 0.5 }} zIndex={zIndex} tracksViewChanges={loadedKey !== key}>
-      <VehicleBadge picture={picture} mirrored={mirrored} onReady={() => setLoadedKey(key)} />
-    </MarkerAnimated>
-  </>;
+  return <MarkerAnimated key={key} coordinate={coordinate} title={title} anchor={{ x: 0.5, y: 0.5 }} flat rotation={moved ?? hint ?? 0}
+    zIndex={zIndex} tracksViewChanges={drawing}>
+    <Svg width={48} height={48} viewBox="0 0 48 48">{TOP_VIEWS[key]}</Svg>
+  </MarkerAnimated>;
 }
-
-const styles = StyleSheet.create({
-  badge: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#ffffff', borderWidth: 2.5, borderColor: '#2563eb', alignItems: 'center', justifyContent: 'center' },
-  picture: { width: 42, height: 42 },
-  mirrored: { transform: [{ scaleX: -1 }] },
-  // Wide enough that the arrow clears the vehicle badge in every direction.
-  headingRing: { width: 84, height: 84, alignItems: 'center' },
-  headingArrow: { width: 0, height: 0, borderLeftWidth: 8, borderRightWidth: 8, borderBottomWidth: 12, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#2563eb' },
-});

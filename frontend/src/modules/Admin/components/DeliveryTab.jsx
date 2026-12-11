@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { useAdmin } from '../context/AdminContext';
 import { RiderBankChangePanel, RiderLicenceExpiryPanel, RiderProfileTiles } from './RiderVerificationPanels';
+import { RiderJoiningFeePanel } from './RiderJoiningFeesSection';
 
 /**
  * Delivery fleet — live from GET /api/admin/delivery-partners.
@@ -850,6 +851,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                   )}
 
                   {dossierTab === 'bank' && <RiderBankChangePanel rider={riderDetail} onChanged={() => fetchRiderDetail(riderDetail._id)} />}
+                  {dossierTab === 'bank' && <RiderJoiningFeePanel rider={riderDetail} onChanged={() => fetchRiderDetail(riderDetail._id)} />}
                   {dossierTab === 'bank' && (
                     riderDetail.bank ? (
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>

@@ -13,7 +13,7 @@ import { colors, radius, spacing, type } from '../theme';
 
 // Same rupee style as the rest of the app (₹1,100 / ₹1,079.60).
 const rupees = (paise) => formatRupees((Number(paise) || 0) / 100);
-const LABEL = { parcel_earning: 'Parcel earning', parcel_cash_due: 'COD parcel cash', rider_cash_payment: 'Paid to Bulkimart', delivery_earning: 'Order earning', payout_reservation: 'Payout to bank', payout_settlement: 'Payout returned' };
+const LABEL = { parcel_earning: 'Parcel earning', parcel_cash_due: 'COD parcel cash', rider_cash_payment: 'Paid to Bulkimart', delivery_earning: 'Order earning', payout_reservation: 'Payout to bank', payout_settlement: 'Payout returned', joining_fee_instalment: 'Joining fee', referral_reward: 'Referral reward', referral_reward_reversal: 'Referral reward reversed' };
 
 /**
  * Wallet for COD parcels: the rider keeps their earning from the cash and owes Bulkimart

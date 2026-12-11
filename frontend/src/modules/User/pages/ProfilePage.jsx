@@ -10,6 +10,7 @@ import LandmarkImagePicker from '../components/LandmarkImagePicker';
 import useCustomerWallet from '../hooks/useCustomerWallet';
 import { useRefreshHandler } from '../../../utils/refreshRegistry';
 import { formatCurrency } from '../utils/helpers';
+import ReferEarnPanel from '../../../components/referral/ReferEarnPanel';
 
 const DEFAULT_NEUTRAL_AVATAR = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%231e293b"/><circle cx="50" cy="38" r="20" fill="%2394a3b8"/><path d="M50 64c-20 0-34 12-34 26h68c0-14-14-26-34-26z" fill="%2394a3b8"/></svg>`;
 
@@ -522,6 +523,13 @@ const ProfilePage = () => {
       action: openSellerPortal
     },
     {
+      id: 'refer',
+      label: 'Refer & Earn',
+      icon: <span aria-hidden="true" style={{ fontSize: 18 }}>🎁</span>,
+      badge: null,
+      action: () => setActiveSection('refer')
+    },
+    {
       id: 'support',
       label: 'Help & Support',
       icon: (
@@ -712,6 +720,9 @@ const ProfilePage = () => {
             </form>
           </div>
         );
+
+      case 'refer':
+        return <div style={{ padding: '20px 16px 140px', backgroundColor: '#f8fafc', minHeight: '100%' }}><ReferEarnPanel tokenKey="userToken" /></div>;
 
       case 'real-wallet':
         return (

@@ -583,6 +583,8 @@ export const markReturnDeliveredToSeller = async ({ returnId, sellerId }) => {
         await postLedgerEntry({ idempotencyKey: 'RETURN_PICKUP:' + delivery._id + ':EARNING', partnerId: delivery.partnerId, deliveryId: delivery._id, orderId: ret.orderId,
           account: 'rider_payable', type: 'delivery_earning', direction: 'credit', bucket: 'eligible', amount,
           description: 'Return pickup ' + ret.returnNumber, metadata: { source: 'return-pickup', returnId: String(ret._id) } }, { session });
+        const { takeJoiningFeeInstalment } = await import('./riderJoiningFee.service.js');
+        await takeJoiningFeeInstalment({ partnerId: delivery.partnerId, earningPaise: Math.round(amount * 100), sourceKey: `RETURN_PICKUP:${delivery._id}`, description: `return pickup ${ret.returnNumber}`, session });
       }
       await DeliveryPartner.updateOne({ _id: delivery.partnerId }, { $set: { isAvailable: true }, $inc: { totalDeliveries: 1, 'earnings.total': amount, 'earnings.pending': amount } }, { session });
       await delivery.save({ session });

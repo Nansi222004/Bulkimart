@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
@@ -7,6 +7,8 @@ import AppButton from '../../components/AppButton';
 import Card from '../../components/Card';
 import DocumentPhotoField from '../../components/DocumentPhotoField';
 import DatePickerField from '../../components/DatePickerField';
+import JoiningFeeCard from '../../components/JoiningFeeCard';
+import ReferralCodeCard from '../../components/ReferralCodeCard';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
@@ -21,7 +23,8 @@ import { colors, radius, spacing, type } from '../../theme';
  *   1 PUT /api/delivery/step/1  vehicle + driving licence
  *   2 PUT /api/delivery/step/2  Aadhaar (both sides are always required by the server)
  *   3 PUT /api/delivery/step/3  service pincodes, base location, payout bank + passbook
- *   4 POST /api/delivery/submit -> 'pending' (admin review)
+ *   4 POST /api/delivery/submit -> 'pending' (admin review); when the joining fee is on, the rider first pays it
+ *     or chooses "pay from earnings" here (JoiningFeeCard), and the server refuses Submit until then
  * Field checks mirror the server; the server re-validates everything and its message is shown as-is.
  * Uploaded documents are never displayed back; only "already uploaded" is shown.
  */
@@ -51,6 +54,9 @@ export default function OnboardingScreen({ navigation }) {
     ifsc: p.bankDetails?.ifsc || '', upiId: p.bankDetails?.upiId || '', passbookFile: null,
   });
   const [locating, setLocating] = useState(false);
+  // Joining fee (JoiningFeeCard): Submit waits until it is paid or "pay from earnings" is chosen.
+  const [feeState, setFeeState] = useState({ required: false, loaded: false, pending: true });
+  const onFeeState = useCallback((s) => setFeeState({ ...s, pending: false }), []);
 
   const needsLicence = vehicle.vehicleType && vehicle.vehicleType !== 'bicycle';
   const hasLocation = Boolean((area.location?.lat !== undefined && area.location?.lng !== undefined) || /^\d{6}$/.test(area.location?.pincode || ''));
@@ -203,10 +209,15 @@ export default function OnboardingScreen({ navigation }) {
       ) : null}
 
       {step === 4 ? (
-        <Card title="Submit for verification">
-          <Text style={type.body}>Bulkimart will check your documents. You can take deliveries once your account is approved.</Text>
-          <AppButton title="Submit application" loading={busy} onPress={submit} />
-        </Card>
+        <>
+          <ReferralCodeCard />
+          <JoiningFeeCard mode="register" onState={onFeeState} />
+          <Card title="Submit for verification">
+            <Text style={type.body}>Bulkimart will check your documents. You can take deliveries once your account is approved.</Text>
+            {feeState.required ? <Text style={type.small}>Choose how to pay the joining fee above first.</Text> : null}
+            <AppButton title="Submit application" loading={busy} disabled={feeState.pending || feeState.required} onPress={submit} />
+          </Card>
+        </>
       ) : null}
 
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}

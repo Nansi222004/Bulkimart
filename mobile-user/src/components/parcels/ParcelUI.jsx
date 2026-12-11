@@ -17,6 +17,7 @@ import { session } from '../../lib/storage';
 import { mediaUrl } from '../../api/client';
 import { decodePolyline } from '../DeliveryMap';
 import VehicleMarker from '../VehicleMarker';
+import { bearingDeg } from '../../lib/deliveryEta';
 import DeliveryPartnerRating from '../DeliveryPartnerRating';
 import { Text, TextInput } from '../ui';
 import { useAppTheme } from '../../theme/ThemeContext';
@@ -101,13 +102,34 @@ function CodeBox({ label, code, hint }) {
 // The newer of two rider positions (a live socket push or the last refresh).
 export const latestRiderPoint = (a, b) => [a, b].filter(validParcelLocation).sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0] || null;
 
-export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider, vehicleIcon, riderVehicleType }) {
+// A tracking-map stop: a "Pickup" / "Drop" label over a round pin, like ride-hailing apps.
+// Android snapshots a custom marker: it redraws for a moment after mounting, then is frozen.
+function StopMarker({ kind, coordinate, description }) {
+  const [drawing, setDrawing] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setDrawing(false), 600); return () => clearTimeout(t); }, []);
+  const color = kind === 'pickup' ? '#16a34a' : '#dc2626';
+  return <Marker coordinate={coordinate} title={kind === 'pickup' ? 'Pickup location' : 'Drop location'} description={description} anchor={{ x: 0.5, y: 1 }} tracksViewChanges={drawing}>
+    <View style={{ alignItems: 'center' }}>
+      <View style={styles.stopChip}><Text style={styles.stopChipText}>{kind === 'pickup' ? 'Pickup' : 'Drop'}</Text></View>
+      <View style={[styles.stopDot, { borderColor: color }]}><View style={[styles.stopDotInner, { backgroundColor: color }]} /></View>
+    </View>
+  </Marker>;
+}
+
+/**
+ * `riderRoute` is the road from the delivery partner to their next stop ({ to, polyline }, from the server).
+ * While it is known the map shows only that stop and that road; otherwise both stops and the booked route.
+ */
+export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider, riderRoute, vehicleIcon, riderVehicleType }) {
   const { BLUE } = useParcelColors();
   const map = useRef(null);
   const [ready, setReady] = useState(false);
-  const points = [['pickup', pickup, 'P'], ['dropoff', dropoff, 'D']].filter(([, p]) => validParcelLocation(p)).map(([kind, p, label]) => ({ kind, label, coordinate: { latitude: Number(p.lat), longitude: Number(p.lng) } }));
-  const line = decodePolyline(route?.polyline);
   const hasRider = validParcelLocation(rider);
+  const riderLine = hasRider ? decodePolyline(riderRoute?.polyline) : [];
+  const heading = riderLine.length > 1 ? bearingDeg({ lat: riderLine[0].latitude, lng: riderLine[0].longitude }, { lat: riderLine[Math.min(3, riderLine.length - 1)].latitude, lng: riderLine[Math.min(3, riderLine.length - 1)].longitude }) : null;
+  const nextStop = hasRider && !editable ? riderRoute?.to : null;
+  const points = [['pickup', pickup, 'P'], ['dropoff', dropoff, 'D']].filter(([kind, p]) => validParcelLocation(p) && (!nextStop || kind === nextStop)).map(([kind, p, label]) => ({ kind, label, coordinate: { latitude: Number(p.lat), longitude: Number(p.lng) } }));
+  const line = riderLine.length > 1 ? riderLine : decodePolyline(route?.polyline);
   const riderCoordinate = hasRider ? { latitude: Number(rider.lat), longitude: Number(rider.lng) } : null;
   // The view refits when the rider first appears, not on every move, so the customer can pan and zoom.
   const signature = points.map(p => `${p.coordinate.latitude},${p.coordinate.longitude}`).join('|') + (hasRider ? '|rider' : '');
@@ -139,12 +161,15 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
   const pin = e => onPinChange?.({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude });
   return <View style={styles.mapWrap}>
     <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height: 300, width: '100%' }} onMapReady={() => setReady(true)} onPress={editable ? pin : undefined}
+      // Always the light map, even when the phone is in dark mode (Google Maps otherwise follows the system).
+      userInterfaceStyle="light" showsPointsOfInterest={false} showsBuildings={false}
       initialRegion={region || { latitude: 22.5, longitude: 79, latitudeDelta: 20, longitudeDelta: 20 }} toolbarEnabled={false}
       accessibilityLabel={editable ? `Adjust the ${editable} pin on the map` : 'Pickup and delivery route map'}>
-      {points.map(p => <Marker key={p.kind} coordinate={p.coordinate} title={p.kind === 'pickup' ? 'Pickup location' : 'Drop location'} description={p.label}
-        draggable={editable === p.kind} onDragEnd={editable === p.kind ? pin : undefined} pinColor={p.kind === 'pickup' ? '#087c9f' : '#dc2626'} />)}
-      {line.length > 1 && <Polyline coordinates={line} strokeColor={BLUE} strokeWidth={5} />}
-      {hasRider && <VehicleMarker point={{ lat: Number(rider.lat), lng: Number(rider.lng) }} icon={vehicleIcon} vehicleType={riderVehicleType} />}
+      {line.length > 1 && <Polyline coordinates={line} strokeColor={riderLine.length > 1 ? '#2563eb' : BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
+      {points.map(p => editable ? <Marker key={p.kind} coordinate={p.coordinate} title={p.kind === 'pickup' ? 'Pickup location' : 'Drop location'} description={p.label}
+        draggable={editable === p.kind} onDragEnd={editable === p.kind ? pin : undefined} pinColor={p.kind === 'pickup' ? '#087c9f' : '#dc2626'} />
+        : <StopMarker key={p.kind} kind={p.kind} coordinate={p.coordinate} />)}
+      {hasRider && <VehicleMarker point={{ lat: Number(rider.lat), lng: Number(rider.lng) }} heading={heading} icon={vehicleIcon} vehicleType={riderVehicleType} />}
     </MapView>
     {hasRider && <Text style={styles.mapMessage}>🟢 Your delivery partner{rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</Text>}
     {!ready ? <Text style={styles.mapMessage}>Loading map…</Text> : editable ? <Text style={styles.mapMessage}>Tap the map or drag the {editable === 'pickup' ? 'pickup' : 'drop'} pin, then confirm the location.</Text> : null}
@@ -802,11 +827,14 @@ export function ParcelCustomerStatus({ booking: b, justBooked, onWallet }) {
   const [ratedStars, setRatedStars] = useState(null);
   const unpaid = b.paymentMethod === 'online' && ['payment_pending', 'payment_failed'].includes(b.status);
   const searching = !unpaid && ['searching_for_driver', 'needs_admin_assignment'].includes(b.status);
+  // The live ETA to the rider's next stop (server route, refreshed with the booking).
+  const eta = b.partner?.route?.durationMin > 0 ? b.partner.route : null;
   return <>
     <PCard style={searching ? { alignItems: 'stretch' } : null}>
       <Text style={{ fontSize: 30, color: DARK, textAlign: searching ? 'center' : 'left' }} importantForAccessibility="no">{unpaid ? '₹' : b.status === 'delivered' ? '✓' : searching ? '⌕' : '▣'}</Text>
       <Text style={[styles.h2, searching && { textAlign: 'center', fontSize: 18 }]}>{searching ? 'Searching for drivers nearby…' : parcelCustomerStatus(b.status)}</Text>
       {searching ? <SearchingBar /> : null}
+      {eta ? <Text style={{ fontSize: 17, fontWeight: '700', marginBottom: 6 }} accessibilityLiveRegion="polite">{eta.to === 'pickup' ? 'Pickup' : 'Drop'} in <Text style={{ color: '#16a34a', fontWeight: '800' }}>{eta.durationMin} min{eta.durationMin === 1 ? '' : 's'}</Text></Text> : null}
       <Text style={{ lineHeight: 22 }}>{unpaid ? 'Finish payment securely with Razorpay to confirm your booking.' : b.status === 'cancellation_review' ? 'Your cancellation request is awaiting admin approval. Any eligible payment refund is processed after approval.' : b.status === 'searching_for_driver' ? 'Your request is with nearby delivery partners. We’ll update you when someone accepts.' : b.status === 'needs_admin_assignment' ? adminQueueText(b) : b.status === 'delivered' ? 'Your parcel has reached its destination.' : 'Follow your pickup and delivery updates here.'}</Text>
       {justBooked && !unpaid ? <Text style={styles.notice}>Booking received. {b.paymentMethod === 'online' ? 'Payment successful.' : 'Your pickup request is confirmed.'}</Text> : null}
       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 10 }}>
@@ -872,6 +900,10 @@ const styles = StyleSheet.create({
   locCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#d5e5eb', borderRadius: 18, paddingVertical: 16, paddingHorizontal: 18 },
   fieldset: { borderWidth: 1, borderColor: '#dae4ed', borderRadius: 12, padding: 16, marginVertical: 8, backgroundColor: '#fff' },
   mapWrap: { overflow: 'hidden', borderWidth: 1, borderColor: '#d5e5eb', borderRadius: 18, backgroundColor: '#eef6f8', marginVertical: 16 },
+  stopChip: { backgroundColor: '#ffffff', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginBottom: 3, borderWidth: 1, borderColor: '#e2e8f0', elevation: 3 },
+  stopChipText: { fontSize: 13, fontWeight: '700', color: '#0f172a' },
+  stopDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 3, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },
+  stopDotInner: { width: 8, height: 8, borderRadius: 4 },
   mapMessage: { paddingVertical: 12, paddingHorizontal: 16, backgroundColor: '#f3fafc', fontSize: 13, lineHeight: 19.5 },
   suggestList: { marginTop: 6, borderWidth: 1, borderColor: LINE, borderRadius: 10, backgroundColor: '#fff', overflow: 'hidden' },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12 },

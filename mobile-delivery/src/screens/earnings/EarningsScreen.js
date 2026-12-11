@@ -8,6 +8,7 @@ import AppButton from '../../components/AppButton';
 import StatusPill from '../../components/StatusPill';
 import { InlineNotice } from '../../components/StateViews';
 import WalletCard from '../../components/WalletCard';
+import JoiningFeeCard from '../../components/JoiningFeeCard';
 import { useAuth } from '../../context/AuthContext';
 import { useDuty } from '../../context/DutyContext';
 import { useToast } from '../../components/Toast';
@@ -92,6 +93,7 @@ export default function EarningsScreen({ navigation }) {
   return (
     <Screen edges={[]} refreshing={refreshing} onRefresh={onRefresh}>
       <WalletCard navigation={navigation} reloadKey={walletKey} />
+      <JoiningFeeCard mode="earnings" reloadKey={walletKey} />
       <Card style={styles.hero}>
         <Text style={styles.heroLabel}>Withdrawable balance</Text>
         <Text style={styles.heroAmount}>{finance ? formatRupees(available) : '—'}</Text>

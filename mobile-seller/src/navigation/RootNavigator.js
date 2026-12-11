@@ -15,6 +15,8 @@ import SupportChatScreen from '../screens/support/SupportChatScreen';
 import PrivacyPolicyScreen from '../screens/profile/PrivacyPolicyScreen';
 import TrainingScreen from '../screens/profile/TrainingScreen';
 import TrainingPlayerScreen from '../screens/profile/TrainingPlayerScreen';
+import ReferScreen from '../screens/refer/ReferScreen';
+import ReferralDetailScreen from '../screens/refer/ReferralDetailScreen';
 import BusinessSettingsScreen from '../screens/profile/BusinessSettingsScreen';
 import KycDetailsScreen from '../screens/profile/KycDetailsScreen';
 import PushManager from '../components/PushManager';
@@ -134,6 +136,8 @@ export default function RootNavigator() {
       <Stack.Screen name="TicketDetail" component={TicketDetailScreen} options={{ title: 'Ticket' }} />
       <Stack.Screen name="SupportChat" component={SupportChatScreen} options={{ title: 'Chat with Support' }} />
       <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} options={{ title: 'Privacy policy' }} />
+      <Stack.Screen name="Refer" component={ReferScreen} options={{ title: 'Refer & Earn' }} />
+      <Stack.Screen name="ReferralDetail" component={ReferralDetailScreen} options={{ title: 'Referral details' }} />
       <Stack.Screen name="Training" component={TrainingScreen} options={{ title: 'Training videos' }} />
       <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ title: route.params?.video?.title || 'Training video' })} />
       <Stack.Screen name="BusinessSettings" component={BusinessSettingsScreen} options={{ title: 'Business settings' }} />

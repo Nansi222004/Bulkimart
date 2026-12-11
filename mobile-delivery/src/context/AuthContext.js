@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, setApiToken, setUnauthorizedHandler } from '../services/apiClient';
 import { clearSessionToken, readSessionToken, saveSessionToken } from '../services/storage';
-import { deregisterPush } from '../services/push';
+import { deregisterPush, getDeviceId } from '../services/push';
 import { disconnectRiderSocket } from '../services/socket';
 import * as deliveryApi from '../services/delivery.api';
 import { isValidDeliveryLogin } from '../utils/session';
@@ -82,9 +82,11 @@ export function AuthProvider({ children }) {
   }, [endSession]);
 
   /** OTP sign-in or registration. Returns { ok, message? }. */
-  const signIn = useCallback(async ({ phone, otp, intent, name }) => {
+  const signIn = useCallback(async ({ phone, otp, intent, name, referralCode }) => {
     try {
-      const body = await deliveryApi.verifyLoginOtp(phone, otp, intent);
+      // Referral & Earn: a new rider may give a rider friend's code; the server never fails registration over it.
+      const extra = intent === 'register' && referralCode ? { referralCode, deviceId: await getDeviceId().catch(() => undefined) } : {};
+      const body = await deliveryApi.verifyLoginOtp(phone, otp, intent, extra);
       let profileState = body?.deliveryState;
       if (intent === 'register') {
         profileState = await deliveryApi.startOnboarding(name, body?.token);

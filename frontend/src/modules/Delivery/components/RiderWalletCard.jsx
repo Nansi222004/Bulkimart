@@ -10,7 +10,7 @@ import { socket } from '../../../utils/socket';
  */
 const rupees = (paise) => `₹${((Number(paise) || 0) / 100).toFixed(2)}`;
 const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
-const LABEL = { parcel_earning: 'Parcel earning', parcel_cash_due: 'COD parcel cash', rider_cash_payment: 'Paid to Bulkimart', delivery_earning: 'Order earning', payout_reservation: 'Payout to bank', payout_settlement: 'Payout returned' };
+const LABEL = { parcel_earning: 'Parcel earning', parcel_cash_due: 'COD parcel cash', rider_cash_payment: 'Paid to Bulkimart', delivery_earning: 'Order earning', payout_reservation: 'Payout to bank', payout_settlement: 'Payout returned', joining_fee_instalment: 'Joining fee', referral_reward: 'Referral reward', referral_reward_reversal: 'Referral reward taken back' };
 const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('deliveryToken') || ''}`, 'Content-Type': 'application/json' });
 const request = async (path, options = {}) => {
   const r = await boundedFetch(apiUrl(`/api/delivery${path}`), { ...options, headers: headers() });

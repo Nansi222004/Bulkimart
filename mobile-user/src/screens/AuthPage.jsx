@@ -13,6 +13,7 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { Text, TextInput } from '../components/ui';
 import { ArrowRight } from '../components/icons';
 import RegistrationTerms from '../components/RegistrationTerms';
+import { feedback } from '../lib/feedback';
 
 const logo = require('../../assets/images/Bulkimart-logo-transparent.png');
 
@@ -44,6 +45,7 @@ export default function AuthPage() {
   const [autofilled, setAutofilled] = useState(false);
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [phone, setPhone] = useState(''), [name, setName] = useState(''), [email, setEmail] = useState(''), [agreeTerms, setAgreeTerms] = useState(false);
+  const [referralCode, setReferralCode] = useState('');
   const sms = useSmsOtpListener(useCallback(code => {
     setEnteredOtp(code.slice(0, otpLength)); setAutofilled(true); setErrors(prev => ({ ...prev, otp: undefined }));
   }, [otpLength]));
@@ -105,9 +107,11 @@ export default function AuthPage() {
     if (isLoading) return;
     if (enteredOtp.length !== otpLength) { setErrors({ otp: `Please enter the ${otpLength}-digit OTP` }); return; }
     setIsLoading(true); setErrors({});
-    const result = await verifyOtp(phone.trim(), enteredOtp, isLogin, name.trim(), email.trim());
+    const result = await verifyOtp(phone.trim(), enteredOtp, isLogin, name.trim(), email.trim(), referralCode.trim());
     if (result.success) {
       sms.stop();
+      // The account is made either way; say so when a typed referral code was not accepted.
+      if (!isLogin && referralCode.trim() && result.referral && !result.referral.applied) feedback.notify(result.referral.message || 'The referral code was not applied.', { type: 'info' });
       if (!isLogin && (name.trim() || email.trim())) await updateUserProfile(name.trim(), email.trim());
       setIsLoading(false);
     } else {
@@ -143,6 +147,8 @@ export default function AuthPage() {
             {!isLogin && <>
               <Input label="FULL NAME" placeholder="e.g. Rahul Sharma" value={name} onChangeText={setName} error={errors.name} autoComplete="name" textContentType="name" />
               <Input label="EMAIL ADDRESS" placeholder="email@example.com" value={email} onChangeText={setEmail} error={errors.email} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+              <Input label="REFERRAL CODE (OPTIONAL)" placeholder="Friend's code, e.g. BMAB12CD" value={referralCode} autoCapitalize="characters" autoCorrect={false} maxLength={16}
+                onChangeText={v => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
             </>}
             <View style={{ gap: 6 }}>
               <Text style={styles.label}>PHONE NUMBER</Text>

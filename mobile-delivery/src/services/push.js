@@ -1,4 +1,4 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { queuePermission } from './permissionQueue';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging from '@react-native-firebase/messaging';
@@ -24,7 +24,15 @@ export async function lastPushResult() {
   try { return JSON.parse((await AsyncStorage.getItem(KEYS.last)) || 'null'); } catch { return null; }
 }
 
+/**
+ * This phone's id for push registration and the referral same-phone check: Android's ANDROID_ID when available
+ * (survives a reinstall), else a random id kept in storage (older builds and failures).
+ */
 export async function getDeviceId() {
+  try {
+    const androidId = Platform.OS === 'android' ? await NativeModules.BulkimartDutySetup?.getAndroidId?.() : null;
+    if (androidId) return `android-id:${androidId}`;
+  } catch { /* fall back to the stored id */ }
   let deviceId = await AsyncStorage.getItem(KEYS.deviceId);
   if (!deviceId) { deviceId = `android-${uuidv4()}`; await AsyncStorage.setItem(KEYS.deviceId, deviceId); }
   return deviceId;

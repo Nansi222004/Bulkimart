@@ -45,6 +45,7 @@ import { requireApprovedPartner } from '../middlewares/vendor.middleware.js';
 import { deleteMyDeliveryAccount } from '../controllers/accountManagement.controller.js';
 import { getMyGoTo, startMyGoTo, stopMyGoTo } from '../controllers/goTo.controller.js';
 import { getMyWallet, payMyWallet } from '../controllers/riderWallet.controller.js';
+import { getMyJoiningFee, chooseMyJoiningFee, startMyJoiningFeeCheckout, verifyMyJoiningFeePayment } from '../controllers/riderJoiningFee.controller.js';
 
 const router = express.Router();
 
@@ -70,6 +71,11 @@ router.put('/location', updateLocation);
 router.put('/service-area', updateServiceArea);
 router.put('/presence', updatePresence);
 router.post('/submit', submitApplication);
+// Joining fee: chosen and paid during registration; "pay the rest" stays open after approval.
+router.get('/joining-fee', getMyJoiningFee);
+router.post('/joining-fee/choice', chooseMyJoiningFee);
+router.post('/joining-fee/checkout', startMyJoiningFeeCheckout);
+router.post('/joining-fee/verify', verifyMyJoiningFeePayment);
 
 // ---------------------------------------------------------------------------
 // RIDER APP — approved partners only. Added as those features are built.

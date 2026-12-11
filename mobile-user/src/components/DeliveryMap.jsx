@@ -110,7 +110,7 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
   const span = shop || home || here ? 0.03 : 22;
   const assigning = !rider && ['confirmed', 'preparing', 'dispatched'].includes(status);
   return <View style={styles.wrap}>
-    <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height, width: '100%' }} onMapReady={() => setReady(true)}
+    <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height, width: '100%' }} onMapReady={() => setReady(true)} userInterfaceStyle="light"
       initialRegion={{ latitude: center.lat, longitude: center.lng, latitudeDelta: span, longitudeDelta: span }}
       showsPointsOfInterest={false} toolbarEnabled={false} zoomControlEnabled rotateEnabled={false}>
       {shop && <Marker coordinate={toLatLng(shop)} title={shop.name || 'Store'} tracksViewChanges={false}><Pin glyph="🏪" color="#1b7a37" /></Marker>}

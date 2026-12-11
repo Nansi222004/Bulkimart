@@ -27,7 +27,7 @@ const MODULE_TABS = {
   delivery: ['delivery-partners', 'delivery-all', 'delivery-pending', 'delivery-active', 'delivery-suspended', 'delivery-dashboard', 'delivery-active-ops',
     'delivery-assignment', 'delivery-tracking', 'delivery-history', 'delivery-performance', 'delivery-zones'],
   finance: ['finance-center', 'finance-operations', 'app-settings', 'quick-third-party-settings', 'delivery-rates', 'vendor-sales', 'vendor-earnings', 'vendor-payouts',
-    'payouts', 'delivery-earnings', 'rider-payouts', 'rider-wallets', 'shipment-exceptions', 'cod-charges'],
+    'payouts', 'delivery-earnings', 'rider-payouts', 'rider-wallets', 'referrals', 'shipment-exceptions', 'cod-charges'],
   marketing: ['coupons', 'storefront-studio', 'banners', 'campaigns', 'abandoned-carts', 'notifications'],
   content: ['privacy-policy', 'privacy', 'training-videos'],
   settings: ['tip-settings', 'go-to-settings', 'radius-settings', 'helpline-settings'],

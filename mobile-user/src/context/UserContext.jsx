@@ -11,7 +11,7 @@ import { emit, on, EVENTS } from '../lib/events';
 import { saveUserSession, clearUserSession, captureUserSession, isCurrentUserSession, onSessionCleared } from '../lib/session';
 import { fetchProductDetail } from '../lib/productDetail';
 import { socket, connectSocket, disconnectSocket } from '../lib/socket';
-import { initPushNotifications, deregisterPushToken, setPushRecipient } from '../lib/push';
+import { initPushNotifications, deregisterPushToken, setPushRecipient, getPushDeviceId } from '../lib/push';
 import { rememberCommittedCheckout, committedCheckouts, deferCommittedCheckout } from '../lib/committedCheckout';
 import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint } from '../lib/locationState';
 import { deviceAddressLabel, looksLikeCoordinates } from '../lib/gps';
@@ -369,10 +369,10 @@ export function UserProvider({ children }) {
     }
   };
 
-  const verifyOtp = async (phone, otp, isLogin, name, email) => {
+  const verifyOtp = async (phone, otp, isLogin, name, email, referralCode) => {
     const snapshot = captureUserSession();
     try {
-      const { ok, body: data } = await apiRequest('/api/auth/verify-otp', { method: 'POST', auth: false, body: { phone, otp, isLogin, name, email } });
+      const { ok, body: data } = await apiRequest('/api/auth/verify-otp', { method: 'POST', auth: false, body: { phone, otp, isLogin, name, email, ...(!isLogin && referralCode ? { referralCode, deviceId: getPushDeviceId() } : {}) } });
       if (!ok) throw Object.assign(new Error(data.message || 'OTP verification failed'), { code: data.meta?.code || 'API_ERROR' });
       if (data.sessionRole !== 'buyer') throw new Error('Customer sign-in could not be completed. Please try again.');
       if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
@@ -395,7 +395,7 @@ export function UserProvider({ children }) {
       router.dismissTo('/');
       if (destination !== '/') setTimeout(() => router.push(destination), 0);
       else if (productReturn) setTimeout(() => router.push(productHref(productReturn.productId, { purchase: 'wholesale', variant: /^[a-f0-9]{24}$/i.test(productReturn.variantId || '') ? productReturn.variantId : undefined })), 0);
-      return { success: true, isNewUser: data.isNewUser, user: data.user };
+      return { success: true, isNewUser: data.isNewUser, user: data.user, referral: data.referral || null };
     } catch (err) {
       const network = !err.code && (err instanceof TypeError || err.name === 'AbortError');
       return { success: false, message: err.message, code: err.code || (network ? 'NETWORK' : null) };

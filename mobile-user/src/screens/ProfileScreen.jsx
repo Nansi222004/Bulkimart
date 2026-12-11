@@ -200,6 +200,7 @@ export default function ProfileScreen() {
     { id: 'orders', label: 'My Orders', icon: c => <Icon color={c}><Path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><Polyline points="3.27 6.96 12 12.01 20.73 6.96" /><Line x1="12" y1="22.08" x2="12" y2="12" /></Icon>, action: () => setActiveNav('orders') },
     { id: 'ebooks', label: 'My E-books', icon: () => <Text style={{ fontSize: 20 }}>📚</Text>, action: () => setActiveNav('ebooks') },
     { id: 'legal-services', label: 'My Legal Service Requests', icon: c => <Text style={{ fontSize: 18, color: c }}>▤</Text>, action: () => setActiveNav('legal-services?view=requests') },
+    { id: 'refer', label: 'Refer & Earn', icon: () => <Text style={{ fontSize: 20 }}>🎁</Text>, action: () => router.push('/refer') },
     { id: 'addresses', label: 'My Addresses', icon: c => <Icon color={c}><Path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><Circle cx="12" cy="10" r="3" /></Icon>, action: () => setActiveSection('addresses') },
     { id: 'support', label: 'Help & Support', icon: c => <Icon color={c}><Circle cx="12" cy="12" r="10" /><Path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><Line x1="12" y1="17" x2="12.01" y2="17" /></Icon>, action: () => router.push('/support') },
     { id: 'privacy', label: 'Privacy Policy', icon: c => <Icon color={c}><Path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></Icon>, action: () => router.push('/privacy-policy') },

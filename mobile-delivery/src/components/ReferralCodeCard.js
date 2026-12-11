@@ -1,0 +1,51 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Text } from './AppText';
+import Card from './Card';
+import AppInput from './AppInput';
+import AppButton from './AppButton';
+import { InlineNotice } from './StateViews';
+import { useToast } from './Toast';
+import * as referralApi from '../services/referral.api';
+import { getDeviceId } from '../services/push';
+import { type } from '../theme';
+
+/**
+ * Registration: who referred this rider, or a box to add a rider friend's code they skipped at sign-up. The server
+ * accepts it only before the application is submitted (POST /api/referrals/apply).
+ */
+export default function ReferralCodeCard() {
+  const toast = useToast();
+  const [joined, setJoined] = useState(undefined);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try { setJoined(await referralApi.getJoinedReferral()); } catch { setJoined(null); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const apply = async () => {
+    setBusy(true); setError('');
+    try {
+      await referralApi.applyReferralCode(code.trim(), await getDeviceId().catch(() => undefined));
+      toast.show('Referral code added', 'success');
+      await load();
+    } catch (e) { setError(e.message || 'Could not add the code.'); }
+    finally { setBusy(false); }
+  };
+
+  if (joined === undefined) return null;
+  if (joined) {
+    return <Card title="Referral"><Text style={type.body}>Referred by {joined.referrerName} (code {joined.code}).</Text></Card>;
+  }
+  return (
+    <Card title="Have a referral code?">
+      <Text style={type.small}>If a rider friend invited you, add their code before you send your application.</Text>
+      <AppInput label="Referral code" value={code} autoCapitalize="characters"
+        onChangeText={(v) => { setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16)); setError(''); }} />
+      <AppButton title="Add code" variant="outline" loading={busy} disabled={code.trim().length < 4} onPress={apply} />
+      {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
+    </Card>
+  );
+}

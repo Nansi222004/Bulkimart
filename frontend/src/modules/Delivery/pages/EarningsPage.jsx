@@ -3,6 +3,7 @@ import { useDelivery } from '../context/DeliveryContext';
 import DepositModal from '../components/DepositModal';
 import DeliveryFinancePanel from '../components/DeliveryFinancePanel';
 import RiderWalletCard from '../components/RiderWalletCard';
+import JoiningFeeCard from '../components/JoiningFeeCard';
 import { socket } from '../../../utils/socket';
 
 export const EarningsPage = () => {
@@ -64,6 +65,7 @@ export const EarningsPage = () => {
   return (
     <div className="delivery-earnings-wrapper">
       <RiderWalletCard />
+      <JoiningFeeCard mode="earnings" />
       <div id="rider-cod-records"><DeliveryFinancePanel onChanged={refreshFinance} /></div>
       {/* Payout balance top card */}
       <div className="delivery-card delivery-payout-balance-card">

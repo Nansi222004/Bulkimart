@@ -9,6 +9,7 @@ import { getFinancePolicy } from './financePolicy.service.js';
 import { riderLedgerBalances } from './deliveryPayout.service.js';
 import { riderCodCashBalances } from './riderCashEligibility.service.js';
 import { httpError } from '../utils/response.js';
+import { takeJoiningFeeInstalment } from './riderJoiningFee.service.js';
 
 /**
  * Rider wallet for COD parcels.
@@ -67,6 +68,8 @@ export async function parcelEarningToWallet(b, session) {
     description: `Earning for parcel ${parcelRef(b)}`, reference: b.reference,
     metadata: { parcelDeliveryId: String(b._id), paymentMethod: b.paymentMethod }, session,
   });
+  // A rider paying the joining fee from earnings gives its share of this earning.
+  await takeJoiningFeeInstalment({ partnerId: b.partnerId, earningPaise: b.pricing.driverPaise, sourceKey: `PARCEL:${b._id}`, description: `parcel ${parcelRef(b)}`, session });
 }
 
 /** An admin confirmed the rider handed the cash back to the customer: the rider no longer owes it. */
@@ -93,13 +96,13 @@ export async function parcelDebtLimitReason(partnerId, b, session) {
 }
 
 // ---------------------------------------------------------------- views
-const STATEMENT_TYPES = ['parcel_earning', 'parcel_cash_due', 'rider_cash_payment', 'delivery_earning', 'payout_reservation', 'payout_settlement'];
+const STATEMENT_TYPES = ['parcel_earning', 'parcel_cash_due', 'rider_cash_payment', 'delivery_earning', 'payout_reservation', 'payout_settlement', 'joining_fee_instalment', 'referral_reward', 'referral_reward_reversal'];
 /** The entries a rider understands (release/bookkeeping moves between buckets are left out). */
 async function statement(partnerId, limit = 100) {
   const rows = await SellerLedgerEntry.find({
     partnerId, account: 'rider_payable', type: { $in: STATEMENT_TYPES },
     $or: [
-      { type: { $in: ['parcel_earning', 'parcel_cash_due', 'rider_cash_payment'] } },
+      { type: { $in: ['parcel_earning', 'parcel_cash_due', 'rider_cash_payment', 'joining_fee_instalment', 'referral_reward', 'referral_reward_reversal'] } },
       { type: 'delivery_earning', direction: 'credit' },
       { type: 'payout_reservation', bucket: 'eligible', direction: 'debit' },
       { type: 'payout_settlement', bucket: 'eligible', direction: 'credit' }, // a cancelled payout returning

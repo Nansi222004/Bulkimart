@@ -44,6 +44,11 @@ export async function readDutySetup() {
     { key: 'notifications', title: 'Notifications', ok: Boolean(s.notifications),
       body: 'New orders ring through notifications. Turn them on for BulkiMart Delivery.' },
   ];
+  // Android 14+ keeps "Full screen notifications" off for most apps; without it an order cannot open on a locked phone.
+  if (s.sdk >= 34) {
+    rows.push({ key: 'fullscreen', title: 'Show orders on lock screen', ok: s.fullScreen !== false,
+      body: 'Turn on “Full screen notifications”, so a new order opens even when the phone is locked.' });
+  }
   if (s.autostart) {
     rows.push({ key: 'autostart', title: 'Autostart', ok: autostartDone, manual: true,
       body: 'Your phone has its own Autostart switch. Turn it on for BulkiMart Delivery, then tap Done.' });
@@ -74,7 +79,9 @@ export async function enableDutySetting(key) {
       if (await requestPushPermission()) { const s = await Native.getStatus(); if (s.notifications) return true; }
       return await Native.openNotificationSettings();
     }
+    if (key === 'fullscreen') return await Native.openFullScreenSettings();
     if (key === 'autostart') return await Native.openAutostartSettings();
+    if (key === 'appinfo') return await Native.openAppSettings();
   } catch { /* the page could not open; the row stays red */ }
   return false;
 }

@@ -519,6 +519,9 @@ export const releaseDeliveryEarning = async (orderId, actorId, review) => {
     }, { session });
     await DeliveryPartner.updateOne({ _id: earning.partnerId }, { $inc: { 'earnings.held': -earning.amount, 'earnings.pending': earning.amount } }, { session });
     await Delivery.updateOne({ _id: earning.deliveryId }, { $set: { financialEarningStatus: 'eligible' } }, { session });
+    // Now available to the rider: a joining fee paid from earnings takes its share here, not before the return window.
+    const { takeJoiningFeeInstalment } = await import('./riderJoiningFee.service.js');
+    await takeJoiningFeeInstalment({ partnerId: earning.partnerId, earningPaise: Math.round(earning.amount * 100), sourceKey: `DELIVERY:${earning.deliveryId}`, description: `order ${order.orderNo}`, session });
     return { status: 'eligible' };
   });
 };

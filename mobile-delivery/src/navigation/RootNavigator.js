@@ -25,6 +25,8 @@ import SupportChatScreen from '../screens/support/SupportChatScreen';
 import PrivacyPolicyScreen from '../screens/profile/PrivacyPolicyScreen';
 import TrainingScreen from '../screens/profile/TrainingScreen';
 import TrainingPlayerScreen from '../screens/profile/TrainingPlayerScreen';
+import ReferScreen from '../screens/refer/ReferScreen';
+import ReferralDetailScreen from '../screens/refer/ReferralDetailScreen';
 import GoToScreen from '../screens/duty/GoToScreen';
 import { colors } from '../theme';
 
@@ -79,13 +81,14 @@ function MainTabs() {
       <Tab.Screen name="History" component={HistoryScreen} options={{ tabBarIcon: icon('🕘') }} />
       <Tab.Screen name="Returns" component={ReturnPickupsScreen} options={{ tabBarIcon: icon('↩️'),
         tabBarBadge: returnPickups.pending.length || undefined, tabBarBadgeStyle: styles.tabBadge }} />
+      <Tab.Screen name="Refer" component={ReferScreen} options={{ tabBarIcon: icon('🎁') }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarIcon: icon('👤') }} />
     </Tab.Navigator>
   );
 }
 
 const STACK_OPTIONS = { headerTitleStyle: { fontWeight: '800', color: colors.deepBlue }, headerTintColor: colors.deepBlue, headerShadowVisible: false, headerStyle: { backgroundColor: colors.white } };
-const TAB_TITLES = { Duty: 'Duty', Earnings: 'Earnings', History: 'Trip history', Returns: 'Return pickups', Profile: 'My profile' };
+const TAB_TITLES = { Duty: 'Duty', Earnings: 'Earnings', History: 'Trip history', Returns: 'Return pickups', Refer: 'Refer & Earn', Profile: 'My profile' };
 
 const styles = StyleSheet.create({
   header: { backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.border },
@@ -131,6 +134,7 @@ function ApprovedStack() {
 
         <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} options={{ title: 'Privacy policy' }} />
         <Stack.Screen name="Training" component={TrainingScreen} options={{ title: 'Training videos' }} />
+        <Stack.Screen name="ReferralDetail" component={ReferralDetailScreen} options={{ title: 'Referral details' }} />
         <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ title: route.params?.video?.title || 'Training video' })} />
       </Stack.Navigator>
       <OfferHost />

@@ -13,6 +13,7 @@ import { financialTransaction } from '../services/financeSafety.service.js';
 import { parcelCashReturnedToWallet } from '../services/riderWallet.service.js';
 import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
 import { quoteParcel, bookParcel, parcelDTO, parcelCustomerCancel, boostParcel, parcelDriverAction, parcelVersion, parcelEvent, releaseParcelRider, touchParcel, postParcel, ownedParcel } from '../services/parcelWorkflow.service.js';
+import { parcelRiderRoute } from '../services/parcelRiderRoute.service.js';
 import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibility } from '../services/parcelAssignment.service.js';
 import { parcelOfferFilter } from '../services/parcelOffers.js';
 import { initiateParcelPayment, verifyParcelPayment, approveParcelRefund, executeParcelRefund, refundParcelToWallet, autoRefundParcelToWallet } from '../services/parcelPayment.service.js';
@@ -62,7 +63,10 @@ async function customerPartnerView(b) {
   if(!b.partnerId || (!active && b.status!=='delivered')) return undefined;
   const p=await Partner.findById(b.partnerId).select('userId vehicleType vehicleNo rating ratingCount currentLocation').lean(); if(!p) return undefined;
   const u=await User.findById(p.userId).select('name phone avatar').lean();
-  return { name:u?.name||'Your delivery partner', vehicleType:p.vehicleType, ...(p.ratingCount>0?{rating:p.rating}:{}), ...(u?.avatar?{avatar:u.avatar}:{}), ...(active?{phone:u?.phone,vehicleNo:p.vehicleNo,...(riderLiveLocation(p)?{location:riderLiveLocation(p)}:{})}:{}) };
+  const location=active?riderLiveLocation(p):undefined;
+  // The road to the rider's next stop: the map's line and the "Pickup in N mins" ETA.
+  const route=location?await parcelRiderRoute(b,location):null;
+  return { name:u?.name||'Your delivery partner', vehicleType:p.vehicleType, ...(p.ratingCount>0?{rating:p.rating}:{}), ...(u?.avatar?{avatar:u.avatar}:{}), ...(active?{phone:u?.phone,vehicleNo:p.vehicleNo,...(location?{location}:{}),...(route?{route}:{})}:{}) };
 }
 // Where the rider is, for the customer's map: only a recent GPS fix (a stale point would mislead).
 const RIDER_LOCATION_MAX_AGE_MS=10*60*1000;

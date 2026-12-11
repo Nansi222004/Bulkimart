@@ -76,6 +76,9 @@ const otpFailure = (verification) =>
  * this one function; only the wallet ledger is withheld (it can be long, and
  * has its own endpoint).
  */
+// Referral & Earn: loaded only when a code is sent, so signing in never depends on the referral and wallet modules.
+const attachReferral = async (input) => (await import('../services/referral.service.js')).attachReferral(input);
+
 export const publicUser = (user) => ({
   _id: user._id,
   phone: user.phone,
@@ -180,12 +183,18 @@ export const verifyAndLogin = asyncHandler(async (req, res) => {
     throw new Error("Access denied — user account is deactivated");
   }
 
+  // Referral & Earn: a new customer may have entered a friend's code. A bad code never stops signup.
+  const referral = isNewUser && req.body.referralCode
+    ? await attachReferral({ programme: 'customer', refereeUserId: user._id, code: req.body.referralCode, deviceId: req.body.deviceId || req.headers['x-device-id'] })
+    : undefined;
+
   const session = await resolveLoginSession(user, 'buyer');
   const token = generateToken(user._id, "user", session.sessionRole);
 
   res.status(200).json({
     success: true,
     isNewUser,
+    ...(referral ? { referral } : {}),
     ...session,
     token,
     user: publicUser(user),
@@ -318,12 +327,18 @@ export const verifySellerOTP = asyncHandler(async (req, res) => {
     });
   }
 
+  // Referral & Earn: a new seller may have entered a seller friend's code. A bad code never stops registration.
+  const referral = sellerIntent === 'register' && !seller && req.body.referralCode
+    ? await attachReferral({ programme: 'seller', refereeUserId: user._id, code: req.body.referralCode, deviceId: req.body.deviceId || req.headers['x-device-id'] })
+    : undefined;
+
   // "seller" here means "authenticated through the seller entry point" —
   // not yet proof of an *approved* Seller record.
   const token = generateToken(user._id, "user", "seller");
 
   res.status(200).json({
     success: true,
+    ...(referral ? { referral } : {}),
     token,
     sessionRole: 'seller',
     user: publicUser(user),
@@ -361,14 +376,17 @@ export const requestDeliveryOTP = asyncHandler(async (req, res) => {
 export const verifyDeliveryOTP = asyncHandler(async (req, res) => {
   const entry = await deliveryEntry(req, true);
   const user = entry.user || await User.create({ phone: entry.phone, roles: ['buyer'], customerRegistered: false, wallet: { balance: 0, transactions: [] } });
+  let referral;
   if (!entry.partner) {
     // Explicit registration creates only an incomplete application, never approval.
     const partner = await DeliveryPartner.findOneAndUpdate({ userId: user._id },
       { $setOnInsert: { status: 'incomplete', onboardingStep: 1 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     await User.updateOne({ _id: user._id }, { $set: { deliveryPartnerId: partner._id } });
+    // Referral & Earn: a new rider may have entered a rider friend's code. A bad code never stops registration.
+    if (req.body.referralCode) referral = await attachReferral({ programme: 'rider', refereeUserId: user._id, refereePartnerId: partner._id, code: req.body.referralCode, deviceId: req.body.deviceId || req.headers['x-device-id'] });
   }
   const session = await resolveLoginSession(user, 'delivery');
-  res.json({ success: true, token: generateToken(user._id, 'user', session.sessionRole), user: publicUser(user), ...session });
+  res.json({ success: true, token: generateToken(user._id, 'user', session.sessionRole), user: publicUser(user), ...session, ...(referral ? { referral } : {}) });
 });
 
 // Existing dual-role people may intentionally shop; the server verifies buyer

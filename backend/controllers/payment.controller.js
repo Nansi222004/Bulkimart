@@ -55,6 +55,8 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
   // Seller's advance payment of FBB service charges (never a customer order payment).
   if (payment.fbbObligationSellerId) { const { settleFbbObligationPayment } = await import('../services/fbbCharges.service.js'); return settleFbbObligationPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Seller's FBB pickup subscription (its own collection account; never an order or an FBB charge payment).
+  // New rider's joining fee (its own collection account; never an order payment or rider wallet money).
+  if (payment.riderJoiningFeeId) { const { settleJoiningFeePayment } = await import('../services/riderJoiningFee.service.js'); return settleJoiningFeePayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   if (payment.fbbSubscriptionId) { const { settleFbbSubscriptionPayment } = await import('../services/fbbSubscription.service.js'); return settleFbbSubscriptionPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Exact Razorpay capture replay is a no-op; distinct successes still need
   // financial reconciliation after settlement/failure. Other provider signals

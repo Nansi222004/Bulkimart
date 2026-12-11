@@ -19,8 +19,9 @@ import ReturnPickupPingModal from '../components/ReturnPickupPingModal';
 import ParcelOfferPopup from '../../../components/parcels/ParcelOfferPopup';
 import '../Delivery.css';
 import { DELIVERY_SESSION_CHANGED } from '../../../utils/deliverySession';
+import ReferEarnPanel from '../../../components/referral/ReferEarnPanel';
 
-const PAGE_TITLES = { earnings: 'Earnings', history: 'Trip History', returns: 'Return Pickups', profile: 'My Profile', support: 'Help & Support', 'privacy-policy': 'Privacy Policy' };
+const PAGE_TITLES = { earnings: 'Earnings', history: 'Trip History', returns: 'Return Pickups', profile: 'My Profile', support: 'Help & Support', 'privacy-policy': 'Privacy Policy', refer: 'Refer & Earn' };
 
 const DeliveryRoutesContent = () => {
   const {
@@ -67,6 +68,7 @@ const DeliveryRoutesContent = () => {
     if (currentPath.endsWith('/profile')) return 'profile';
     if (currentPath.endsWith('/support')) return 'support';
     if (currentPath.endsWith('/privacy-policy')) return 'privacy-policy';
+    if (currentPath.endsWith('/refer')) return 'refer';
     return 'dashboard';
   };
 
@@ -138,6 +140,8 @@ const DeliveryRoutesContent = () => {
         return <DeliveryProfilePage />;
       case 'support':
         return <DeliverySupportPage />;
+      case 'refer':
+        return <div style={{ padding: 16 }}><ReferEarnPanel tokenKey="deliveryToken" /></div>;
       case 'privacy-policy':
         return <div style={{ padding: 16 }}><PrivacyPolicyView slug="delivery-policy" /></div>;
       default:

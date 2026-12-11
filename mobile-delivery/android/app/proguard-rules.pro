@@ -11,3 +11,7 @@
 
 # OTP autofill native module (looked up by name from JS).
 -keep class **.otp.OtpAutofill* { *; }
+
+# Razorpay checkout (joining fee), same as the seller and user apps.
+-keep class com.razorpay.** { *; }
+-dontwarn com.razorpay.**

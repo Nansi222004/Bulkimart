@@ -22,6 +22,12 @@ export const SELLER_LEDGER_TYPES = [
   // FBB pickup subscription fee collected by Bulkimart (account fbb_subscription_collections) and its reversal.
   // Never a seller earning or an FBB obligation: these entries carry no sellerId.
   'fbb_subscription_fee', 'fbb_subscription_reversal',
+  // New rider's joining fee: collected by Bulkimart (account rider_joining_fee_collections, online or from earnings)
+  // and its refund; the share taken from a trip earning is a joining_fee_instalment debit on rider_payable.
+  'rider_joining_fee', 'rider_joining_fee_refund', 'joining_fee_instalment',
+  // Referral & Earn (services/referral.service.js): a reward credited to a rider (rider_payable) or seller (seller_payable)
+  // and its reversal, each mirrored on Bulkimart's referral_expense account (customer rewards go to the customer wallet).
+  'referral_reward', 'referral_reward_reversal',
 ];
 // Quick Shiprocket charges a seller prepays. They are a seller obligation with
 // its own payment, never part of the seller's earnings buckets.
@@ -34,7 +40,7 @@ const sellerLedgerEntrySchema = new Schema({
   sellerId: { type: Schema.Types.ObjectId, ref: 'Seller', index: true, immutable: true },
   partnerId: { type: Schema.Types.ObjectId, ref: 'DeliveryPartner', immutable: true },
   deliveryId: { type: Schema.Types.ObjectId, ref: 'Delivery', immutable: true },
-  account: { type: String, enum: ['service_collections', 'gst_assistance_collections', 'advertising_cash', 'advertising_liability', 'advertising_tax', 'advertising_revenue', 'seller_payable', 'rider_payable', 'commission_revenue', 'tax_liability', 'tcs_liability', 'tds_liability', 'platform_discount_expense', 'cod_shortage_expense', 'customer_delivery', 'customer_cod_fee', 'cod_custody', 'cod_excess_liability', 'merchandise_gross', 'legal_provider_payable', 'legal_collections', 'parcel_collections', 'parcel_cash_custody', 'parcel_driver_payable', 'parcel_revenue', 'seller_courier_obligation', 'courier_expense', 'seller_fbb_obligation', 'fbb_subscription_collections'], default: 'seller_payable', immutable: true },
+  account: { type: String, enum: ['service_collections', 'gst_assistance_collections', 'advertising_cash', 'advertising_liability', 'advertising_tax', 'advertising_revenue', 'seller_payable', 'rider_payable', 'commission_revenue', 'tax_liability', 'tcs_liability', 'tds_liability', 'platform_discount_expense', 'cod_shortage_expense', 'customer_delivery', 'customer_cod_fee', 'cod_custody', 'cod_excess_liability', 'merchandise_gross', 'legal_provider_payable', 'legal_collections', 'parcel_collections', 'parcel_cash_custody', 'parcel_driver_payable', 'parcel_revenue', 'seller_courier_obligation', 'courier_expense', 'seller_fbb_obligation', 'fbb_subscription_collections', 'rider_joining_fee_collections', 'referral_expense'], default: 'seller_payable', immutable: true },
   advertisingCampaignId: { type: Schema.Types.ObjectId, ref: 'SellerPromotion', immutable: true },
   advertiserSellerId: { type: Schema.Types.ObjectId, ref: 'Seller', immutable: true },
   advertisingRevision: { type: Number, immutable: true },
@@ -84,6 +90,26 @@ sellerLedgerEntrySchema.pre('validate', function () {
     && (this.account !== 'fbb_subscription_collections' || !this.fbbSubscriptionId || !this.paymentId || this.bucket !== 'held' || !['fbb_subscription_fee', 'fbb_subscription_reversal'].includes(this.type)
       || ['sellerId','partnerId','orderId','payoutId','deliveryId','deliveryPayoutId','parcelDeliveryId','serviceApplicationId','gstAssistanceRequestId','providerId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k => this[k]))) {
     throw new Error('FBB subscription collections require exclusive held subscription and payment references and no seller balance');
+  }
+  // Rider joining fee: Bulkimart's collection carries no rider balance (the rider is named in metadata only), and the
+  // share taken from a trip earning is a rider_payable debit from the available bucket.
+  if ((this.account === 'rider_joining_fee_collections' || ['rider_joining_fee', 'rider_joining_fee_refund'].includes(this.type))
+    && (this.account !== 'rider_joining_fee_collections' || this.bucket !== 'held' || !['rider_joining_fee', 'rider_joining_fee_refund'].includes(this.type) || !this.metadata?.riderJoiningFeeId
+      || ['sellerId','partnerId','orderId','payoutId','deliveryId','deliveryPayoutId','parcelDeliveryId','serviceApplicationId','gstAssistanceRequestId','fbbSubscriptionId','providerId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k => this[k]))) {
+    throw new Error('Rider joining fee collections require the held collection account, a joining fee reference and no seller or rider balance');
+  }
+  if (this.type === 'joining_fee_instalment' && (this.account !== 'rider_payable' || !this.partnerId || this.bucket !== 'eligible' || this.direction !== 'debit')) {
+    throw new Error('A joining fee instalment is a debit from the rider\'s available earnings');
+  }
+  // Referral rewards: a credit to the referrer's available earnings (reversal: a debit), and Bulkimart's cost on
+  // referral_expense (held, no seller or rider balance; the reward is named in metadata).
+  if (this.account === 'referral_expense' && (this.bucket !== 'held' || !['referral_reward', 'referral_reward_reversal'].includes(this.type) || !this.metadata?.referralRewardId
+    || ['sellerId','partnerId','orderId','payoutId','deliveryId','deliveryPayoutId','parcelDeliveryId','serviceApplicationId','gstAssistanceRequestId','fbbSubscriptionId','providerId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k => this[k]))) {
+    throw new Error('Referral expense entries require the held expense account, a reward reference and no seller or rider balance');
+  }
+  if (['referral_reward', 'referral_reward_reversal'].includes(this.type) && this.account !== 'referral_expense'
+    && !(this.bucket === 'eligible' && this.metadata?.referralRewardId && ((this.account === 'rider_payable' && this.partnerId && !this.sellerId) || (this.account === 'seller_payable' && this.sellerId && !this.partnerId)))) {
+    throw new Error('A referral reward belongs to a rider\'s or seller\'s available earnings');
   }
   moneyPaise(this.amount);
   if (this.currency !== 'INR') throw new Error('Only INR ledger entries are supported');

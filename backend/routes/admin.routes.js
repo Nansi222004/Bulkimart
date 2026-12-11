@@ -41,6 +41,8 @@ import {
 import { getGoToSettingForAdmin, setGoToSettingForAdmin } from '../controllers/goTo.controller.js';
 import { getWholesaleSettingForAdmin, setWholesaleSettingForAdmin } from '../controllers/wholesaleSetting.controller.js';
 import { listRidersOwingAdmin, listRiderCashPaymentsAdmin, riderWalletDetailAdmin, approveRiderCashPaymentAdmin, rejectRiderCashPaymentAdmin } from '../controllers/riderWallet.controller.js';
+import { listJoiningFeesAdminCtrl, getJoiningFeeSettingsAdmin, saveJoiningFeeSettingsAdmin, waiveJoiningFeeAdmin } from '../controllers/riderJoiningFee.controller.js';
+import { getProgrammeAdmin, saveProgrammeAdmin, listReferralsAdminCtrl, getReferralAdmin, listRewardsAdminCtrl, overrideBlockAdmin, cancelReferralAdmin, approveRewardAdmin, rejectRewardAdmin, reverseRewardAdmin, refreshReferralsAdmin } from '../controllers/referral.controller.js';
 import { listAbandonedCartsAdmin, abandonedCartStatsAdmin, abandonedCartDetailAdmin, remindAbandonedCartsAdmin, getCartReminderSettingAdmin, setCartReminderSettingAdmin } from '../controllers/cartRecovery.controller.js';
 import { listReturnPolicies, upsertReturnPolicy, updateGlobalReturnPolicy } from '../controllers/returnPolicy.controller.js';
 import {
@@ -105,7 +107,7 @@ router.use('/campaigns', marketingPermission);
 router.use('/fbb', adminFbbRoutes);
 // All finance surfaces, including legacy aliases and recovery controls.
 router.use((req, res, next) => {
-  if (/^\/(finance(?:\/|$)|reports(?:\/|$)|vendor-(?:sales|earnings|payouts)(?:\/|$)|seller-(?:balances|ledger)(?:\/|$)|orders\/[^/]+\/financial-breakdown|financial-reconciliation|payment-(?:refund-obligations|attempt-recovery|recovery)|delivery-payouts|rider-payouts|rider-wallets(?:\/|$)|delivery-rates|delivery-charge|cod-charge|returns\/[^/]+\/(?:refund|cod-settle)|shipment-exceptions(?:\/|$))/.test(req.path)) return requireFinancePermission(req, res, next);
+  if (/^\/(finance(?:\/|$)|reports(?:\/|$)|vendor-(?:sales|earnings|payouts)(?:\/|$)|seller-(?:balances|ledger)(?:\/|$)|orders\/[^/]+\/financial-breakdown|financial-reconciliation|payment-(?:refund-obligations|attempt-recovery|recovery)|delivery-payouts|rider-payouts|rider-wallets(?:\/|$)|referrals(?:\/|$)|delivery-rates|delivery-charge|cod-charge|returns\/[^/]+\/(?:refund|cod-settle)|shipment-exceptions(?:\/|$))/.test(req.path)) return requireFinancePermission(req, res, next);
   next();
 });
 router.patch('/vendor-payouts/:id/beneficiary-review', verifySellerPayoutBeneficiaryAdmin);
@@ -256,6 +258,22 @@ router.post('/abandoned-carts/settings', setCartReminderSettingAdmin);
 router.post('/abandoned-carts/remind', remindAbandonedCartsAdmin);
 router.get('/abandoned-carts/:userId', abandonedCartDetailAdmin);
 // ---- Rider wallets: COD parcel debts and riders' UPI / cash payments (finance permission) ----
+router.get('/rider-wallets/joining-fees', listJoiningFeesAdminCtrl);
+router.get('/rider-wallets/joining-fees/settings', getJoiningFeeSettingsAdmin);
+router.put('/rider-wallets/joining-fees/settings', saveJoiningFeeSettingsAdmin);
+router.post('/rider-wallets/joining-fees/:partnerId/waive', waiveJoiningFeeAdmin);
+// Referral & Earn (finance permission; services/referral.service.js)
+router.get('/referrals', listReferralsAdminCtrl);
+router.get('/referrals/rewards', listRewardsAdminCtrl);
+router.post('/referrals/refresh', refreshReferralsAdmin);
+router.get('/referrals/programmes/:programme', getProgrammeAdmin);
+router.put('/referrals/programmes/:programme', saveProgrammeAdmin);
+router.post('/referrals/rewards/:id/approve', approveRewardAdmin);
+router.post('/referrals/rewards/:id/reject', rejectRewardAdmin);
+router.post('/referrals/rewards/:id/reverse', reverseRewardAdmin);
+router.get('/referrals/:id', getReferralAdmin);
+router.post('/referrals/:id/release', overrideBlockAdmin);
+router.post('/referrals/:id/cancel', cancelReferralAdmin);
 router.get('/rider-wallets', listRidersOwingAdmin);
 router.get('/rider-wallets/payments', listRiderCashPaymentsAdmin);
 router.post('/rider-wallets/payments/:id/approve', approveRiderCashPaymentAdmin);

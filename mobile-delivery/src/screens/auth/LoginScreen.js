@@ -28,6 +28,7 @@ export default function LoginScreen() {
   const [mode, setMode] = useState('login');
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [otp, setOtp] = useState('');
   const [otpLength, setOtpLength] = useState(DEFAULT_OTP_LENGTH);
   const [otpSent, setOtpSent] = useState(false);
@@ -91,7 +92,7 @@ export default function LoginScreen() {
     if (busy) return;
     if (otp.length !== otpLength) { setOtpError(`Enter the ${otpLength}-digit OTP sent to your phone.`); return; }
     setBusy(true); setMessage(null); setOtpError('');
-    const result = await signIn({ phone, otp, intent: mode, name: isRegister ? name.trim() : undefined });
+    const result = await signIn({ phone, otp, intent: mode, name: isRegister ? name.trim() : undefined, referralCode: isRegister ? referralCode.trim() : undefined });
     setBusy(false);
     if (result.ok) { sms.stop(); return; }
     const code = result.code || '';
@@ -130,6 +131,8 @@ export default function LoginScreen() {
       {!otpSent ? (
         <View style={styles.form}>
           {isRegister ? <AppInput label="Full name" value={name} onChangeText={setName} autoCapitalize="words" autoComplete="name" required /> : null}
+          {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} onChangeText={(v) => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))}
+            autoCapitalize="characters" placeholder="From a rider friend" /> : null}
           <PhoneNumberField value={phone} onChangeText={(v) => { setPhone(v); setMessage(null); }} editable={!busy}
             onFocus={() => hint.onFieldFocus(phone)} onPickNumber={hint.pick} canPick={hint.supported} picking={hint.picking}
             onSubmitEditing={send} />

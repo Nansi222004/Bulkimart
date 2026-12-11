@@ -8,6 +8,7 @@ import BrandLogo from '../../../components/BrandLogo';
 import { sellerTypeLabelFromModes } from '../utils/onboardingDraft';
 import { normalizePhoneInput } from '../utils/sellerAuth';
 import RegistrationDeliveryMethod from '../components/RegistrationDeliveryMethod';
+import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
 
 const DELIVERY_LABELS = { easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart (FBB)' };
 
@@ -641,6 +642,8 @@ export const OnboardingPage = ({ onSubmitted }) => {
             <StepBack step={7} onNavigate={setOnboardingStep} />
             <h3 className="onboarding-title">Review & Submit Summary</h3>
             <p className="onboarding-subtitle">Double-check your credentials before submitting for KYC check.</p>
+
+            <ReferralCodeBox tokenKey="sellerToken" who="seller friend" />
 
             {/* Business Profile Summary */}
             <div className="review-summary-card">

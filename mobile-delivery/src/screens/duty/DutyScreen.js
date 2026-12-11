@@ -185,6 +185,7 @@ const MISSING_TEXT = {
   battery: 'Battery optimisation is on',
   location: 'Location is not set to “Allow all the time”',
   notifications: 'Notifications are off',
+  fullscreen: 'Orders cannot open on the lock screen',
   autostart: 'Autostart is not turned on',
 };
 

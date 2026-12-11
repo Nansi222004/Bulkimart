@@ -150,7 +150,7 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/delivery-partners\/[^/]+\/(bank-change|licence-expiry)$/, methods: ['PATCH'], module: 'delivery', action: 'approve' },
   { match: /^\/api\/admin\/(delivery-partners|delivery-zones|delivery-live|delivery-history|delivery-performance|delivery-assignments)(\/|$)/, module: 'delivery' },
   { match: /^\/api\/admin\/parcel-delivery(\/|$)/, module: 'parcels' },
-  { match: /^\/api\/admin\/(finance|financial-reconciliation|payment-recovery|payment-attempt-recovery|payment-refund-obligations|vendor-payouts|vendor-earnings|vendor-sales|seller-balances|seller-ledger|rider-payouts|rider-wallets|delivery-payouts|delivery-rates|delivery-charge|cod-charge)(\/|$)/, module: 'finance' },
+  { match: /^\/api\/admin\/(finance|financial-reconciliation|payment-recovery|payment-attempt-recovery|payment-refund-obligations|vendor-payouts|vendor-earnings|vendor-sales|seller-balances|seller-ledger|rider-payouts|rider-wallets|referrals|delivery-payouts|delivery-rates|delivery-charge|cod-charge)(\/|$)/, module: 'finance' },
   // The caller's own admin inbox (filtered to req.user in the controller): every signed-in admin, like /api/notifications.
   { match: /^\/api\/admin\/notifications(\/unread-count)?$/, methods: ['GET'], module: 'self', action: 'view' },
   { match: /^\/api\/admin\/notifications\/(read-all|[a-f0-9]{24}\/read)$/i, methods: ['PATCH'], module: 'self', action: 'edit' },
@@ -164,7 +164,7 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/(helpline-setting|radius-settings|tip-setting|go-to-setting)(\/|$)/, module: 'settings' },
 
   // ---- everything else that needs a login is a customer / seller / rider route ---------------------------------
-  { match: /^\/api\/(auth|users|sellers|catalog|media|training|parcel-delivery|delivery|customer-services|legal-provider|services|products|cart|wishlist|orders|coupons|payments|returns|wallet|digital|tickets|support-chat|geo)(\/|$)/, audience: 'user' },
+  { match: /^\/api\/(auth|users|sellers|catalog|media|training|parcel-delivery|delivery|customer-services|legal-provider|services|products|cart|wishlist|orders|coupons|payments|returns|wallet|referrals|digital|tickets|support-chat|geo)(\/|$)/, audience: 'user' },
 ];
 
 /** The declaration for one request, or null when nothing declares it (deny by default for admin tokens). */

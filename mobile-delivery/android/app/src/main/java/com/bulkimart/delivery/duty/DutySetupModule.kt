@@ -84,8 +84,28 @@ class DutySetupModule(private val reactContext: ReactApplicationContext) : React
     promise.resolve((intent != null && open(intent)) || openAppDetails())
   }
 
+  /**
+   * Android 14+ "Full screen notifications" page for this app. It is off by default for apps that are not phone or
+   * alarm apps, and without it a new order cannot open over the lock screen (OfferLauncher.postFullScreen).
+   */
+  @ReactMethod
+  fun openFullScreenSettings(promise: Promise) {
+    if (Build.VERSION.SDK_INT < 34) { promise.resolve(openAppDetails()); return }
+    promise.resolve(open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri())) || openAppDetails())
+  }
+
   @ReactMethod
   fun openAppSettings(promise: Promise) = promise.resolve(openAppDetails())
+
+  /**
+   * Settings.Secure.ANDROID_ID: stays the same for this app on this phone across reinstalls (it changes only on a
+   * factory reset). Used as the device id for push registration and the referral same-phone check.
+   */
+  @ReactMethod
+  fun getAndroidId(promise: Promise) {
+    val id = runCatching { Settings.Secure.getString(reactApplicationContext.contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull()
+    promise.resolve(if (id.isNullOrBlank() || id == "9774d56d682e549c") null else id)
+  }
 
   /** Resolves true when the maker's Autostart page opened, false when it fell back to the app's settings page. */
   @ReactMethod

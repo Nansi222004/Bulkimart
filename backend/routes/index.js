@@ -34,6 +34,7 @@ import packagingRoutes from "./packaging.routes.js";
 import returnRoutes from "./return.routes.js";
 import privacyPolicyRoutes from "./privacyPolicy.routes.js";
 import walletRoutes from "./wallet.routes.js";
+import referralRoutes from "./referral.routes.js";
 import shiprocketRoutes from "./shiprocket.routes.js";
 import digitalCommerceRoutes from './digitalCommerce.routes.js';
 import helplineRoutes from './helpline.routes.js';
@@ -90,6 +91,7 @@ router.use("/packaging", packagingRoutes);
 router.use("/returns", returnRoutes);
 router.use("/privacy-policy", privacyPolicyRoutes);
 router.use("/wallet", walletRoutes);
+router.use("/referrals", referralRoutes);
 // Shiprocket explicitly disallows its brand keywords in callback URLs.
 router.use("/courier-events", shiprocketRoutes);
 router.use('/digital', digitalCommerceRoutes);

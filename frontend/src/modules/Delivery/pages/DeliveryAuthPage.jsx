@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useDelivery } from '../context/DeliveryContext';
 import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
+import { cleanReferralCode, savedReferralCode } from '../../../utils/referralCode';
 
 /**
  * Rider sign-in and registration.
@@ -21,6 +22,7 @@ export const DeliveryAuthPage = () => {
 
   const [mode, setMode] = useState('login');   // 'register' | 'login'
   const [name, setName] = useState('');
+  const [referralCode, setReferralCode] = useState(() => savedReferralCode('rider'));
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -55,7 +57,7 @@ export const DeliveryAuthPage = () => {
 
   const handleVerify = async () => {
     setBusy(true);
-    const res = await verifyRiderOtp(phone, otp, isRegister ? name.trim() : undefined, mode);
+    const res = await verifyRiderOtp(phone, otp, isRegister ? name.trim() : undefined, mode, isRegister ? referralCode : '');
     setBusy(false);
 
     if (!res.ok) { triggerToast(res.message); return; }
@@ -236,6 +238,19 @@ export const DeliveryAuthPage = () => {
               />
             </div>
 
+            {isRegister && (
+              <div className="auth-input-group">
+                <label htmlFor="rider-referral-code">Referral code (optional)</label>
+                <input
+                  type="text"
+                  id="rider-referral-code"
+                  placeholder="A rider friend's code"
+                  value={referralCode}
+                  disabled={busy}
+                  onChange={(e) => setReferralCode(cleanReferralCode(e.target.value))}
+                />
+              </div>
+            )}
             {isRegister && <p className="registration-terms-note">Read our <RegistrationTerms audience="delivery" /> before registering.</p>}
             <button
               type="submit"

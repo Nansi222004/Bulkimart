@@ -26,6 +26,7 @@ import { parseLocation, hasUsableLocation, distanceKm, etaMinutes } from '../uti
 import { riderPayout, payoutModeOf, rateSnapshotFor } from '../services/riderPay.service.js';
 import { canTakeAnother, maxConcurrentDeliveries } from '../services/riderCapacity.service.js';
 import { riderCashAllowsOrder } from '../services/riderCashEligibility.service.js';
+import { assertJoiningFeeReady } from '../services/riderJoiningFee.service.js';
 import { notifyUser, notifySeller, notifyRider, notifyAllAdmins, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import DeliveryPayout from '../models/DeliveryPayout.js';
 import { requestVerifiedRiderPayout, riderFinancialSummary } from '../services/deliveryPayout.service.js';
@@ -460,6 +461,8 @@ export const submitApplication = asyncHandler(async (req, res) => {
   if (!partner.bankDetails?.passbookUrl) missing.push('payout document');
   if (!hasUsableLocation(partner.baseLocation)) missing.push('your base location');
   if (missing.length) throw httpError(400, `Still missing: ${missing.join(', ')}`);
+  // Joining fee (when switched on): paid online, or "pay from earnings" chosen.
+  await assertJoiningFeeReady(partner);
 
   partner.status = VENDOR_STATUS.PENDING;
   partner.rejectionReason = undefined;

@@ -4,6 +4,7 @@ import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
 import { apiUrl } from '../../../utils/api';
 import { normalizePhoneInput, safeErrorMessage } from '../utils/sellerAuth';
+import { cleanReferralCode, savedReferralCode } from '../../../utils/referralCode';
 
 /**
  * Seller sign-in and store registration entry.
@@ -33,6 +34,7 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
   const [currentMode, setCurrentMode] = useState(mode || 'login');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
+  const [referralCode, setReferralCode] = useState(() => savedReferralCode('seller'));
   const [noSellerFound, setNoSellerFound] = useState(false);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
   const handleVerify = async () => {
     setFormError('');
     setBusy(true);
-    const res = await verifyOtpAndLogin(currentMode);
+    const res = await verifyOtpAndLogin(currentMode, referralCode);
     setBusy(false);
     if (res.ok) onLoggedIn?.(currentMode);
     else setFormError(res.message || 'OTP verification failed.');
@@ -196,6 +198,20 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
                     required
                   />
                 </div>
+
+                {isRegister && (
+                  <div className="auth-input-group">
+                    <label htmlFor="seller-referral-code">Referral code (optional)</label>
+                    <input
+                      type="text"
+                      id="seller-referral-code"
+                      placeholder="A seller friend's code"
+                      value={referralCode}
+                      disabled={busy}
+                      onChange={(e) => setReferralCode(cleanReferralCode(e.target.value))}
+                    />
+                  </div>
+                )}
 
                 {isRegister && <p className="registration-terms-note">Read our <RegistrationTerms audience="seller" /> before registering.</p>}
                 <button
