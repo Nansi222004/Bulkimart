@@ -143,7 +143,7 @@ export default function ParcelPolicyEditor({ value, onSave, busy }) {
             <div className="parcel-vehicle-grid">{vehicleMoney.slice(4).map(field)}</div>
             <h4>Riders who can carry it</h4>
             <div className="parcel-rider-chips" role="group" aria-label="Riders who can carry it">{RIDER_VEHICLE_TYPES.map(([type, title]) => { const on = (r.riderVehicleTypes || []).includes(type); return <label key={type} className={'parcel-rider-chip' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={e => vehicle(i, 'riderVehicleTypes', e.target.checked ? [...(r.riderVehicleTypes || []), type] : (r.riderVehicleTypes || []).filter(t => t !== type))} />{on ? '✓ ' : ''}{title}</label>; })}</div>
-            <small>Ticked automatically from the Picture you choose (Motorbike/Scooter → Bike, Auto rickshaw → Auto, Car → Car). You can tick more, e.g. Bicycle too for small parcels.</small>
+            <small>Ticked automatically from the Picture you choose (Motorbike/Scooter → Bike, Auto rickshaw → Auto, Car → Car, Van → Van, Truck → Mini truck). You can tick more, e.g. Bicycle too for small parcels.</small>
             {(r.riderVehicleTypes || []).some(t => t === 'van' || t === 'truck') && <small className="parcel-vehicle-warn">Partners can register a Van or Mini truck only while a vehicle that uses them is Active. These partners get parcels only, not shop orders.</small>}
             {!(r.riderVehicleTypes || []).length && <small className="parcel-vehicle-warn">Tick at least one rider vehicle, or no rider will receive these bookings.</small>}
           </section>;
