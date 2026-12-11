@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { loadGoogleMaps } from '../utils/googleMaps';
+import { createVehicleMarker } from './vehicleMapMarker';
 
 /**
  * The live tracking map.
@@ -68,6 +69,8 @@ export const DeliveryMap = ({
   const holder = useRef(null);
   const map = useRef(null);
   const markers = useRef({});
+  // The rider is drawn as their vehicle's picture, gliding between location pings.
+  const riderMarker = useRef(null);
   const directionsRenderer = useRef(null);
   // Held in a ref so a caller passing an inline arrow does not have to be a
   // dependency of the draw effect — that would re-run it on every parent render.
@@ -174,7 +177,11 @@ export const DeliveryMap = ({
 
     place('pickup', resolvedPickup, '🏪', '#1b7a37', resolvedPickup?.name || 'Store');
     place('drop',   resolvedDrop,   '🏠', '#dc2626', resolvedDrop?.name   || 'Your address');
-    place('rider', rider?.location, '🛵', '#2563eb', rider?.name || 'Delivery partner');
+    const riderAt = rider?.location;
+    if (riderAt && riderAt.lat !== null && riderAt.lng !== null && Number.isFinite(Number(riderAt.lat)) && Number.isFinite(Number(riderAt.lng))) {
+      if (!riderMarker.current) riderMarker.current = createVehicleMarker(maps, map.current, { position: riderAt, vehicleType: rider?.vehicleType, title: rider?.name || 'Delivery partner', zIndex: 3 });
+      else { riderMarker.current.setVehicle({ vehicleType: rider?.vehicleType }); riderMarker.current.moveTo(riderAt); }
+    } else { riderMarker.current?.remove(); riderMarker.current = null; }
 
     const here = rider?.location?.lat !== undefined ? rider.location : null;
     const shop = resolvedPickup?.lat !== undefined ? resolvedPickup : null;
@@ -308,9 +315,12 @@ export const DeliveryMap = ({
       onRouteRef.current?.(null);
     }
 
+    // Customers get one billed Directions request per leg (to the store, then to them): the vehicle moves
+    // along the drawn road without asking Google again. Only the rider's own screen (which passes onRoute for
+    // its distance and turn strip) redraws as they ride.
     const legChanged = lastRouteKey.current?.leg !== rider?.leg;
     const needsRoute = here && destination
-      && (legChanged || movedFar(lastRouteKey.current?.from, here));
+      && (legChanged || (onRouteRef.current && movedFar(lastRouteKey.current?.from, here)));
 
     if (needsRoute) {
       lastRouteKey.current = { leg: rider?.leg, from: here };
@@ -359,6 +369,7 @@ export const DeliveryMap = ({
   useEffect(() => () => {
     directionsRenderer.current?.setMap(null);
     Object.values(markers.current).forEach((m) => m.setMap(null));
+    riderMarker.current?.remove(); riderMarker.current = null;
   }, []);
 
   // ---- the map cannot be shown --------------------------------------------

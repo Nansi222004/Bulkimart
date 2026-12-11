@@ -392,6 +392,9 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
   if (String(req.body.event || '').startsWith('qr_code.')) {
     const { handleCodQrWebhook } = await import('../services/codUpiQr.service.js');
     if (await handleCodQrWebhook(req.body)) return res.status(200).json({ success: true });
+    // Cash parcels paid by UPI QR at pickup or delivery (same design).
+    const { handleParcelQrWebhook } = await import('../services/parcelUpiQr.service.js');
+    if (await handleParcelQrWebhook(req.body)) return res.status(200).json({ success: true });
   }
   // Dispatch by stored purpose before importing the advertising domain. Other
   // payment purposes retain their own handlers and dependencies.

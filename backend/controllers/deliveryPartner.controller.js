@@ -17,6 +17,8 @@ import Payment from '../models/Payment.js';
 import { orderPaymentReady } from '../services/orderPaymentEligibility.service.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, httpError, paginated, getPagination } from '../utils/response.js';
+import ParcelPolicy from '../models/ParcelPolicy.js';
+import { RIDER_VEHICLE_LABELS, PARCEL_ONLY_RIDER_VEHICLES, registerableRiderVehicles } from '../utils/riderVehicles.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import { VENDOR_STATUS, CHANNEL, CHANNELS, riderClaimableStatuses, OFFER_ATTEMPT_STATUS, COURIER_DELIVERY_TYPES } from '../constants/enums.js';
@@ -110,6 +112,33 @@ export const startOnboarding = asyncHandler(async (req, res) => {
   return ok(res, partner, 'Registration started');
 });
 
+// Vehicle types a rider may register with now. Van and mini truck open only while the admin has an
+// active parcel vehicle that they carry (utils/riderVehicles.js).
+const registerableVehicleTypes = async () => {
+  const policy = await ParcelPolicy.findById('parcel').select('config.vehicles').lean().catch(() => null);
+  return registerableRiderVehicles(policy?.config);
+};
+const assertRegisterableVehicle = async (vehicleType, current) => {
+  const allowed = await registerableVehicleTypes();
+  // A rider keeps the vehicle they already have, even if the admin later stops offering it.
+  if (allowed.includes(vehicleType) || (current && vehicleType === current)) return;
+  if (RIDER_VEHICLE_LABELS[vehicleType]) throw httpError(400, `${RIDER_VEHICLE_LABELS[vehicleType]} is not open for registration right now. Please choose another vehicle.`);
+  throw httpError(400, `Vehicle type must be one of: ${allowed.map((t) => RIDER_VEHICLE_LABELS[t].toLowerCase()).join(', ')}`);
+};
+
+// @desc    Vehicle types a rider can choose (registration and vehicle change)
+// @route   GET /api/delivery/vehicle-types
+// @access  Private
+export const getVehicleTypes = asyncHandler(async (_req, res) => {
+  const types = await registerableVehicleTypes();
+  return ok(res, types.map((key) => ({
+    key,
+    label: RIDER_VEHICLE_LABELS[key],
+    needsLicence: key !== 'bicycle',
+    parcelOnly: PARCEL_ONLY_RIDER_VEHICLES.includes(key),
+  })));
+});
+
 // @desc    Step 1 — vehicle and driving licence
 // @route   PUT /api/delivery/step/1
 // @access  Private
@@ -119,9 +148,7 @@ export const submitStep1 = asyncHandler(async (req, res) => {
 
   const { vehicleType, vehicleNo, licenseNo, licenseExpiry } = req.body;
   if (!vehicleType) throw httpError(400, 'Please select your vehicle type');
-  if (!['bicycle', 'bike', 'auto', 'car'].includes(vehicleType)) {
-    throw httpError(400, 'Vehicle type must be bicycle, bike, auto or car');
-  }
+  await assertRegisterableVehicle(vehicleType, partner.vehicleType);
   const vehicleProblem = vehicleNumberError(vehicleNo, vehicleType);
   if (vehicleProblem) throw httpError(400, vehicleProblem);
 
@@ -182,9 +209,7 @@ export const changeVehicle = asyncHandler(async (req, res) => {
     throw httpError(400, 'Vehicle changes are for approved riders. Edit your registration instead.');
   }
   const { vehicleType, vehicleNo, licenseNo, licenseExpiry } = req.body;
-  if (!['bicycle', 'bike', 'auto', 'car'].includes(vehicleType)) {
-    throw httpError(400, 'Vehicle type must be bicycle, bike, auto or car');
-  }
+  await assertRegisterableVehicle(vehicleType, partner.vehicleType);
   const vehicleProblem = vehicleNumberError(vehicleNo, vehicleType);
   if (vehicleProblem) throw httpError(400, vehicleProblem);
   const needsLicence = vehicleType !== 'bicycle';
@@ -514,11 +539,12 @@ export const updatePresence = asyncHandler(async (req, res) => {
     { userId: req.user._id, status: 'approved' },
     { $set: { currentLocation: { lat: parsed.location.lat, lng: parsed.location.lng, updatedAt: new Date() } }, $inc: { __v: 1 } },
     { returnDocument: 'after' },
-  ).select('_id goTo');
+  ).select('_id goTo isAvailable');
   if (!partner) throw httpError(403, 'Approved rider required');
   // Go To switches itself off once the rider reaches their destination.
   const goToArrived = await goToArrivalCheck(partner, parsed.location);
-  return ok(res, { updated: true, ...(goToArrived ? { goToArrived: true } : {}) }, 'Live location updated');
+  // onDuty tells the app's background service to stop once the rider is off duty on the server.
+  return ok(res, { updated: true, onDuty: partner.isAvailable === true, ...(goToArrived ? { goToArrived: true } : {}) }, 'Live location updated');
 });
 
 // @desc    Save or update where the rider is based
@@ -2256,6 +2282,10 @@ export const updateDeliveryLocation = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id).select("userId deliveryPartnerId deliveryId status");
   if (!order || String(order.deliveryPartnerId) !== String(req.partner._id)) {
     throw httpError(404, "No active delivery assignment found");
+  }
+  // A finished trip takes no more positions; the rider app's background location service stops on this reply.
+  if (['delivered', 'cancelled', 'returned', 'refunded'].includes(order.status)) {
+    throw httpError(409, "This delivery is already finished");
   }
 
   const parsed = parseLocation(req.body, { requireCoords: true });

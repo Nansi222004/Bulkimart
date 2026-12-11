@@ -16,6 +16,7 @@ import { deviceAddressLabel, getCurrentPosition } from '../../lib/gps';
 import { session } from '../../lib/storage';
 import { mediaUrl } from '../../api/client';
 import { decodePolyline } from '../DeliveryMap';
+import VehicleMarker from '../VehicleMarker';
 import DeliveryPartnerRating from '../DeliveryPartnerRating';
 import { Text, TextInput } from '../ui';
 import { useAppTheme } from '../../theme/ThemeContext';
@@ -23,6 +24,9 @@ import SelectField from '../SelectField';
 import { newIdempotencyKey } from '../services/ServicePayment';
 import { initPushNotifications } from '../../lib/push';
 import { bookedParcelAddress, initialParcelJourney, parcelAddressError, parcelCustomerStatus, parcelDraftKey, parcelGoodsError, parcelJourneyInput, parcelLocationLookup, parcelMoney, parcelRequest, parcelVehicleMode, readParcelDraft, saveParcelPickup, savedParcelAddress, validParcelLocation, writeParcelDraft } from './parcelLogic';
+// Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
+const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
+const NO_RIDER_NEARBY_TEXT = 'No delivery partner is nearby right now. Please try again in a few minutes.';
 
 const INK = '#172b46', MUTED = '#52647b', LINE = '#e3e8ef', SOFT = '#f3f6fb';
 /** Parcel colours follow the admin storefront theme (button colour, its hover shade, button text). */
@@ -97,7 +101,7 @@ function CodeBox({ label, code, hint }) {
 // The newer of two rider positions (a live socket push or the last refresh).
 export const latestRiderPoint = (a, b) => [a, b].filter(validParcelLocation).sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0] || null;
 
-export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider }) {
+export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider, vehicleIcon, riderVehicleType }) {
   const { BLUE } = useParcelColors();
   const map = useRef(null);
   const [ready, setReady] = useState(false);
@@ -140,9 +144,7 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
       {points.map(p => <Marker key={p.kind} coordinate={p.coordinate} title={p.kind === 'pickup' ? 'Pickup location' : 'Drop location'} description={p.label}
         draggable={editable === p.kind} onDragEnd={editable === p.kind ? pin : undefined} pinColor={p.kind === 'pickup' ? '#087c9f' : '#dc2626'} />)}
       {line.length > 1 && <Polyline coordinates={line} strokeColor={BLUE} strokeWidth={5} />}
-      {riderCoordinate && <Marker coordinate={riderCoordinate} title="Your delivery partner" anchor={{ x: 0.5, y: 0.5 }} zIndex={999} tracksViewChanges={false}>
-        <View style={styles.riderPin}><Text style={{ fontSize: 16 }}>🛵</Text></View>
-      </Marker>}
+      {hasRider && <VehicleMarker point={{ lat: Number(rider.lat), lng: Number(rider.lng) }} icon={vehicleIcon} vehicleType={riderVehicleType} />}
     </MapView>
     {hasRider && <Text style={styles.mapMessage}>🟢 Your delivery partner{rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</Text>}
     {!ready ? <Text style={styles.mapMessage}>Loading map…</Text> : editable ? <Text style={styles.mapMessage}>Tap the map or drag the {editable === 'pickup' ? 'pickup' : 'drop'} pin, then confirm the location.</Text> : null}
@@ -659,6 +661,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
       </PCard> : null}
       {busy && !quote ? <Text style={{ color: '#41526a', marginVertical: 8 }}>Finding prices for your route…</Text> : null}
       {quote ? <RouteSummary quote={quote} /> : null}
+      {options.length > 0 && !options.some(o => o.available) && options.some(o => o.reason === 'no_rider_nearby') ? <Text accessibilityLiveRegion="polite" style={{ color: '#9c243a', marginVertical: 8 }}>{NO_RIDER_NEARBY_TEXT}</Text> : null}
       <View style={{ gap: 8 }} accessibilityLabel="Vehicles">{options.map(o => { const selected = (o.vehicle.id || '') === selectedId; return <View key={o.vehicle.id || 'parcel'}>
         <Pressable accessibilityRole="radio" accessibilityState={{ selected, disabled: !o.available || busy }} disabled={!o.available || busy} onPress={() => setState(s => ({ ...s, vehicleId: o.vehicle.id }))}
           style={[styles.vehicle, selected && { borderColor: BLUE, borderWidth: 2, backgroundColor: SOFT, paddingVertical: 18 }, !o.available && { opacity: 0.5 }]}>
@@ -667,7 +670,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
             <Text style={{ fontWeight: '700' }}>{o.vehicle.name}</Text>
             <Text style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>{o.vehicle.maxWeightKg} kg{o.etaMinutes ? ` · ${o.etaMinutes} mins` : ''}</Text>
             {selected && o.vehicle.dimensionsCm ? <Text style={{ fontSize: 12, color: MUTED }}>Load space {o.vehicle.dimensionsCm.join(' × ')} cm</Text> : null}
-            {!o.available ? <Text style={{ fontSize: 12, color: '#9c243a' }}>{o.reason === 'too_large' ? 'Can’t carry these goods' : 'Not available on this route'}</Text> : null}
+            {!o.available ? <Text style={{ fontSize: 12, color: '#9c243a' }}>{vehicleUnavailableText(o.reason)}</Text> : null}
           </View>
           <Text style={{ fontWeight: '800', fontSize: selected ? 18 : 16 }}>{o.pricing ? parcelRupees(o.pricing.totalPaise) : '—'}</Text>
         </Pressable>
@@ -769,7 +772,7 @@ function GoodsFields({ parcel, onChange, policy, vehicle }) {
   </View>;
 }
 
-const VEHICLE = { bicycle: 'Bicycle', bike: 'Bike', auto: 'Auto', car: 'Car' };
+const VEHICLE = { bicycle: 'Bicycle', bike: 'Bike', auto: 'Auto', car: 'Car', van: 'Van', truck: 'Mini truck' };
 function PartnerCard({ partner: p, active }) {
   const { DARK } = useParcelColors();
   const vehicle = [VEHICLE[p.vehicleType], p.vehicleNo].filter(Boolean).join(' · ');
@@ -808,7 +811,7 @@ export function ParcelCustomerStatus({ booking: b, justBooked, onWallet }) {
       {justBooked && !unpaid ? <Text style={styles.notice}>Booking received. {b.paymentMethod === 'online' ? 'Payment successful.' : 'Your pickup request is confirmed.'}</Text> : null}
       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 10 }}>
         <Text style={{ fontSize: 20, fontWeight: '700' }}>{parcelMoney(b.feePaise)}</Text>
-        <Text style={{ color: MUTED }}>{b.paymentStatus === 'paid' ? 'Paid online' : b.paymentMethod === 'pay_driver' ? `Cash at ${b.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery'}` : 'Online payment'}</Text>
+        <Text style={{ color: MUTED }}>{b.paidByUpiQr ? 'Paid by UPI' : b.paymentStatus === 'paid' ? 'Paid online' : b.paymentMethod === 'pay_driver' ? `Cash at ${b.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery'}` : 'Online payment'}</Text>
       </View>
       {b.pickupCode ? <CodeBox label="PICKUP CODE" code={b.pickupCode} hint="Share only when your partner arrives" /> : null}
       {b.deliveryCode ? <CodeBox label="DELIVERY CODE" code={b.deliveryCode} hint="Share only when your parcel arrives" /> : null}
@@ -830,7 +833,7 @@ export function ParcelCustomerStatus({ booking: b, justBooked, onWallet }) {
     </PCard>
     <PCard style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <View style={styles.payIcon}><Text style={{ color: '#14804a', fontWeight: '800' }}>₹</Text></View>
-      <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{b.paymentMethod === 'pay_driver' ? 'Cash' : 'Online'}</Text><Text style={{ fontSize: 12, color: MUTED }}>Payment method</Text></View>
+      <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{b.paidByUpiQr ? 'UPI (QR)' : b.paymentMethod === 'pay_driver' ? 'Cash' : 'Online'}</Text><Text style={{ fontSize: 12, color: MUTED }}>Payment method</Text></View>
       <Text style={{ fontWeight: '700' }}>{parcelMoney(b.feePaise)}</Text>
     </PCard>
   </>;
@@ -869,7 +872,6 @@ const styles = StyleSheet.create({
   locCard: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#d5e5eb', borderRadius: 18, paddingVertical: 16, paddingHorizontal: 18 },
   fieldset: { borderWidth: 1, borderColor: '#dae4ed', borderRadius: 12, padding: 16, marginVertical: 8, backgroundColor: '#fff' },
   mapWrap: { overflow: 'hidden', borderWidth: 1, borderColor: '#d5e5eb', borderRadius: 18, backgroundColor: '#eef6f8', marginVertical: 16 },
-  riderPin: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#ffffff', borderWidth: 3, borderColor: '#16a34a', alignItems: 'center', justifyContent: 'center' },
   mapMessage: { paddingVertical: 12, paddingHorizontal: 16, backgroundColor: '#f3fafc', fontSize: 13, lineHeight: 19.5 },
   suggestList: { marginTop: 6, borderWidth: 1, borderColor: LINE, borderRadius: 10, backgroundColor: '#fff', overflow: 'hidden' },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12 },

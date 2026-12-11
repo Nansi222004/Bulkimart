@@ -12,7 +12,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
 import * as deliveryApi from '../../services/delivery.api';
 import { getCurrentPoint } from '../../services/geo';
-import { VEHICLE_TYPES, drivingLicenceError, normalizeRiderDocument, parsePincodes, isValidPincodeList, vehicleNumberError } from '../../utils/riderDocuments';
+import useVehicleTypes from '../../utils/useVehicleTypes';
+import { drivingLicenceError, normalizeRiderDocument, parsePincodes, isValidPincodeList, vehicleNumberError } from '../../utils/riderDocuments';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
@@ -33,6 +34,7 @@ export default function OnboardingScreen({ navigation }) {
   const { profile, mergeProfile, refreshProfile, signOut } = useAuth();
   const toast = useToast();
   const p = profile || {};
+  const vehicleTypes = useVehicleTypes(p.vehicleType);
   const [step, setStep] = useState(Math.max(1, Math.min(Number(p.onboardingStep) || 1, 4)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -134,7 +136,7 @@ export default function OnboardingScreen({ navigation }) {
         <Card title="Vehicle and driving licence">
           <Text style={type.label}>Vehicle type *</Text>
           <View style={styles.chips}>
-            {VEHICLE_TYPES.map((v) => (
+            {vehicleTypes.map((v) => (
               <Pressable key={v.key} onPress={() => setVehicle((s) => ({ ...s, vehicleType: v.key }))} accessibilityRole="radio" accessibilityState={{ selected: vehicle.vehicleType === v.key }}
                 style={[styles.chip, vehicle.vehicleType === v.key && styles.chipActive]}>
                 <Text style={[styles.chipText, vehicle.vehicleType === v.key && styles.chipTextActive]}>{v.label}</Text>

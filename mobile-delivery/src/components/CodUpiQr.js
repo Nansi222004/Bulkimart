@@ -13,8 +13,11 @@ const rupees = (paise) => `₹${Math.round((Number(paise) || 0) / 100)}`;
  * COD at the door: the rider picks "Cash" or "UPI QR". UPI shows a one-time Razorpay QR for exactly the amount due;
  * the screen asks the server every few seconds until Razorpay confirms the payment (the app never decides that).
  * `onPaidChange(true)` once paid: the order then completes with the customer's code only, no cash.
+ *
+ * Also used for cash parcels (screens/parcels): pass that booking's `createQr` / `getQr` calls and `payer`
+ * ('sender' or 'recipient'); the default is a COD order (`orderId`) paid by its customer.
  */
-export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange }) {
+export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange, createQr = createCodQr, getQr = getCodQr, payer = 'customer', doneHint }) {
   const [view, setView] = useState(null); // server view: { status, amountPaise, imageUrl?, closeBy? }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -30,25 +33,25 @@ export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange }) 
 
   // On open (or after an app restart): is this order already paid by UPI, or is a QR still open?
   useEffect(() => {
-    getCodQr(orderId).then((res) => { const next = res?.data; if (next && next.status !== 'none') apply(next); }).catch(() => {});
-  }, [orderId, apply]);
+    getQr(orderId).then((res) => { const next = res?.data; if (next && next.status !== 'none') apply(next); }).catch(() => {});
+  }, [orderId, apply, getQr]);
 
   const showQr = useCallback(async () => {
     setBusy(true); setError('');
-    try { apply((await createCodQr(orderId))?.data); }
+    try { apply((await createQr(orderId))?.data); }
     catch (e) {
       if (!alive.current) return;
       setError(e?.message || 'Online payment is not available right now. Collect cash instead.');
       onModeChange('cash');
     } finally { if (alive.current) setBusy(false); }
-  }, [orderId, apply, onModeChange]);
+  }, [orderId, apply, onModeChange, createQr]);
 
   // Poll only while an active QR is on screen.
   useEffect(() => {
     if (mode !== 'upi' || view?.status !== 'active') return undefined;
-    const timer = setInterval(() => { getCodQr(orderId).then((res) => apply(res?.data)).catch(() => {}); }, POLL_MS);
+    const timer = setInterval(() => { getQr(orderId).then((res) => apply(res?.data)).catch(() => {}); }, POLL_MS);
     return () => clearInterval(timer);
-  }, [mode, view?.status, orderId, apply]);
+  }, [mode, view?.status, orderId, apply, getQr]);
 
   const chooseUpi = () => { onModeChange('upi'); if (view?.status !== 'active' && view?.status !== 'paid') showQr(); };
   const paid = view?.status === 'paid';
@@ -68,11 +71,11 @@ export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange }) 
           {busy ? <ActivityIndicator color={colors.primary} /> : null}
           {view?.status === 'active' && view.imageUrl ? (
             <>
-              <Text style={type.label}>Ask the customer to scan with any UPI app</Text>
+              <Text style={type.label}>Ask the {payer} to scan with any UPI app</Text>
               <Image source={{ uri: view.imageUrl }} style={styles.qr} resizeMode="contain" accessibilityLabel={`UPI QR code for ${rupees(view.amountPaise)}`} />
               <Text style={styles.amount}>{rupees(view.amountPaise)}</Text>
               <View style={styles.waiting}><ActivityIndicator size="small" color={colors.primary} /><Text style={type.small}>  Waiting for payment… this updates by itself.</Text></View>
-              <Text style={type.small}>Do not take cash for this order while the QR is shown. If the customer wants to pay cash, tap Cash.</Text>
+              <Text style={type.small}>Do not take cash while the QR is shown. If the {payer} wants to pay cash, tap Cash.</Text>
             </>
           ) : null}
           {['expired', 'closed'].includes(view?.status) && !busy ? (
@@ -87,7 +90,7 @@ export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange }) 
       {paid ? (
         <View style={styles.paid}>
           <Text style={styles.paidTitle}>✅ Payment received {rupees(view.amountPaise)}</Text>
-          <Text style={type.small}>The customer paid by UPI. Do not collect any cash. Enter the customer's code to complete.</Text>
+          <Text style={type.small}>{doneHint || "The customer paid by UPI. Do not collect any cash. Enter the customer's code to complete."}</Text>
         </View>
       ) : null}
     </View>

@@ -6,6 +6,9 @@ import ParcelLocationPicker from './ParcelLocationPicker';
 import ParcelMap from './ParcelMap';
 import { parcelRequest, parcelMoney, validParcelLocation, saveParcelPickup } from './parcelApi';
 import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, PARCEL_STEPS } from './parcelJourney';
+// Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
+const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
+const NO_RIDER_NEARBY_TEXT = 'No delivery partner is nearby right now. Please try again in a few minutes.';
 
 // A vehicle's picture, or the flat parcel-box drawing (vehicleArt.js) when there is no vehicle.
 // `size` is the old drawing's height; pictures are square and drawn 1.3× that.
@@ -290,10 +293,11 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         <p>Prohibited items: {policy.prohibitedItems.join(', ')}.</p><label className="parcel-check"><input type="checkbox" checked={state.parcel.acceptRestrictions} onChange={e => change({ parcel: { ...state.parcel, acceptRestrictions: e.target.checked } })}/>My parcel meets these restrictions and limits.</label></section>}
       {busy && !quote && <p role="status" className="parcel-loading-line">Finding prices for your route…</p>}
       {quote && <ParcelRouteSummary quote={quote}/>}
+      {options.length > 0 && !options.some(o => o.available) && options.some(o => o.reason === 'no_rider_nearby') && <p role="status" className="parcel-loading-line">{NO_RIDER_NEARBY_TEXT}</p>}
       <ul className="parcel-vehicle-list" aria-label="Vehicles">{options.map(o => { const selected = (o.vehicle.id || '') === (state.vehicleId || options[0]?.vehicle.id || ''); return <li key={o.vehicle.id || 'parcel'} className={'parcel-vehicle-option' + (selected ? ' selected' : '') + (o.available ? '' : ' unavailable')}>
         <button type="button" aria-pressed={selected} disabled={!o.available || busy} onClick={() => setState(s => ({ ...s, vehicleId: o.vehicle.id }))}>
           <ParcelVehicleIcon icon={o.vehicle.icon} size={selected ? 52 : 36}/>
-          <span className="parcel-vehicle-text"><strong>{o.vehicle.name}</strong><small>{o.vehicle.maxWeightKg} kg{o.etaMinutes ? ` · ${o.etaMinutes} mins` : ''}</small>{selected && o.vehicle.dimensionsCm && <small>Load space {o.vehicle.dimensionsCm.join(' × ')} cm</small>}{!o.available && <small>{o.reason === 'too_large' ? 'Can’t carry these goods' : 'Not available on this route'}</small>}</span>
+          <span className="parcel-vehicle-text"><strong>{o.vehicle.name}</strong><small>{o.vehicle.maxWeightKg} kg{o.etaMinutes ? ` · ${o.etaMinutes} mins` : ''}</small>{selected && o.vehicle.dimensionsCm && <small>Load space {o.vehicle.dimensionsCm.join(' × ')} cm</small>}{!o.available && <small>{vehicleUnavailableText(o.reason)}</small>}</span>
           <strong className="parcel-vehicle-price">{o.pricing ? parcelRupees(o.pricing.totalPaise) : '—'}</strong>
         </button>
         {o.vehicle.dimensionsCm && <button type="button" className="parcel-icon-button parcel-vehicle-info" aria-label={'About ' + o.vehicle.name} onClick={() => setSheet({ type: 'vehicle', id: o.vehicle.id })}><Info size={16}/></button>}

@@ -38,6 +38,9 @@ export const startOnboarding = (name, token) => api.post('/api/delivery/start', 
 // GET /api/delivery/me -> partner + { isLicenseExpired, finance, name, phone }
 export const getMyProfile = () => api.get('/api/delivery/me').then(data);
 
+/** Vehicle types the rider may register or switch to now: [{ key, label, needsLicence, parcelOnly }]. */
+export const getVehicleTypes = () => api.get('/api/delivery/vehicle-types').then((b) => (Array.isArray(b?.data) ? b.data : []));
+
 const file = (f) => ({ uri: f.uri, name: f.name || 'document.jpg', type: f.type || 'image/jpeg' });
 
 // PUT /api/delivery/vehicle multipart (approved riders): same fields as step 1. Refused while carrying a delivery.
@@ -193,6 +196,11 @@ export const getTrainingVideos = () => api.get('/api/training/delivery').then(da
 export const createCodQr = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/cod-qr`);
 // GET -> { status: 'none'|'active'|'expired'|'closed'|'paid', amountPaise, imageUrl?, closeBy?, paidAt? }. Polled while the QR is on screen.
 export const getCodQr = (orderId) => api.get(`/api/delivery/orders/${id(orderId)}/cod-qr`);
+
+// ---------------------------------------------------------------- Cash parcels paid by UPI QR (pickup or delivery)
+// Same shapes as the COD QR above; 503 = online payment unavailable, collect cash.
+export const createParcelQr = (bookingId) => api.post(`/api/delivery/parcels/bookings/${id(bookingId)}/upi-qr`);
+export const getParcelQr = (bookingId) => api.get(`/api/delivery/parcels/bookings/${id(bookingId)}/upi-qr`);
 
 // QA #45 (approved): PUT /api/delivery/profile/details multipart — emergencyContact (JSON or null), preferredLanguage,
 // photo (file). Takes effect at once.

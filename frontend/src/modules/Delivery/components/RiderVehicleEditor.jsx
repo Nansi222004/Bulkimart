@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 import { normalizeRiderDocument, vehicleNumberError, drivingLicenceError, VEHICLE_NUMBER_EXAMPLE, DRIVING_LICENCE_EXAMPLE } from '../../../../../backend/shared/riderDocuments.mjs';
 import DateInput from '../../../components/DateInput';
+import { useRiderVehicleTypes } from '../utils/riderVehicleTypes';
 
-export const RIDER_VEHICLES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto', 'Auto'], ['car', 'Car']];
+export const RIDER_VEHICLES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto', 'Auto'], ['car', 'Car'], ['van', 'Van (parcels only)'], ['truck', 'Mini truck (parcels only)']];
 
 /**
  * An approved rider changes their vehicle (e.g. bike → auto). Parcel bookings are offered by
@@ -13,6 +14,7 @@ export const RIDER_VEHICLES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto'
 export default function RiderVehicleEditor({ profile, onSaved }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [form, setForm] = useState({ vehicleType: '', vehicleNo: '', licenseNo: '', licenseExpiry: '', licenseFile: null });
+  const vehicleTypes = useRiderVehicleTypes(profile?.vehicleType);
   if (profile?.status !== 'approved') return null;
   const start = () => { setForm({ vehicleType: profile.vehicleType || 'bike', vehicleNo: profile.vehicleNo || '', licenseNo: profile.drivingLicense?.no || '', licenseExpiry: '', licenseFile: null }); setError(''); setNotice(''); setOpen(true); };
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -40,7 +42,7 @@ export default function RiderVehicleEditor({ profile, onSaved }) {
     {!open ? <button type="button" className="rider-vehicle-secondary" onClick={start}>Change vehicle</button> : <form onSubmit={save} className="rider-vehicle-form">
       <h5>Change your vehicle</h5>
       <p>Parcel bookings are sent to riders by vehicle. You can change it when you are not carrying a delivery.</p>
-      <label>Vehicle type<select value={form.vehicleType} onChange={e => set('vehicleType', e.target.value)}>{RIDER_VEHICLES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+      <label>Vehicle type<select value={form.vehicleType} onChange={e => set('vehicleType', e.target.value)}>{RIDER_VEHICLES.filter(([v]) => vehicleTypes.includes(v)).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
       <label>Vehicle number<input required value={form.vehicleNo} placeholder={form.vehicleType === 'bicycle' ? 'Frame or registration number' : VEHICLE_NUMBER_EXAMPLE} maxLength={20} onChange={e => set('vehicleNo', e.target.value)}/></label>
       {needsLicence && <>
         <label>Driving licence number<input required value={form.licenseNo} placeholder={DRIVING_LICENCE_EXAMPLE} maxLength={20} onChange={e => set('licenseNo', e.target.value)}/></label>

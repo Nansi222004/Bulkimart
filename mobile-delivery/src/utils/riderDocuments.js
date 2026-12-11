@@ -33,7 +33,11 @@ export const VEHICLE_TYPES = [
   { key: 'bike', label: 'Bike' },
   { key: 'auto', label: 'Auto' },
   { key: 'car', label: 'Car' },
+  // Parcels only; offered only while the admin has them open (see useVehicleTypes).
+  { key: 'van', label: 'Van' },
+  { key: 'truck', label: 'Mini truck' },
 ];
+export const OPEN_VEHICLE_TYPES = ['bicycle', 'bike', 'auto', 'car'];
 
 export const isValidPhone = (phone) => /^\d{10}$/.test(phone || '');
 export const isValidPincodeList = (entries) => entries.length > 0 && entries.length <= 50 && entries.every((v) => /^\d{6}$/.test(v));

@@ -11,12 +11,13 @@ import Ledger from '../models/SellerLedgerEntry.js';
 import { ok, created, paginated, getPagination } from '../utils/response.js';
 import { financialTransaction } from '../services/financeSafety.service.js';
 import { parcelCashReturnedToWallet } from '../services/riderWallet.service.js';
-import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles } from '../services/parcelPolicy.service.js';
+import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
 import { quoteParcel, bookParcel, parcelDTO, parcelCustomerCancel, boostParcel, parcelDriverAction, parcelVersion, parcelEvent, releaseParcelRider, touchParcel, postParcel, ownedParcel } from '../services/parcelWorkflow.service.js';
 import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibility } from '../services/parcelAssignment.service.js';
 import { parcelOfferFilter } from '../services/parcelOffers.js';
 import { initiateParcelPayment, verifyParcelPayment, approveParcelRefund, executeParcelRefund, refundParcelToWallet, autoRefundParcelToWallet } from '../services/parcelPayment.service.js';
 import { reconcileCreationAttempt } from '../services/paymentRecovery.service.js';
+import { createParcelUpiQr, refreshParcelUpiQr, settleOrCloseParcelQrBeforeCash } from '../services/parcelUpiQr.service.js';
 import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
 import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskAddressValue } from '../services/masking.service.js';
 
@@ -98,27 +99,17 @@ export async function catalogue(_req,res) {
   const p=await Policy.findById('parcel');
   return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',ready:new Date(p.config.effectiveAt)<=new Date()}:null);
 }
-const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm});
+const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',status:parcelVehicleStatus(v),description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm});
 const quotePricing=x=>({policyVersion:x.policyVersion,totalPaise:x.totalPaise,basePaise:x.basePaise,distancePaise:x.distancePaise,taxPaise:x.taxPaise,weightSurchargePaise:x.weightSurchargePaise||0,handlingFeePaise:x.handlingFeePaise||0,includedKm:x.includedKm||0,bands:x.bands||[],minimumAdjustmentPaise:x.totalPaise-x.basePaise-x.distancePaise-(x.weightSurchargePaise||0)-(x.handlingFeePaise||0),distanceMetres:x.distanceMetres,currency:'INR'});
-// A hint only: minutes for the nearest on-duty rider with a matching vehicle to reach the pickup.
-// Booking never depends on it; offers still go through normal eligibility checks.
-async function vehicleEtas(policy,pickup,vehicles) {
-  const delta=policy.assignmentRadiusKm/111, cos=Math.max(.1,Math.cos(pickup.lat*Math.PI/180));
-  const riders=await Partner.find({status:'approved',isAvailable:true,'parcelReservation.bookingId':{$exists:false},'currentLocation.updatedAt':{$gte:new Date(Date.now()-policy.locationMaxAgeSeconds*1000)},
-    'currentLocation.lat':{$gte:pickup.lat-delta,$lte:pickup.lat+delta},'currentLocation.lng':{$gte:pickup.lng-delta/cos,$lte:pickup.lng+delta/cos}}).select('vehicleType currentLocation').limit(200).lean();
-  return Object.fromEntries(vehicles.map(v=>{
-    const km=riders.filter(r=>v.riderVehicleTypes.includes(r.vehicleType)).map(r=>distanceKm(r.currentLocation,pickup)).filter(n=>Number.isFinite(n)&&n<=policy.assignmentRadiusKm);
-    return [v.id,km.length?Math.max(2,Math.ceil(Math.min(...km)/20*60)+1):null];
-  }));
-}
 export async function quote(req,res) {
   const q=await quoteParcel(req.user._id,req.body);
   const policy=q.pricing.policy, options=q.pricing.vehicleOptions;
   let vehicleOptions;
   if(options) {
     const vehicles=options.map(o=>policy.vehicles.find(v=>v.id===o.vehicleId)).filter(Boolean);
-    const etas=await vehicleEtas(policy,q.details.pickup,vehicles).catch(()=>({}));
-    vehicleOptions=options.map(o=>{const v=vehicles.find(x=>x.id===o.vehicleId);return {vehicle:publicVehicle(v),available:Boolean(o.pricing),...(o.unavailable?{reason:o.unavailable}:{}),etaMinutes:etas[v.id]??null,...(o.pricing?{pricing:quotePricing({...o.pricing,policyVersion:q.pricing.policyVersion})}:{})};});
+    vehicleOptions=options.map(o=>{const v=vehicles.find(x=>x.id===o.vehicleId);// Bookable only with a price and no blocking reason (inactive, too large, no rider nearby). A vehicle with no
+      // rider nearby still shows its price. Older apps grey out anything not available.
+      return {vehicle:publicVehicle(v),available:Boolean(o.pricing)&&!o.unavailable,...(o.unavailable?{reason:o.unavailable}:{}),etaMinutes:o.etaMinutes??null,...(o.pricing?{pricing:quotePricing({...o.pricing,policyVersion:q.pricing.policyVersion})}:{})};});
   }
   return created(res,{_id:q._id,expiresAt:q.expiresAt,details:q.details,cashCollectionPoints:parcelCashCollectionPoints(policy),route:{distanceMetres:q.pricing.distanceMetres,...q.$locals.route},pinWarnings:q.$locals.pinWarnings || [],service:{id:'parcel',name:'Doorstep delivery',maxWeightKg:policy.maxWeightKg,maxDimensionCm:policy.maxDimensionCm},...(vehicleOptions?{vehicleOptions}:{}),pricing:quotePricing(q.pricing),terms:policy.terms});
 }
@@ -190,10 +181,19 @@ export async function verify(req,res) { if(!mongoose.isValidObjectId(req.body.or
 export async function paymentStatus(req,res) { return ok(res,await verifyParcelPayment(req.params.id,req.user._id,{},true)); }
 export async function respond(req,res) { const b=await respondParcelOffer(req.params.id,req.parcelPartner._id,req.body); return ok(res,req.body.action==='reject'?{status:'rejected'}:parcelDTO(b,'driver',req.parcelPartner._id)); }
 export async function driverAction(req,res) {
+  // Cash after a UPI QR was on screen: settle the QR if the customer paid after all, otherwise close it first.
+  // A refusal (not a success), so the rider app shows it and reloads the now-paid booking.
+  if(req.body?.action==='collect_cash' && await settleOrCloseParcelQrBeforeCash({ id:req.params.id, partnerId:req.parcelPartner._id })) {
+    await notifyParcel(await Parcel.findById(req.params.id));
+    failParcel('The customer already paid by UPI. Do not take cash.',409);
+  }
   const b=await parcelDriverAction(req.params.id,req.parcelPartner._id,req.body);
   if(b.invalidProof) failParcel('Invalid proof code',400);
   await notifyParcel(b); return ok(res,parcelDTO(b,'driver',req.parcelPartner._id));
 }
+// The rider's one-time UPI QR for a cash parcel's fare (POST shows or reuses it; GET is polled until paid).
+export async function upiQr(req,res) { return ok(res,await createParcelUpiQr({ id:req.params.id, partnerId:req.parcelPartner._id })); }
+export async function upiQrStatus(req,res) { return ok(res,await refreshParcelUpiQr({ id:req.params.id, partnerId:req.parcelPartner._id })); }
 export async function policies(_req,res) { return ok(res,await Policy.findById('parcel')); }
 export async function savePolicy(req,res) {
   const config=validateParcelPolicy(req.body.config);
@@ -287,6 +287,7 @@ export async function adminAction(req,res) {
     else if(action==='refund_to_wallet') await refundParcelToWallet(b,{amountPaise:req.body.amountPaise,actor,reason},session);
     else if(action==='cash_refund_evidence') {
       if(b.paymentMethod!=='pay_driver' || b.status!=='cancelled' || b.finance.earningPosted || !b.cash.collectedAt || b.finance.cashRefund || b.finance.walletRefund || req.body.amountPaise!==b.cash.amountPaise) failParcel('Reviewed unallocated cash refund evidence required',409);
+      if(b.cash.method==='upi_qr') failParcel('This fare was paid by UPI QR, not cash. Refund it to the customer\'s wallet instead.',409);
       b.finance.cashRefund={reference:boundedText(req.body.evidence,'Customer cash refund evidence'),by:String(req.user._id),at:new Date(),amountPaise:b.cash.amountPaise};
       await postParcel(b,'cash-refund-evidence',b.cash.status==='reconciled'?'parcel_collections':'parcel_cash_custody','debit',b.cash.amountPaise,session);
       // The rider gave the cash back, so they no longer owe it.

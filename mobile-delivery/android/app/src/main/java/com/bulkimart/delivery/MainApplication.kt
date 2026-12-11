@@ -10,6 +10,10 @@ import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.bulkimart.delivery.otp.OtpAutofillPackage
 import com.bulkimart.delivery.alert.OrderAlertModule
 import com.bulkimart.delivery.alert.OrderAlertPackage
+import com.bulkimart.delivery.location.TripLocationPackage
+import com.bulkimart.delivery.location.TripLocationService
+import com.bulkimart.delivery.duty.AppVisibility
+import com.bulkimart.delivery.duty.DutySetupPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -24,6 +28,10 @@ class MainApplication : Application(), ReactApplication {
           add(OtpAutofillPackage())
           // Ringing for new offers + the "New order offers" notification channel (local module, see ./alert).
           add(OrderAlertPackage())
+          // Live trip location while the app is in the background (local module, see ./location).
+          add(TripLocationPackage())
+          // Go-on-duty phone checks: draw over apps, battery, autostart (local module, see ./duty).
+          add(DutySetupPackage())
         },
     )
   }
@@ -34,6 +42,9 @@ class MainApplication : Application(), ReactApplication {
     ReactFontManager.getInstance().addCustomFont(this, "Inter", R.font.xml_inter)
     // Created at every start (no-op once it exists) so offer pushes ring even before the app is opened again.
     OrderAlertModule.ensureChannel(this)
+    TripLocationService.ensureChannel(this)
+    // Lets the on-duty service show the floating bubble only while the app is minimised.
+    registerActivityLifecycleCallbacks(AppVisibility)
     loadReactNative(this)
   }
 }

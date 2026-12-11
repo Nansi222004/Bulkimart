@@ -1,7 +1,8 @@
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { httpError } from '../utils/response.js';
 import { MAX_CHECKOUT_PAISE } from '../utils/money.js';
-export const RIDER_VEHICLE_TYPES = ['bicycle', 'bike', 'auto', 'car'];
+import { RIDER_VEHICLE_TYPES, parcelVehicleStatus } from '../utils/riderVehicles.js';
+export { RIDER_VEHICLE_TYPES, parcelVehicleStatus };
 // Bookings frozen before the admin-queue deadline existed use this (30 minutes).
 export const PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS = 1800;
 // Pictures customers see for a vehicle (the admin picks one).
@@ -105,8 +106,9 @@ export function validateParcelPolicy(input) {
     const vehicle = {
       id, name: boundedText(v.name, `${label} name`, 60),
       description: typeof v.description === 'string' ? v.description.trim().slice(0, 200) : '',
-      enabled: v.enabled !== false, riderVehicleTypes,
-      icon: PARCEL_VEHICLE_ICONS.includes(v.icon) ? v.icon : ({ bicycle: 'bike', bike: 'bike', auto: 'auto', car: 'car' })[riderVehicleTypes[0]],
+      // Active: bookable when a matching rider is nearby. Inactive: shown greyed out as not available. Hidden: not shown.
+      status: parcelVehicleStatus(v), enabled: parcelVehicleStatus(v) !== 'hidden', riderVehicleTypes,
+      icon: PARCEL_VEHICLE_ICONS.includes(v.icon) ? v.icon : ({ bicycle: 'bike', bike: 'bike', auto: 'auto', car: 'car', van: 'van', truck: 'truck' })[riderVehicleTypes[0]],
       maxWeightKg: positive(v.maxWeightKg, `${label} capacity`, 50000),
       dimensionsCm: v.dimensionsCm.map(n => positive(n, `${label} size`, 1000)),
       includedKm: v.includedKm === undefined || v.includedKm === null || v.includedKm === '' ? 0 : nonNegative(v.includedKm, `${label} included kilometres`, c.maxRouteKm),
@@ -115,7 +117,7 @@ export function validateParcelPolicy(input) {
     if (vehicle.minimumPaise > c.maximumPaise || vehicle.driverBasePaise > c.maximumPaise) failParcel(`${label}: fares must stay within the highest delivery fee`);
     return vehicle;
   });
-  if (c.vehicles.length && !c.vehicles.some(v => v.enabled)) failParcel('Enable at least one vehicle');
+  if (c.vehicles.length && !c.vehicles.some(v => v.status === 'active')) failParcel('Make at least one vehicle active');
   // Customer cancellation: instant while no rider has accepted (default), or always admin-reviewed.
   if (![undefined, 'instant_before_assignment', 'admin_review'].includes(input.customerCancel)) failParcel('Unsupported customer cancellation setting');
   c.customerCancel = input.customerCancel || 'instant_before_assignment';
@@ -155,7 +157,8 @@ export function validateParcelDetails(input, c, distance) {
   };
   if (!c.categories.includes(input.category) || input.acceptRestrictions !== true) failParcel('Select an approved category and accept parcel restrictions');
   const instructions = typeof input.instructions === 'string' ? input.instructions.trim().slice(0, 500) : '';
-  const vehicles = parcelVehicles(c);
+  // Goods must fit a vehicle that can actually be booked (inactive vehicles are only shown).
+  const vehicles = parcelBookableVehicles(c);
   if (vehicles.length) {
     // Vehicle bookings: goods default to "<category>, up to the vehicle's capacity, in the vehicle's
     // load space". A stated weight or size must fit at least one vehicle; the chosen one is checked at booking.
@@ -202,7 +205,9 @@ export function parcelDistanceBands(metres, c) {
 export const parcelWeightTier = (weightKg, c) => (c.weightTiers || []).filter(t => Number(weightKg) > t.aboveKg).sort((a, b) => b.aboveKg - a.aboveKg)[0] || null;
 
 /** Vehicles customers can choose now. Empty means the legacy single service. */
-export const parcelVehicles = c => (c?.vehicles || []).filter(v => v.enabled);
+// Vehicles customers see (active and inactive); only active ones can be booked.
+export const parcelVehicles = c => (c?.vehicles || []).filter(v => parcelVehicleStatus(v) !== 'hidden');
+export const parcelBookableVehicles = c => (c?.vehicles || []).filter(v => parcelVehicleStatus(v) === 'active');
 /**
  * The policy as it applies to one vehicle: the vehicle's own flat rates and capacity.
  * Distance slabs and weight tiers belong to the single-service policy; a vehicle's

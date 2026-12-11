@@ -8,7 +8,8 @@ import DocumentPhotoField from '../../components/DocumentPhotoField';
 import DatePickerField from '../../components/DatePickerField';
 import { InlineNotice } from '../../components/StateViews';
 import * as deliveryApi from '../../services/delivery.api';
-import { VEHICLE_TYPES, drivingLicenceError, normalizeRiderDocument, vehicleNumberError } from '../../utils/riderDocuments';
+import useVehicleTypes from '../../utils/useVehicleTypes';
+import { drivingLicenceError, normalizeRiderDocument, vehicleNumberError } from '../../utils/riderDocuments';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
@@ -20,6 +21,7 @@ import { colors, radius, spacing, type } from '../../theme';
 export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [v, setV] = useState({ vehicleType: '', vehicleNo: '', licenseNo: '', licenseExpiry: '', licenseFile: null });
+  const vehicleTypes = useVehicleTypes(p?.vehicleType);
   if (p?.status !== 'approved') return null;
   const needsLicence = v.vehicleType !== 'bicycle';
   const start = () => {
@@ -43,7 +45,7 @@ export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
     <Text style={type.small}>Parcel bookings are sent to riders by vehicle. You can change it when you are not carrying a delivery.</Text>
     <Text style={[type.label, { marginTop: spacing.md }]}>Vehicle type</Text>
     <View style={styles.chips}>
-      {VEHICLE_TYPES.map((t) => <Pressable key={t.key} onPress={() => setV((s) => ({ ...s, vehicleType: t.key }))} accessibilityRole="radio" accessibilityState={{ selected: v.vehicleType === t.key }} style={[styles.chip, v.vehicleType === t.key && styles.chipActive]}>
+      {vehicleTypes.map((t) => <Pressable key={t.key} onPress={() => setV((s) => ({ ...s, vehicleType: t.key }))} accessibilityRole="radio" accessibilityState={{ selected: v.vehicleType === t.key }} style={[styles.chip, v.vehicleType === t.key && styles.chipActive]}>
         <Text style={[styles.chipText, v.vehicleType === t.key && styles.chipTextActive]}>{t.label}</Text>
       </Pressable>)}
     </View>

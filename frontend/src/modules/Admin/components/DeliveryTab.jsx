@@ -36,6 +36,8 @@ const VEHICLE_LABEL = {
   bike: 'Bike / Scooter',
   auto: 'Auto',
   car: 'Car',
+  van: 'Van',
+  truck: 'Mini truck',
 };
 
 const fmtDate = (d) =>

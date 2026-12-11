@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { loadGoogleMaps } from '../../utils/googleMaps';
 import { validParcelLocation } from './parcelApi';
+import { createVehicleMarker } from '../vehicleMapMarker';
 
 // The newer of two rider positions (a live socket push or the last refresh).
 export const latestRiderPoint = (a, b) => [a, b].filter(validParcelLocation).sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0] || null;
 
-export default function ParcelMap({ pickup, dropoff, route, editable, onPinChange, areaMode = false, radiusKm, rider }) {
+export default function ParcelMap({ pickup, dropoff, route, editable, onPinChange, areaMode = false, radiusKm, rider, vehicleIcon, riderVehicleType }) {
   const holder = useRef(null), instance = useRef(null), latest = useRef(onPinChange);
   latest.current = editable ? onPinChange : null;
   const [ready, setReady] = useState(0), [retry, setRetry] = useState(0), [error, setError] = useState('');
@@ -53,19 +54,18 @@ export default function ParcelMap({ pickup, dropoff, route, editable, onPinChang
   useEffect(() => {
     if (!ready || !instance.current || !hasRider) return;
     const maps = window.google.maps, map = instance.current, position = { lat: Number(rider.lat), lng: Number(rider.lng) };
-    if (!riderMarker.current) {
-      riderMarker.current = new maps.Marker({ map, position, zIndex: 999, title: 'Your delivery partner',
-        icon: { path: maps.SymbolPath.CIRCLE, scale: 10, fillColor: '#16a34a', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 3 } });
-    } else riderMarker.current.setPosition(position);
+    // The booked vehicle's picture (or the rider's own vehicle), gliding between location updates.
+    if (!riderMarker.current) riderMarker.current = createVehicleMarker(maps, map, { position, icon: vehicleIcon, vehicleType: riderVehicleType });
+    else { riderMarker.current.setVehicle({ icon: vehicleIcon, vehicleType: riderVehicleType }); riderMarker.current.moveTo(position); }
     if (!riderFitted.current) {
       riderFitted.current = true;
       const bounds = new maps.LatLngBounds(); bounds.extend(position);
       for (const p of [pickup, dropoff]) if (validParcelLocation(p)) bounds.extend({ lat: Number(p.lat), lng: Number(p.lng) });
       map.fitBounds(bounds, 48);
     }
-  }, [ready, hasRider, rider?.lat, rider?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!hasRider && riderMarker.current) { riderMarker.current.setMap(null); riderMarker.current = null; riderFitted.current = false; } }, [hasRider]);
-  useEffect(() => () => { riderMarker.current?.setMap(null); riderMarker.current = null; riderFitted.current = false; }, [ready]);
+  }, [ready, hasRider, rider?.lat, rider?.lng, vehicleIcon, riderVehicleType]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!hasRider && riderMarker.current) { riderMarker.current.remove(); riderMarker.current = null; riderFitted.current = false; } }, [hasRider]);
+  useEffect(() => () => { riderMarker.current?.remove(); riderMarker.current = null; riderFitted.current = false; }, [ready]);
   return <div className="parcel-map-wrap">
     <div className="parcel-map" ref={holder} role="region" aria-label={areaMode ? 'Adjust the service area centre and view its coverage circle' : editable ? 'Adjust the ' + editable + ' pin on the map' : 'Pickup and delivery route map'} />
     {hasRider && !error && <p className="parcel-map-hint"><span className="parcel-rider-dot" aria-hidden="true" /> Your delivery partner{rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</p>}

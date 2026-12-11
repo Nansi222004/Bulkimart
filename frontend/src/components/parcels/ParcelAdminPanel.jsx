@@ -30,7 +30,8 @@ function availableReviews(b) {
     const refunded=b.finance?.walletRefund||b.finance?.cashRefund||b.finance?.refundedPaise>0;
     if(b.status==='cancelled'&&!refunded&&!b.finance?.dispute&&(b.paymentMethod==='online'?b.paymentStatus==='paid':b.cash?.status==='reconciled'))list.push('refund_to_wallet');
     if(b.status==='cancelled'&&b.paymentMethod==='online'&&!b.finance?.walletRefund)list.push(b.finance?.dispute?'allocate_cancelled_capture':'approve_refund');
-    if(b.status==='cancelled'&&b.paymentMethod==='pay_driver'&&b.cash?.amountPaise>0&&!b.finance?.cashRefund&&!b.finance?.walletRefund)list.push('cash_refund_evidence');
+    // A fare paid by UPI QR is refunded to the wallet, never as cash.
+    if(b.status==='cancelled'&&b.paymentMethod==='pay_driver'&&b.cash?.method!=='upi_qr'&&b.cash?.amountPaise>0&&!b.finance?.cashRefund&&!b.finance?.walletRefund)list.push('cash_refund_evidence');
   }
   return list;
 }

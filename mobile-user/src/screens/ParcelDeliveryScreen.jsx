@@ -255,7 +255,7 @@ function ParcelDelivery() {
           <Text style={{ fontSize: 16, fontWeight: '800', flex: 1 }} numberOfLines={1}>Trip {booking.reference}</Text>
           <PBtn variant="outline" accessibilityLabel="Share trip" onPress={() => shareTrip(booking)} style={{ minHeight: 36, paddingVertical: 6, borderColor: theme.action }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Share2 size={16} color={theme.action} /><Text style={{ color: theme.action, fontWeight: '700' }}>Share</Text></View></PBtn>
         </View>
-        <ParcelMap pickup={booking.details.pickup} dropoff={booking.details.dropoff} route={booking.route} rider={booking.partner?.phone ? latestRiderPoint(riderLive, booking.partner.location) : null} />
+        <ParcelMap pickup={booking.details.pickup} dropoff={booking.details.dropoff} route={booking.route} rider={booking.partner?.phone ? latestRiderPoint(riderLive, booking.partner.location) : null} vehicleIcon={booking.details?.vehicle?.icon} riderVehicleType={booking.partner?.vehicleType} />
         <ParcelCustomerStatus booking={booking} justBooked={justBooked === track} onWallet={() => router.push('/account?section=wallet')} />
         {booking.paymentMethod === 'online' && ['payment_pending', 'payment_failed'].includes(booking.status) && <PCard>
           <Text style={{ marginBottom: 8 }}>{busy ? 'Opening secure Razorpay checkout…' : 'Complete your payment securely with Razorpay.'}</Text>

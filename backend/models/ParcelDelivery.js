@@ -19,6 +19,9 @@ const schema = new mongoose.Schema({
   assignment: { type: mongoose.Schema.Types.Mixed, default: () => ({ attempts: [], reason: '' }) },
   proof: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
   cash: { type: mongoose.Schema.Types.Mixed, default: () => ({ status: 'outstanding', amountPaise: 0 }) },
+  // A cash parcel's one-time Razorpay UPI QR shown by the rider (services/parcelUpiQr.service.js). Once paid,
+  // the collection itself is recorded in `cash` (method 'upi_qr', settlement 'gateway').
+  upiQr: { type: mongoose.Schema.Types.Mixed, default: undefined },
   finance: { type: mongoose.Schema.Types.Mixed, default: () => ({ held: true, refundedPaise: 0 }) },
   cancellation: mongoose.Schema.Types.Mixed,
   exception: mongoose.Schema.Types.Mixed,

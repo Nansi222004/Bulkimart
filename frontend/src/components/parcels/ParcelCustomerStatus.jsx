@@ -23,7 +23,7 @@ export const parcelCustomerStatus = status => ({
   arrived_at_dropoff:'Your parcel has arrived',delivered:'Parcel delivered',cancellation_review:'Cancellation is being reviewed',
   cancelled:'Booking cancelled',delivery_failed:'Your delivery needs assistance',
 }[status] || 'Parcel delivery update');
-const vehicleLabel={bicycle:'Bicycle',bike:'Bike',auto:'Auto',car:'Car'};
+const vehicleLabel={bicycle:'Bicycle',bike:'Bike',auto:'Auto',car:'Car',van:'Van',truck:'Mini truck'};
 // Contact options are present only while the delivery is under way; the server omits them otherwise.
 export function ParcelPartnerCard({partner:p,active}) {
   const vehicle=[vehicleLabel[p.vehicleType],p.vehicleNo].filter(Boolean).join(' · ');
@@ -44,7 +44,7 @@ export default function ParcelCustomerStatus({booking:b,justBooked}) {
       {searching&&<div className="parcel-search-progress" role="progressbar" aria-label="Finding a delivery partner"><span/><span/><span/></div>}
       <p>{unpaid?'Finish payment securely with Razorpay to confirm your booking.':b.status==='cancellation_review'?'Your cancellation request is awaiting admin approval. Any eligible payment refund is processed after approval.':b.status==='searching_for_driver'?'Your request is with nearby delivery partners. We’ll update you when someone accepts.':b.status==='needs_admin_assignment'?adminQueueText(b):b.status==='delivered'?'Your parcel has reached its destination.':'Follow your pickup and delivery updates here.'}</p>
       {justBooked&&!unpaid&&<p role="status" className="parcel-notice">Booking received. {b.paymentMethod==='online'?'Payment successful.':'Your pickup request is confirmed.'}</p>}
-      <div className="parcel-payment-receipt"><strong>{parcelMoney(b.feePaise)}</strong><span>{b.paymentStatus==='paid'?'Paid online':b.paymentMethod==='pay_driver'?`Cash at ${b.cashCollectionPoint==='pickup'?'pickup':'delivery'}`:'Online payment'}{b.boost?.boostedPaise>0?` · includes ${parcelMoney(b.boost.boostedPaise)} you added`:''}</span></div>
+      <div className="parcel-payment-receipt"><strong>{parcelMoney(b.feePaise)}</strong><span>{b.paidByUpiQr?'Paid by UPI':b.paymentStatus==='paid'?'Paid online':b.paymentMethod==='pay_driver'?`Cash at ${b.cashCollectionPoint==='pickup'?'pickup':'delivery'}`:'Online payment'}{b.boost?.boostedPaise>0?` · includes ${parcelMoney(b.boost.boostedPaise)} you added`:''}</span></div>
       {b.pickupCode&&<p className="parcel-notice">Pickup code: <strong>{b.pickupCode}</strong>. Share only when your partner arrives.</p>}
       {b.deliveryCode&&<p className="parcel-notice">Delivery code: <strong>{b.deliveryCode}</strong>. Share only when your parcel arrives.</p>}
       {b.refund?.toWallet?<p className="parcel-notice parcel-refund-wallet" role="status"><strong>{parcelMoney(b.refund.refundedPaise)}</strong> refunded to your Bulkimart wallet. <a href="/account?section=wallet">View Bulkimart Wallet</a></p>
@@ -60,6 +60,6 @@ export default function ParcelCustomerStatus({booking:b,justBooked}) {
       deliveryRating={{eligible:true,rating:ratedStars||b.customerRating?.rating}} onRated={setRatedStars}/>}
     <section className="parcel-card parcel-trip-addresses"><div className="parcel-trip-stops">{[['pickup',b.details.pickup],['dropoff',b.details.dropoff]].map(([kind,a])=><div key={kind} className={'parcel-stop '+kind}><span className="parcel-stop-dot" aria-hidden="true"/><div><strong>{[a.name,a.phone].filter(Boolean).join(' · ')||(kind==='pickup'?'Pickup':'Deliver to')}</strong><small>{a.address}</small></div></div>)}</div>
       {b.service?.name&&<p className="parcel-trip-goods">{[b.service.name,b.details.category,b.details.weightKg?`${b.details.weightKg} kg`:'',b.details.packages>1?`${b.details.packages} packages`:''].filter(Boolean).join(' · ')}</p>}</section>
-    <section className="parcel-card parcel-pay-card"><span className="parcel-pay-icon" aria-hidden="true">₹</span><div><strong>{b.paymentMethod==='pay_driver'?'Cash':'Online'}</strong><small>Payment method</small></div><strong>{parcelMoney(b.feePaise)}</strong></section>
+    <section className="parcel-card parcel-pay-card"><span className="parcel-pay-icon" aria-hidden="true">₹</span><div><strong>{b.paidByUpiQr?'UPI (QR)':b.paymentMethod==='pay_driver'?'Cash':'Online'}</strong><small>Payment method</small></div><strong>{parcelMoney(b.feePaise)}</strong></section>
   </>;
 }

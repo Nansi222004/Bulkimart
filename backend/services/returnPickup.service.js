@@ -1,3 +1,4 @@
+import { PARCEL_ONLY_RIDER_VEHICLES } from '../utils/riderVehicles.js';
 import mongoose from 'mongoose';
 import { scheduleRetry } from './retryScheduler.service.js';
 import crypto from 'node:crypto';
@@ -63,6 +64,7 @@ const ridersForPickup = async (ret, pickupPoint, { maxMeters, limit = 30, riderI
       ...(riderId ? { _id: riderId } : {}),
       status: 'approved',
       isAvailable: true,
+      vehicleType: { $nin: PARCEL_ONLY_RIDER_VEHICLES }, // van / mini truck carry parcels only
       'parcelReservation.bookingId': { $exists: false },
       'baseLocation.point': {
         $near: { $geometry: { type: 'Point', coordinates: [pickupPoint.lng, pickupPoint.lat] }, $maxDistance: maxMeters },

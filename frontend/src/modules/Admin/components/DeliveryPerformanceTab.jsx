@@ -7,7 +7,7 @@ const WINDOWS = [
   { days: 90, label: 'Last 90 days' },
 ];
 
-const VEHICLE_LABEL = { bicycle: 'Bicycle', bike: 'Bike', auto: 'Auto', car: 'Car' };
+const VEHICLE_LABEL = { bicycle: 'Bicycle', bike: 'Bike', auto: 'Auto', car: 'Car', van: 'Van', truck: 'Mini truck' };
 
 /**
  * A figure the server could not compute reads as an em dash with a reason,

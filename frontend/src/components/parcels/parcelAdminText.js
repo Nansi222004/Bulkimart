@@ -2,7 +2,7 @@ export const adminParcelStatus = value => ({
   payment_pending:'Awaiting payment',payment_failed:'Payment not completed',searching_for_driver:'Finding a delivery partner',needs_admin_assignment:'Needs a delivery partner',
   driver_assigned:'Partner assigned',driver_arriving:'Partner on the way to pickup',arrived_at_pickup:'Partner at pickup',picked_up:'Parcel collected',in_transit:'On the way to the recipient',arrived_at_dropoff:'Partner at delivery address',delivered:'Delivered',cancellation_review:'Cancellation requested',cancelled:'Cancelled',delivery_failed:'Delivery needs help',
 }[value]||'Update available');
-export const adminPaymentText = booking => booking.paymentStatus==='paid'?'Paid online':booking.paymentMethod==='online'?'Online payment not completed':({cash_due:'Cash to collect',cash_collected:'Cash collected',cash_reconciled:'Cash received by the company'}[booking.paymentStatus]||'Cash payment');
+export const adminPaymentText = booking => booking.paidByUpiQr||booking.cash?.method==='upi_qr'?`Paid by UPI QR at ${booking.cashCollectionPoint==='pickup'?'pickup':'delivery'}`:booking.paymentStatus==='paid'?'Paid online':booking.paymentMethod==='online'?'Online payment not completed':({cash_due:'Cash to collect',cash_collected:'Cash collected',cash_reconciled:'Cash received by the company'}[booking.paymentStatus]||'Cash payment');
 export const adminOfferOutcome = value => ({offered:'Waiting for a reply',accepted:'Accepted',rejected:'Declined',timeout:'No reply in time',withdrawn:'Another partner accepted',cancelled:'Request cancelled'}[value]||'Request closed');
 export const adminAssignmentReason = value => ({
   no_eligible_driver:'No available delivery partner matched this pickup. Find partners below to try again.',

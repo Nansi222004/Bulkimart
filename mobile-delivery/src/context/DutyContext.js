@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast';
 import * as deliveryApi from '../services/delivery.api';
 import { connectRiderSocket, disconnectRiderSocket, onRiderEvent } from '../services/socket';
 import { getCurrentPoint, requestLocationPermission, watchPoint } from '../services/geo';
+import { startDutyService, startTripLocation, stopDutyService, stopTripLocation, tripLocationRunning } from '../services/tripLocation';
 import { registerPush } from '../services/push';
 import { getUnreadCount } from '../services/notifications.api';
 import { codDueRupees, validateCodCollection } from '../utils/money';
@@ -21,7 +22,9 @@ import { OFFER_POLL_MS, PRESENCE_INTERVAL_MS, PROFILE_REFRESH_MS, RETURN_POLL_MS
  *  - The socket makes things appear instantly; polling every few seconds corrects anything missed.
  *  - No money is calculated here. Balances and earnings are read from the server.
  * Mobile additions:
- *  - Polling, GPS and the socket pause when the app is in the background (no background tracking).
+ *  - Polling, GPS and the socket pause when the app is in the background. The one exception is an active
+ *    trip: a foreground service (services/tripLocation.js) keeps sharing the trip's position, with an
+ *    ongoing notification, so the customer still sees the rider move while they navigate in Google Maps.
  *  - Every action has an in-flight guard, so a double tap sends one request.
  */
 const DutyContext = createContext(null);
@@ -276,6 +279,19 @@ export function DutyProvider({ children }) {
     return () => clearInterval(t);
   }, [online, approved, appActive, sendPresenceNow]);
 
+  // ------------------------------------------------------------ on-duty background service
+  // While on duty: an ongoing "You're on duty" notification, location every minute with the app minimised, the
+  // floating bubble, and new offers opening the app by themselves (android/.../location + duty). Started (again)
+  // whenever the app is on screen, as Android requires; stopped when the rider goes off duty or signs out.
+  // Nothing is stopped before the profile has loaded, so opening the app does not blink the service off and on.
+  const profileLoaded = Boolean(profile);
+  useEffect(() => {
+    if (!token) { stopDutyService(); return; }
+    if (!profileLoaded) return;
+    if (!online || !approved) { stopDutyService(); return; }
+    if (appActive) startDutyService({ token });
+  }, [token, profileLoaded, online, approved, appActive]);
+
   // ------------------------------------------------------------ live trip location (forward first, else a return pickup)
   const activeReturn = returnPickups.active.find((r) => ['ASSIGNED', 'PICKED_UP'].includes(r.pickup?.status));
   const tripTarget = activeOrder?.orderId ? { kind: 'order', id: String(activeOrder.orderId) }
@@ -283,20 +299,31 @@ export function DutyProvider({ children }) {
     : activeParcelId ? { kind: 'parcel', id: activeParcelId } : null;
   const tripKey = tripTarget ? `${tripTarget.kind}:${tripTarget.id}` : null;
 
+  // The background service runs from the moment a trip is open on screen until the trip ends (or the rider
+  // signs out). Leaving the app does not stop it; that is its purpose.
+  useEffect(() => { if (!tripKey || !token) stopTripLocation(); }, [tripKey, token]);
+
   useEffect(() => {
     if (!tripKey || !appActive) { setTripSharing({ on: false, error: '' }); return undefined; }
     const [kind, targetId] = tripKey.split(':');
-    let stopped = false, stop = null, lastSent = 0;
+    let stopped = false, stop = null, lastSent = 0, inBackgroundService = false;
     (async () => {
       const first = await getCurrentPoint({ ask: true });
       if (stopped) return;
       if (!first.ok) { setTripSharing({ on: false, error: first.message }); return; }
       setTripSharing({ on: true, error: '' });
+      // Started (or switched to this trip) only while the app is on screen, as Android requires. When it runs,
+      // it does the sending, here and in the background; this screen only shows the rider's own position.
+      if (token) inBackgroundService = await startTripLocation({ kind, tripId: targetId, token });
+      if (stopped) return;
+      if (inBackgroundService) setTripSharing({ on: true, background: true, error: '' });
       stop = watchPoint(async (point) => {
         setRiderLocation({ lat: point.lat, lng: point.lng });
         const now = Date.now();
         if (now - lastSent < TRIP_PING_MIN_MS) return;
         lastSent = now;
+        // The service stops itself when the server says the trip is over; then this screen sends instead.
+        if (inBackgroundService && await tripLocationRunning()) return;
         try {
           if (kind === 'order') await deliveryApi.sendTripLocation(targetId, { lat: point.lat, lng: point.lng, accuracy: point.accuracy, source: 'gps' });
           else if (kind === 'parcel') await deliveryApi.sendParcelLocation(targetId, { lat: point.lat, lng: point.lng, accuracy: point.accuracy, source: 'gps' });
@@ -305,7 +332,7 @@ export function DutyProvider({ children }) {
       }, (message) => setTripSharing({ on: false, error: message }));
     })();
     return () => { stopped = true; stop?.(); };
-  }, [tripKey, appActive]);
+  }, [tripKey, appActive, token]);
 
   // ------------------------------------------------------------ duty toggle
   const licenseExpired = isLicenseExpired(profile);

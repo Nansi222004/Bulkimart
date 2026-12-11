@@ -4,9 +4,10 @@ import { roundCoord } from '../utils/location';
 import { queuePermission } from './permissionQueue';
 
 /**
- * Foreground location only. Asked for when the rider goes on duty, starts a trip,
- * or taps "Use current location". The app declares no background-location permission
- * and stops every watcher when it is backgrounded (see DutyContext).
+ * Location in JavaScript is foreground only: asked when the rider goes on duty, starts a trip, or taps
+ * "Use current location", and every watcher stops when the app is backgrounded (see DutyContext). In the
+ * background the native on-duty service sends the location (android/.../location/TripLocationService.kt);
+ * "Allow all the time" is asked by the go-on-duty checks (services/dutySetup.js).
  */
 Geolocation.setRNConfiguration({ skipPermissionRequests: true, locationProvider: 'auto' });
 

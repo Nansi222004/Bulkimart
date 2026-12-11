@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Switch, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -9,6 +9,8 @@ import { useDuty } from '../../context/DutyContext';
 import ActiveDeliveryView from '../active/ActiveDeliveryView';
 import * as deliveryApi from '../../services/delivery.api';
 import WalletCard from '../../components/WalletCard';
+import DutySetupSheet from '../../components/DutySetupSheet';
+import { readDutySetup } from '../../services/dutySetup';
 import { formatRupees } from '../../utils/money';
 import { deliveryCounts } from '../../utils/deliveryCounts';
 import { formatTime, ratingSummary } from '../../utils/format';
@@ -28,6 +30,32 @@ export default function DutyScreen({ navigation }) {
   const [goTo, setGoTo] = useState(null);
   const loadGoTo = useCallback(() => { deliveryApi.getGoTo().then(setGoTo).catch(() => {}); }, []);
   useEffect(() => { loadGoTo(); const t = setInterval(loadGoTo, 60000); const off = navigation.addListener('focus', loadGoTo); return () => { clearInterval(t); off(); }; }, [navigation, loadGoTo]);
+
+  // Go-on-duty phone checks (draw over apps, battery, location all the time, notifications, autostart).
+  const [setup, setSetup] = useState(null);
+  const [sheet, setSheet] = useState(null); // null | 'duty' | 'fix'
+  const recheckSetup = useCallback(() => { readDutySetup().then(setSetup).catch(() => {}); }, []);
+  useEffect(() => {
+    recheckSetup();
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') recheckSetup(); });
+    const off = navigation.addListener('focus', recheckSetup);
+    return () => { sub.remove(); off(); };
+  }, [navigation, recheckSetup]);
+
+  const { setDuty } = duty;
+  const onDutySwitch = useCallback(async (wantOnline) => {
+    if (!wantOnline) { setDuty(false); return; }
+    const current = await readDutySetup();
+    setSetup(current);
+    if (current.ready) setDuty(true); else setSheet('duty');
+  }, [setDuty]);
+  const onSetupReady = useCallback(() => {
+    if (sheet === 'duty') setDuty(true);
+    setSheet(null);
+    recheckSetup();
+  }, [sheet, setDuty, recheckSetup]);
+  const closeSheet = useCallback(() => { setSheet(null); recheckSetup(); }, [recheckSetup]);
+  const missing = setup?.rows?.find((r) => !r.ok);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -60,10 +88,22 @@ export default function DutyScreen({ navigation }) {
             <Text style={[styles.dutyTitle, duty.online && styles.onlineText]}>{duty.online ? 'You are ONLINE' : 'You are OFFLINE'}</Text>
             <Text style={type.small}>{duty.online ? 'New orders near you will pop up here.' : 'Go online to receive orders.'}</Text>
           </View>
-          <Switch value={duty.online} disabled={duty.toggling} onValueChange={(v) => duty.setDuty(v)}
+          <Switch value={duty.online} disabled={duty.toggling} onValueChange={onDutySwitch}
             accessibilityLabel={duty.online ? 'Go offline' : 'Go online'} trackColor={{ true: colors.success, false: colors.border }} thumbColor={colors.white} />
         </View>
       </Card>
+
+      {duty.online && missing ? (
+        <Pressable onPress={() => setSheet('fix')} accessibilityRole="button" style={styles.setupBanner}>
+          <View style={styles.flex}>
+            <Text style={styles.setupTitle}>{MISSING_TEXT[missing.key] || 'A phone setting is off'} – you may miss orders.</Text>
+            <Text style={type.small}>Tap to fix it.</Text>
+          </View>
+          <Text style={styles.setupFix}>Fix</Text>
+        </Pressable>
+      ) : null}
+
+      <DutySetupSheet visible={Boolean(sheet)} mode={sheet || 'duty'} onReady={onSetupReady} onClose={closeSheet} />
 
       {duty.licenseExpired ? (
         <InlineNotice tone="error">Your driving licence has expired. Renew it and contact support to update your profile before accepting orders.</InlineNotice>
@@ -79,7 +119,7 @@ export default function DutyScreen({ navigation }) {
                 : duty.presence.updatedAt ? `Live location on · updated ${formatTime(duty.presence.updatedAt)}` : 'Getting your live location…'}
             </Text>
             <Text style={type.small}>
-              {duty.presence.state === 'error' ? `${duty.presence.message} It will retry automatically.` : 'Updates automatically while the app is open and you are online.'}
+              {duty.presence.state === 'error' ? `${duty.presence.message} It will retry automatically.` : 'Updates automatically while you are online, also with the app minimised.'}
             </Text>
           </View>
         </View>
@@ -139,7 +179,19 @@ export default function DutyScreen({ navigation }) {
   );
 }
 
+// Banner text for the first setting that is off while on duty.
+const MISSING_TEXT = {
+  overlay: 'Draw over apps is off',
+  battery: 'Battery optimisation is on',
+  location: 'Location is not set to “Allow all the time”',
+  notifications: 'Notifications are off',
+  autostart: 'Autostart is not turned on',
+};
+
 const styles = StyleSheet.create({
+  setupBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: '#fcd34d', backgroundColor: colors.warningLight },
+  setupTitle: { fontWeight: '700', color: colors.text },
+  setupFix: { color: colors.primaryDark, fontWeight: '800', fontSize: 16 },
   flex: { flex: 1 },
   presence: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.white, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
   presenceError: { backgroundColor: colors.errorLight, borderColor: '#fecaca' },

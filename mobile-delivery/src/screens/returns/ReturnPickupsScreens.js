@@ -248,7 +248,7 @@ export function ReturnDetailScreen({ route, navigation }) {
       <ReturnCard r={r}>
         <StatusPill tone={s.tone} label={s.label} />
       </ReturnCard>
-      {duty.tripSharing.on ? <Text style={type.small}>📍 Sharing your location with the customer while this pickup is active and the app is open.</Text>
+      {duty.tripSharing.on ? <Text style={type.small}>{duty.tripSharing.background ? '📍 Sharing your location with the customer until this pickup is finished, also while you use Google Maps.' : '📍 Sharing your location with the customer while this pickup is active and the app is open.'}</Text>
         : duty.tripSharing.error ? <InlineNotice tone="warning">{duty.tripSharing.error}</InlineNotice> : null}
 
       <Step n={1} title="Collect from customer" done={pickedUp} current={!pickedUp}>

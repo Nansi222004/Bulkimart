@@ -9,6 +9,9 @@ import bicycleIcon from '../../../assets/vehicles/bicycle.webp';
 import bikeIcon from '../../../assets/vehicles/bike.webp';
 import autoIcon from '../../../assets/vehicles/three_wheeler.webp';
 import carIcon from '../../../assets/vehicles/car.webp';
+import vanIcon from '../../../assets/vehicles/eeco.webp';
+import truckIcon from '../../../assets/vehicles/tata_ace.webp';
+import { useRiderVehicleTypes } from '../utils/riderVehicleTypes';
 
 /** What the server accepts, with labels a rider recognises. */
 const VEHICLES = [
@@ -16,6 +19,9 @@ const VEHICLES = [
   { value: 'bike',    icon: bikeIcon,    name: 'Bike / Scooter', note: 'Licence required' },
   { value: 'auto',    icon: autoIcon,    name: 'Auto',           note: 'Licence required' },
   { value: 'car',     icon: carIcon,     name: 'Car',            note: 'Licence required' },
+  // Shown only while the admin has these open (see useRiderVehicleTypes). Parcels only.
+  { value: 'van',     icon: vanIcon,     name: 'Van',            note: 'Parcels only · Licence required' },
+  { value: 'truck',   icon: truckIcon,   name: 'Mini truck',     note: 'Parcels only · Licence required' },
 ];
 
 const MAX_FILE_MB = 5;
@@ -102,6 +108,7 @@ export const DeliveryOnboardingPage = () => {
   } = useDelivery();
 
   const [busy, setBusy] = useState(false);
+  const vehicleTypes = useRiderVehicleTypes(riderProfile?.vehicleType);
   const [stepErrors, setStepErrors] = useState({});
   const submissionLock = useRef(false);
 
@@ -271,7 +278,7 @@ export const DeliveryOnboardingPage = () => {
             <p className="delivery-step-desc">This decides how far your deliveries can reach.</p>
 
             <div className="delivery-vehicle-grid">
-              {VEHICLES.map((v) => (
+              {VEHICLES.filter((v) => vehicleTypes.includes(v.value)).map((v) => (
                 <div
                   key={v.value}
                   className={`delivery-vehicle-card ${onboardingForm.vehicleType === v.value ? 'selected' : ''}`}

@@ -2,11 +2,22 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Foreground location only: asked when the rider goes on duty or starts a trip. No background location. -->
+    <!-- Location: asked when the rider goes on duty. While on duty the app runs a foreground service
+         (location/TripLocationService.kt, started while the app is on screen) with a "You're on duty" notification:
+         it sends the rider's position every minute, and during a trip to the trip, so the customer sees the vehicle.
+         "Allow all the time" (ACCESS_BACKGROUND_LOCATION) lets that service come back by itself if Android stops it;
+         the go-on-duty checks ask for it (src/components/DutySetupSheet.js). Needs the Play Console location declaration. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- On duty: the floating bubble, and opening the app by itself for a new offer (duty/). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- A new offer on a locked phone opens like an incoming call (duty/OfferLauncher.kt). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Camera: KYC photos during registration (licence, Aadhaar, passbook). -->
     <uses-permission android:name="android.permission.CAMERA" />
 
@@ -40,5 +51,19 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <service
+        android:name=".location.TripLocationService"
+        android:exported="false"
+        android:foregroundServiceType="location" />
+      <!-- New offer while on duty and minimised: bring the app to the front (duty/OfferLauncher.kt).
+           Same Firebase broadcast @react-native-firebase listens to; both receive it. -->
+      <receiver
+        android:name=".duty.OfferLaunchReceiver"
+        android:exported="true"
+        android:permission="com.google.android.c2dm.permission.SEND">
+        <intent-filter>
+          <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+        </intent-filter>
+      </receiver>
     </application>
 </manifest>

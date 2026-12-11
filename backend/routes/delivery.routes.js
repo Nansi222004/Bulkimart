@@ -4,6 +4,7 @@ import {
   startOnboarding,
   submitStep1,
   changeVehicle,
+  getVehicleTypes,
   submitStep2,
   submitStep3,
   updateMyProfileDetails, requestBankChange, withdrawBankChange,
@@ -57,6 +58,7 @@ router.delete('/profile', deleteMyDeliveryAccount);
 router.post('/start', startOnboarding);
 router.get('/me', getMyProfile);
 
+router.get('/vehicle-types', getVehicleTypes);
 router.put('/step/1', uploadSingle('license'), submitStep1);
 router.put('/step/2', uploadFields([
   { name: 'aadhaarFront', maxCount: 1 },

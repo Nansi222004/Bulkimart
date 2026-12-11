@@ -76,5 +76,5 @@ export function formatEta(minutes) {
 }
 
 /** The rider's vehicle (DeliveryPartner.vehicleType) as a map glyph. */
-export const VEHICLE_GLYPH = { bicycle: '🚲', bike: '🛵', auto: '🛺', car: '🚗' };
+export const VEHICLE_GLYPH = { bicycle: '🚲', bike: '🛵', auto: '🛺', car: '🚗', van: '🚐', truck: '🚚' };
 export const vehicleGlyph = type => VEHICLE_GLYPH[type] || '🛵';

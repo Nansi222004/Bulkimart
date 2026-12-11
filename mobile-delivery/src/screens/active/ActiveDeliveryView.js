@@ -96,7 +96,7 @@ export default function ActiveDeliveryView({ navigation }) {
       </View>
 
       {duty.tripSharing.error ? <InlineNotice tone="warning">{duty.tripSharing.error} The customer cannot see you on their map.</InlineNotice>
-        : duty.tripSharing.on ? <Text style={type.small}>📍 Sharing your location with the customer while this delivery is active and the app is open.</Text> : null}
+        : duty.tripSharing.on ? <Text style={type.small}>{duty.tripSharing.background ? '📍 Sharing your location with the customer until this delivery is finished, also while you use Google Maps.' : '📍 Sharing your location with the customer while this delivery is active and the app is open.'}</Text> : null}
 
       {codWarning ? <InlineNotice tone="error">{codWarning}</InlineNotice> : null}
 

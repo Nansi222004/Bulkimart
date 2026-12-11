@@ -7,6 +7,7 @@ import AppButton from '../../components/AppButton';
 import AppInput from '../../components/AppInput';
 import StatusPill from '../../components/StatusPill';
 import NavigateButtons from '../../components/NavigateButtons';
+import CodUpiQr from '../../components/CodUpiQr';
 import { InlineNotice, LoadingView, EmptyView } from '../../components/StateViews';
 import { useToast } from '../../components/Toast';
 import * as deliveryApi from '../../services/delivery.api';
@@ -75,6 +76,7 @@ export function ParcelDetailScreen({ route, navigation }) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState(PARCEL_PROBLEMS[0][0]);
+  const [payMode, setPayMode] = useState('cash'); // fare collection: 'cash' or 'upi' (QR)
   const lock = useRef(false);
 
   const load = useCallback(async () => {
@@ -90,6 +92,15 @@ export function ParcelDetailScreen({ route, navigation }) {
     const t = setInterval(() => { if (!lock.current) load(); }, POLL_MS);
     return () => clearInterval(t);
   }, [load]);
+
+  // The UPI QR on screen was paid (confirmed by the server): show the paid booking.
+  const qrPaidShown = useRef(false);
+  const onQrPaid = useCallback((paid) => {
+    if (!paid || qrPaidShown.current) return;
+    qrPaidShown.current = true;
+    toast.show('UPI payment received.', 'success');
+    load();
+  }, [toast, load]);
 
   const run = async (fn, okMessage) => {
     if (lock.current) return;
@@ -111,11 +122,13 @@ export function ParcelDetailScreen({ route, navigation }) {
   const closed = ['cancelled', 'delivered', 'cancellation_review', 'delivery_failed'].includes(detail.status);
   const cashHere = detail.paymentMethod === 'pay_driver' && detail.cash?.status === 'outstanding'
     && detail.status === (detail.cashCollectionPoint === 'pickup' ? 'arrived_at_pickup' : 'arrived_at_dropoff');
+  const payer = detail.cashCollectionPoint === 'pickup' ? 'sender' : 'recipient';
   const earning = detail.finance?.earningPaise ?? detail.earningPaise ?? detail.pricing?.driverPaise;
   const offerExpired = isOffer && new Date(detail.offer.expiresAt) <= new Date();
   const act = (action, extra) => run(() => deliveryApi.parcelAction(detail, action, extra), PARCEL_ACTION_NOTICE[action] || 'Delivery updated.');
   const payment = detail.paymentMethod === 'online'
     ? (detail.paymentStatus === 'paid' ? 'Paid online · Do not collect cash' : 'Online payment needs checking')
+    : detail.cash?.method === 'upi_qr' ? 'Paid by UPI · Do not collect cash'
     : ['collected_unreconciled', 'reconciled'].includes(detail.cash?.status) ? 'Cash received · No more cash to collect'
       : `Collect ${formatPaise(detail.feePaise)} at ${detail.cashCollectionPoint === 'pickup' ? 'pickup from the sender' : 'delivery from the recipient'}`;
 
@@ -150,8 +163,12 @@ export function ParcelDetailScreen({ route, navigation }) {
           {cashHere ? (
             <View style={styles.cash}>
               <Text style={type.heading}>Collect {formatPaise(detail.feePaise)} first</Text>
-              <Text style={type.small}>Receive the exact delivery fee from {detail.cashCollectionPoint === 'pickup' ? 'the sender' : 'the recipient'}, then record it.</Text>
-              <AppButton title={`I received ${formatPaise(detail.feePaise)} cash`} variant="accent" loading={busy} onPress={() => act('collect_cash', { amountPaise: detail.feePaise })} />
+              <Text style={type.small}>Receive the exact delivery fee from {payer === 'sender' ? 'the sender' : 'the recipient'} in cash or by UPI QR.</Text>
+              {/* Cash or a one-time Razorpay UPI QR; a paid QR is confirmed by the server, then this card goes away. */}
+              <CodUpiQr orderId={detail._id} mode={payMode} onModeChange={setPayMode} onPaidChange={onQrPaid}
+                createQr={deliveryApi.createParcelQr} getQr={deliveryApi.getParcelQr} payer={payer}
+                doneHint={`The ${payer} paid by UPI. Do not collect any cash.`} />
+              {payMode === 'cash' ? <AppButton title={`I received ${formatPaise(detail.feePaise)} cash`} variant="accent" loading={busy} onPress={() => act('collect_cash', { amountPaise: detail.feePaise })} /> : null}
             </View>
           ) : null}
           {atAddress ? (

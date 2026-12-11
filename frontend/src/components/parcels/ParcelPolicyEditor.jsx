@@ -45,15 +45,17 @@ const toPaise = r => r === '' || r == null ? r : Math.round(Number(r) * 100);
 const slabsFromConfig = config => (config?.distanceSlabs || []).map(s => ({ upToKm: s.upToKm, perKm: toRupees(s.perKmPaise), driverPerKm: toRupees(s.driverPerKmPaise), _key: crypto.randomUUID() }));
 const tiersFromConfig = config => (config?.weightTiers || []).map(t => ({ aboveKg: t.aboveKg, surcharge: toRupees(t.surchargePaise), driverShare: toRupees(t.driverPaise), _key: crypto.randomUUID() }));
 // Vehicles customers choose on the Select vehicle screen. Each one is matched to rider vehicle types.
-export const RIDER_VEHICLE_TYPES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto', 'Auto'], ['car', 'Car']];
+export const RIDER_VEHICLE_TYPES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto', 'Auto'], ['car', 'Car'], ['van', 'Van'], ['truck', 'Mini truck']];
+// Active: bookable. Inactive: customers see it greyed out as "Not available". Hidden: not shown at all.
+export const VEHICLE_STATUSES = [['active', 'Active'], ['inactive', 'Inactive (shown as not available)'], ['hidden', 'Hidden from customers']];
+export const vehicleStatus = v => (['active', 'inactive', 'hidden'].includes(v?.status) ? v.status : v?.enabled === false ? 'hidden' : 'active');
 const vehicleMoney = [['basePaise', 'Starting fare (₹)'], ['includedKm', 'Km included in starting fare', false], ['perKmPaise', 'Charge per km (₹)'], ['minimumPaise', 'Lowest fare (₹)'], ['driverBasePaise', 'Driver starting earning (₹)'], ['driverPerKmPaise', 'Driver earning per km (₹)']];
 const vehiclesFromConfig = config => (config?.vehicles || []).map(v => ({ ...v, ...Object.fromEntries(vehicleMoney.filter(([, , money]) => money !== false).map(([k]) => [k, toRupees(v[k])])), length: v.dimensionsCm?.[0] ?? '', width: v.dimensionsCm?.[1] ?? '', height: v.dimensionsCm?.[2] ?? '', _key: crypto.randomUUID() }));
-const vehicleToConfig = v => ({ id: String(v.id || '').trim().toLowerCase(), name: v.name, ...(v.icon ? { icon: v.icon } : {}), description: v.description || '', enabled: v.enabled !== false, riderVehicleTypes: v.riderVehicleTypes || [], maxWeightKg: Number(v.maxWeightKg), dimensionsCm: [v.length, v.width, v.height].map(Number), includedKm: v.includedKm === '' || v.includedKm == null ? 0 : Number(v.includedKm), ...Object.fromEntries(vehicleMoney.filter(([, , money]) => money !== false).map(([k]) => [k, toPaise(v[k])])) });
-// Choosing a picture ticks the partner vehicle that matches it (still editable). Van and truck have no
-// matching partner vehicle yet, so they leave the ticks as they are.
-export const PICTURE_RIDER_TYPES = { bike: ['bike'], scooter: ['bike'], auto: ['auto'], car: ['car'] };
+const vehicleToConfig = v => ({ id: String(v.id || '').trim().toLowerCase(), name: v.name, ...(v.icon ? { icon: v.icon } : {}), description: v.description || '', status: vehicleStatus(v), enabled: vehicleStatus(v) !== 'hidden', riderVehicleTypes: v.riderVehicleTypes || [], maxWeightKg: Number(v.maxWeightKg), dimensionsCm: [v.length, v.width, v.height].map(Number), includedKm: v.includedKm === '' || v.includedKm == null ? 0 : Number(v.includedKm), ...Object.fromEntries(vehicleMoney.filter(([, , money]) => money !== false).map(([k]) => [k, toPaise(v[k])])) });
+// Choosing a picture ticks the partner vehicle that matches it (still editable).
+export const PICTURE_RIDER_TYPES = { bike: ['bike'], scooter: ['bike'], auto: ['auto'], car: ['car'], van: ['van'], truck: ['truck'] };
 // A new vehicle starts with nothing ticked: the admin picks a picture (which ticks its partners) or ticks them.
-const newVehicle = () => ({ id: '', name: '', description: '', enabled: true, riderVehicleTypes: [], maxWeightKg: 20, length: 40, width: 40, height: 40, basePaise: '', includedKm: 0, perKmPaise: '', minimumPaise: '', driverBasePaise: '', driverPerKmPaise: '', _key: crypto.randomUUID() });
+const newVehicle = () => ({ id: '', name: '', description: '', status: 'active', enabled: true, riderVehicleTypes: [], maxWeightKg: 20, length: 40, width: 40, height: 40, basePaise: '', includedKm: 0, perKmPaise: '', minimumPaise: '', driverBasePaise: '', driverPerKmPaise: '', _key: crypto.randomUUID() });
 // Settings are one form shown a section at a time; Save still sends every section.
 const SECTIONS = [['charges', 'Charges'], ['vehicles', 'Vehicles'], ['areas', 'Service areas'], ['matching', 'Driver matching'], ['rules', 'Payment & rules']];
 const minuteFields = ['quoteSeconds', 'acceptanceSeconds', 'locationMaxAgeSeconds', 'adminQueueSeconds'];
@@ -124,11 +126,11 @@ export default function ParcelPolicyEditor({ value, onSave, busy }) {
         {vehicles.length === 0 && <p className="parcel-vehicle-empty">No vehicles yet. Add one to show the Select vehicle screen to customers.</p>}
         {vehicles.map((r, i) => {
           const move = to => setVehicles(rows => { const next = [...rows];[next[i], next[to]] = [next[to], next[i]]; return next; }); const field = ([k, title, money]) => <label key={k}>{title}<input type="number" required={money !== false} min={k === 'minimumPaise' ? 0.01 : 0} step="0.01" value={r[k] ?? ''} onChange={e => vehicle(i, k, num(e.target.value))} /></label>;
-          return <section key={r._key} className={'parcel-vehicle-card' + (r.enabled === false ? ' is-hidden' : '')} aria-label={r.name || `Vehicle ${i + 1}`}>
+          return <section key={r._key} className={'parcel-vehicle-card' + (vehicleStatus(r) !== 'active' ? ' is-hidden' : '')} aria-label={r.name || `Vehicle ${i + 1}`}>
             <header className="parcel-vehicle-card-head">
               <span className="parcel-vehicle-number" aria-hidden="true">{i + 1}</span>
               <div className="parcel-vehicle-title"><strong>{r.name || 'New vehicle'}</strong><small>{[r.maxWeightKg ? `${r.maxWeightKg} kg` : '', r.basePaise !== '' && r.basePaise != null ? `from ₹${r.basePaise}` : '', (r.riderVehicleTypes || []).length ? `riders: ${r.riderVehicleTypes.join(', ')}` : 'no riders selected'].filter(Boolean).join(' · ')}</small></div>
-              <label className="parcel-visible-toggle"><input type="checkbox" checked={r.enabled !== false} onChange={e => vehicle(i, 'enabled', e.target.checked)} />{r.enabled !== false ? 'Visible to customers' : 'Hidden'}</label>
+              <label className="parcel-visible-toggle"><select aria-label="Vehicle status" value={vehicleStatus(r)} onChange={e => { vehicle(i, 'status', e.target.value); vehicle(i, 'enabled', e.target.value !== 'hidden'); }}>{VEHICLE_STATUSES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
               <div className="parcel-vehicle-actions"><button type="button" className="parcel-mini" disabled={i === 0} aria-label="Move up" title="Move up" onClick={() => move(i - 1)}>↑</button><button type="button" className="parcel-mini" disabled={i === vehicles.length - 1} aria-label="Move down" title="Move down" onClick={() => move(i + 1)}>↓</button><button type="button" className="parcel-mini danger" onClick={() => setVehicles(rows => rows.filter((_, n) => n !== i))}>Remove</button></div>
             </header>
             <h4>Details</h4>
@@ -142,7 +144,7 @@ export default function ParcelPolicyEditor({ value, onSave, busy }) {
             <h4>Riders who can carry it</h4>
             <div className="parcel-rider-chips" role="group" aria-label="Riders who can carry it">{RIDER_VEHICLE_TYPES.map(([type, title]) => { const on = (r.riderVehicleTypes || []).includes(type); return <label key={type} className={'parcel-rider-chip' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={e => vehicle(i, 'riderVehicleTypes', e.target.checked ? [...(r.riderVehicleTypes || []), type] : (r.riderVehicleTypes || []).filter(t => t !== type))} />{on ? '✓ ' : ''}{title}</label>; })}</div>
             <small>Ticked automatically from the Picture you choose (Motorbike/Scooter → Bike, Auto rickshaw → Auto, Car → Car). You can tick more, e.g. Bicycle too for small parcels.</small>
-            {['van', 'truck'].includes(r.icon) && <small className="parcel-vehicle-warn">No partner can register a van or truck yet. Tick the partner vehicles that should take these bookings.</small>}
+            {(r.riderVehicleTypes || []).some(t => t === 'van' || t === 'truck') && <small className="parcel-vehicle-warn">Partners can register a Van or Mini truck only while a vehicle that uses them is Active. These partners get parcels only, not shop orders.</small>}
             {!(r.riderVehicleTypes || []).length && <small className="parcel-vehicle-warn">Tick at least one rider vehicle, or no rider will receive these bookings.</small>}
           </section>;
         })}

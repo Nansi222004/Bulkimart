@@ -112,7 +112,7 @@ class OrderAlertModule(private val reactContext: ReactApplicationContext) : Reac
       val manager = context.getSystemService(NotificationManager::class.java) ?: return
       try {
         manager.activeNotifications
-          .filter { it.notification.channelId == CHANNEL_ID }
+          .filter { it.notification.channelId == CHANNEL_ID || it.notification.channelId == com.bulkimart.delivery.duty.OfferLauncher.SCREEN_CHANNEL_ID }
           .forEach { manager.cancel(it.tag, it.id) }
       } catch (_: Exception) { /* nothing to clear */ }
     }

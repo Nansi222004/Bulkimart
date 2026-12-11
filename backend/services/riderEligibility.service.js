@@ -1,6 +1,7 @@
 import { distanceKm } from '../utils/geo.js';
 import { CHANNEL } from '../constants/enums.js';
 import { activeGoTo, goToIneligibility } from './goTo.service.js';
+import { PARCEL_ONLY_RIDER_VEHICLES } from '../utils/riderVehicles.js';
 
 const position = location => location?.point?.coordinates?.length === 2
   ? { lat: location.point.coordinates[1], lng: location.point.coordinates[0] } : location;
@@ -32,6 +33,8 @@ export function riderIneligibility(rider, user, order, pickup, { requireDuty = t
   if (order.fulfillment?.requestedRiderId && String(order.fulfillment.requestedRiderId) !== String(rider._id)) return 'another_rider_requested';
   if (rider.parcelReservation?.bookingId) return 'parcel_reserved';
   if (rider.status !== 'approved') return 'not_approved';
+  // Van and mini-truck riders carry parcels only, never shop orders.
+  if (PARCEL_ONLY_RIDER_VEHICLES.includes(rider.vehicleType)) return 'parcel_only_vehicle';
   if (licenceExpired(rider)) return 'licence_expired';
   if (!user?.isActive || !user.roles?.includes('delivery')) return 'inactive_account';
   if (requireDuty && !rider.isAvailable) return 'off_duty';
