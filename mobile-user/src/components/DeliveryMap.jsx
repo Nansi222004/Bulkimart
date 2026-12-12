@@ -45,13 +45,20 @@ const ROUTE_BLUE = '#2563eb';
 const hasPoint = p => typeof p?.lat === 'number' && typeof p?.lng === 'number';
 const toLatLng = p => ({ latitude: p.lat, longitude: p.lng });
 
-/** Centre and span covering the points with a margin (at least ~900 m across), or null with none. */
-export function regionAround(points) {
+/**
+ * Centre and span covering the points with a margin (at least ~900 m across), or null with none.
+ * coveredBelow is the share of the map's height hidden by a card along its bottom: the view is stretched
+ * downwards by that much, so the points sit in the visible part above the card instead of under it.
+ */
+export function regionAround(points, { coveredBelow = 0 } = {}) {
   if (!points.length) return null;
   const lats = points.map(p => p.lat), lngs = points.map(p => p.lng);
   const span = (lo, hi) => Math.max(0.008, (hi - lo) * 1.8);
-  return { latitude: (Math.min(...lats) + Math.max(...lats)) / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2,
-    latitudeDelta: span(Math.min(...lats), Math.max(...lats)), longitudeDelta: span(Math.min(...lngs), Math.max(...lngs)) };
+  const latSpan = span(Math.min(...lats), Math.max(...lats));
+  const top = (Math.min(...lats) + Math.max(...lats)) / 2 + latSpan / 2;
+  const latitudeDelta = latSpan / (1 - Math.min(Math.max(coveredBelow, 0), 0.6));
+  return { latitude: top - latitudeDelta / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2,
+    latitudeDelta, longitudeDelta: span(Math.min(...lngs), Math.max(...lngs)) };
 }
 
 /**
@@ -120,7 +127,9 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
    * The old version framed nothing until a rider was assigned and opened on the whole country.
    */
   const framePoints = (here ? [here, destination] : [shop, home]).filter(Boolean);
-  const region = regionAround(framePoints);
+  const assigning = !rider && ['confirmed', 'preparing', 'dispatched'].includes(status);
+  // The status card covers about the bottom quarter of the map; keep the rider and stops above it.
+  const region = regionAround(framePoints, { coveredBelow: rider || assigning ? 0.3 : 0 });
   const frameKey = `${shop ? 's' : ''}${home ? 'h' : ''}${here ? 'r' : ''}|${rider?.leg || ''}`;
   useEffect(() => {
     if (!ready || !map.current || !region || framedFor.current === frameKey) return;
@@ -135,7 +144,6 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
       <Text style={{ fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>The map is unavailable. Search or enter the address instead.</Text>
     </View>;
   }
-  const assigning = !rider && ['confirmed', 'preparing', 'dispatched'].includes(status);
   return <View style={styles.wrap}>
     <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height, width: '100%' }} onMapReady={() => setReady(true)} userInterfaceStyle="light"
       initialRegion={region || { latitude: 22.5937, longitude: 78.9629, latitudeDelta: 22, longitudeDelta: 22 }}
