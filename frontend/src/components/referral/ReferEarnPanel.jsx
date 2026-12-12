@@ -91,7 +91,7 @@ export default function ReferEarnPanel({ tokenKey }) {
           </button>
           <div className="refer-actions">
             <button type="button" className="refer-primary" onClick={share}>Share invite</button>
-            <button type="button" className="refer-secondary" onClick={() => copy(data.share.webLink, 'Link')}>Copy link</button>
+            <button type="button" className="refer-secondary" onClick={() => copy(data.share.appLink, 'Link')}>Copy link</button>
           </div>
           {data.termsNote ? <p className="refer-muted">{data.termsNote}</p> : null}
         </div>

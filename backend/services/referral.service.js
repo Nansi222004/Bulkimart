@@ -711,7 +711,8 @@ function shareFor(programme, code) {
   const what = programme === 'customer' ? 'shop on Bulkimart' : programme === 'seller' ? 'sell on Bulkimart' : 'deliver with Bulkimart and earn';
   return {
     code, webLink: web, appLink: app,
-    message: `Join me to ${what}! Use my referral code ${code} when you sign up.\nApp: ${app}\nWeb: ${web}`,
+    // Only the Play Store link: it fills the code in on install. The website link stays available as webLink.
+    message: `Join me to ${what}! Use my referral code ${code} when you sign up.\nApp: ${app}`,
   };
 }
 
