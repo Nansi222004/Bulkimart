@@ -6,10 +6,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { request } from '../api/client';
 import { formatEta, liveEtaMinutes, quickEtaMinutes, snapToRoute } from '../lib/deliveryEta';
 import VehicleMarker, { VEHICLE_MAP_PICTURES, vehiclePictureKey } from './VehicleMarker';
 import { Text } from './ui';
+import FullMapModal, { ExpandMapButton, RecentreButton } from './FullMapModal';
 
 const MAPS_CONFIGURED = Boolean(Constants.expoConfig?.extra?.mapsConfigured);
 
@@ -47,17 +49,19 @@ const toLatLng = p => ({ latitude: p.lat, longitude: p.lng });
 
 /**
  * Centre and span covering the points with a margin (at least ~900 m across), or null with none.
- * coveredBelow is the share of the map's height hidden by a card along its bottom: the view is stretched
- * downwards by that much, so the points sit in the visible part above the card instead of under it.
+ * coveredBelow is the share of the map's height hidden by a card along its bottom, and coveredAbove the share
+ * kept free at the top for the stop chips drawn above their dots: the view is stretched by those shares, so the
+ * points sit in the visible part instead of under the card or with their label cut off.
  */
-export function regionAround(points, { coveredBelow = 0 } = {}) {
+export function regionAround(points, { coveredBelow = 0, coveredAbove = 0 } = {}) {
   if (!points.length) return null;
   const lats = points.map(p => p.lat), lngs = points.map(p => p.lng);
   const span = (lo, hi) => Math.max(0.008, (hi - lo) * 1.8);
   const latSpan = span(Math.min(...lats), Math.max(...lats));
   const top = (Math.min(...lats) + Math.max(...lats)) / 2 + latSpan / 2;
-  const latitudeDelta = latSpan / (1 - Math.min(Math.max(coveredBelow, 0), 0.6));
-  return { latitude: top - latitudeDelta / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2,
+  const below = Math.min(Math.max(coveredBelow, 0), 0.5), above = Math.min(Math.max(coveredAbove, 0), 0.3);
+  const latitudeDelta = latSpan / (1 - below - above);
+  return { latitude: top + latitudeDelta * above - latitudeDelta / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2,
     latitudeDelta, longitudeDelta: span(Math.min(...lngs), Math.max(...lngs)) };
 }
 
@@ -100,10 +104,17 @@ function Pulse() {
   return <Animated.View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#facc15', opacity: value }} />;
 }
 
-export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin, routePolyline, roadMin = null, height = 260 }) {
+/**
+ * fullScreen draws the map filling its parent (inside FullMapModal) with a re-centre button; the small map has an
+ * expand button that opens that full view of the same order.
+ */
+export default function DeliveryMap(props) {
+  const { pickup, drop, rider, status, stage, etaMin, routePolyline, roadMin = null, height = 260, fullScreen = false } = props;
   const map = useRef(null);
   const framedFor = useRef(undefined);
   const [ready, setReady] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const insets = useSafeAreaInsets();
   const shop = useGeocoded(pickup);
   const home = useGeocoded(drop);
   const here = hasPoint(rider?.location) ? rider.location : null;
@@ -128,8 +139,10 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
    */
   const framePoints = (here ? [here, destination] : [shop, home]).filter(Boolean);
   const assigning = !rider && ['confirmed', 'preparing', 'dispatched'].includes(status);
-  // The status card covers about the bottom quarter of the map; keep the rider and stops above it.
-  const region = regionAround(framePoints, { coveredBelow: rider || assigning ? 0.3 : 0 });
+  // The status card covers about the bottom quarter of the small map (less of the full one); keep the rider and
+  // stops above it, and room at the top for the stop chips (and the close/re-centre buttons on the full map).
+  const cardShare = rider || assigning ? (fullScreen ? 0.15 : 0.3) : 0;
+  const region = regionAround(framePoints, { coveredBelow: cardShare, coveredAbove: fullScreen ? 0.15 : 0.12 });
   const frameKey = `${shop ? 's' : ''}${home ? 'h' : ''}${here ? 'r' : ''}|${rider?.leg || ''}`;
   useEffect(() => {
     if (!ready || !map.current || !region || framedFor.current === frameKey) return;
@@ -144,10 +157,11 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
       <Text style={{ fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>The map is unavailable. Search or enter the address instead.</Text>
     </View>;
   }
-  return <View style={styles.wrap}>
-    <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height, width: '100%' }} onMapReady={() => setReady(true)} userInterfaceStyle="light"
+  const cardPlace = fullScreen ? { bottom: insets.bottom + 16 } : null;
+  return <View style={fullScreen ? styles.fullWrap : styles.wrap}>
+    <MapView ref={map} provider={PROVIDER_GOOGLE} style={fullScreen ? { flex: 1 } : { height, width: '100%' }} onMapReady={() => setReady(true)} userInterfaceStyle="light"
       initialRegion={region || { latitude: 22.5937, longitude: 78.9629, latitudeDelta: 22, longitudeDelta: 22 }}
-      showsPointsOfInterest={false} showsBuildings={false} toolbarEnabled={false} zoomControlEnabled rotateEnabled={false}>
+      showsPointsOfInterest={false} showsBuildings={false} toolbarEnabled={false} zoomControlEnabled={!fullScreen} rotateEnabled={false}>
       {shop && <StopMarker point={shop} label="Store" title={shop.name || 'Store'} color="#16a34a" />}
       {home && <StopMarker point={home} label="Home" title={home.name || 'Your address'} color="#dc2626" />}
       {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor={ROUTE_BLUE} strokeWidth={2} lineDashPattern={[6, 6]} />}
@@ -155,12 +169,12 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
       {route.length > 1 && <Polyline coordinates={route} strokeColor={ROUTE_BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
     </MapView>
     {!ready && <View style={[StyleSheet.absoluteFill, styles.loading]}><Text style={{ fontSize: 12, fontWeight: '700', color: '#64748b' }}>Loading map…</Text></View>}
-    {ready && routeError ? <View style={styles.routeError}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>⚠️ {routeError}</Text></View> : null}
-    {ready && assigning && <View style={styles.card}>
+    {ready && routeError ? <View style={[styles.routeError, fullScreen ? { top: insets.top + 66 } : { right: 58 }]}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>⚠️ {routeError}</Text></View> : null}
+    {ready && assigning && <View style={[styles.card, cardPlace]}>
       <Pulse />
       <View style={{ flex: 1 }}><Text style={styles.cardTitle}>Assigning a delivery partner</Text><Text style={styles.cardSub}>{status === 'dispatched' ? 'Your order is packed and waiting for pickup' : 'The store is preparing your order'}{usualEta ? ` · Usually arrives in ${formatEta(usualEta)}` : ''}</Text></View>
     </View>}
-    {ready && rider && <View style={styles.card}>
+    {ready && rider && <View style={[styles.card, cardPlace]}>
       <View style={styles.cardVehicle}><Image source={VEHICLE_MAP_PICTURES[vehiclePictureKey({ vehicleType: rider.vehicleType })]} style={{ width: 30, height: 30 }} resizeMode="contain" /></View>
       <View style={{ flex: 1 }}>
         <Text style={styles.cardTitle}>{STAGE_TEXT[stage]?.title || (rider.leg === 'to_customer' ? 'On the way to you' : 'Heading to the store')}{arrivingIn ? <Text style={{ color: '#facc15' }}> · Arriving in {formatEta(arrivingIn)}</Text> : null}</Text>
@@ -168,10 +182,16 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
       </View>
       {rider.phone ? <Pressable onPress={() => Linking.openURL(`tel:${rider.phone}`).catch(() => {})} style={styles.call}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>📞 Call</Text></Pressable> : null}
     </View>}
+    {ready && fullScreen && region ? <RecentreButton onPress={() => map.current?.animateToRegion(region, 300)} /> : null}
+    {ready && !fullScreen ? <ExpandMapButton onPress={() => setExpanded(true)} /> : null}
+    {!fullScreen && <FullMapModal visible={expanded} onClose={() => setExpanded(false)}>
+      <DeliveryMap {...props} fullScreen />
+    </FullMapModal>}
   </View>;
 }
 
 const styles = StyleSheet.create({
+  fullWrap: { flex: 1 },
   wrap: { borderRadius: 12, overflow: 'hidden', borderWidth: 1.5, borderColor: '#e2e8f0' },
   unavailable: { borderRadius: 12, backgroundColor: '#f8fafc', borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#cbd5e1', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 20 },
   loading: { backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },

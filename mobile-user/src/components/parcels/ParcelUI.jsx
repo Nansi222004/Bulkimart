@@ -15,7 +15,8 @@ import * as Location from 'expo-location';
 import { deviceAddressLabel, getCurrentPosition } from '../../lib/gps';
 import { session } from '../../lib/storage';
 import { mediaUrl } from '../../api/client';
-import { decodePolyline } from '../DeliveryMap';
+import { decodePolyline, regionAround } from '../DeliveryMap';
+import FullMapModal, { ExpandMapButton, RecentreButton } from '../FullMapModal';
 import VehicleMarker from '../VehicleMarker';
 import { snapToRoute } from '../../lib/deliveryEta';
 import DeliveryPartnerRating from '../DeliveryPartnerRating';
@@ -120,10 +121,13 @@ function StopMarker({ kind, coordinate, description }) {
  * `riderRoute` is the road from the delivery partner to their next stop ({ to, polyline }, from the server).
  * While it is known the map shows only that stop and that road; otherwise both stops and the booked route.
  */
-export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider, riderRoute, vehicleIcon, riderVehicleType }) {
+export function ParcelMap(props) {
+  const { pickup, dropoff, route, editable, onPinChange, rider, riderRoute, vehicleIcon, riderVehicleType, fullScreen = false } = props;
   const { BLUE } = useParcelColors();
+  const insets = useSafeAreaInsets();
   const map = useRef(null);
   const [ready, setReady] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const hasRider = validParcelLocation(rider);
   const riderLine = hasRider ? decodePolyline(riderRoute?.polyline) : [];
   // The rider drawn on the road (and the road behind them trimmed), or a dotted link when GPS is off the road.
@@ -138,12 +142,8 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
   // The view is computed from the pins themselves (centre + span with a margin). fitToCoordinates depended on the
   // map's measured size, and inside a ScrollView it could run before layout and zoom in so far that both pins
   // were off-screen on the tracking page.
-  const region = framed.length ? (() => {
-    const lats = framed.map(p => p.coordinate.latitude), lngs = framed.map(p => p.coordinate.longitude);
-    const span = (a, b) => Math.max(0.008, (b - a) * 1.8);
-    return { latitude: (Math.min(...lats) + Math.max(...lats)) / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2,
-      latitudeDelta: span(Math.min(...lats), Math.max(...lats)), longitudeDelta: span(Math.min(...lngs), Math.max(...lngs)) };
-  })() : null;
+  // On the full map, room is kept at the top for the close/re-centre buttons and at the bottom for the rider note.
+  const region = regionAround(framed.map(p => ({ lat: p.coordinate.latitude, lng: p.coordinate.longitude })), fullScreen ? { coveredAbove: 0.12, coveredBelow: 0.08 } : {});
   useEffect(() => {
     if (!ready || !map.current || !region) return;
     map.current.animateToRegion(region, 300);
@@ -160,8 +160,9 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
   }, [ready, editable]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!MAPS_CONFIGURED) return <View style={styles.mapWrap}><Text style={styles.mapMessage}>Interactive map unavailable. You can still find an address using search.</Text></View>;
   const pin = e => onPinChange?.({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude });
-  return <View style={styles.mapWrap}>
-    <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height: 300, width: '100%' }} onMapReady={() => setReady(true)} onPress={editable ? pin : undefined}
+  const riderNote = hasRider ? `🟢 Your delivery partner${rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` : '';
+  return <View style={fullScreen ? { flex: 1 } : styles.mapWrap}>
+    <MapView ref={map} provider={PROVIDER_GOOGLE} style={fullScreen ? { flex: 1 } : { height: 300, width: '100%' }} onMapReady={() => setReady(true)} onPress={editable ? pin : undefined}
       // Always the light map, even when the phone is in dark mode (Google Maps otherwise follows the system).
       userInterfaceStyle="light" showsPointsOfInterest={false} showsBuildings={false}
       initialRegion={region || { latitude: 22.5, longitude: 79, latitudeDelta: 20, longitudeDelta: 20 }} toolbarEnabled={false}
@@ -173,8 +174,16 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
         : <StopMarker key={p.kind} kind={p.kind} coordinate={p.coordinate} />)}
       {hasRider && <VehicleMarker point={onRoute?.point || { lat: Number(rider.lat), lng: Number(rider.lng) }} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} icon={vehicleIcon} vehicleType={riderVehicleType} />}
     </MapView>
-    {hasRider && <Text style={styles.mapMessage}>🟢 Your delivery partner{rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</Text>}
-    {!ready ? <Text style={styles.mapMessage}>Loading map…</Text> : editable ? <Text style={styles.mapMessage}>Tap the map or drag the {editable === 'pickup' ? 'pickup' : 'drop'} pin, then confirm the location.</Text> : null}
+    {fullScreen ? <>
+      {riderNote ? <View style={[styles.fullMapNote, { bottom: insets.bottom + 16 }]}><Text style={styles.fullMapNoteText}>{riderNote}</Text></View> : null}
+      {ready && region ? <RecentreButton onPress={() => map.current?.animateToRegion(region, 300)} /> : null}
+    </> : <>
+      {riderNote ? <Text style={styles.mapMessage}>{riderNote}</Text> : null}
+      {!ready ? <Text style={styles.mapMessage}>Loading map…</Text> : editable ? <Text style={styles.mapMessage}>Tap the map or drag the {editable === 'pickup' ? 'pickup' : 'drop'} pin, then confirm the location.</Text> : null}
+      {/* Only the tracking map opens full screen; the pin pickers stay inline in their form. */}
+      {ready && !editable ? <ExpandMapButton onPress={() => setExpanded(true)} /> : null}
+      {!editable && <FullMapModal visible={expanded} onClose={() => setExpanded(false)}><ParcelMap {...props} fullScreen /></FullMapModal>}
+    </>}
   </View>;
 }
 
@@ -893,6 +902,8 @@ export function ParcelOrderCard({ booking: b, onOpen, onBookAgain }) {
 }
 
 const styles = StyleSheet.create({
+  fullMapNote: { position: 'absolute', left: 16, right: 16, backgroundColor: 'rgba(15,23,42,0.92)', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14 },
+  fullMapNoteText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   btn: { minHeight: 44, paddingVertical: 11, paddingHorizontal: 16, borderWidth: 1, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   input: { padding: 11, marginTop: 7, borderWidth: 1, borderColor: '#bdcddd', borderRadius: 8, backgroundColor: '#fff', color: INK, fontSize: 16 },
   check: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, minHeight: 44, paddingVertical: 6 },
