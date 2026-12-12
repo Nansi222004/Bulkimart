@@ -40,14 +40,34 @@ export function decodePolyline(encoded) {
   return points;
 }
 
+// The road line, the same blue as the parcel map.
+const ROUTE_BLUE = '#2563eb';
 const hasPoint = p => typeof p?.lat === 'number' && typeof p?.lng === 'number';
 const toLatLng = p => ({ latitude: p.lat, longitude: p.lng });
 
-function Pin({ glyph, color }) {
-  return <View style={{ alignItems: 'center' }}>
-    <View style={[styles.pin, { backgroundColor: color }]}><View style={styles.pinInner}><Text style={{ fontSize: 14 }}>{glyph}</Text></View></View>
-    <View style={[styles.pinTail, { borderTopColor: color }]} />
-  </View>;
+/** Centre and span covering the points with a margin (at least ~900 m across), or null with none. */
+export function regionAround(points) {
+  if (!points.length) return null;
+  const lats = points.map(p => p.lat), lngs = points.map(p => p.lng);
+  const span = (lo, hi) => Math.max(0.008, (hi - lo) * 1.8);
+  return { latitude: (Math.min(...lats) + Math.max(...lats)) / 2, longitude: (Math.min(...lngs) + Math.max(...lngs)) / 2,
+    latitudeDelta: span(Math.min(...lats), Math.max(...lats)), longitudeDelta: span(Math.min(...lngs), Math.max(...lngs)) };
+}
+
+/**
+ * A labelled stop, the same as the parcel map: a chip ("Store", "Home") above a ring dot. Android snapshots a
+ * marker's drawing, so it is allowed to draw for a moment before being frozen (frozen at once, the label and
+ * icon came out blank and only a coloured circle showed).
+ */
+function StopMarker({ point, label, title, color }) {
+  const [drawing, setDrawing] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setDrawing(false), 600); return () => clearTimeout(t); }, []);
+  return <Marker coordinate={toLatLng(point)} title={title} anchor={{ x: 0.5, y: 1 }} tracksViewChanges={drawing}>
+    <View style={{ alignItems: 'center' }}>
+      <View style={styles.stopChip}><Text style={styles.stopChipText}>{label}</Text></View>
+      <View style={[styles.stopDot, { borderColor: color }]}><View style={[styles.stopDotInner, { backgroundColor: color }]} /></View>
+    </View>
+  </Marker>;
 }
 
 function useGeocoded(point) {
@@ -93,14 +113,20 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
   const arrivingIn = stage === 'arrived_at_customer' ? null : liveEta ?? (rider?.leg === 'to_customer' && etaMin ? etaMin : null);
   const usualEta = quickEtaMinutes(shop, home);
 
+  /**
+   * What the map shows, worked out from the points themselves like the parcel map: before a rider, the store and
+   * the home; with a rider, the rider and the stop they are heading to. It refits only when that set changes
+   * (an address is found, the rider appears, the leg changes), not on every move, so the customer can pan.
+   * The old version framed nothing until a rider was assigned and opened on the whole country.
+   */
+  const framePoints = (here ? [here, destination] : [shop, home]).filter(Boolean);
+  const region = regionAround(framePoints);
+  const frameKey = `${shop ? 's' : ''}${home ? 'h' : ''}${here ? 'r' : ''}|${rider?.leg || ''}`;
   useEffect(() => {
-    if (!ready || !map.current) return;
-    const framePath = [here, destination].filter(Boolean);
-    if (framedFor.current === rider?.leg || !framePath.length) return;
-    framedFor.current = rider?.leg;
-    if (framePath.length === 1) map.current.animateCamera({ center: toLatLng(framePath[0]), zoom: 14 }, { duration: 300 });
-    else map.current.fitToCoordinates(framePath.map(toLatLng), { edgePadding: { top: 60, bottom: 90, left: 40, right: 40 }, animated: true });
-  }, [ready, here?.lat, here?.lng, destination?.lat, destination?.lng, rider?.leg]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!ready || !map.current || !region || framedFor.current === frameKey) return;
+    framedFor.current = frameKey;
+    map.current.animateToRegion(region, 300);
+  }, [ready, frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!MAPS_CONFIGURED) {
     return <View style={[styles.unavailable, { height }]}>
@@ -109,19 +135,16 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
       <Text style={{ fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>The map is unavailable. Search or enter the address instead.</Text>
     </View>;
   }
-  // Frame what is known (store, home, rider); with none yet, the whole country rather than a guessed city.
-  const center = shop || home || here || { lat: 22.5937, lng: 78.9629 };
-  const span = shop || home || here ? 0.03 : 22;
   const assigning = !rider && ['confirmed', 'preparing', 'dispatched'].includes(status);
   return <View style={styles.wrap}>
     <MapView ref={map} provider={PROVIDER_GOOGLE} style={{ height, width: '100%' }} onMapReady={() => setReady(true)} userInterfaceStyle="light"
-      initialRegion={{ latitude: center.lat, longitude: center.lng, latitudeDelta: span, longitudeDelta: span }}
-      showsPointsOfInterest={false} toolbarEnabled={false} zoomControlEnabled rotateEnabled={false}>
-      {shop && <Marker coordinate={toLatLng(shop)} title={shop.name || 'Store'} tracksViewChanges={false}><Pin glyph="🏪" color="#1b7a37" /></Marker>}
-      {home && <Marker coordinate={toLatLng(home)} title={home.name || 'Your address'} tracksViewChanges={false}><Pin glyph="🏠" color="#dc2626" /></Marker>}
-      {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor={rider?.leg === 'to_customer' ? '#1b7a37' : '#f97316'} strokeWidth={2} lineDashPattern={[6, 6]} />}
+      initialRegion={region || { latitude: 22.5937, longitude: 78.9629, latitudeDelta: 22, longitudeDelta: 22 }}
+      showsPointsOfInterest={false} showsBuildings={false} toolbarEnabled={false} zoomControlEnabled rotateEnabled={false}>
+      {shop && <StopMarker point={shop} label="Store" title={shop.name || 'Store'} color="#16a34a" />}
+      {home && <StopMarker point={home} label="Home" title={home.name || 'Your address'} color="#dc2626" />}
+      {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor={ROUTE_BLUE} strokeWidth={2} lineDashPattern={[6, 6]} />}
       {here && <VehicleMarker point={onRoute?.point || here} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} vehicleType={rider?.vehicleType} title={rider?.name || 'Delivery partner'} zIndex={3} />}
-      {route.length > 1 && <Polyline coordinates={route} strokeColor={rider?.leg === 'to_customer' ? '#1b7a37' : '#f97316'} strokeWidth={5} />}
+      {route.length > 1 && <Polyline coordinates={route} strokeColor={ROUTE_BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
     </MapView>
     {!ready && <View style={[StyleSheet.absoluteFill, styles.loading]}><Text style={{ fontSize: 12, fontWeight: '700', color: '#64748b' }}>Loading map…</Text></View>}
     {ready && routeError ? <View style={styles.routeError}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>⚠️ {routeError}</Text></View> : null}
@@ -150,7 +173,8 @@ const styles = StyleSheet.create({
   cardSub: { color: '#fff', fontSize: 10, opacity: 0.75 },
   cardVehicle: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },
   call: { backgroundColor: '#1b7a37', borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10 },
-  pin: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  pinInner: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  pinTail: { width: 0, height: 0, borderLeftWidth: 7, borderRightWidth: 7, borderTopWidth: 9, borderLeftColor: 'transparent', borderRightColor: 'transparent', marginTop: -2 },
+  stopChip: { backgroundColor: '#ffffff', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginBottom: 3, borderWidth: 1, borderColor: '#e2e8f0', elevation: 3 },
+  stopChipText: { fontSize: 13, fontWeight: '700', color: '#0f172a' },
+  stopDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 3, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },
+  stopDotInner: { width: 8, height: 8, borderRadius: 4 },
 });
