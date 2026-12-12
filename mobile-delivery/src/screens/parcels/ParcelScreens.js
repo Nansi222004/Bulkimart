@@ -149,7 +149,7 @@ export function ParcelDetailScreen({ route, navigation }) {
 
       {isOffer ? (
         <Card title="Can you take this parcel?">
-          <Text style={type.body}>{detail.pickupArea} → {detail.dropoffArea}{detail.weightKg != null ? ` · ${detail.weightKg} kg` : ''}</Text>
+          <Text style={type.body}>{detail.pickupArea} → {detail.dropoffArea}{detail.weightKg != null ? (detail.weightStated === false ? ` · up to ${detail.weightKg} kg` : ` · ${detail.weightKg} kg`) : ''}</Text>
           <Text style={type.small}>Accept to see the pickup address and contact. Reply by {formatTime(detail.offer.expiresAt)}.</Text>
           <View style={styles.row}>
             <AppButton title="Decline" variant="danger" style={styles.flex} disabled={busy} onPress={() => run(async () => { await deliveryApi.respondParcelOffer(detail, 'reject'); navigation.goBack(); }, 'Offer declined.')} />
@@ -201,9 +201,9 @@ export function ParcelDetailScreen({ route, navigation }) {
         <>
           <Card title="Pickup note from the sender">
             <Text style={type.body}>{detail.details.instructions || 'No pickup note was added.'}</Text>
-            {detail.details.category ? <Text style={type.small}>Parcel: {String(detail.details.category).replace(/_/g, ' ')}</Text> : null}
-            {detail.details.description ? <Text style={type.small}>Contents: {detail.details.description}</Text> : null}
-            {detail.details.weightKg != null ? <Text style={type.small}>Weight: {detail.details.weightKg} kg</Text> : null}
+            {detail.details.descriptionStated !== false && detail.details.category ? <Text style={type.small}>Parcel: {String(detail.details.category).replace(/_/g, ' ')}</Text> : null}
+            {detail.details.descriptionStated !== false && detail.details.description ? <Text style={type.small}>Contents: {detail.details.description}</Text> : null}
+            {detail.details.weightKg != null ? <Text style={type.small}>Weight: {detail.details.weightStated === false ? `up to ${detail.details.weightKg} kg (not given by the customer)` : `${detail.details.weightKg} kg`}</Text> : null}
           </Card>
           {/* Pickup first: the recipient appears only once the parcel is collected (both show on a closed booking). */}
           {!parcelCollected || closed ? (

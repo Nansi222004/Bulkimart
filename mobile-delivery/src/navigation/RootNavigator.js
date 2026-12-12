@@ -108,7 +108,11 @@ const styles = StyleSheet.create({
 // Offer pop-ups sit above every screen, as on the web portal (offers can arrive on any tab).
 function OfferHost() {
   const d = useDuty();
-  if (d.offer) return <OrderOfferModal offer={d.offer} onAccept={d.acceptOffer} onDecline={d.declineOffer} onExpire={d.expireOffer} />;
+  // An accepted order opens the Delivery tab: the offer can pop up over any screen (a parcel, Cash, Notifications…).
+  if (d.offer) {
+    return <OrderOfferModal offer={d.offer} onDecline={d.declineOffer} onExpire={d.expireOffer}
+      onAccept={async (o) => { if (await d.acceptOffer(o)) navigateTo({ name: 'Main', params: { screen: 'Duty' } }); }} />;
+  }
   if (d.returnOffer) return <ReturnOfferModal offer={d.returnOffer} onAccept={d.acceptReturn} onDecline={d.declineReturn} onExpire={d.expireReturn} />;
   if (d.parcelOffer) {
     return <ParcelOfferModal booking={d.parcelOffer} onDecline={d.declineParcel} onExpire={d.closeParcelOffer}

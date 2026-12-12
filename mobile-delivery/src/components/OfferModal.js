@@ -190,7 +190,7 @@ export function ParcelOfferModal({ booking, onAccept, onDecline, onExpire }) {
             ) : null}
             <KeyValueRow label="Pickup area" value={booking.pickupArea || '—'} />
             <KeyValueRow label="Drop area" value={booking.dropoffArea || '—'} />
-            {booking.weightKg != null ? <KeyValueRow label="Weight" value={`${booking.weightKg} kg`} /> : null}
+            {booking.weightKg != null ? <KeyValueRow label="Weight" value={booking.weightStated === false ? `Up to ${booking.weightKg} kg` : `${booking.weightKg} kg`} /> : null}
             {booking.vehicle?.name ? <KeyValueRow label="Vehicle" value={booking.vehicle.name} /> : null}
             <Text style={type.small}>Pickup address and contact are shown after you accept.</Text>
           </ScrollView>

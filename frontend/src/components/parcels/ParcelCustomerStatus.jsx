@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import DeliveryPartnerRating from '../../modules/User/components/DeliveryPartnerRating';
 import {parcelMoney} from './parcelApi';
+import {parcelCategoryText, parcelWeightText} from './parcelJourney';
 
 // "We're arranging your pickup": how long it has waited and when it is cancelled automatically if still unassigned.
 export function adminQueueText(b) {
@@ -59,7 +60,7 @@ export default function ParcelCustomerStatus({booking:b,justBooked}) {
     {b.partner&&b.status==='delivered'&&<DeliveryPartnerRating ratePath={`/api/parcel-delivery/bookings/${b._id}/rating`} riderName={b.partner.name}
       deliveryRating={{eligible:true,rating:ratedStars||b.customerRating?.rating}} onRated={setRatedStars}/>}
     <section className="parcel-card parcel-trip-addresses"><div className="parcel-trip-stops">{[['pickup',b.details.pickup],['dropoff',b.details.dropoff]].map(([kind,a])=><div key={kind} className={'parcel-stop '+kind}><span className="parcel-stop-dot" aria-hidden="true"/><div><strong>{[a.name,a.phone].filter(Boolean).join(' · ')||(kind==='pickup'?'Pickup':'Deliver to')}</strong><small>{a.address}</small></div></div>)}</div>
-      {b.service?.name&&<p className="parcel-trip-goods">{[b.service.name,b.details.category,b.details.weightKg?`${b.details.weightKg} kg`:'',b.details.packages>1?`${b.details.packages} packages`:''].filter(Boolean).join(' · ')}</p>}</section>
+      {b.service?.name&&<p className="parcel-trip-goods">{[b.service.name,parcelCategoryText(b.details),parcelWeightText(b.details),b.details.packages>1?`${b.details.packages} packages`:''].filter(Boolean).join(' · ')}</p>}</section>
     <section className="parcel-card parcel-pay-card"><span className="parcel-pay-icon" aria-hidden="true">₹</span><div><strong>{b.paidByUpiQr?'UPI (QR)':b.paymentMethod==='pay_driver'?'Cash':'Online'}</strong><small>Payment method</small></div><strong>{parcelMoney(b.feePaise)}</strong></section>
   </>;
 }

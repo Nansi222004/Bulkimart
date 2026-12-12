@@ -73,3 +73,9 @@ export function bookAgainDraft(storage, profileId, booking) {
   writeParcelDraft(storage, parcelDraftKey(profileId), state);
   return state;
 }
+
+// Goods as the customer described them. A vehicle booking with no weight stores the vehicle's limit (weightStated
+// false): shown as "Up to N kg", not as a weight the customer gave. With no description the stored category is only
+// the policy default (descriptionStated false), so it is not shown.
+export const parcelWeightText = d => (d?.weightKg ? (d.weightStated === false ? `Up to ${d.weightKg} kg` : `${d.weightKg} kg`) : '');
+export const parcelCategoryText = d => (d?.descriptionStated === false ? '' : d?.category || '');

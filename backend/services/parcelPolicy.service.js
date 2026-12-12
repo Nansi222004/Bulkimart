@@ -167,8 +167,12 @@ export function validateParcelDetails(input, c, distance) {
     const dimensions = blank(input.dimensions) ? null : input.dimensions;
     if (dimensions && (!Array.isArray(dimensions) || dimensions.length !== 3)) failParcel('Three dimensions required');
     const packages = blank(input.packages) ? 1 : integer(input.packages, 'number of packages', 1, 99);
-    const description = typeof input.description === 'string' && input.description.trim() ? boundedText(input.description, 'Parcel description') : input.category;
-    return { pickup: address(input.pickup, 'Pickup'), dropoff: address(input.dropoff, 'Drop'), category: input.category, description, weightKg, ...(dimensions ? { dimensions: dimensions.map(n => positive(n, 'dimension', 1000)) } : {}), packages, instructions, acceptRestrictions: true };
+    const described = typeof input.description === 'string' && !!input.description.trim();
+    const description = described ? boundedText(input.description, 'Parcel description') : input.category;
+    return { pickup: address(input.pickup, 'Pickup'), dropoff: address(input.dropoff, 'Drop'), category: input.category, description, weightKg, ...(dimensions ? { dimensions: dimensions.map(n => positive(n, 'dimension', 1000)) } : {}), packages, instructions, acceptRestrictions: true,
+      // What the customer actually told us. The booking fills a blank weight with the vehicle's limit (for pricing and
+      // rider checks) and a blank description with the category; screens show those as "Up to N kg" / nothing.
+      weightStated: weightKg != null, descriptionStated: described };
   }
   const dimensions = input.dimensions;
   if (!Array.isArray(dimensions) || dimensions.length !== 3) failParcel('Three dimensions required');

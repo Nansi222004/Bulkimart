@@ -110,3 +110,9 @@ export const parcelCustomerStatus = status => ({
   arrived_at_dropoff: 'Your parcel has arrived', delivered: 'Parcel delivered', cancellation_review: 'Cancellation is being reviewed',
   cancelled: 'Booking cancelled', delivery_failed: 'Your delivery needs assistance',
 }[status] || 'Parcel delivery update');
+
+// Goods as the customer described them. A vehicle booking with no weight stores the vehicle's limit (weightStated
+// false): shown as "Up to N kg", not as a weight the customer gave. With no description the stored category is only
+// the policy default (descriptionStated false), so it is not shown.
+export const parcelWeightText = d => (d?.weightKg ? (d.weightStated === false ? `Up to ${d.weightKg} kg` : `${d.weightKg} kg`) : '');
+export const parcelCategoryText = d => (d?.descriptionStated === false ? '' : d?.category || '');
