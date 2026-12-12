@@ -7,6 +7,7 @@ import { InlineNotice } from './StateViews';
 import { useToast } from './Toast';
 import * as referralApi from '../services/referral.api';
 import { getDeviceId } from '../services/push';
+import { getInviteCode, INVITE_CODE_HINT } from '../utils/inviteCode';
 import { type } from '../theme';
 
 /**
@@ -24,6 +25,13 @@ export default function ReferralCodeCard() {
     try { setJoined(await referralApi.getJoinedReferral()); } catch { setJoined(null); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  // Installed from a friend's invite link: offer their code (utils/inviteCode).
+  const [inviteCode, setInviteCode] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getInviteCode().then((c) => { if (live && c) { setInviteCode(c); setCode((prev) => prev || c); } });
+    return () => { live = false; };
+  }, []);
 
   const apply = async () => {
     setBusy(true); setError('');
@@ -42,7 +50,7 @@ export default function ReferralCodeCard() {
   return (
     <Card title="Have a referral code?">
       <Text style={type.small}>If a rider friend invited you, add their code before you send your application.</Text>
-      <AppInput label="Referral code" value={code} autoCapitalize="characters"
+      <AppInput label="Referral code" value={code} autoCapitalize="characters" hint={inviteCode && code === inviteCode ? INVITE_CODE_HINT : undefined}
         onChangeText={(v) => { setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16)); setError(''); }} />
       <AppButton title="Add code" variant="outline" loading={busy} disabled={code.trim().length < 4} onPress={apply} />
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}

@@ -1,4 +1,5 @@
 package com.Bulkimart.user
+import com.Bulkimart.user.referral.InstallReferrerPackage
 import com.facebook.react.common.assets.ReactFontManager
 
 import android.app.Application
@@ -27,6 +28,8 @@ class MainApplication : Application(), ReactApplication {
           // add(MyReactNativePackage())
           // Phone Number Hint + SMS Retriever OTP autofill (local module, see ./otp).
           add(OtpAutofillPackage())
+          // Google Play install referrer: fills in a Refer & Earn code from the invite link (local module, see ./referral).
+          add(InstallReferrerPackage())
         }
     )
   }

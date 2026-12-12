@@ -1,5 +1,6 @@
 package com.bulkimart.seller
 
+import com.bulkimart.seller.referral.InstallReferrerPackage
 import android.app.Application
 import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.PackageList
@@ -23,6 +24,8 @@ class MainApplication : Application(), ReactApplication {
           // add(MyReactNativePackage())
           // Phone Number Hint + SMS Retriever OTP autofill (local module, see ./otp).
           add(OtpAutofillPackage())
+          // Google Play install referrer: fills in a Refer & Earn code from the invite link (local module, see ./referral).
+          add(InstallReferrerPackage())
           // Ringing for new Quick Commerce orders + the "Quick Commerce orders" channel (local module, see ./alert).
           add(OrderAlertPackage())
           // One fused location fix for "Use my current location" (local module, see ./location).

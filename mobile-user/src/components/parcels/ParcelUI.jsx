@@ -86,7 +86,7 @@ export function adminQueueText(b) {
   // The wait can be up to 24 hours, so name the day when it isn't today.
   const sameDay = at.toDateString() === now.toDateString();
   const when = at.toLocaleString('en-IN', { hour: 'numeric', minute: '2-digit', ...(sameDay ? {} : { day: 'numeric', month: 'short' }) });
-  return `Still looking for a delivery partner (waiting ${waited} min). If none is assigned by ${when}, we’ll cancel this booking and refund any payment to your Bulkimart wallet. You can add to the fare to reach more partners, or cancel any time.`;
+  return `Still looking for a delivery partner (waiting ${waited} min). If none is assigned by ${when}, we’ll cancel this booking and refund any payment to your Bulkimart wallet. ${b.boost?.allowed ? 'You can add to the fare to reach more partners, or cancel any time.' : 'You can cancel any time.'}`;
 }
 export const PCard = ({ children, style }) => <View style={[styles.card, style]}>{children}</View>;
 

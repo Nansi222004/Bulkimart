@@ -8,6 +8,7 @@ import OtpCodeInput from '../../components/OtpCodeInput';
 import PhoneNumberField from '../../components/PhoneNumberField';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
+import { getInviteCode, INVITE_CODE_HINT } from '../../utils/inviteCode';
 import { sendSellerOtp } from '../../services/auth.api';
 import { isValidIndianMobile, normalizePhoneInput } from '../../utils/phone';
 import { describeOtpError, isDeadOtpError, usePhoneNumberHint, useSmsOtpListener } from '../../utils/otpAutofill';
@@ -24,6 +25,13 @@ export default function LoginScreen() {
   const [mode, setMode] = useState('login');
   const [phone, setPhone] = useState('');
   const [referralCode, setReferralCode] = useState('');
+  // Installed from a friend's Refer & Earn link: their code is filled in (utils/inviteCode).
+  const [inviteCode, setInviteCode] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getInviteCode().then((code) => { if (live && code) { setInviteCode(code); setReferralCode((prev) => prev || code); } });
+    return () => { live = false; };
+  }, []);
   const [otp, setOtp] = useState('');
   const [otpLength, setOtpLength] = useState(DEFAULT_OTP_LENGTH);
   const [otpSent, setOtpSent] = useState(false);
@@ -134,7 +142,7 @@ export default function LoginScreen() {
             <PhoneNumberField value={phone} onChangeText={(v) => { setPhone(v); setError(''); }} editable={!busy}
               onFocus={() => hint.onFieldFocus(phone)} onPickNumber={hint.pick} canPick={hint.supported} picking={hint.picking}
               onSubmitEditing={handleSend} />
-            {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} autoCapitalize="characters" placeholder="From a seller friend"
+            {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} hint={inviteCode && referralCode === inviteCode ? INVITE_CODE_HINT : undefined} autoCapitalize="characters" placeholder="From a seller friend"
               onChangeText={(v) => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))} editable={!busy} /> : null}
             <AppButton title="Continue" onPress={handleSend} loading={busy} />
           </>

@@ -14,6 +14,7 @@ import { Text, TextInput } from '../components/ui';
 import { ArrowRight } from '../components/icons';
 import RegistrationTerms from '../components/RegistrationTerms';
 import { feedback } from '../lib/feedback';
+import { getInviteCode, INVITE_CODE_HINT } from '../utils/inviteCode';
 
 const logo = require('../../assets/images/Bulkimart-logo-transparent.png');
 
@@ -46,6 +47,13 @@ export default function AuthPage() {
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [phone, setPhone] = useState(''), [name, setName] = useState(''), [email, setEmail] = useState(''), [agreeTerms, setAgreeTerms] = useState(false);
   const [referralCode, setReferralCode] = useState('');
+  // Installed from a friend's Refer & Earn link: their code is filled in (utils/inviteCode).
+  const [inviteCode, setInviteCode] = useState(null);
+  useEffect(() => {
+    let live = true;
+    getInviteCode().then(code => { if (live && code) { setInviteCode(code); setReferralCode(prev => prev || code); } });
+    return () => { live = false; };
+  }, []);
   const sms = useSmsOtpListener(useCallback(code => {
     setEnteredOtp(code.slice(0, otpLength)); setAutofilled(true); setErrors(prev => ({ ...prev, otp: undefined }));
   }, [otpLength]));
@@ -149,6 +157,7 @@ export default function AuthPage() {
               <Input label="EMAIL ADDRESS" placeholder="email@example.com" value={email} onChangeText={setEmail} error={errors.email} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
               <Input label="REFERRAL CODE (OPTIONAL)" placeholder="Friend's code, e.g. BMAB12CD" value={referralCode} autoCapitalize="characters" autoCorrect={false} maxLength={16}
                 onChangeText={v => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+              {inviteCode && referralCode === inviteCode ? <Text style={styles.inviteHint}>{INVITE_CODE_HINT}</Text> : null}
             </>}
             <View style={{ gap: 6 }}>
               <Text style={styles.label}>PHONE NUMBER</Text>
@@ -222,6 +231,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 11, fontWeight: '700', color: '#475569', letterSpacing: 0.25 },
   input: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#cbd5e1', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14, fontSize: 14, color: '#0f172a' },
   error: { fontSize: 11, color: '#ef4444', fontWeight: '600', marginTop: 2 },
+  inviteHint: { fontSize: 12, color: '#047857', fontWeight: '600', marginTop: -10 },
   success: { backgroundColor: 'rgba(16,185,129,0.15)', borderWidth: 1, borderColor: 'rgba(16,185,129,0.3)', borderRadius: 10, padding: 12, color: '#059669', fontSize: 13, marginBottom: 16, textAlign: 'center', overflow: 'hidden' },
   apiError: { backgroundColor: 'rgba(239,68,68,0.15)', borderWidth: 1, borderColor: 'rgba(239,68,68,0.3)', borderRadius: 10, padding: 12, color: '#dc2626', fontSize: 13, marginBottom: 16, textAlign: 'center', overflow: 'hidden' },
   checkbox: { width: 20, height: 20, borderRadius: 4, borderWidth: 1.5, borderColor: '#94a3b8', alignItems: 'center', justifyContent: 'center' },
