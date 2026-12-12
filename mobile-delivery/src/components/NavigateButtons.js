@@ -25,14 +25,15 @@ export async function openNavigation({ point, address }, toast) {
   }
 }
 
-export default function NavigateButtons({ point, address, phone, callLabel = 'Call' }) {
+// hideNavigate: Call only (e.g. before the rider has tapped Start delivery).
+export default function NavigateButtons({ point, address, phone, callLabel = 'Call', label = 'Navigate', hideNavigate = false }) {
   const toast = useToast();
   const dial = dialablePhone(phone);
   // No phone prop at all (e.g. a store, whose number the API does not send) -> navigation only.
   const showCall = phone !== undefined;
   return (
     <View style={styles.row}>
-      <AppButton title="Navigate" style={styles.flex} onPress={() => openNavigation({ point, address }, toast)} />
+      {hideNavigate ? null : <AppButton title={label} style={styles.flex} onPress={() => openNavigation({ point, address }, toast)} />}
       {showCall ? (
         <AppButton title={callLabel} variant="outline" style={styles.flex}
           onPress={() => (dial ? Linking.openURL(`tel:${dial}`) : toast.show('The phone number is unavailable. Contact support.', 'error'))} />

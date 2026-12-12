@@ -120,6 +120,7 @@ export function ParcelDetailScreen({ route, navigation }) {
   const atPickup = detail.status === 'arrived_at_pickup';
   const atAddress = atPickup || detail.status === 'arrived_at_dropoff';
   const closed = ['cancelled', 'delivered', 'cancellation_review', 'delivery_failed'].includes(detail.status);
+  const parcelCollected = ['picked_up', 'in_transit', 'arrived_at_dropoff'].includes(detail.status);
   const cashHere = detail.paymentMethod === 'pay_driver' && detail.cash?.status === 'outstanding'
     && detail.status === (detail.cashCollectionPoint === 'pickup' ? 'arrived_at_pickup' : 'arrived_at_dropoff');
   const payer = detail.cashCollectionPoint === 'pickup' ? 'sender' : 'recipient';
@@ -159,7 +160,13 @@ export function ParcelDetailScreen({ route, navigation }) {
 
       {!isOffer && !closed ? (
         <Card title={atAddress ? (atPickup ? 'Confirm parcel pickup' : 'Complete the delivery') : 'Next step'}>
-          {next ? (<><Text style={type.body}>{next.help}</Text><AppButton title={next.label} loading={busy} onPress={() => act(next.action)} /></>) : null}
+          {next ? (<>
+            <Text style={type.body}>{next.help}</Text>
+            {/* Directions sit just above "Reached …": go in Google Maps, come back, tap Reached. */}
+            {detail.status === 'driver_arriving' && detail.details?.pickup ? <NavigateButtons label="🧭 Go to pickup" point={detail.details.pickup} address={detail.details.pickup.address} /> : null}
+            {detail.status === 'in_transit' && detail.details?.dropoff ? <NavigateButtons label="🧭 Go for delivery" point={detail.details.dropoff} address={detail.details.dropoff.address} /> : null}
+            <AppButton title={next.label} variant={['driver_arriving', 'in_transit'].includes(detail.status) ? 'accent' : undefined} loading={busy} onPress={() => act(next.action)} />
+          </>) : null}
           {cashHere ? (
             <View style={styles.cash}>
               <Text style={type.heading}>Collect {formatPaise(detail.feePaise)} first</Text>
@@ -198,16 +205,26 @@ export function ParcelDetailScreen({ route, navigation }) {
             {detail.details.description ? <Text style={type.small}>Contents: {detail.details.description}</Text> : null}
             {detail.details.weightKg != null ? <Text style={type.small}>Weight: {detail.details.weightKg} kg</Text> : null}
           </Card>
-          <Card title="Collect from">
-            <Text style={type.heading}>{detail.details.pickup.name || 'Sender'}</Text>
-            <Text style={type.body}>{detail.details.pickup.address}</Text>
-            <NavigateButtons point={detail.details.pickup} address={detail.details.pickup.address} phone={detail.details.pickup.phone || null} callLabel="Call sender" />
-          </Card>
-          <Card title="Deliver to">
-            <Text style={type.heading}>{detail.details.dropoff?.name || 'Recipient'}</Text>
-            <Text style={type.body}>{detail.details.dropoff?.address}</Text>
-            <NavigateButtons point={detail.details.dropoff} address={detail.details.dropoff?.address} phone={detail.details.dropoff?.phone || null} callLabel="Call recipient" />
-          </Card>
+          {/* Pickup first: the recipient appears only once the parcel is collected (both show on a closed booking). */}
+          {!parcelCollected || closed ? (
+            <Card title="Collect from">
+              <Text style={type.heading}>{detail.details.pickup.name || 'Sender'}</Text>
+              <Text style={type.body}>{detail.details.pickup.address}</Text>
+              <NavigateButtons label="Go to pickup" point={detail.details.pickup} address={detail.details.pickup.address} phone={detail.details.pickup.phone || null} callLabel="Call sender" />
+            </Card>
+          ) : null}
+          {parcelCollected || closed ? (
+            <Card title="Deliver to">
+              <Text style={type.heading}>{detail.details.dropoff?.name || 'Recipient'}</Text>
+              <Text style={type.body}>{detail.details.dropoff?.address}</Text>
+              <NavigateButtons label="Go for delivery" point={detail.details.dropoff} address={detail.details.dropoff?.address} phone={detail.details.dropoff?.phone || null} callLabel="Call recipient" />
+            </Card>
+          ) : (
+            <View style={styles.lockedStop}>
+              <Text style={type.label}>📦 Deliver to{detail.dropoffArea ? ` · ${detail.dropoffArea}` : ''}</Text>
+              <Text style={type.small}>Recipient details and directions appear after you collect the parcel.</Text>
+            </View>
+          )}
         </>
       ) : null}
 
@@ -236,4 +253,5 @@ const styles = StyleSheet.create({
   cash: { backgroundColor: colors.orangeLight, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.sm },
   optionOn: { backgroundColor: colors.aquaLight },
+  lockedStop: { gap: 2, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, backgroundColor: colors.surface },
 });

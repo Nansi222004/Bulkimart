@@ -148,7 +148,7 @@ export const assignDeliveryPartner = asyncHandler(async (req, res) => {
       if (!capacity.ok) throw httpError(409, capacity.reason);
       if (fresh.deliveryId) {
         const old = await Delivery.findById(fresh.deliveryId).session(session);
-        if (old && !['assigned', 'accepted', 'arrived_at_store'].includes(old.status)) {
+        if (old && !['assigned', 'accepted', 'heading_to_store', 'arrived_at_store'].includes(old.status)) {
           throw httpError(409, 'The current rider already picked up this order; it cannot be reassigned');
         }
         if (old) await Delivery.updateOne({ _id: old._id }, { $set: { status: 'rejected' } }, { session });

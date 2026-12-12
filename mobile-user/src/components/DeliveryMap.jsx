@@ -14,7 +14,8 @@ import { Text } from './ui';
 const MAPS_CONFIGURED = Boolean(Constants.expoConfig?.extra?.mapsConfigured);
 
 const STAGE_TEXT = {
-  accepted: { title: 'Partner assigned', sub: 'On the way to the store' },
+  accepted: { title: 'Partner assigned', sub: 'Getting ready to go to the store' },
+  heading_to_store: { title: 'Partner on the way', sub: 'Heading to the store for your order' },
   arrived_at_store: { title: 'At the store', sub: 'Collecting your order' },
   picked_up: { title: 'Order collected', sub: 'On the way to you' },
   in_transit: { title: 'On the way to you', sub: null },

@@ -49,6 +49,14 @@ import { normalizeRiderDocument, vehicleNumberError, drivingLicenceError } from 
 
 const findMine = async (userId) => DeliveryPartner.findOne({ userId });
 
+/**
+ * Pickup first, drop later. Before the rider has the order in hand they see only the
+ * drop's area (city / pincode) and its map point for distance; the customer's name,
+ * phone, street address and location photo come once the order is picked up.
+ */
+export const dropArea = (address = {}) => [address.city, address.pincode].filter(Boolean).join(' - ') || 'Customer area';
+const DROP_REVEALED_STAGES = ['picked_up', 'in_transit', 'arrived_at_customer'];
+
 const requireProfile = async (userId) => {
   const partner = await findMine(userId);
   if (!partner) throw httpError(404, 'Start your rider registration first');
@@ -877,11 +885,9 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
     merchantName: shop.name,
     merchantAddress: [shop.address, shop.city].filter(Boolean).join(', '),
     merchantLocation: { lat: shop.lat, lng: shop.lng },
-    customerName: order.shippingAddress.name,
-    customerAddress: [order.shippingAddress.line1, order.shippingAddress.line2, order.shippingAddress.city]
-      .filter(Boolean).join(', '),
+    // Drop details wait until pickup: only the area and the map point (for distance) go out now.
+    dropArea: dropArea(order.shippingAddress),
     customerLocation: drop.lat !== undefined ? drop : undefined,
-    landmarkImage: order.shippingAddress?.landmarkImage || null,
     hasLandmarkImage: Boolean(order.shippingAddress?.landmarkImage),
     // Shop → customer, which is the leg the rider is paid for.
     distance: legKm,
@@ -1434,9 +1440,9 @@ export const acceptOrder = asyncHandler(async (req, res) => {
     step: 'pickup',
     merchantName: shop.name || pickupSeller.businessName || 'Store',
     merchantAddress: [shop.address, shop.city].filter(Boolean).join(', ') || pickup.address,
-    customerName: order.shippingAddress.name,
-    customerAddress: `${order.shippingAddress.line1}, ${order.shippingAddress.line2 || ''}`,
-    landmarkImage: order.shippingAddress?.landmarkImage || null,
+    stage: 'accepted',
+    // Customer details are sent by GET /orders/active once the order is picked up.
+    dropArea: dropArea(order.shippingAddress),
     hasLandmarkImage: Boolean(order.shippingAddress?.landmarkImage),
     items: order.items.map(i => ({ name: i.name, qty: i.qty })),
     // The rider's own accept response never carried a usable code either — and
@@ -1503,7 +1509,7 @@ export const cancelDelivery = asyncHandler(async (req, res) => {
     throw httpError(404, 'No active delivery assignment found');
   }
 
-  const CANCELLABLE_DELIVERY_STATUSES = ['assigned', 'accepted', 'arrived_at_store'];
+  const CANCELLABLE_DELIVERY_STATUSES = ['assigned', 'accepted', 'heading_to_store', 'arrived_at_store'];
 
   if (delivery.status === 'rejected') {
     // Idempotent: a duplicate cancel is not an error, just a no-op — the
@@ -1584,9 +1590,23 @@ const ARRIVAL_FIX_MAX_AGE_MS = 3 * 60 * 1000;
 // @desc    Update delivery stage / status (Heading to store -> Arrived -> Picked Up / In Transit)
 // @route   PATCH /api/delivery/orders/:id/status
 // @access  Private (Approved riders only)
+/**
+ * Which stage each rider step may follow. Forward only: a late retry can never move a
+ * delivery back. heading_to_store ("Start picking") and in_transit ("Start delivery")
+ * are optional so rider apps from before this flow (which jump accepted -> arrived_at_store
+ * and picked_up -> arrived_at_customer) keep working.
+ */
+export const RIDER_STAGE_FROM = {
+  heading_to_store: ['assigned', 'accepted'],
+  arrived_at_store: ['assigned', 'accepted', 'heading_to_store'],
+  picked_up: ['assigned', 'accepted', 'heading_to_store', 'arrived_at_store'],
+  in_transit: ['picked_up'],
+  arrived_at_customer: ['picked_up', 'in_transit'],
+};
+
 export const updateDeliveryStatus = asyncHandler(async (req, res) => {
   const { status } = req.body;
-  if (!['arrived_at_store', 'picked_up', 'arrived_at_customer'].includes(status)) {
+  if (!RIDER_STAGE_FROM[status]) {
     throw httpError(400, 'Invalid status update');
   }
 
@@ -1598,6 +1618,12 @@ export const updateDeliveryStatus = asyncHandler(async (req, res) => {
   const delivery = await Delivery.findById(order.deliveryId).select('status pickupLocation partnerLocation');
   if (!delivery) {
     throw httpError(404, 'Delivery record not found');
+  }
+
+  // A repeated tap or a retry after a dropped connection: already there, nothing to do.
+  if (delivery.status === status) return ok(res, { status }, 'Delivery status updated');
+  if (!RIDER_STAGE_FROM[status].includes(delivery.status)) {
+    throw httpError(409, `This delivery is already ${String(delivery.status || 'resolved').replace(/_/g, ' ')} — refresh to see the next step`);
   }
 
   // QA #67: "I have reached the store" was accepted 3.7 km away. Arrival is refused only when the
@@ -1619,8 +1645,10 @@ export const updateDeliveryStatus = asyncHandler(async (req, res) => {
   }
 
   const NOTES = {
+    heading_to_store: 'Rider is on the way to the store',
     arrived_at_store: 'Rider arrived at the store',
     picked_up: 'Rider collected the order',
+    in_transit: 'Rider is on the way to the delivery address',
     arrived_at_customer: 'Rider reached the delivery address',
   };
 
@@ -1653,7 +1681,7 @@ export const updateDeliveryStatus = asyncHandler(async (req, res) => {
   try {
     await session.withTransaction(async () => {
       const deliveryResult = await Delivery.updateOne(
-        { _id: delivery._id, status: { $nin: TERMINAL_DELIVERY_STATUSES } },
+        { _id: delivery._id, status: { $in: RIDER_STAGE_FROM[status].filter((s) => !TERMINAL_DELIVERY_STATUSES.includes(s)) } },
         {
           $set: {
             status,
@@ -2162,11 +2190,9 @@ export const getPendingDeliveryOrders = asyncHandler(async (req, res) => {
       merchantName: shop.name || 'Store',
       merchantAddress: [shop.address, shop.city].filter(Boolean).join(', '),
       merchantLocation: { lat: shop.lat, lng: shop.lng },
-      customerName: order.shippingAddress.name,
-      customerAddress: [order.shippingAddress.line1, order.shippingAddress.line2, order.shippingAddress.city]
-        .filter(Boolean).join(', '),
+      // Same as the socket ping: drop area only until the order is picked up.
+      dropArea: dropArea(order.shippingAddress),
       customerLocation: drop.lat !== undefined ? drop : undefined,
-      landmarkImage: order.shippingAddress?.landmarkImage || null,
       hasLandmarkImage: Boolean(order.shippingAddress?.landmarkImage),
       distance: legKm,
       pickupDistance: pickupKm,
@@ -2350,7 +2376,7 @@ export const getActiveDelivery = asyncHandler(async (req, res) => {
     : null;
   const shop = storePickup(seller) || {};
 
-  const inTransit = ['picked_up', 'in_transit', 'arrived_at_customer'].includes(delivery?.status);
+  const inTransit = DROP_REVEALED_STAGES.includes(delivery?.status);
 
   return ok(res, {
     orderId: order._id,
@@ -2366,14 +2392,19 @@ export const getActiveDelivery = asyncHandler(async (req, res) => {
     merchantAddress: delivery?.pickupLocation?.address || [shop.address, shop.city].filter(Boolean).join(', '),
     merchantLocation: pickupCoordinates(delivery?.pickupLocation) || pickupCoordinates(shop) || undefined,
 
-    customerName: order.shippingAddress?.name,
-    customerPhone: order.shippingAddress?.phone || null,
-    customerAddress: [order.shippingAddress?.line1, order.shippingAddress?.line2, order.shippingAddress?.city]
-      .filter(Boolean).join(', '),
+    // Pickup first, drop later: until the order is picked up only the drop's area and map point
+    // (for distance and the customer's ETA) are sent; name, phone, street address and photo follow.
+    dropArea: dropArea(order.shippingAddress),
+    ...(inTransit ? {
+      customerName: order.shippingAddress?.name,
+      customerPhone: order.shippingAddress?.phone || null,
+      customerAddress: [order.shippingAddress?.line1, order.shippingAddress?.line2, order.shippingAddress?.city]
+        .filter(Boolean).join(', '),
+      landmarkImage: order.shippingAddress?.landmarkImage || null,
+    } : {}),
     customerLocation: order.shippingAddress?.lat !== undefined
       ? { lat: order.shippingAddress.lat, lng: order.shippingAddress.lng }
       : undefined,
-    landmarkImage: order.shippingAddress?.landmarkImage || null,
     hasLandmarkImage: Boolean(order.shippingAddress?.landmarkImage),
     orderType: order.type || null,
     deliveryMode: order.delivery?.mode || null,

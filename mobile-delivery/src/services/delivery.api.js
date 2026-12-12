@@ -116,7 +116,7 @@ export const declineOffer = (orderId) => api.post(`/api/delivery/orders/${id(ord
 export const expireOffer = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/expire`);
 // POST /cancel — before pickup only; the server refuses afterwards.
 export const cancelDelivery = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/cancel`);
-// PATCH /status { status: 'arrived_at_store' | 'picked_up' | 'arrived_at_customer' }
+// PATCH /status { status: 'heading_to_store' | 'arrived_at_store' | 'picked_up' | 'in_transit' | 'arrived_at_customer' }
 export const updateStage = (orderId, status) => api.patch(`/api/delivery/orders/${id(orderId)}/status`, { status });
 // PUT /location { lat, lng, accuracy, source:'gps' } — live trip position for the customer's map
 export const sendTripLocation = (orderId, point) => api.put(`/api/delivery/orders/${id(orderId)}/location`, point);

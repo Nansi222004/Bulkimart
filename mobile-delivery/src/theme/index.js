@@ -44,6 +44,7 @@ export const type = {
 export const stagePill = {
   assigned: { bg: '#dbeafe', fg: '#1e40af' },
   accepted: { bg: '#dbeafe', fg: '#1e40af' },
+  heading_to_store: { bg: '#dbeafe', fg: '#1e40af' },
   arrived_at_store: { bg: '#e0e7ff', fg: '#3730a3' },
   picked_up: { bg: '#ede9fe', fg: '#6d28d9' },
   in_transit: { bg: '#ede9fe', fg: '#6d28d9' },

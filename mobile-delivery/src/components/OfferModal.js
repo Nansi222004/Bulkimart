@@ -66,8 +66,9 @@ export function OrderOfferModal({ offer, onAccept, onDecline, onExpire }) {
               <Text style={type.small}>{offer.merchantAddress || 'Address shared after you accept'}</Text>
             </View>
             <View style={styles.stop}>
-              <Text style={type.label}>🏠 Drop: {offer.customerName || 'Customer'}</Text>
-              <Text style={type.small}>{offer.customerAddress || 'Address shared after you accept'}</Text>
+              {/* Pickup first: only the drop area now; the customer's details come after pickup. */}
+              <Text style={type.label}>🏠 Drop: {offer.dropArea || 'Customer area'}</Text>
+              <Text style={type.small}>Customer details are shown after you pick the order.</Text>
             </View>
             {preview ? <AppButton small variant="ghost" title="View route in Maps ↗" onPress={() => Linking.openURL(preview).catch(() => {})} /> : null}
           </ScrollView>

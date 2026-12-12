@@ -21,8 +21,10 @@ const confirm = (title, message, okLabel, onOk, destructive) =>
 /**
  * The active delivery (web ActiveDeliveryPage). Every step is a server call; the screen only
  * moves on after the server confirms, and it re-reads the delivery afterwards.
- *   pickup:  reached store -> item checklist -> confirm pickup (server sets picked_up)
- *   transit: reached customer -> send code (customer's phone only) -> code [+ exact COD cash] -> complete
+ * One step at a time, pickup first; the drop (customer) details only appear after pickup:
+ *   pickup:  Start picking -> Go to pickup (Google Maps) -> Reached pickup location -> item checklist -> Order has been picked
+ *   transit: Start delivery -> Go for delivery (Google Maps) -> Reached delivery location -> send code -> code [+ exact COD cash] -> complete
+ * If an arrival is refused (GPS says the rider is still far), the next step opens anyway, as before.
  */
 export default function ActiveDeliveryView({ navigation }) {
   const duty = useDuty();
@@ -37,9 +39,11 @@ export default function ActiveDeliveryView({ navigation }) {
   // COD at the door: 'cash' or 'upi' (one-time UPI QR). paidByUpi only becomes true from the server's answer.
   const [payMode, setPayMode] = useState('cash');
   const [paidByUpi, setPaidByUpi] = useState(false);
+  // The arrival check refused "Reached" (GPS far off or a misplaced pin): open the next step anyway.
+  const [arrivalSkipped, setArrivalSkipped] = useState({ store: false, customer: false });
 
   const orderId = order?.orderId ? String(order.orderId) : null;
-  useEffect(() => { setChecked({}); setOtp(''); setCash(''); setFormError(''); setPayMode('cash'); setPaidByUpi(false); }, [orderId]);
+  useEffect(() => { setChecked({}); setOtp(''); setCash(''); setFormError(''); setPayMode('cash'); setPaidByUpi(false); setArrivalSkipped({ store: false, customer: false }); }, [orderId]);
 
   if (!order) return null;
   const items = Array.isArray(order.items) ? order.items : [];
@@ -47,15 +51,25 @@ export default function ActiveDeliveryView({ navigation }) {
   const isCod = order.paymentMethod === 'COD';
   const due = codDueRupees(order);
   const allChecked = items.length > 0 && items.every((_, i) => checked[i]);
+  const stage = order.stage || 'accepted';
+  // Pickup phase: 'start' (Start picking) -> 'go' (Go to pickup + Reached) -> 'pick' (checklist + Order has been picked).
+  const pickupPhase = stage === 'arrived_at_store' || arrivalSkipped.store ? 'pick' : stage === 'heading_to_store' ? 'go' : 'start';
+  // Delivery phase: 'start' (Start delivery) -> 'go' (Go for delivery + Reached) -> 'handover' (code, COD, complete).
+  const deliveryPhase = stage === 'arrived_at_customer' || order.otpSent || arrivalSkipped.customer ? 'handover'
+    : stage === 'in_transit' ? 'go' : 'start';
 
   const act = async (key, fn) => { setWorking(key); try { return await fn(); } finally { setWorking(''); } };
+  const arrive = (key, fn, place) => act(key, async () => {
+    const done = await fn();
+    if (done === false) setArrivalSkipped((s) => ({ ...s, [place]: true }));
+  });
 
   const onRefresh = async () => { setRefreshing(true); await duty.restoreActive(); setRefreshing(false); };
 
   const confirmPickup = () => {
     if (!allChecked) { setFormError('Check every item before confirming pickup.'); return; }
     setFormError('');
-    confirm('Confirm pickup?', `All items for ${order.orderNo || 'this order'} are collected from the store.`, 'Confirm pickup', () => act('pickup', duty.confirmPickup));
+    confirm('Order has been picked?', `All items for ${order.orderNo || 'this order'} are collected from the store.`, 'Yes, picked', () => act('pickup', duty.confirmPickup));
   };
 
   const complete = () => {
@@ -102,33 +116,54 @@ export default function ActiveDeliveryView({ navigation }) {
 
       {!isTransit ? (
         <>
-          <Card title="🏪 Store">
+          <Card title="🏪 Pickup">
             <Text style={type.heading}>{order.merchantName || 'Store'}</Text>
             <Text style={type.body}>{order.merchantAddress || 'Address unavailable'}</Text>
-            <NavigateButtons point={order.merchantLocation} address={order.merchantAddress} />
+            {pickupPhase === 'start' ? (
+              <>
+                <Text style={type.small}>{items.length ? `${items.reduce((n, it) => n + (Number(it.qty) || 0), 0)} item(s) to collect.` : ''} Tap Start picking when you are ready to go to the store.</Text>
+                <AppButton title="Start picking" loading={working === 'startPick'} onPress={() => act('startPick', duty.startPicking)} />
+              </>
+            ) : (
+              <>
+                {pickupPhase === 'go' ? <Text style={type.small}>Tap Go to pickup for directions in Google Maps. When you reach the store, come back here and tap Reached pickup location.</Text> : null}
+                <NavigateButtons label="🧭 Go to pickup" point={order.merchantLocation} address={order.merchantAddress} />
+                {pickupPhase === 'go' ? (
+                  <AppButton title="📍 Reached pickup location" variant="accent" loading={working === 'store'} onPress={() => arrive('store', duty.markArrivedAtStore, 'store')} />
+                ) : null}
+              </>
+            )}
           </Card>
 
-          <Card title="Check the items">
-            {items.length ? items.map((it, i) => (
-              <Pressable key={`${it.name}-${i}`} onPress={() => setChecked((c) => ({ ...c, [i]: !c[i] }))} accessibilityRole="checkbox"
-                accessibilityState={{ checked: Boolean(checked[i]) }} style={styles.checkRow}>
-                <View style={[styles.box, checked[i] && styles.boxOn]}>{checked[i] ? <Text style={styles.tick}>✓</Text> : null}</View>
-                <Text style={[type.body, styles.flex]}><Text style={styles.qty}>{it.qty}×</Text> {it.name}</Text>
-              </Pressable>
-            )) : <InlineNotice tone="warning">The item list did not load. Pull down to refresh before confirming pickup.</InlineNotice>}
-          </Card>
-
-          {order.stage !== 'arrived_at_store' ? (
-            <AppButton title="I have reached the store" variant="outline" loading={working === 'store'} onPress={() => act('store', duty.markArrivedAtStore)} />
+          {pickupPhase === 'pick' ? (
+            <>
+              <Card title="Check the items">
+                {items.length ? items.map((it, i) => (
+                  <Pressable key={`${it.name}-${i}`} onPress={() => setChecked((c) => ({ ...c, [i]: !c[i] }))} accessibilityRole="checkbox"
+                    accessibilityState={{ checked: Boolean(checked[i]) }} style={styles.checkRow}>
+                    <View style={[styles.box, checked[i] && styles.boxOn]}>{checked[i] ? <Text style={styles.tick}>✓</Text> : null}</View>
+                    <Text style={[type.body, styles.flex]}><Text style={styles.qty}>{it.qty}×</Text> {it.name}</Text>
+                  </Pressable>
+                )) : <InlineNotice tone="warning">The item list did not load. Pull down to refresh before confirming pickup.</InlineNotice>}
+              </Card>
+              <AppButton title="✅ Order has been picked" loading={working === 'pickup'} disabled={!allChecked} onPress={confirmPickup} />
+            </>
           ) : null}
-          <AppButton title="Confirm pickup" loading={working === 'pickup'} disabled={!allChecked} onPress={confirmPickup} />
+
+          {/* Drop details come only after pickup. */}
+          <View style={styles.lockedStop}>
+            <Text style={type.label}>🏠 Drop{order.dropArea ? ` · ${order.dropArea}` : ''}</Text>
+            <Text style={type.small}>Customer details and directions appear after you pick the order.</Text>
+          </View>
+
           {formError ? <InlineNotice tone="error">{formError}</InlineNotice> : null}
           <AppButton title="Cancel delivery" variant="danger" loading={working === 'cancel'}
             onPress={() => confirm('Cancel this delivery?', 'Only possible before pickup. An account warning may apply.', 'Cancel delivery', () => act('cancel', duty.cancelActive), true)} />
         </>
       ) : (
         <>
-          <Card title="👤 Customer">
+          <InlineNotice tone="success">✅ Order picked from {order.merchantName || 'the store'}.</InlineNotice>
+          <Card title="🏠 Drop">
             <Text style={type.heading}>{order.customerName || 'Customer'}</Text>
             <Text style={type.body}>{order.customerAddress || 'Address unavailable'}</Text>
             {order.landmarkImage ? (
@@ -137,13 +172,24 @@ export default function ActiveDeliveryView({ navigation }) {
                 <Image source={{ uri: order.landmarkImage }} style={styles.landmarkImage} accessibilityLabel="Customer location reference photo" />
               </View>
             ) : null}
-            <NavigateButtons point={order.customerLocation} address={order.customerAddress} phone={order.customerPhone} callLabel="Call customer" />
+            {deliveryPhase === 'start' ? (
+              <>
+                <Text style={type.small}>Tap Start delivery when you leave the store.</Text>
+                <AppButton title="Start delivery" loading={working === 'startDrop'} onPress={() => act('startDrop', duty.startDelivery)} />
+                <NavigateButtons point={order.customerLocation} address={order.customerAddress} phone={order.customerPhone} callLabel="Call customer" hideNavigate />
+              </>
+            ) : (
+              <>
+                {deliveryPhase === 'go' ? <Text style={type.small}>Tap Go for delivery for directions in Google Maps. When you reach, come back here and tap Reached delivery location.</Text> : null}
+                <NavigateButtons label="🧭 Go for delivery" point={order.customerLocation} address={order.customerAddress} phone={order.customerPhone} callLabel="Call customer" />
+                {deliveryPhase === 'go' ? (
+                  <AppButton title="📍 Reached delivery location" variant="accent" loading={working === 'arrive'} onPress={() => arrive('arrive', duty.markArrivedAtCustomer, 'customer')} />
+                ) : null}
+              </>
+            )}
           </Card>
 
-          {order.stage !== 'arrived_at_customer' && !order.otpSent ? (
-            <AppButton title="I have reached the customer" variant="outline" loading={working === 'arrive'} onPress={() => act('arrive', duty.markArrivedAtCustomer)} />
-          ) : null}
-
+          {deliveryPhase === 'handover' ? (<>
           {!order.otpSent ? (
             <AppButton title="🔑 Send code to customer" variant="accent" loading={working === 'otp'} onPress={() => act('otp', duty.sendDeliveryCode)} />
           ) : (
@@ -178,6 +224,7 @@ export default function ActiveDeliveryView({ navigation }) {
             loading={working === 'complete'}
             disabled={otp.length !== 4 || (isCod && !paidByUpi && (payMode === 'upi' || !cash))} onPress={complete} />
           {order.otpSent ? <AppButton small variant="ghost" title="Customer didn’t get the code? Send a new one" disabled={Boolean(working)} onPress={resendCode} /> : null}
+          </>) : null}
         </>
       )}
 
@@ -198,6 +245,7 @@ const styles = StyleSheet.create({
   tick: { color: colors.white, fontWeight: '900', fontSize: 16 },
   qty: { fontWeight: '800' },
   landmark: { gap: spacing.xs },
+  lockedStop: { gap: 2, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, backgroundColor: colors.surface },
   landmarkImage: { width: '100%', height: 180, borderRadius: radius.md, backgroundColor: colors.surface, resizeMode: 'cover' },
   codBox: { backgroundColor: colors.orangeLight, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, borderWidth: 2, borderColor: colors.orange },
   codLabel: { fontSize: 14, fontWeight: '800', color: colors.orangeDark, letterSpacing: 0.5 },

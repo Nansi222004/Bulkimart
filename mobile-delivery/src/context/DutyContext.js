@@ -37,6 +37,8 @@ export const useDuty = () => {
 // Same value as backend/shared/deliveryCash.mjs RIDER_COD_CASH_LIMIT (the web dashboard imports it).
 export const RIDER_COD_CASH_LIMIT = 2000;
 const offerKey = (offer) => (offer ? String(offer.orderId || offer._id) : null);
+// Rider steps a server from before the pickup-first flow does not know (see updateStage).
+const OPTIONAL_STAGES = ['heading_to_store', 'in_transit'];
 
 export function DutyProvider({ children }) {
   const { token, profile, refreshProfile } = useAuth();
@@ -429,14 +431,24 @@ export function DutyProvider({ children }) {
       toast.show(message, 'success');
       return true;
     } catch (e) {
+      // "Start picking" / "Start delivery" are unknown to a server from before this flow (it answers
+      // 400). They only decide which button shows next, so the app moves on by itself there.
+      if (e.status === 400 && OPTIONAL_STAGES.includes(status)) {
+        setActiveOrder((prev) => (prev ? { ...prev, stage: status } : prev));
+        toast.show(message, 'success');
+        return true;
+      }
       toast.show(e.message || 'Could not update the delivery', 'error');
       if (e.status === 409) restoreActive();
       return false;
     }
   }), [guarded, activeOrder, afterStage, toast, restoreActive]);
 
-  const markArrivedAtStore = useCallback(() => updateStage('arrived_at_store', 'Marked as arrived. Collect the order.'), [updateStage]);
-  const confirmPickup = useCallback(() => updateStage('picked_up', 'Picked up. Navigate to the customer.'), [updateStage]);
+  // Rider steps: Start picking -> (Go to pickup) -> Reached pickup -> Order picked -> Start delivery -> (Go for delivery) -> Reached.
+  const startPicking = useCallback(() => updateStage('heading_to_store', 'Picking started. Tap Go to pickup for directions.'), [updateStage]);
+  const markArrivedAtStore = useCallback(() => updateStage('arrived_at_store', 'Marked as arrived. Check the items and pick the order.'), [updateStage]);
+  const confirmPickup = useCallback(() => updateStage('picked_up', 'Order picked. Tap Start delivery when you are ready to leave.'), [updateStage]);
+  const startDelivery = useCallback(() => updateStage('in_transit', 'Delivery started. Tap Go for delivery for directions.'), [updateStage]);
   const markArrivedAtCustomer = useCallback(() => updateStage('arrived_at_customer', 'Marked as arrived. Ask the customer for their code.'), [updateStage]);
 
   const sendDeliveryCode = useCallback(() => guarded('otp-send', async () => {
@@ -545,13 +557,13 @@ export function DutyProvider({ children }) {
   const value = useMemo(() => ({
     approved, online, toggling, setDuty, licenseExpired, codOutstanding, codBlocked, codLimit: RIDER_COD_CASH_LIMIT,
     offer, acceptOffer, declineOffer, expireOffer,
-    activeOrder, activeLoaded, restoreActive, markArrivedAtStore, confirmPickup, markArrivedAtCustomer, sendDeliveryCode, completeDelivery, cancelActive,
+    activeOrder, activeLoaded, restoreActive, startPicking, markArrivedAtStore, confirmPickup, startDelivery, markArrivedAtCustomer, sendDeliveryCode, completeDelivery, cancelActive,
     returnPickups, loadReturnPickups, returnOffer, acceptReturn, declineReturn, expireReturn, sendReturnCode, confirmReturnPickup,
     parcelOffer, checkParcelOffers, acceptParcel, declineParcel, closeParcelOffer,
     summary, summaryError, loadSummary,
     presence, tripSharing, riderLocation, unreadCount, loadUnread,
   }), [approved, online, toggling, setDuty, licenseExpired, codOutstanding, codBlocked, offer, acceptOffer, declineOffer, expireOffer,
-    activeOrder, activeLoaded, restoreActive, markArrivedAtStore, confirmPickup, markArrivedAtCustomer, sendDeliveryCode, completeDelivery, cancelActive,
+    activeOrder, activeLoaded, restoreActive, startPicking, markArrivedAtStore, confirmPickup, startDelivery, markArrivedAtCustomer, sendDeliveryCode, completeDelivery, cancelActive,
     returnPickups, loadReturnPickups, returnOffer, acceptReturn, declineReturn, expireReturn, sendReturnCode, confirmReturnPickup,
     parcelOffer, checkParcelOffers, acceptParcel, declineParcel, closeParcelOffer,
     summary, summaryError, loadSummary, presence, tripSharing, riderLocation, unreadCount, loadUnread]);

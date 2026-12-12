@@ -14,6 +14,7 @@ export const LIVE_POLL_MS = 30000;
 export const STAGE_LABELS = {
   assigned: 'Assigned',
   accepted: 'Accepted',
+  heading_to_store: 'Going to store',
   arrived_at_store: 'At store',
   picked_up: 'Picked up',
   in_transit: 'On the way',
@@ -23,6 +24,7 @@ export const STAGE_LABELS = {
 export const STAGE_TONES = {
   assigned: { color: '#b45309', background: '#fffbeb' },
   accepted: { color: '#b45309', background: '#fffbeb' },
+  heading_to_store: { color: '#1d4ed8', background: '#eff6ff' },
   arrived_at_store: { color: '#1d4ed8', background: '#eff6ff' },
   picked_up: { color: '#047857', background: '#ecfdf5' },
   in_transit: { color: '#047857', background: '#ecfdf5' },

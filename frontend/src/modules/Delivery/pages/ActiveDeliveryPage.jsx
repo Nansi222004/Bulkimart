@@ -11,6 +11,8 @@ export const ActiveDeliveryPage = () => {
     activeOrder,
     completePickup,
     verifyOTPAndComplete,
+    startPicking,
+    startDelivery,
     markArrivedAtStore,
     markArrivedAtCustomer,
     requestDeliveryOtp,
@@ -27,6 +29,9 @@ export const ActiveDeliveryPage = () => {
   const [showLandmarkModal, setShowLandmarkModal] = useState(false);
   const [imageLoadError, setImageLoadError] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
+  // "Reached" refused by the arrival check (GPS far off or a misplaced pin): open the next step anyway.
+  const [arrivalSkipped, setArrivalSkipped] = useState({ store: false, customer: false });
+  useEffect(() => { setArrivalSkipped({ store: false, customer: false }); }, [activeOrder?.orderId]);
 
   const handleRoute = useCallback((info) => setRoute(info), []);
 
@@ -50,12 +55,31 @@ export const ActiveDeliveryPage = () => {
 
   const allItemsChecked = activeOrder.items.every((_, idx) => checkedItems[idx]);
 
+  // One step at a time, pickup first (same as the rider app):
+  //   Start picking -> Go to pickup + Reached pickup location -> checklist + Order has been picked
+  //   Start delivery -> Go for delivery + Reached delivery location -> code, COD, complete
+  const stageNow = activeOrder.stage || 'accepted';
+  const pickupPhase = stageNow === 'arrived_at_store' || arrivalSkipped.store ? 'pick' : stageNow === 'heading_to_store' ? 'go' : 'start';
+  const deliveryPhase = stageNow === 'arrived_at_customer' || activeOrder.otpSent || arrivalSkipped.customer ? 'handover'
+    : stageNow === 'in_transit' ? 'go' : 'start';
+  const arrive = async (fn, place) => {
+    const done = await fn();
+    if (done === false) setArrivalSkipped((s) => ({ ...s, [place]: true }));
+  };
+  // Directions in Google Maps (app or web), coordinates first, else the address text.
+  const openDirections = (point, address) => {
+    const lat = Number(point?.lat), lng = Number(point?.lng);
+    const dest = Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? `${lat},${lng}` : (address || '').trim();
+    if (!dest) { triggerToast('This stop has no location or address. Call the contact or support.'); return; }
+    window.open(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`, '_blank', 'noopener');
+  };
+
   const handlePickup = () => {
     if (!allItemsChecked) {
       triggerToast('Please verify and check all items before pickup.');
       return;
     }
-    return ui.perform({title:'Confirm pickup?',message:`Confirm that all items for ${activeOrder.orderNumber || 'this delivery'} have been collected from the store.`,confirmLabel:'Confirm pickup'}, completePickup);
+    return ui.perform({title:'Order has been picked?',message:`Confirm that all items for ${activeOrder.orderNumber || 'this delivery'} have been collected from the store.`,confirmLabel:'Yes, picked'}, completePickup);
   };
 
   const handleDeliverySubmit = async (e) => {
@@ -241,7 +265,28 @@ export const ActiveDeliveryPage = () => {
               <p>{activeOrder.merchantAddress}</p>
             </div>
 
-            {/* Checklist items */}
+            {pickupPhase === 'start' && (
+              <div className="delivery-action-row-full">
+                <button className="delivery-primary-action-btn" onClick={startPicking}>Start picking</button>
+              </div>
+            )}
+
+            {pickupPhase !== 'start' && (
+              <div className="delivery-action-row-full">
+                <button className={pickupPhase === 'go' ? 'delivery-primary-action-btn' : 'delivery-secondary-action-btn'} style={{ width: '100%' }}
+                  onClick={() => openDirections(activeOrder.merchantLocation, activeOrder.merchantAddress)}>
+                  🧭 Go to pickup
+                </button>
+                {pickupPhase === 'go' && (
+                  <button className="delivery-secondary-action-btn" style={{ width: '100%' }} onClick={() => arrive(markArrivedAtStore, 'store')}>
+                    📍 Reached pickup location
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Checklist items, once at the store */}
+            {pickupPhase === 'pick' && (<>
             <div className="delivery-item-checklist-box">
               <span className="checklist-heading">Verify Items Checklist:</span>
               <div className="checklist-list">
@@ -261,22 +306,22 @@ export const ActiveDeliveryPage = () => {
             </div>
 
             <div className="delivery-action-row-full">
-              {activeOrder.stage !== 'arrived_at_store' && (
-                <button
-                  className="delivery-secondary-action-btn"
-                  onClick={markArrivedAtStore}
-                  style={{ width: '100%' }}
-                >
-                  I have reached the store
-                </button>
-              )}
-
               <button
                 className="delivery-primary-action-btn"
                 onClick={handlePickup}
               >
-                Confirm Pickup &amp; Start Transit
+                ✅ Order has been picked
               </button>
+            </div>
+            </>)}
+
+            {/* Drop details come only after pickup. */}
+            <div className="delivery-address-block" style={{ border: '1px dashed #cbd5e1', opacity: 0.85 }}>
+              <span className="address-type-label">🏠 DROP{activeOrder.dropArea ? ` · ${activeOrder.dropArea}` : ''}</span>
+              <p>Customer details and directions appear after you pick the order.</p>
+            </div>
+
+            <div className="delivery-action-row-full">
               <button
                 className="delivery-danger-btn-outline"
                 onClick={async () => {
@@ -447,16 +492,33 @@ export const ActiveDeliveryPage = () => {
               screen useful — they see "arrived at your address" and know to come
               down, and only then does a number appear on their phone.
             */}
-            {activeOrder.stage !== 'arrived_at_customer' && !activeOrder.otpSent && (
-              <button
-                className="delivery-secondary-action-btn"
-                onClick={markArrivedAtCustomer}
-                style={{ width: '100%', marginBottom: 10 }}
-              >
-                I have reached the customer
+            {deliveryPhase === 'start' && (
+              <button className="delivery-primary-action-btn" onClick={startDelivery} style={{ marginBottom: 12 }}>
+                Start delivery
               </button>
             )}
 
+            {deliveryPhase !== 'start' && (
+              <button
+                className={deliveryPhase === 'go' ? 'delivery-primary-action-btn' : 'delivery-secondary-action-btn'}
+                onClick={() => openDirections(activeOrder.customerLocation, activeOrder.customerAddress)}
+                style={{ width: '100%', marginBottom: 10 }}
+              >
+                🧭 Go for delivery
+              </button>
+            )}
+
+            {deliveryPhase === 'go' && (
+              <button
+                className="delivery-secondary-action-btn"
+                onClick={() => arrive(markArrivedAtCustomer, 'customer')}
+                style={{ width: '100%', marginBottom: 10 }}
+              >
+                📍 Reached delivery location
+              </button>
+            )}
+
+            {deliveryPhase === 'handover' && (<>
             {!activeOrder.otpSent && (
               <button
                 className="delivery-primary-action-btn"
@@ -534,6 +596,7 @@ export const ActiveDeliveryPage = () => {
                 Verify OTP &amp; Complete Order
               </button>
             </form>
+            </>)}
           </div>
         )}
       </div>

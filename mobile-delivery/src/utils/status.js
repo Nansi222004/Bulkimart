@@ -5,9 +5,10 @@ const readable = (value) => String(value || '').replace(/_/g, ' ').toLowerCase()
 export const STAGE_LABEL = {
   assigned: 'Head to the store',
   accepted: 'Head to the store',
+  heading_to_store: 'Going to the store',
   arrived_at_store: 'At the store',
-  picked_up: 'Picked up — deliver to customer',
-  in_transit: 'On the way to customer',
+  picked_up: 'Picked up — start delivery',
+  in_transit: 'Going to the customer',
   arrived_at_customer: 'At the customer',
   delivered: 'Delivered',
   rejected: 'Cancelled',
@@ -79,10 +80,10 @@ export const parcelStatus = (value) => ({
 }[value] || 'Parcel update');
 
 export const PARCEL_NEXT_STEP = {
-  driver_assigned: { action: 'driver_arriving', label: 'Start pickup', help: 'Head to the sender to collect the parcel.' },
-  driver_arriving: { action: 'arrived_at_pickup', label: 'I’m at pickup', help: 'Tap once you reach the pickup address.' },
-  picked_up: { action: 'in_transit', label: 'Start delivery', help: 'Keep the parcel secure and head to the recipient.' },
-  in_transit: { action: 'arrived_at_dropoff', label: 'I’m at the delivery address', help: 'Tap once you reach the recipient.' },
+  driver_assigned: { action: 'driver_arriving', label: 'Start picking', help: 'Tap Start picking when you are ready to go to the sender.' },
+  driver_arriving: { action: 'arrived_at_pickup', label: '📍 Reached pickup location', help: 'Tap Go to pickup for directions in Google Maps. When you reach, come back and tap Reached pickup location.' },
+  picked_up: { action: 'in_transit', label: 'Start delivery', help: 'Parcel collected. Keep it secure and tap Start delivery when you leave.' },
+  in_transit: { action: 'arrived_at_dropoff', label: '📍 Reached delivery location', help: 'Tap Go for delivery for directions in Google Maps. When you reach, come back and tap Reached delivery location.' },
 };
 
 export const PARCEL_PROBLEMS = [

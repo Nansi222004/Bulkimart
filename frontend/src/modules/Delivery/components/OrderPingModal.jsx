@@ -158,9 +158,9 @@ export const OrderPingModal = ({ order, onAccept, onDecline, onExpire }) => {
           <div className="ping-address-row">
             <span className="address-marker red">🏠</span>
             <div className="address-meta">
-              <strong>Drop: {order.customerName}</strong>
+              <strong>Drop: {order.dropArea || 'Customer area'}</strong>
               <span className="address-text" style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                {order.customerAddress}
+                Customer details are shown after you pick the order.
               </span>
               {Boolean(order.landmarkImage || order.hasLandmarkImage) && (
                 <div style={{

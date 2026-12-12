@@ -1500,7 +1500,14 @@ export const DeliveryProvider = ({ children }) => {
         headers: authHeaders(),
         body: JSON.stringify({ status: stage }),
       });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
+      // "Start picking" / "Start delivery" are unknown to a server from before the pickup-first
+      // flow (400). They only decide which button shows next, so move on locally there.
+      if (res.status === 400 && ['heading_to_store', 'in_transit'].includes(stage)) {
+        setActiveOrder((prev) => ({ ...prev, stage }));
+        if (toast) triggerToast(toast);
+        return true;
+      }
       if (!res.ok) throw new Error(body.message || 'Could not update the delivery');
 
       setActiveOrder((prev) => ({ ...prev, stage }));
@@ -1512,9 +1519,17 @@ export const DeliveryProvider = ({ children }) => {
     }
   };
 
+  /** "Start picking": the rider sets off for the store (customer sees "on the way to the store"). */
+  const startPicking = () =>
+    setDeliveryStage('heading_to_store', 'Picking started. Use Go to pickup for directions.');
+
+  /** "Start delivery": the rider leaves the store with the order. */
+  const startDelivery = () =>
+    setDeliveryStage('in_transit', 'Delivery started. Use Go for delivery for directions.');
+
   /** "I am at the shop" — the customer sees this on their map. */
   const markArrivedAtStore = () =>
-    setDeliveryStage('arrived_at_store', 'Marked as arrived. Collect the order.');
+    setDeliveryStage('arrived_at_store', 'Marked as arrived. Check the items and pick the order.');
 
   /** "I am at the customer's door" — unlocks asking for the code. */
   const markArrivedAtCustomer = () =>
@@ -1557,8 +1572,10 @@ export const DeliveryProvider = ({ children }) => {
       const body = await res.json();
       if (!res.ok) throw new Error(body.message || 'Failed to complete pickup');
 
-      setActiveOrder(prev => ({ ...prev, step: 'transit' }));
-      triggerToast('Items picked up! Navigate to the customer.');
+      setActiveOrder(prev => ({ ...prev, step: 'transit', stage: 'picked_up' }));
+      // The customer's details are sent only after pickup: read the delivery again to get them.
+      restoreActiveDelivery();
+      triggerToast('Order picked! Tap Start delivery when you leave.');
     } catch (err) {
       triggerToast(err.message || 'Error confirming pickup', {type:'error'});
     }
@@ -1680,6 +1697,8 @@ export const DeliveryProvider = ({ children }) => {
       cancelOrder,
       fetchRiderHistory,
       completePickup,
+      startPicking,
+      startDelivery,
       markArrivedAtStore,
       markArrivedAtCustomer,
       requestDeliveryOtp,

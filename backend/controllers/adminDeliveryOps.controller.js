@@ -24,9 +24,9 @@ import { assertDirectExecutionAllowed } from '../services/approval.service.js';
  */
 
 // A trip is live until the rider finishes it, fails it, or steps back (rejected).
-export const ACTIVE_TRIP_STATUSES = ['assigned', 'accepted', 'arrived_at_store', 'picked_up', 'in_transit', 'arrived_at_customer'];
+export const ACTIVE_TRIP_STATUSES = ['assigned', 'accepted', 'heading_to_store', 'arrived_at_store', 'picked_up', 'in_transit', 'arrived_at_customer'];
 // Before pickup the order can still be handed to another rider (see assignDeliveryPartner).
-const PRE_PICKUP_STATUSES = ['assigned', 'accepted', 'arrived_at_store'];
+const PRE_PICKUP_STATUSES = ['assigned', 'accepted', 'heading_to_store', 'arrived_at_store'];
 const FINISHED_STATUSES = ['delivered', 'failed'];
 const TRIP_LIMIT = 200, EXPORT_LIMIT = 50000;
 const IST_MS = 5.5 * 3600 * 1000;

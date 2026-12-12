@@ -51,12 +51,18 @@ const deliverySchema = new Schema(
      * The order carries none of this: to a customer the parcel is simply "out
      * for delivery" the whole time, and this is what gives that hour some
      * texture.
+     *
+     * Rider steps, in order: accepted -> heading_to_store ("Start picking") ->
+     * arrived_at_store -> picked_up -> in_transit ("Start delivery") ->
+     * arrived_at_customer -> delivered. Older rider apps skip heading_to_store
+     * and in_transit; the stage route still allows that.
      */
     status: {
       type: String,
       enum: [
         "assigned",
         "accepted",
+        "heading_to_store",
         "arrived_at_store",
         "picked_up",
         "in_transit",
