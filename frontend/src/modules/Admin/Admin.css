@@ -1101,3 +1101,44 @@
     gap: 12px;
   }
 }
+
+/*
+ * Base look for plain form controls on admin screens (no class, no inline style), so a quick form
+ * never shows the browser's raw grey button and square boxes. :where() keeps this at zero
+ * specificity: any screen's own CSS, class or inline style still wins.
+ */
+:where(.sa-workspace, .admin-modal-sheet) :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"]), select, textarea):not([class]):not([style]) {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+:where(.sa-workspace, .admin-modal-sheet) :where(input, select, textarea):not([class]):not([style]):focus {
+  outline: none;
+  border-color: var(--admin-primary);
+  box-shadow: 0 0 0 3px rgba(8, 185, 232, 0.15);
+}
+:where(.sa-workspace, .admin-modal-sheet) :where(button):not([class]):not([style]) {
+  padding: 7px 14px;
+  border: 1.5px solid #0ea5e9;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #0369a1;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+:where(.sa-workspace, .admin-modal-sheet) :where(button):not([class]):not([style]):hover:not(:disabled) {
+  background-color: #f0f9ff;
+}
+:where(.sa-workspace, .admin-modal-sheet) :where(button):not([class]):not([style]):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

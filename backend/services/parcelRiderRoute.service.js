@@ -30,12 +30,19 @@ function remember(key, entry) {
  * { to, polyline, durationMin, distanceKm } for the trip, or null. Never throws: a missing route only means the
  * map shows no line and the status card no ETA.
  */
-export async function parcelRiderRoute(booking, riderLocation, { now = Date.now(), route = getRoute } = {}) {
+export async function parcelRiderRoute(booking, riderLocation, options = {}) {
   const to = parcelRiderStop(booking?.status);
-  const origin = point(riderLocation);
-  const destination = point(to && booking.details?.[to]);
-  if (!to || !origin || !destination) return null;
-  const key = String(booking._id);
+  return riderRouteTo({ key: String(booking?._id), to, origin: riderLocation, destination: to && booking.details?.[to] }, options);
+}
+
+/**
+ * The same cached road route for any trip: `key` names the trip, `to` the stop it is heading to (a change of stop
+ * always asks again). Used by parcels and by shop-order (Quick) tracking. Never throws; null when unknown.
+ */
+export async function riderRouteTo({ key, to, origin: from, destination: stop }, { now = Date.now(), route = getRoute } = {}) {
+  const origin = point(from);
+  const destination = point(stop);
+  if (!key || !to || !origin || !destination) return null;
   const hit = cache.get(key);
   const moved = hit ? distanceKm(hit.origin, origin) ?? 0 : Infinity;
   const fresh = hit && hit.to === to && (hit.failed ? now - hit.at < FAILED_RETRY_MS : moved < MOVED_KM || now - hit.at < ROUTE_REFRESH_MS);

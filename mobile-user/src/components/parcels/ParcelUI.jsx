@@ -17,7 +17,7 @@ import { session } from '../../lib/storage';
 import { mediaUrl } from '../../api/client';
 import { decodePolyline } from '../DeliveryMap';
 import VehicleMarker from '../VehicleMarker';
-import { bearingDeg } from '../../lib/deliveryEta';
+import { snapToRoute } from '../../lib/deliveryEta';
 import DeliveryPartnerRating from '../DeliveryPartnerRating';
 import { Text, TextInput } from '../ui';
 import { useAppTheme } from '../../theme/ThemeContext';
@@ -126,10 +126,11 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
   const [ready, setReady] = useState(false);
   const hasRider = validParcelLocation(rider);
   const riderLine = hasRider ? decodePolyline(riderRoute?.polyline) : [];
-  const heading = riderLine.length > 1 ? bearingDeg({ lat: riderLine[0].latitude, lng: riderLine[0].longitude }, { lat: riderLine[Math.min(3, riderLine.length - 1)].latitude, lng: riderLine[Math.min(3, riderLine.length - 1)].longitude }) : null;
+  // The rider drawn on the road (and the road behind them trimmed), or a dotted link when GPS is off the road.
+  const onRoute = hasRider && riderLine.length > 1 ? snapToRoute({ lat: Number(rider.lat), lng: Number(rider.lng) }, riderLine) : null;
   const nextStop = hasRider && !editable ? riderRoute?.to : null;
   const points = [['pickup', pickup, 'P'], ['dropoff', dropoff, 'D']].filter(([kind, p]) => validParcelLocation(p) && (!nextStop || kind === nextStop)).map(([kind, p, label]) => ({ kind, label, coordinate: { latitude: Number(p.lat), longitude: Number(p.lng) } }));
-  const line = riderLine.length > 1 ? riderLine : decodePolyline(route?.polyline);
+  const line = onRoute ? onRoute.line : decodePolyline(route?.polyline);
   const riderCoordinate = hasRider ? { latitude: Number(rider.lat), longitude: Number(rider.lng) } : null;
   // The view refits when the rider first appears, not on every move, so the customer can pan and zoom.
   const signature = points.map(p => `${p.coordinate.latitude},${p.coordinate.longitude}`).join('|') + (hasRider ? '|rider' : '');
@@ -165,11 +166,12 @@ export function ParcelMap({ pickup, dropoff, route, editable, onPinChange, rider
       userInterfaceStyle="light" showsPointsOfInterest={false} showsBuildings={false}
       initialRegion={region || { latitude: 22.5, longitude: 79, latitudeDelta: 20, longitudeDelta: 20 }} toolbarEnabled={false}
       accessibilityLabel={editable ? `Adjust the ${editable} pin on the map` : 'Pickup and delivery route map'}>
-      {line.length > 1 && <Polyline coordinates={line} strokeColor={riderLine.length > 1 ? '#2563eb' : BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
+      {line.length > 1 && <Polyline coordinates={line} strokeColor={onRoute ? '#2563eb' : BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
+      {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor="#2563eb" strokeWidth={2} lineDashPattern={[6, 6]} />}
       {points.map(p => editable ? <Marker key={p.kind} coordinate={p.coordinate} title={p.kind === 'pickup' ? 'Pickup location' : 'Drop location'} description={p.label}
         draggable={editable === p.kind} onDragEnd={editable === p.kind ? pin : undefined} pinColor={p.kind === 'pickup' ? '#087c9f' : '#dc2626'} />
         : <StopMarker key={p.kind} kind={p.kind} coordinate={p.coordinate} />)}
-      {hasRider && <VehicleMarker point={{ lat: Number(rider.lat), lng: Number(rider.lng) }} heading={heading} icon={vehicleIcon} vehicleType={riderVehicleType} />}
+      {hasRider && <VehicleMarker point={onRoute?.point || { lat: Number(rider.lat), lng: Number(rider.lng) }} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} icon={vehicleIcon} vehicleType={riderVehicleType} />}
     </MapView>
     {hasRider && <Text style={styles.mapMessage}>🟢 Your delivery partner{rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</Text>}
     {!ready ? <Text style={styles.mapMessage}>Loading map…</Text> : editable ? <Text style={styles.mapMessage}>Tap the map or drag the {editable === 'pickup' ? 'pickup' : 'drop'} pin, then confirm the location.</Text> : null}

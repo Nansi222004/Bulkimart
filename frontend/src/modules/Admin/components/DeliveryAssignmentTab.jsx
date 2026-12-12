@@ -3,6 +3,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch } from '../../../utils/adminApi';
 
+const pinCard = { display: 'grid', gap: 10, padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', backgroundColor: '#f8fafc' };
+const pinLabel = { display: 'grid', gap: 4, fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' };
+const pinInput = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #cbd5e1', backgroundColor: '#ffffff', color: '#0f172a', fontSize: 13, fontWeight: 600, fontFamily: 'inherit', textTransform: 'none', outline: 'none' };
+
 export const DeliveryAssignmentTab = () => {
   const { triggerToast } = useAdmin();
 
@@ -66,10 +70,10 @@ export const DeliveryAssignmentTab = () => {
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 800 }}>
               <th style={{ padding: '12px 16px' }}>Order Ref</th>
-              <th style={{ padding: '12px 16px' }}>Customer Name</th>
+              <th style={{ padding: '12px 16px' }}>Status</th>
               <th style={{ padding: '12px 16px' }}>Delivery Address</th>
               <th style={{ padding: '12px 16px' }}>Order Category</th>
-              <th style={{ padding: '12px 16px' }}>Hub Distance</th>
+              <th style={{ padding: '12px 16px' }}>Pickup Store</th>
               <th style={{ padding: '12px 16px' }}>Priority Level</th>
               <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
             </tr>
@@ -132,13 +136,25 @@ export const DeliveryAssignmentTab = () => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px 0' }}>
-              {selectedOrder.pickupError && <p role="alert">{selectedOrder.pickupError}</p>}
-              {selectedOrder.pickupStore?._id && <form onSubmit={savePin} style={{display:'grid',gap:8}}>
-                <strong>Store pickup pin — {selectedOrder.pickupStore.name || selectedOrder.pickupStore._id}</strong>
-                <p>Save the actual store coordinates. The address and store identity stay attached to this store.</p>
-                <label>Latitude <input aria-label="Store pickup latitude" type="number" min="-90" max="90" step="any" required value={pin.lat} onChange={event=>setPin({...pin,lat:event.target.value})}/></label>
-                <label>Longitude <input aria-label="Store pickup longitude" type="number" min="-180" max="180" step="any" required value={pin.lng} onChange={event=>setPin({...pin,lng:event.target.value})}/></label>
-                <button type="submit" disabled={saving}>Save store pickup pin</button>
+              {selectedOrder.pickupError && <p role="alert" style={{ margin: 0, padding: '10px 12px', borderRadius: 8, backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12, fontWeight: 700 }}>{selectedOrder.pickupError}</p>}
+              {selectedOrder.pickupStore?._id && <form onSubmit={savePin} style={pinCard}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Store pickup pin · {selectedOrder.pickupStore.name || 'Store'}</div>
+                  <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>Correct these only if the store's map point is wrong. The store's address stays the same.</div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label style={pinLabel}>Latitude
+                    <input style={pinInput} aria-label="Store pickup latitude" type="number" min="-90" max="90" step="any" required value={pin.lat} onChange={event=>setPin({...pin,lat:event.target.value})}/>
+                  </label>
+                  <label style={pinLabel}>Longitude
+                    <input style={pinInput} aria-label="Store pickup longitude" type="number" min="-180" max="180" step="any" required value={pin.lng} onChange={event=>setPin({...pin,lng:event.target.value})}/>
+                  </label>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="submit" disabled={saving} style={{ padding: '7px 14px', borderRadius: 8, border: '1.5px solid #0ea5e9', backgroundColor: '#ffffff', color: '#0369a1', fontSize: 12, fontWeight: 800, cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.6 : 1 }}>
+                    {saving ? 'Saving…' : 'Save pickup pin'}
+                  </button>
+                </div>
               </form>}
               <span style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Eligible Nearby Riders ({eligibleRiders.length})</span>
 

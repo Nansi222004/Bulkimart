@@ -7,7 +7,7 @@ import { Animated, Image, Linking, Pressable, StyleSheet, View } from 'react-nat
 import Constants from 'expo-constants';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { request } from '../api/client';
-import { formatEta, liveEtaMinutes, quickEtaMinutes } from '../lib/deliveryEta';
+import { formatEta, liveEtaMinutes, quickEtaMinutes, snapToRoute } from '../lib/deliveryEta';
 import VehicleMarker, { VEHICLE_MAP_PICTURES, vehiclePictureKey } from './VehicleMarker';
 import { Text } from './ui';
 
@@ -73,7 +73,7 @@ function Pulse() {
   return <Animated.View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#facc15', opacity: value }} />;
 }
 
-export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin, routePolyline, height = 260 }) {
+export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin, routePolyline, roadMin = null, height = 260 }) {
   const map = useRef(null);
   const framedFor = useRef(undefined);
   const [ready, setReady] = useState(false);
@@ -81,11 +81,14 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
   const home = useGeocoded(drop);
   const here = hasPoint(rider?.location) ? rider.location : null;
   const destination = rider?.leg === 'to_customer' ? home : shop;
-  const route = decodePolyline(routePolyline);
+  const fullRoute = decodePolyline(routePolyline);
+  // The rider drawn on the road (road behind them trimmed), or a dotted link to the road when GPS is off it.
+  const onRoute = here ? snapToRoute(here, fullRoute) : null;
+  const route = onRoute ? onRoute.line : fullRoute;
   const routeError = here && !destination ? `No ${rider?.leg === 'to_customer' ? 'customer' : 'store'} coordinates on this order` : '';
   // Recomputed from the rider's live position on every fix, so it counts down as they get closer.
   // Falls back to the trip's stored estimate until the first fix arrives.
-  const liveEta = rider ? liveEtaMinutes({ rider: { ...rider, location: here }, shop, home, stage }) : null;
+  const liveEta = rider ? liveEtaMinutes({ rider: { ...rider, location: here }, shop, home, stage, roadMin }) : null;
   // No ETA once the rider is at the door ("Arrived · Arriving in 2 min" contradicted itself, QA #68).
   const arrivingIn = stage === 'arrived_at_customer' ? null : liveEta ?? (rider?.leg === 'to_customer' && etaMin ? etaMin : null);
   const usualEta = quickEtaMinutes(shop, home);
@@ -116,7 +119,8 @@ export default function DeliveryMap({ pickup, drop, rider, status, stage, etaMin
       showsPointsOfInterest={false} toolbarEnabled={false} zoomControlEnabled rotateEnabled={false}>
       {shop && <Marker coordinate={toLatLng(shop)} title={shop.name || 'Store'} tracksViewChanges={false}><Pin glyph="🏪" color="#1b7a37" /></Marker>}
       {home && <Marker coordinate={toLatLng(home)} title={home.name || 'Your address'} tracksViewChanges={false}><Pin glyph="🏠" color="#dc2626" /></Marker>}
-      {here && <VehicleMarker point={here} vehicleType={rider?.vehicleType} title={rider?.name || 'Delivery partner'} zIndex={3} />}
+      {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor={rider?.leg === 'to_customer' ? '#1b7a37' : '#f97316'} strokeWidth={2} lineDashPattern={[6, 6]} />}
+      {here && <VehicleMarker point={onRoute?.point || here} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} vehicleType={rider?.vehicleType} title={rider?.name || 'Delivery partner'} zIndex={3} />}
       {route.length > 1 && <Polyline coordinates={route} strokeColor={rider?.leg === 'to_customer' ? '#1b7a37' : '#f97316'} strokeWidth={5} />}
     </MapView>
     {!ready && <View style={[StyleSheet.absoluteFill, styles.loading]}><Text style={{ fontSize: 12, fontWeight: '700', color: '#64748b' }}>Loading map…</Text></View>}

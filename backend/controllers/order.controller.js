@@ -16,6 +16,7 @@ import { fenceCheckoutSellers } from '../services/sellerCheckout.service.js';
 import { assertWholesaleBuyer } from '../services/wholesaleEligibility.service.js';
 import { wholesaleQuoteHash } from '../services/wholesaleQuote.service.js';
 import Delivery from '../models/Delivery.js';
+import { riderRouteTo } from '../services/parcelRiderRoute.service.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, created, paginated, getPagination, httpError } from '../utils/response.js';
@@ -1195,6 +1196,22 @@ export const trackOrder = asyncHandler(async (req, res) => {
         .lean()
     : null;
 
+  /**
+   * The road from the rider to their next stop (store before pickup, customer after), for the customer's map:
+   * the line the vehicle follows and a road-based arrival time, the same as parcel tracking. Cached per trip,
+   * so the 10-second tracking refresh does not become a Google call each time. Null when there is nothing to draw.
+   */
+  const riderStop = delivery && rider && delivery.direction !== 'return_pickup'
+    ? (['assigned', 'accepted', 'heading_to_store'].includes(delivery.status) ? 'store'
+      : ['picked_up', 'in_transit'].includes(delivery.status) ? 'customer' : null)
+    : null;
+  const riderRoute = riderStop ? await riderRouteTo({
+    key: `order:${delivery._id}`, to: riderStop, origin: delivery.partnerLocation,
+    destination: riderStop === 'store'
+      ? (Number.isFinite(Number(delivery.pickupLocation?.lat)) ? delivery.pickupLocation : shop)
+      : (Number.isFinite(Number(delivery.dropLocation?.lat)) ? delivery.dropLocation : order.shippingAddress),
+  }) : null;
+
   return ok(res, {
     orderNo: order.orderNo,
     status: order.status,
@@ -1309,6 +1326,8 @@ export const trackOrder = asyncHandler(async (req, res) => {
     otpIssuedAt: delivery?.otpIssuedAt || null,
 
     route: delivery?.route || null,
+    // { to: 'store' | 'customer', polyline, durationMin, distanceKm } from the rider's live position, or null.
+    riderRoute,
   });
 });
 

@@ -337,7 +337,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
       </Card>
 
       {liveRider && ['confirmed', 'preparing', 'dispatched', 'out_for_delivery'].includes(currentStatus) && <View>
-        <DeliveryMap pickup={track?.pickup} drop={track?.drop} status={currentStatus} stage={track?.stage} etaMin={track?.route?.durationMin} routePolyline={track?.route?.polyline}
+        <DeliveryMap pickup={track?.pickup} drop={track?.drop} status={currentStatus} stage={track?.stage} etaMin={track?.route?.durationMin} routePolyline={track?.riderRoute?.polyline || track?.route?.polyline} roadMin={track?.riderRoute?.durationMin ?? null}
           rider={track?.rider ? { ...track.rider, location: riderLive || track.rider.location } : null} height={260} />
         {track?.deliveryOtp ? <View style={[styles.otpBox, { backgroundColor: theme.primaryLight, borderColor: primary }]}>
           <Text style={{ fontSize: 11, fontWeight: '800', color: primary, letterSpacing: 0.5, textAlign: 'center' }}>SHARE THIS CODE WITH YOUR DELIVERY PARTNER</Text>
