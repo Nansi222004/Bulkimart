@@ -7,9 +7,12 @@ const thisMonth = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().sli
 
 const REPORTS = [
   { kind: 'gst', title: 'GST Report', hint: 'Every invoice and credit note line for the month, with taxable value, CGST, SGST and IGST.', monthly: true },
+  { kind: 'tax_invoices', title: 'Tax Invoice', hint: 'One row per tax invoice and credit note issued in the month, with its totals.', monthly: true },
+  { kind: 'bulkimart_charges', title: 'Supplier Tax Invoice (Bulkimart charges)', hint: 'Commission Bulkimart charged you in the month and the GST on it, plus TCS and TDS, order by order.', monthly: true },
   { kind: 'revenue', title: 'Revenue Report', hint: 'Delivered orders in the month: item sales, discounts, commission, TCS, TDS and your net earning.', monthly: true },
   { kind: 'payments', title: 'Payments to Date', hint: 'Every payout Bulkimart has sent to your bank account.' },
   { kind: 'outstanding', title: 'Outstanding Payments', hint: 'Money earned but not yet paid out, order by order.' },
+  { kind: 'reviews', title: 'Product Reviews', hint: 'Every customer review of your products: rating, comment and whether it is published.' },
 ];
 
 // Downloads (CSV, opens in Excel or Google Sheets) through a short-lived signed link.

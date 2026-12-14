@@ -22,7 +22,7 @@ export const MENU_SECTIONS = [
       { title: 'Invoices', route: 'Invoices', icon: 'file', hint: 'Tax invoices for delivered orders' },
       { title: 'Payout history', route: 'PayoutHistory', icon: 'rupee', hint: 'Requests and bank transfers' },
       { title: 'Tax statement', route: 'TaxStatement', icon: 'percent', hint: 'TCS and TDS withheld' },
-      { title: 'Download reports', route: 'ReportDownloads', icon: 'file', hint: 'GST, revenue, payments, outstanding' },
+      { title: 'Download reports', route: 'ReportDownloads', icon: 'file', hint: 'GST, tax invoices, payments, reviews' },
     ],
   },
   {

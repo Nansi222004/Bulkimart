@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { JWT_SECRET } from '../config/jwt.js';
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import Return from '../models/Return.js';
 import Seller from '../models/Seller.js';
 import SellerPayout from '../models/SellerPayout.js';
@@ -30,6 +31,9 @@ export const SELLER_REPORTS = Object.freeze({
   revenue: { title: 'Revenue report', monthly: true },
   payments: { title: 'Payments to date', monthly: false },
   outstanding: { title: 'Outstanding payments', monthly: false },
+  tax_invoices: { title: 'Tax invoice register', monthly: true },
+  bulkimart_charges: { title: 'Bulkimart charges (supplier invoice details)', monthly: true },
+  reviews: { title: 'Product reviews', monthly: false },
 });
 const MAX_ROWS = 5000;
 const IST = 'Asia/Kolkata';
@@ -89,6 +93,68 @@ async function revenueReport(sellerId, { from, to }) {
     'Commission (INR)', 'GST on commission (INR)', 'TCS (INR)', 'TDS (INR)', 'Net earning (INR)', 'Note'], rows);
 }
 
+// ---------------------------------------------------------------- Tax invoice register
+// One row per tax invoice (and credit note) issued for the month: what a seller files and keeps, with the totals of
+// each document. The line-by-line detail is in the GST report.
+async function taxInvoiceRegister(sellerId, { from, to }) {
+  const rows = [], skipped = [];
+  const orders = await Order.find({ 'items.sellerId': sellerId, deliveredAt: { $gte: from, $lt: to }, 'productTax.version': PRODUCT_GST_VERSION,
+    'exchange.originalOrderId': { $exists: false } }).select('_id orderNo deliveredAt').sort({ deliveredAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
+  const docRow = (type, number, issuedAt, doc, sign, original = '') => {
+    const t = doc.totals || {}, v = key => (Number.isFinite(t[key]) ? sign * inr(t[key]) : null);
+    return [type, number, day(issuedAt), doc.orderNo || '', original, doc.customer?.name || '', doc.placeOfSupply || '', SPLIT_TEXT[doc.gstSplit] || '',
+      (doc.lines || []).reduce((n, l) => n + Number(l.qty || 0), 0) * sign, v('taxableValuePaise'), v('cgstPaise'), v('sgstPaise'), v('igstPaise'), v('gstPaise'), v('customerPaidPaise')];
+  };
+  for (const order of orders) {
+    try { const inv = await sellerOrderInvoice(order._id, sellerId); rows.push(docRow(inv.document.title || 'Invoice', inv.invoiceNumber, inv.issuedAt, inv.document, 1)); }
+    catch (error) { skipped.push(`${order.orderNo}: ${error.message}`); }
+  }
+  const returns = await Return.find({ sellerId, status: 'REFUNDED', refundedAt: { $gte: from, $lt: to } }).select('_id returnNumber').sort({ refundedAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
+  for (const ret of returns) {
+    try { const note = await issueCreditNote(ret._id); rows.push(docRow('Credit note', note.creditNoteNumber, note.issuedAt, note.document, -1, note.document.originalInvoice?.invoiceNumber || '')); }
+    catch (error) { skipped.push(`${ret.returnNumber}: ${error.message}`); }
+  }
+  const total = col => Number(rows.reduce((n, r) => n + (Number(r[col]) || 0), 0).toFixed(2));
+  if (rows.length) rows.push(['TOTAL', `${rows.length} documents`, '', '', '', '', '', '', total(8), total(9), total(10), total(11), total(12), total(13), total(14)]);
+  for (const reason of skipped) rows.push(['NOT INCLUDED', '', '', '', '', '', '', '', reason]);
+  return toCsv(['Document', 'Document no.', 'Date', 'Order no.', 'Original invoice no.', 'Customer', 'Place of supply', 'GST type', 'Units',
+    'Taxable value (INR)', 'CGST (INR)', 'SGST (INR)', 'IGST (INR)', 'Total GST (INR)', 'Invoice value (INR)'], rows);
+}
+
+// ---------------------------------------------------------------- Bulkimart charges
+// What Bulkimart charged the seller in the month, order by order: commission and the GST on it (the figures a
+// supplier invoice from Bulkimart carries), plus TCS and TDS. Read from each order's frozen financial snapshot.
+async function bulkimartChargesReport(sellerId, { from, to }) {
+  const orders = await Order.find({ 'items.sellerId': sellerId, deliveredAt: { $gte: from, $lt: to } })
+    .select('orderNo deliveredAt type items financialSnapshot pricing').sort({ deliveredAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
+  const sums = [0, 0, 0, 0];
+  const rows = orders.map((order) => {
+    const a = sellerOrderAmounts(order, sellerId);
+    const values = [a.commission, a.commissionTax, a.tcs, a.tds];
+    values.forEach((v, i) => { if (Number.isFinite(v)) sums[i] += rupeesToPaise(v); });
+    const charged = Number.isFinite(a.commission) && Number.isFinite(a.commissionTax) ? Number((a.commission + a.commissionTax).toFixed(2)) : null;
+    return [order.orderNo, day(order.deliveredAt), order.type === 'grocery' ? 'Quick Commerce' : 'Shop All', ...values.map(v => (Number.isFinite(v) ? v : null)), charged,
+      a.commission == null ? 'Being calculated by finance' : ''];
+  });
+  if (rows.length) rows.push(['TOTAL', '', '', ...sums.map(inr), inr(sums[0] + sums[1]), '']);
+  return toCsv(['Order no.', 'Delivered on', 'Storefront', 'Commission (INR)', 'GST on commission (INR)', 'TCS (INR)', 'TDS (INR)', 'Commission incl. GST (INR)', 'Note'], rows);
+}
+
+// ---------------------------------------------------------------- Product reviews
+const REVIEW_STATUS = { approved: 'Published', pending: 'Waiting for approval', rejected: 'Not published' };
+async function reviewsReport(sellerId) {
+  const products = await Product.find({ sellerId, 'ratings.reviews.0': { $exists: true } }).select('name sku variants.sku ratings').lean();
+  const found = [];
+  for (const p of products) for (const r of p.ratings?.reviews || []) found.push({ p, r });
+  found.sort((x, y) => new Date(y.r.createdAt || 0) - new Date(x.r.createdAt || 0)); // newest first
+  const rows = found.slice(0, MAX_ROWS).map(({ p, r }) => [day(r.createdAt), p.name, p.sku || p.variants?.[0]?.sku || '', r.rating, String(r.comment || '').replace(/\s+/g, ' ').trim(), r.userName || 'Customer',
+    REVIEW_STATUS[r.status] || r.status || '', (r.images || []).length]);
+  const published = products.reduce((n, p) => n + (p.ratings?.reviews || []).filter(r => r.status === 'approved').length, 0);
+  const avg = published ? (products.reduce((n, p) => n + (p.ratings?.reviews || []).filter(r => r.status === 'approved').reduce((m, r) => m + r.rating, 0), 0) / published).toFixed(2) : '';
+  rows.push([], ['SUMMARY', `${found.length} reviews, ${published} published`, '', avg ? `Average ${avg}` : '']);
+  return toCsv(['Date', 'Product', 'SKU', 'Rating (1-5)', 'Review', 'Customer', 'Status', 'Photos'], rows);
+}
+
 // ---------------------------------------------------------------- Payments to date
 const PAYOUT_STATUS = { PENDING: 'Requested', APPROVED: 'Paid', REJECTED: 'Rejected' };
 async function paymentsReport(sellerId) {
@@ -134,8 +200,9 @@ export async function sellerReportCsv(sellerId, kind, month) {
   const range = report.monthly ? monthRange(month) : null;
   const seller = await Seller.findById(sellerId).select('_id').lean();
   if (!seller) throw httpError(404, 'Seller not found');
-  const csv = kind === 'gst' ? await gstReport(seller._id, range) : kind === 'revenue' ? await revenueReport(seller._id, range)
-    : kind === 'payments' ? await paymentsReport(seller._id) : await outstandingReport(seller._id);
+  const build = { gst: gstReport, revenue: revenueReport, payments: paymentsReport, outstanding: outstandingReport,
+    tax_invoices: taxInvoiceRegister, bulkimart_charges: bulkimartChargesReport, reviews: reviewsReport }[kind];
+  const csv = await build(seller._id, range);
   const stamp = report.monthly ? month : new Date().toLocaleDateString('en-CA', { timeZone: IST });
   // A byte-order mark so Excel reads ₹ and accented names correctly.
   return { filename: `bulkimart-${kind}-${stamp}.csv`, csv: `﻿${csv}` };

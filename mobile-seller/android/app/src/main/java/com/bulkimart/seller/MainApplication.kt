@@ -12,6 +12,7 @@ import com.bulkimart.seller.otp.OtpAutofillPackage
 import com.bulkimart.seller.alert.OrderAlertModule
 import com.bulkimart.seller.alert.OrderAlertPackage
 import com.bulkimart.seller.location.StoreLocationPackage
+import com.bulkimart.seller.download.ReportDownloadPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -30,6 +31,8 @@ class MainApplication : Application(), ReactApplication {
           add(OrderAlertPackage())
           // One fused location fix for "Use my current location" (local module, see ./location).
           add(StoreLocationPackage())
+          // Saves report CSVs to Downloads inside the app, no browser (local module, see ./download).
+          add(ReportDownloadPackage())
         },
     )
   }

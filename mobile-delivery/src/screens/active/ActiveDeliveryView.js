@@ -95,14 +95,13 @@ export default function ActiveDeliveryView({ navigation }) {
 
   return (
     <Screen edges={[]} refreshing={refreshing} onRefresh={onRefresh}>
+      {/* Status on the label row and the order number on its own full-width line, so a long number
+          never squeezes beside the status pill (shrinking it there made it overlap the label on Android). */}
       <View style={styles.titleRow}>
-        <View style={styles.flex}>
-          <Text style={type.small}>Current delivery</Text>
-          {/* One line: a long order number shrinks to fit beside the status instead of breaking in two. */}
-          <Text style={type.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55} selectable>{order.orderNo || 'Order'}</Text>
-        </View>
+        <Text style={[type.small, styles.flex]}>Order number</Text>
         <StatusPill status={order.stage} label={stageLabel(order.stage)} />
       </View>
+      <Text style={styles.orderNo} numberOfLines={1} ellipsizeMode="middle" selectable>{order.orderNo || 'Order'}</Text>
 
       <View style={styles.steps}>
         <Text style={[styles.stepBadge, !isTransit && styles.stepActive]}>1 · Store pickup</Text>
@@ -236,6 +235,7 @@ export default function ActiveDeliveryView({ navigation }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  orderNo: { fontSize: 22, lineHeight: 30, fontWeight: '800', color: colors.text, marginTop: -spacing.xs },
   steps: { flexDirection: 'row', gap: spacing.sm },
   stepBadge: { flex: 1, textAlign: 'center', paddingVertical: spacing.sm, borderRadius: radius.pill, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, fontSize: 14, fontWeight: '700', color: colors.textSecondary },
   stepActive: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark, color: colors.white },
