@@ -1,52 +1,42 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
-import * as deliveryApi from '../../services/delivery.api';
+import { getTrainingVideos } from '../../services/training.api';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
  * Profile → Training: how-to videos an admin publishes for riders (admin panel → Training & Coaching
  * Videos), grouped by topic. Optional. Videos play inside the app (TrainingPlayerScreen).
- * Watched videos are remembered on this phone.
+ * A video counts as watched once it has played to the end (saved on the server, so it follows the account).
+ * Videos marked Compulsory are for new accounts (TrainingPromptScreen).
  */
-const WATCHED_KEY = 'bulkimart.delivery.trainingWatched';
 const length = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : '');
 
 export default function TrainingScreen({ navigation }) {
   const [videos, setVideos] = useState(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const [watched, setWatched] = useState({});
 
   const load = useCallback(async () => {
     setError('');
-    try { setVideos((await deliveryApi.getTrainingVideos()) || []); }
+    try { setVideos((await getTrainingVideos()) || []); }
     catch (e) { setError(e.message || 'Could not load training videos.'); }
   }, []);
-  useEffect(() => {
-    load();
-    AsyncStorage.getItem(WATCHED_KEY).then((v) => { if (v) setWatched(JSON.parse(v) || {}); }).catch(() => {});
-  }, [load]);
+  // Loads on open and again on every return from the player, so a video watched to the end is ticked.
+  useEffect(() => navigation.addListener('focus', load), [navigation, load]);
+  useEffect(() => { load(); }, [load]);
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
-  const open = (v) => {
-    navigation.navigate('TrainingPlayer', { video: v });
-    setWatched((w) => {
-      const next = { ...w, [v._id]: true };
-      AsyncStorage.setItem(WATCHED_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  };
+  const open = (v) => navigation.navigate('TrainingPlayer', { video: v });
 
   if (error && !videos) return <ErrorView message={error} onRetry={load} />;
   if (!videos) return <LoadingView message="Loading training videos…" />;
   if (!videos.length) return <EmptyView title="No training videos yet" message="Videos on how to use the app will appear here." />;
 
   const topics = [...new Set(videos.map((v) => v.topic || 'General'))];
-  const done = videos.filter((v) => watched[v._id]).length;
+  const done = videos.filter((v) => v.watched).length;
   return (
     <Screen refreshing={refreshing} onRefresh={onRefresh}>
       <View style={styles.intro}>
@@ -67,7 +57,7 @@ export default function TrainingScreen({ navigation }) {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.title} numberOfLines={2}>{v.title}</Text>
                 {v.description ? <Text style={type.small} numberOfLines={2}>{v.description}</Text> : null}
-                {watched[v._id] ? <Text style={styles.watched}>✓ Watched</Text> : null}
+                {v.watched ? <Text style={styles.watched}>✓ Watched</Text> : v.required ? <Text style={styles.required}>Compulsory</Text> : null}
               </View>
             </Pressable>
           ))}
@@ -88,4 +78,5 @@ const styles = StyleSheet.create({
   duration: { position: 'absolute', right: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.7)', color: colors.white, fontSize: 11, fontWeight: '700', paddingHorizontal: 4, borderRadius: 4 },
   title: { fontSize: 15, fontWeight: '700', color: colors.text },
   watched: { fontSize: 12, fontWeight: '700', color: colors.success, marginTop: 2 },
+  required: { fontSize: 12, fontWeight: '700', color: colors.orangeDark, marginTop: 2 },
 });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { launchCameraDisclosed } from '../../services/disclosure';
 import { Text } from '../../components/AppText';
 import Card from '../../components/Card';
 import AppButton from '../../components/AppButton';
@@ -68,7 +69,7 @@ export default function PersonalDetailsCard({ profile: p, onSaved, toast }) {
       } catch (e) { toast?.show(e.message || 'Your photo could not be uploaded.', 'error'); }
       finally { setBusy(''); }
     };
-    if (camera) launchCamera({ ...photoOptions, cameraType: 'front' }, handle);
+    if (camera) launchCameraDisclosed({ ...photoOptions, cameraType: 'front' }, handle);
     else launchImageLibrary({ ...photoOptions, selectionLimit: 1 }, handle);
   };
 

@@ -45,6 +45,9 @@ import { requireApprovedPartner } from '../middlewares/vendor.middleware.js';
 import { deleteMyDeliveryAccount } from '../controllers/accountManagement.controller.js';
 import { getMyGoTo, startMyGoTo, stopMyGoTo } from '../controllers/goTo.controller.js';
 import { getMyWallet, payMyWallet } from '../controllers/riderWallet.controller.js';
+import { uploadEvidence as uploadParcelEvidence } from '../controllers/parcelDelivery.controller.js';
+import { asyncHandler } from '../middlewares/error.middleware.js';
+import { rateCustomerByRider, customerRatingTags } from '../controllers/customerRating.controller.js';
 import { getMyJoiningFee, chooseMyJoiningFee, startMyJoiningFeeCheckout, verifyMyJoiningFeePayment } from '../controllers/riderJoiningFee.controller.js';
 
 const router = express.Router();
@@ -93,6 +96,10 @@ router.put('/vehicle', requireApprovedPartner, uploadSingle('license'), changeVe
 router.put('/profile/details', requireApprovedPartner, uploadSingle('photo'), updateMyProfileDetails);
 router.post('/bank-change', requireApprovedPartner, uploadSingle('passbook'), requestBankChange);
 router.delete('/bank-change', requireApprovedPartner, withdrawBankChange);
+// Parcel photos (parking receipt, proof for a cancellation) for the rider's current parcel; the URL goes with the action.
+router.get('/customer-ratings/tags', requireApprovedPartner, customerRatingTags);
+router.post('/customer-ratings', requireApprovedPartner, rateCustomerByRider);
+router.post('/parcel-evidence/:id', requireApprovedPartner, uploadSingle('photo'), asyncHandler(uploadParcelEvidence));
 // Restores a trip already in progress after a refresh.
 router.get('/orders/active', requireApprovedPartner, getActiveDelivery);
 router.get('/orders/pending', requireApprovedPartner, getPendingDeliveryOrders);

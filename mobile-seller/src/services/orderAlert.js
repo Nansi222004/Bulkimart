@@ -93,3 +93,18 @@ export function stopRingingNow() {
   if (ringing()) return; // a Quick order is still waiting for the seller; it stops on accept, cancel or deadline
   try { Native?.stop(); } catch { /* not playing */ }
 }
+
+/**
+ * "Order … is delayed" while the app is open: a short ring, then the words aloud (native DelaySpeaker, Android
+ * text-to-speech). Nothing when the seller switched Quick order ringing off. A new order that is still ringing
+ * keeps its ring; this only adds the spoken reminder.
+ */
+export function announceDelay(text) {
+  loaded.then(() => {
+    if (!enabled || !Native) return;
+    const quiet = !ringing();
+    if (quiet) { try { Native.start(); } catch { /* sound unavailable */ } }
+    setTimeout(() => { if (quiet && !ringing()) { try { Native.stop(); } catch { /* already stopped */ } } }, 2200);
+    try { Native.speak?.(String(text || 'A Quick order is delayed.'), true); } catch { /* speech unavailable */ }
+  });
+}

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { launchCameraDisclosed } from '../services/disclosure';
 import AppButton from './AppButton';
 import { colors, radius, spacing, type } from '../theme';
 
@@ -40,7 +41,7 @@ export default function DocumentPhotoField({ label, value, onChange, alreadyOnFi
       {value ? <Image source={{ uri: value.uri }} style={styles.preview} accessibilityLabel={`${label} photo`} />
         : alreadyOnFile ? <Text style={styles.onFile}>✓ Already uploaded. Add a new photo only to replace it.</Text> : null}
       <View style={styles.row}>
-        <AppButton small title="Take photo" variant="outline" style={styles.flex} onPress={() => launchCamera({ ...options, cameraType: 'back' }, handle)} />
+        <AppButton small title="Take photo" variant="outline" style={styles.flex} onPress={() => launchCameraDisclosed({ ...options, cameraType: 'back' }, handle)} />
         <AppButton small title="Choose photo" variant="outline" style={styles.flex} onPress={() => launchImageLibrary({ ...options, selectionLimit: 1 }, handle)} />
       </View>
       {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : hint ? <Text style={type.small}>{hint}</Text> : null}

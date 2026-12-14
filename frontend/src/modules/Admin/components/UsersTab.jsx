@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useAdminAccess } from '../context/AdminAccessContext';
 import { canDo } from '../utils/adminAccess';
+import { CustomerRiderRatings, RiderRatingBadge } from './CustomerRiderRatings';
 
 export const UsersTab = ({ defaultStatusFilter }) => {
   const ui = useFeedback();
@@ -110,6 +111,7 @@ export const UsersTab = ({ defaultStatusFilter }) => {
           <option value="Active">Active Customers</option>
           <option value="Inactive">Inactive Customers</option>
           <option value="Blocked">Blocked Customers</option>
+          <option value="Flagged_by_riders">Flagged by riders</option>
         </select>
 
         <select
@@ -177,6 +179,13 @@ export const UsersTab = ({ defaultStatusFilter }) => {
                   <span className="admin-item-label">Registered Date</span>
                   <span className="admin-item-value">{user.date}</span>
                 </div>
+
+                {user.raw?.riderRating && (
+                  <div className="admin-item-row">
+                    <span className="admin-item-label">Rated by riders</span>
+                    <span className="admin-item-value"><RiderRatingBadge summary={user.raw.riderRating} /></span>
+                  </div>
+                )}
 
                 {(() => {
                   const defaultAddr = (user.raw?.addresses || []).find((a) => a.isDefault) || user.raw?.addresses?.[0];
@@ -276,6 +285,10 @@ export const UsersTab = ({ defaultStatusFilter }) => {
                 <span className="admin-item-label">Email Address</span>
                 <span className="admin-item-value">{selectedUser.email}</span>
               </div>
+
+              <hr style={{ borderColor: 'var(--admin-border-color)', margin: '8px 0' }} />
+
+              <CustomerRiderRatings userId={selectedUser.id} />
 
               <hr style={{ borderColor: 'var(--admin-border-color)', margin: '8px 0' }} />
 

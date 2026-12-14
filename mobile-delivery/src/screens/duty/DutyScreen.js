@@ -7,6 +7,7 @@ import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { useDuty } from '../../context/DutyContext';
 import ActiveDeliveryView from '../active/ActiveDeliveryView';
+import { RateCustomerSheet } from '../../components/RateCustomer';
 import * as deliveryApi from '../../services/delivery.api';
 import WalletCard from '../../components/WalletCard';
 import DutySetupSheet from '../../components/DutySetupSheet';
@@ -14,6 +15,7 @@ import { readDutySetup } from '../../services/dutySetup';
 import { formatRupees } from '../../utils/money';
 import { deliveryCounts } from '../../utils/deliveryCounts';
 import { formatTime, ratingSummary } from '../../utils/format';
+import { PARCEL_NEXT_STEP, parcelStatus, shortParcelNumber } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
@@ -30,6 +32,10 @@ export default function DutyScreen({ navigation }) {
   const [goTo, setGoTo] = useState(null);
   const loadGoTo = useCallback(() => { deliveryApi.getGoTo().then(setGoTo).catch(() => {}); }, []);
   useEffect(() => { loadGoTo(); const t = setInterval(loadGoTo, 60000); const off = navigation.addListener('focus', loadGoTo); return () => { clearInterval(t); off(); }; }, [navigation, loadGoTo]);
+
+  // The Ongoing card follows parcel steps taken on other screens as soon as Home is back in view.
+  const { loadActiveParcel } = duty;
+  useEffect(() => navigation.addListener('focus', () => { loadActiveParcel(); }), [navigation, loadActiveParcel]);
 
   // Go-on-duty phone checks (draw over apps, battery, location all the time, notifications, autostart).
   const [setup, setSetup] = useState(null);
@@ -59,7 +65,7 @@ export default function DutyScreen({ navigation }) {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.allSettled([refreshProfile(), duty.restoreActive(), duty.loadSummary(), duty.loadReturnPickups()]);
+    await Promise.allSettled([refreshProfile(), duty.restoreActive(), duty.loadSummary(), duty.loadReturnPickups(), duty.loadActiveParcel()]);
     loadGoTo();
     setRefreshing(false);
   }, [refreshProfile, duty, loadGoTo]);
@@ -74,6 +80,7 @@ export default function DutyScreen({ navigation }) {
   const lifetimeTrips = deliveryCounts(profile, duty.summary).total;
   const cashPct = Math.min(100, (duty.codOutstanding / duty.codLimit) * 100);
   const activeReturns = duty.returnPickups.active.length;
+  const nextParcelStep = PARCEL_NEXT_STEP[duty.activeParcel?.status]?.label?.replace(/^📍 /, '');
 
   return (
     <Screen edges={[]} refreshing={refreshing} onRefresh={onRefresh}>
@@ -81,6 +88,28 @@ export default function DutyScreen({ navigation }) {
         <Text style={type.title}>Hi, {profile?.name || 'Rider'}</Text>
         <Text style={type.small}>{rating.value} · {rating.count}</Text>
       </View>
+
+      {/* Ongoing work first and highlighted, so the rider never has to dig through menus to continue a trip. */}
+      {duty.activeParcel || activeReturns ? (
+        <View style={styles.ongoing}>
+          <Text style={styles.ongoingLabel}>● ONGOING</Text>
+          {duty.activeParcel ? (
+            <Card title={`📦 ${shortParcelNumber(duty.activeParcel)}`} style={styles.ongoingCard}
+              onPress={() => navigation.navigate('ParcelDetail', { id: duty.activeParcel._id })}
+              right={<Text style={styles.ongoingPill}>{parcelStatus(duty.activeParcel.status)}</Text>}>
+              <Text style={type.body}>{duty.activeParcel.pickupArea || duty.activeParcel.details?.pickup?.pincode || 'Pickup'} → {duty.activeParcel.dropoffArea || duty.activeParcel.details?.dropoff?.pincode || 'Delivery'}</Text>
+              <Text style={styles.ongoingLink}>{nextParcelStep ? `Continue: ${nextParcelStep} ›` : 'Open parcel ›'}</Text>
+            </Card>
+          ) : null}
+          {activeReturns ? (
+            <Card title="↩️ Return pickup" style={styles.ongoingCard} onPress={() => navigation.navigate('Returns')}
+              right={<Text style={styles.ongoingPill}>{activeReturns} in progress</Text>}>
+              <Text style={type.body}>{activeReturns} return pickup{activeReturns === 1 ? '' : 's'} assigned to you.</Text>
+              <Text style={styles.ongoingLink}>Continue return pickup ›</Text>
+            </Card>
+          ) : null}
+        </View>
+      ) : null}
 
       <Card style={[styles.dutyCard, duty.online ? styles.onlineCard : styles.offlineCard]}>
         <View style={styles.dutyRow}>
@@ -104,7 +133,14 @@ export default function DutyScreen({ navigation }) {
       ) : null}
 
       <DutySetupSheet visible={Boolean(sheet)} mode={sheet || 'duty'} onReady={onSetupReady} onClose={closeSheet} />
+      {/* Right after a shop delivery: rate the customer (private, can be skipped). */}
+      <RateCustomerSheet job={duty.ratePrompt} onClose={duty.clearRatePrompt} />
 
+      {/* Suspended for too many ride cancellations, or while the team reviews a booking. */}
+      {profile?.suspension?.text ? <InlineNotice tone="error">{profile.suspension.text}</InlineNotice> : null}
+      {!profile?.suspension?.text && profile?.cancellations?.counted >= (profile.cancellations.warnAt || Infinity) ? (
+        <InlineNotice tone="warning">{`You cancelled ${profile.cancellations.counted} rides in the last ${profile.cancellations.windowDays} days. At ${profile.cancellations.suspendDayAt} you are suspended for a day, at ${profile.cancellations.suspendWeekAt} for a week.`}</InlineNotice>
+      ) : null}
       {duty.licenseExpired ? (
         <InlineNotice tone="error">Your driving licence has expired. Renew it and contact support to update your profile before accepting orders.</InlineNotice>
       ) : null}
@@ -158,13 +194,6 @@ export default function DutyScreen({ navigation }) {
         <Text style={styles.link}>Open COD records ›</Text>
       </Card>
 
-      {activeReturns ? (
-        <Card title="Return pickups" onPress={() => navigation.navigate('Returns')}>
-          <Text style={type.body}>{activeReturns} return pickup{activeReturns === 1 ? '' : 's'} in progress.</Text>
-          <Text style={styles.link}>Open return pickups ›</Text>
-        </Card>
-      ) : null}
-
       <Card title="Parcel deliveries" onPress={() => navigation.navigate('Parcels')}>
         <Text style={type.body}>Parcel requests and tasks assigned to you.</Text>
         <Text style={styles.link}>Open parcels ›</Text>
@@ -190,6 +219,11 @@ const MISSING_TEXT = {
 };
 
 const styles = StyleSheet.create({
+  ongoing: { gap: spacing.sm },
+  ongoingLabel: { fontSize: 13, fontWeight: '800', color: colors.orangeDark, letterSpacing: 1 },
+  ongoingCard: { borderWidth: 2, borderColor: colors.orange, backgroundColor: colors.orangeLight },
+  ongoingPill: { fontSize: 12, fontWeight: '800', color: colors.white, backgroundColor: colors.orangeDark, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, overflow: 'hidden' },
+  ongoingLink: { fontSize: 15, fontWeight: '800', color: colors.orangeDark },
   setupBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: '#fcd34d', backgroundColor: colors.warningLight },
   setupTitle: { fontWeight: '700', color: colors.text },
   setupFix: { color: colors.primaryDark, fontWeight: '800', fontSize: 16 },

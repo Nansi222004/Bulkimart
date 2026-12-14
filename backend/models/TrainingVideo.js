@@ -8,7 +8,8 @@ export const TRAINING_SOURCES = ['upload', 'youtube'];
 /**
  * A how-to video an admin publishes for sellers or delivery partners ("Training" in the seller and
  * rider apps). Either an MP4 stored on our own server (`videoUrl`, media category admin.trainingvideo)
- * or an unlisted YouTube video (`youtubeId`). Optional learning: nothing in the apps is blocked on it.
+ * or an unlisted YouTube video (`youtubeId`). Videos marked `required` must be watched by new sellers / riders before
+ * they use the app ("Skip for now" hides the training screen for a day); the rest are optional.
  */
 const trainingVideoSchema = new Schema(
   {
@@ -24,6 +25,8 @@ const trainingVideoSchema = new Schema(
     // Lower comes first inside a topic.
     sortOrder: { type: Number, default: 0 },
     isPublished: { type: Boolean, default: true, index: true },
+    // Compulsory for new sellers / riders (training.controller.js trainingStatus).
+    required: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: 'Admin' },
   },
   { timestamps: true },

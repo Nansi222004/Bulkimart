@@ -55,6 +55,12 @@ class OrderAlertModule(private val reactContext: ReactApplicationContext) : Reac
     clearOfferNotifications(reactContext)
   }
 
+  /** Says the text aloud ("Order … is delayed"); afterRing waits a moment for the ring to finish first. */
+  @ReactMethod
+  fun speak(text: String, afterRing: Boolean) {
+    DelaySpeaker.speak(reactContext, text, afterRing)
+  }
+
   /** Stops the closed-app alert for one Quick order (accepted or cancelled while the seller is in the app). */
   @ReactMethod
   fun stopOrder(orderId: String) {

@@ -76,6 +76,33 @@ const suggestedPackage = async (order) => {
     ? { length: d.length, breadth: d.breadth, height: d.height, source: 'listing' } : null;
 };
 
+const riderAnswered = (order, riderId) =>
+  Boolean(order.offerAttempts?.some(attempt => String(attempt.riderId) === String(riderId) && attempt.status !== 'OFFERED'));
+
+/**
+ * On-duty riders the seller may send this order to: approved, covering the pickup, under the COD cash limit and
+ * with capacity. A rider who already declined, let the offer expire, or accepted and then cancelled is left out
+ * while anyone else can take it. But when the order is back with the seller (a rider cancelled, or nobody was
+ * found) and only such riders are on duty, they are listed again and `reopen` is set: sending it again starts a
+ * fresh round (sendToBulkimartRiders reopens their offers). Before this a lone rider who cancelled left the
+ * seller at "0 eligible riders" with no way to reassign the order.
+ */
+async function manualRiderPool(order, seller) {
+  const pickup = storePickup(seller);
+  if (!pickup) return { riders: [], reopen: false };
+  const onlineRiders = await DeliveryPartner.find({ status: 'approved', isAvailable: true }).populate('userId', 'name phone isActive roles').lean();
+  const cashBalances = order.paymentMethod === 'cod' ? await riderCodCashBalances(onlineRiders.map(rider => rider._id)) : new Map();
+  const fresh = [], answered = [];
+  for (const rider of onlineRiders) {
+    if (riderIneligibility(rider, rider.userId, { ...(order.toObject?.() || order), fulfillment: {} }, pickup)) continue;
+    if (order.paymentMethod === 'cod' && (cashBalances.get(String(rider._id)) || 0) >= RIDER_COD_CASH_LIMIT * 100) continue;
+    if (!(await canTakeAnother(rider._id)).ok) continue;
+    (riderAnswered(order, rider._id) ? answered : fresh).push(rider);
+  }
+  if (fresh.length || !order.needsManualAssignment || !answered.length) return { riders: fresh, reopen: false };
+  return { riders: answered, reopen: true };
+}
+
 export const getFulfillmentOptions = asyncHandler(async (req, res) => {
   const { seller, order } = await sellerAndOrder(req);
   const capabilities = getShiprocketCapabilities();
@@ -83,15 +110,10 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
   const pickupPinned = Boolean(storePickup(seller));
   const drop = order.shippingAddress || {};
   const packageWeightKg = totalWeightKg(order);
-  const onlineRiders = await DeliveryPartner.find({ status: 'approved', isAvailable: true }).populate('userId', 'name phone isActive roles').lean();
-  const eligibleRiders = [];
-  const cashBalances = order.paymentMethod === 'cod' ? await riderCodCashBalances(onlineRiders.map(rider => rider._id)) : new Map();
-  for (const rider of onlineRiders) {
-    if (!pickupPinned || riderIneligibility(rider, rider.userId, { ...(order.toObject?.() || order), fulfillment: {} }, pickup)) continue;
-    if (order.paymentMethod === 'cod' && (cashBalances.get(String(rider._id)) || 0) >= RIDER_COD_CASH_LIMIT * 100) continue;
-    if (order.offerAttempts?.some(attempt => String(attempt.riderId) === String(rider._id) && attempt.status !== 'OFFERED')) continue;
-    if ((await canTakeAnother(rider._id)).ok) eligibleRiders.push({ id: rider._id, name: rider.userId.name || 'Delivery partner', contact: rider.userId.phone ? '••••••' + String(rider.userId.phone).slice(-4) : null, online: true, availability: 'On duty, capacity available' });
-  }
+  const pool = await manualRiderPool(order, seller);
+  const eligibleRiders = pool.riders.map(rider => ({ id: rider._id, name: rider.userId?.name || 'Delivery partner',
+    contact: rider.userId?.phone ? '••••••' + String(rider.userId.phone).slice(-4) : null, online: true,
+    availability: pool.reopen ? 'On duty · answered this order earlier' : 'On duty, capacity available' }));
   const manualRiderCount = eligibleRiders.length;
   const prepared = order.status === ORDER_STATUS.PREPARING && Boolean(order.fulfillment?.readyAt || order.fulfillment?.method || !order.fulfillment?.assignmentPolicy);
   const manualPrepared = order.deliveryType !== 'external' && (prepared || order.status === ORDER_STATUS.DISPATCHED && order.deliveryType !== 'shiprocket');
@@ -248,12 +270,15 @@ export const buildShiprocketOrderPayload = (order, { pickupLocation, billingEmai
  * nearby. Shared by the seller's "Choose delivery" and by Quick Commerce "Ready for pickup", which skips that
  * choice because a Quick order is always carried by a Bulkimart rider. Callers validate the order first.
  */
-export async function sendToBulkimartRiders(order, seller, { riderId = null, actor = 'seller', note = null } = {}) {
+export async function sendToBulkimartRiders(order, seller, { riderId = null, actor = 'seller', note = null, reopen = false } = {}) {
   // Choosing manual delivery on a prepared parcel also sends it to riders, so
   // the seller does not need a separate "Offer to Bulkimart riders" step.
   const dispatchNow = order.status === ORDER_STATUS.PREPARING;
   const nextStatus = dispatchNow ? ORDER_STATUS.DISPATCHED : order.status;
   const now = new Date();
+  // reopen (manualRiderPool): the only riders left already answered this order, so re-sending starts a fresh
+  // round — their declines, expiries and cancelled acceptances go back to OFFERED and they can be offered it again.
+  const reopenAnswers = Boolean(reopen && order.offerAttempts?.some(attempt => attempt.status !== 'OFFERED'));
   const updated = await Order.findOneAndUpdate({
     _id: order._id, status: order.status, 'vendorDecision.status': 'accepted',
     __v: order.__v, 'fulfillment.method': order.fulfillment?.method || null,
@@ -265,9 +290,11 @@ export async function sendToBulkimartRiders(order, seller, { riderId = null, act
     deliveryType: 'internal', 'fulfillment.method': 'manual', 'fulfillment.selectedBy': actor,
     'fulfillment.selectedAt': now, 'fulfillment.chargeStatus': 'not_applicable',
     'fulfillment.requestedRiderId': riderId || null, 'fulfillment.requestedRiderNotifiedAt': null, needsManualAssignment: false,
-  }, $push: { timeline: { status: nextStatus, timestamp: now, note: note || (dispatchNow
+    ...(reopenAnswers ? { 'offerAttempts.$[answered].status': 'OFFERED', 'offerAttempts.$[answered].offeredAt': now } : {}),
+  }, ...(reopenAnswers ? { $unset: { 'offerAttempts.$[answered].respondedAt': '', 'offerAttempts.$[answered].expiredAt': '' } } : {}), $push: { timeline: { status: nextStatus, timestamp: now, note: note || (dispatchNow
     ? (riderId ? 'Seller chose Bulkimart delivery and sent the order to the selected delivery partner' : 'Seller chose Bulkimart delivery and sent the order to nearby delivery partners')
-    : (riderId ? 'Seller requested a delivery partner; awaiting rider acceptance' : 'Seller selected manual delivery; riders accept after the parcel is offered')) } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
+    : (riderId ? 'Seller requested a delivery partner; awaiting rider acceptance' : 'Seller selected manual delivery; riders accept after the parcel is offered')) } }, $inc: { __v: 1 } },
+  { returnDocument: 'after', runValidators: true, ...(reopenAnswers ? { arrayFilters: [{ 'answered.status': { $ne: 'OFFERED' } }] } : {}) });
   if (!updated) throw httpError(409, 'Order changed or a courier shipment is already being set up. Refresh before choosing delivery.');
   if (dispatchNow) {
     // Same customer update the separate dispatch step used to send.
@@ -314,15 +341,17 @@ export const selectManualFulfillment = asyncHandler(async (req, res) => {
       && String(order.fulfillment?.requestedRiderId || '') === String(riderId || '')) {
     return ok(res, { status: order.status, deliveryType: order.deliveryType, fulfillment: order.fulfillment }, 'Order already sent to Bulkimart delivery partners');
   }
+  // Only an order back with the seller can start a fresh round for riders who already answered it.
+  const { reopen } = order.needsManualAssignment ? await manualRiderPool(order, seller) : { reopen: false };
   if (riderId) {
     const rider = await DeliveryPartner.findById(riderId).populate('userId', 'isActive roles');
     if (!rider || riderIneligibility(rider, rider.userId, { ...(order.toObject?.() || order), fulfillment: {} }, storePickup(seller))
         || !(await canTakeAnother(rider._id)).ok || !await riderCashAllowsOrder(rider._id, order)
-        || order.offerAttempts?.some(attempt => String(attempt.riderId) === String(riderId) && attempt.status !== 'OFFERED')) {
+        || (riderAnswered(order, riderId) && !reopen)) {
       throw httpError(409, 'This delivery partner is no longer eligible. Refresh availability and select another partner.');
     }
   }
-  const { updated, dispatchNow } = await sendToBulkimartRiders(order, seller, { riderId, actor: req.fulfillmentActor || 'seller' });
+  const { updated, dispatchNow } = await sendToBulkimartRiders(order, seller, { riderId, actor: req.fulfillmentActor || 'seller', reopen });
   return ok(res, { status: updated.status, deliveryType: updated.deliveryType, fulfillment: updated.fulfillment }, dispatchNow ? (riderId ? 'Order sent to the selected delivery partner. They will accept it in their app.' : 'Order sent to nearby Bulkimart delivery partners.') : 'Manual Bulkimart delivery selected');
 });
 

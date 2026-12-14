@@ -12,6 +12,7 @@ import ParcelBookingFlow, { ParcelSheet, ParcelVehicleIcon, parcelRupees } from 
 import { bookAgainDraft } from './parcelJourney';
 import { loadParcelCatalogue, savedParcelCatalogue } from './parcelCatalogue';
 import { Share2, Headset } from 'lucide-react';
+import ParcelCustomerCharges from './ParcelCustomerCharges';
 export const PARCEL_CANCEL_REASONS = ['Driver was not allocated', 'Changed my mind', 'My reason is not listed'];
 const statusChip = s => s === 'delivered' ? ['done', 'Completed'] : s === 'cancelled' ? ['cancelled', 'Cancelled'] : s === 'cancellation_review' ? ['review', 'Cancellation requested'] : ['active', parcelCustomerStatus(s)];
 const parcelDate = d => d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -161,10 +162,26 @@ export default function ParcelDelivery() {
   const submitCancel=()=>run(async()=>{
     const comment=cancelComment.trim();
     const reason=cancelChoice==='My reason is not listed'?(comment||cancelChoice):cancelChoice+(comment?': '+comment:'');
-    const r=await request('customer',`/bookings/${track}/cancellation`,{method:'POST',body:JSON.stringify({version:booking.version,reason:reason.slice(0,500)})});
+    // After the partner reached the pickup point a cancellation charge applies: the sender agrees to the
+    // amount first, and the server re-checks it (it can have grown by a waiting minute meanwhile).
+    const send=acceptChargePaise=>request('customer',`/bookings/${track}/cancellation`,{method:'POST',body:JSON.stringify({version:booking.version,reason:reason.slice(0,500),...(acceptChargePaise?{acceptChargePaise}:{})})});
+    let r;
+    try{r=await send(booking.charges?.cancelCharge?.totalPaise);}
+    catch(e){
+      if(e.meta?.code!=='PARCEL_CANCEL_CHARGE')throw e;
+      const parts=[e.meta.dryRunPaise>0&&`${money(e.meta.dryRunPaise)} cancellation fee`,e.meta.waitingPaise>0&&`${money(e.meta.waitingPaise)} waiting charge`].filter(Boolean).join(' + ');
+      if(!await dialog.ask({title:`Cancel for ${money(e.meta.chargePaise)}?`,message:`Your delivery partner has already reached the pickup point, so a charge applies${parts?` (${parts})`:''}. ${booking.paymentMethod==='online'?'It is kept from your refund.':'It is taken from your Bulkimart wallet, or added to your next booking.'}`,confirmLabel:'Cancel and pay',cancelLabel:'Keep booking'}))return;
+      r=await send(e.meta.chargePaise);
+    }
     setCancelOpen(false);setCancelChoice('');setCancelComment('');
     if(r.data)setBooking(previous=>previous?._id===r.data._id?{...previous,...r.data}:previous);
     setCancelResult(r.data?.status==='cancelled'?'cancelled':'review');refresh(x=>x+1);
+  });
+  const decideCharge=(item,decision)=>run(async()=>{
+    if(decision==='decline'&&!await dialog.ask({title:'Decline this parking charge?',message:`Our team will check the receipt for the ${money(item.amountPaise)} parking charge and decide.`,confirmLabel:'Decline'}))return;
+    const r=await request('customer',`/bookings/${track}/charges/${item.id}`,{method:'POST',body:JSON.stringify({version:booking.version,decision})});
+    if(r.data)setBooking(previous=>previous?._id===r.data._id?{...previous,...r.data}:previous);
+    setNotice(decision==='approve'?'Parking charge approved.':'Parking charge sent to our team to check.');refresh(x=>x+1);
   });
   const bookAgain=b=>{bookAgainDraft(sessionStorage,session?.profile?._id,b);nav('/parcel-delivery/book');};
   const shareTrip=b=>{const url=window.location.origin+'/parcel-delivery/track/'+b._id,text=`Parcel ${b.reference}: ${parcelCustomerStatus(b.status)}`;
@@ -187,6 +204,7 @@ export default function ParcelDelivery() {
           booking ID stays on its own line so it can wrap on a phone instead of squeezing the Share button. */}
       <header className="parcel-trip-header"><div className="parcel-trip-title"><h2>Trip #{String(booking.reference||booking._id||'').slice(-6).toUpperCase()}</h2><small className="parcel-trip-id">Booking ID {booking.reference}</small></div><button type="button" className="parcel-outline-button parcel-trip-share" onClick={()=>shareTrip(booking)}><Share2 size={16} aria-hidden="true"/>Share</button></header>
       <ParcelMap pickup={booking.details.pickup} dropoff={booking.details.dropoff} route={booking.route} rider={booking.partner?.phone?latestRiderPoint(riderLive,booking.partner.location):null} vehicleIcon={booking.details?.vehicle?.icon} riderVehicleType={booking.partner?.vehicleType}/><ParcelCustomerStatus booking={booking} justBooked={justBooked===track}/>
+      <ParcelCustomerCharges charges={booking.charges} busy={busy} onDecide={decideCharge}/>
       {booking.paymentMethod==='online'&&['payment_pending','payment_failed'].includes(booking.status)&&<section className="parcel-card"><p>{busy?"Opening secure Razorpay checkout…":"Complete your payment securely with Razorpay."}</p><button disabled={busy} onClick={()=>payOnline(booking)}>{busy?"Payment in progress…":"Pay "+money(booking.feePaise)+" online"}</button><button disabled={busy} onClick={()=>action('payment-status',{})}>Check payment status</button></section>}
       {booking.boost?.allowed&&<section className="parcel-card parcel-boost" aria-label="Add to the fare"><h3>No partner yet? Add to the fare</h3><p>A higher fare is sent to nearby delivery partners straight away, so someone accepts sooner.{booking.boost.boostedPaise>0?` You’ve added ${money(booking.boost.boostedPaise)} so far.`:''}</p><div className="parcel-boost-options">{booking.boost.options.map(a=><button type="button" key={a} disabled={busy} onClick={()=>boostFare(booking,a)}>+{money(a)}</button>)}</div>{booking.boost.funding==='wallet'&&<small>Paid from your Bulkimart wallet. If your balance is low, you can add money with Razorpay.</small>}</section>}
       {['picked_up','in_transit','arrived_at_dropoff'].includes(booking.status)&&!booking.canCancel&&<p className="parcel-card parcel-cancel-closed">Your parcel has been picked up, so this booking can no longer be cancelled.</p>}
@@ -197,7 +215,7 @@ export default function ParcelDelivery() {
         {error&&<p role="alert" className="parcel-error">{error}</p>}
         <fieldset className="parcel-cancel-reasons"><legend className="parcel-visually-hidden">Reason</legend>{PARCEL_CANCEL_REASONS.map(r=><label key={r} className="parcel-check"><input type="radio" name="cancelReason" value={r} checked={cancelChoice===r} onChange={()=>setCancelChoice(r)}/>{r}</label>)}</fieldset>
         <label className="parcel-visually-hidden" htmlFor="parcel-cancel-comment">Additional comment</label><textarea id="parcel-cancel-comment" maxLength={400} value={cancelComment} placeholder="You can add additional comment to help us improve" onChange={e=>setCancelComment(e.target.value)}/>
-        <small>{booking.partner||!['payment_pending','payment_failed','searching_for_driver','needs_admin_assignment'].includes(booking.status)?'A delivery partner has accepted, so our team reviews this request.':'No partner has accepted yet, so your booking is cancelled straight away. Any amount you paid goes back to your Bulkimart wallet.'}</small>
+        <small>{booking.charges?.cancelCharge?`Your delivery partner has already reached the pickup point, so a cancellation charge of about ${money(booking.charges.cancelCharge.totalPaise)} applies${booking.charges.cancelCharge.waitingPaise>0?' (including waiting time)':''}. The booking is cancelled straight away.`:booking.partner||!['payment_pending','payment_failed','searching_for_driver','needs_admin_assignment'].includes(booking.status)?'A delivery partner has accepted, so our team reviews this request.':'No partner has accepted yet, so your booking is cancelled straight away. Any amount you paid goes back to your Bulkimart wallet.'}</small>
       </ParcelSheet>}
       {cancelResult&&<div className="parcel-sheet-overlay parcel-result-overlay"><section className="parcel-result-dialog" role="alertdialog" aria-modal="true" aria-labelledby="parcel-cancel-result"><span className="parcel-result-icon" aria-hidden="true">✕</span><h2 id="parcel-cancel-result">{cancelResult==='cancelled'?'Booking cancelled':'Cancellation requested'}</h2><p>{cancelResult==='cancelled'?`Your booking with ${booking.reference} has been cancelled.${booking.refund?.toWallet?' The amount you paid is back in your Bulkimart wallet.':''}`:'Our team will review your request. We’ll update you here.'}</p><button type="button" className="parcel-primary" onClick={()=>{setCancelResult('');if(cancelResult==='cancelled')nav('/parcel-delivery/history');}}>Okay</button></section></div>}
     </>:history?<section className="parcel-card"><h2>Your parcel deliveries</h2>{!rows.length?<div className="parcel-empty-state"><div className="parcel-empty-icon" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div><p className="parcel-empty-title">No parcel bookings yet.</p><p className="parcel-empty-subtitle">When you book a parcel pickup or delivery, its status and tracking will appear here.</p><button type="button" className="parcel-btn-book-now" onClick={()=>nav('/parcel-delivery/book')}>Book a parcel →</button></div>:<>{rows.map(b=><ParcelOrderCard key={b._id} booking={b} onOpen={()=>nav(`/parcel-delivery/track/${b._id}`)} onBookAgain={['delivered','cancelled'].includes(b.status)?()=>bookAgain(b):undefined}/>)}{meta.pages>1&&<nav className="customer-service-pagination" aria-label="Pagination"><button type="button" disabled={page<=1} onClick={()=>setPage(x=>x-1)}>Previous</button><span> Page {page} </span><button type="button" disabled={page>=meta.pages} onClick={()=>setPage(x=>x+1)}>Next</button></nav>}</>}</section>:<>

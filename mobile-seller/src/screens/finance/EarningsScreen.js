@@ -151,6 +151,10 @@ export default function EarningsScreen({ navigation }) {
         <Text style={type.small}>Monthly TCS and TDS deposited with the government in your name.</Text>
       </Card>
 
+      <Card title="Download reports" onPress={() => navigation.navigate('ReportDownloads')} right={<Text style={styles.link}>Open ›</Text>}>
+        <Text style={type.small}>GST report, revenue, payments to date and outstanding payments as CSV.</Text>
+      </Card>
+
       <Card title="Statement (latest 50 entries)">
         {entries.length ? entries.map((entry) => (
           <View key={entry._id} style={styles.entry}>

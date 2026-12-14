@@ -1,7 +1,8 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { launchCameraDisclosed } from '../../services/disclosure';
 import { Text, TextInput } from '../../components/AppText';
 import SupportChatView from '../../components/SupportChatView';
 import { checkPickedFile } from '../../components/DocumentPhotoField';
@@ -20,7 +21,7 @@ const pickAttachments = () => new Promise((resolve, reject) => {
     return resolve(result.assets.map((a) => ({ uri: a.uri, name: a.fileName || 'photo.jpg', type: a.type || 'image/jpeg', size: a.fileSize })));
   };
   showAlert('Attach a photo', 'JPG, PNG or WEBP, up to 5 MB', [
-    { text: 'Camera', onPress: () => launchCamera(OPTIONS).then(handle).catch(() => reject(new Error('Could not open the camera.'))) },
+    { text: 'Camera', onPress: () => launchCameraDisclosed(OPTIONS).then(handle).catch(() => reject(new Error('Could not open the camera.'))) },
     { text: 'Gallery', onPress: () => launchImageLibrary({ ...OPTIONS, selectionLimit: 3 }).then(handle).catch(() => reject(new Error('Could not open the gallery.'))) },
     { text: 'Cancel', style: 'cancel', onPress: () => resolve([]) },
   ], { cancelable: true, onDismiss: () => resolve([]) });

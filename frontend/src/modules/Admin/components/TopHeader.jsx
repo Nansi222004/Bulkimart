@@ -59,6 +59,22 @@ const resolveSearchTab = (query) => {
   return null;
 };
 
+const searchTerms = {
+  'user-dashboard': /\b(users?|customers?|buyers?)\b/i,
+  'vendor-dashboard': /\b(sellers?|vendors?|stores?)\b/i,
+  'user-orders': /\b(orders?|purchases?)\b/i,
+  products: /\b(products?|items?|inventory)\b/i,
+  'delivery-dashboard': /\b(delivery|riders?|dispatch)\b/i,
+  tickets: /\b(tickets?|support)\b/i,
+};
+
+const extractSearchTerm = (query, tab) => query
+  .replace(/^\s*(?:search|find)\s+/i, '')
+  .replace(searchTerms[tab] || /$^/, '')
+  .replace(/^\s*(?:for|by)\s+/i, '')
+  .replace(/^[\s:,-]+|[\s:,-]+$/g, '')
+  .trim();
+
 const SECTION_SHORTCUTS = [
   { id: 'overview', opens: 'overview', label: '📊 Platform Overview' },
   { id: 'users', opens: 'user-dashboard', label: '👤 Consumer Users' },
@@ -70,6 +86,7 @@ export const TopHeader = ({ onLogout }) => {
   const ui = useFeedback();
   const {
     triggerToast, activeTab, setActiveTab,
+    setSearchQuery: setGlobalSearchQuery, setAdminSearchRequest,
     adminNotifications, adminUnreadCount, adminNotifLoading, adminNotifError,
     fetchAdminNotifications, markAdminNotificationRead, markAllAdminNotificationsRead,
     openTicketDetail,
@@ -109,13 +126,18 @@ export const TopHeader = ({ onLogout }) => {
     },
   });
 
-  // Bug #186 fix: universal search actually navigates
+  // Route typed search terms to the matching admin list and apply the text there.
   const handleSearch = (e) => {
     if (e.key === 'Enter' && searchQuery.trim()) {
       const targetTab = resolveSearchTab(searchQuery);
       if (targetTab) {
+        const term = searchTerms[targetTab] ? extractSearchTerm(searchQuery, targetTab) : '';
+        if (targetTab === 'user-dashboard' || targetTab === 'tickets') setGlobalSearchQuery(term);
+        if (term) {
+          setAdminSearchRequest({ tab: targetTab, query: term, id: Date.now() });
+        }
         setActiveTab(targetTab);
-        triggerToast(`Navigating to ${pageTitles[targetTab] || targetTab} for "${searchQuery}"`);
+        triggerToast(term ? `Searching ${pageTitles[targetTab] || targetTab} for "${term}"` : `Opening ${pageTitles[targetTab] || targetTab}`);
       } else {
         triggerToast(`No matching section found for "${searchQuery}". Try: users, orders, sellers, delivery, reports…`);
       }
@@ -149,7 +171,7 @@ export const TopHeader = ({ onLogout }) => {
           <input
             type="text"
             className="sa-search-input"
-            placeholder="Search users, orders, products, sellers…"
+            placeholder="Search users: name, orders: number, products: name, sellers: name…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={handleSearch}

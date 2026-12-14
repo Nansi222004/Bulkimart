@@ -16,9 +16,11 @@ import { notifyUser, notifyRider, notifyAllAdmins } from './notification.service
 import { parcelOfferRecipients } from './parcelOffers.js';
 import { activeGoTo, goToIneligibility, goToRouteFilter } from './goTo.service.js';
 import { parcelDebtLimitReason } from './riderWallet.service.js';
+import { riderSuspended, sweepParcelFraudWatchesOnce } from './parcelCharges.service.js';
 export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   const c = b.pricing.policy;
   if (!p || p.status !== 'approved') return 'approval_required';
+  if (riderSuspended(p)) return 'suspended';
   if (licenceExpired(p)) return 'licence_expired';
   if (p.parcelReturnClaim?.token) return 'return_pickup_in_progress';
   if (p.parcelReservation?.bookingId && String(p.parcelReservation.bookingId) !== String(b._id)) return 'reserved_for_another_parcel';
@@ -86,12 +88,23 @@ const PARCEL_CUSTOMER_TEXT = {
   delivery_code: ['Delivery code ready', 'Open the app to see the delivery code and share it with the person receiving the parcel.'],
   verify_delivery: ['Parcel delivered', 'Your parcel has been delivered.'],
   expired_no_driver: ['Booking cancelled: no partner available', 'We could not find a delivery partner in time. Your booking is cancelled and any payment is refunded to your Bulkimart wallet.'],
+  // Waiting, cancellation and parking charges (services/parcelCharges.service.js).
+  cancelled_by_customer: b => b.cancellation?.chargePaise ? ['Booking cancelled', `Your booking is cancelled. A cancellation charge of ${rupees(b.cancellation.chargePaise)} applies because your delivery partner had reached the pickup point.${b.finance?.walletRefund ? ' The rest of your payment is back in your Bulkimart wallet.' : ''}`] : null,
+  customer_not_available: b => ['Booking cancelled: sender not available', `Your delivery partner waited at the pickup point but could not reach you, so the booking is cancelled. A cancellation charge of ${rupees(b.cancellation?.chargePaise)} applies.${b.finance?.walletRefund ? ' The rest of your payment is back in your Bulkimart wallet.' : ''}`],
+  charge_declined: () => ['Parking charge removed', 'Our team checked the parking charge you declined and removed it from your bill.'],
+  charge_approved: b => b.history?.at(-1)?.actorType === 'admin' ? ['Parking charge approved', 'Our team checked the parking receipt and approved the charge.'] : ['Parking charge approved', 'Thank you. The parking charge is added to your bill.'],
+  rider_cancelled: () => ['Finding you another delivery partner', 'Your delivery partner had to cancel. We are finding you another partner. If you no longer need this delivery, you can cancel it in the app.'],
+  parking_added: b => { const p = (b.charges?.items || []).filter(i => i.kind === 'parking').at(-1); return p?.status === 'pending' ? ['Approve a parking charge', `Your delivery partner paid ${rupees(p.amountPaise)} for parking. Open the app to approve it.`] : p ? ['Parking charge added', `A parking charge of ${rupees(p.amountPaise)} paid by your delivery partner was added to your bill.`] : null; },
 };
+const PARCEL_SILENT_FOR_CUSTOMER = new Set(['fraud_reviewed', 'charge_disputed']);
 export async function notifyParcel(b, { offered = [] } = {}) {
   // Financial commits precede best-effort notifications; no addresses or proof codes.
   const opts = { event:'PARCEL_UPDATED',dedupeKey:`PARCEL:${b._id}:${b.__v}:customer`,title:'Parcel delivery update',message:'Open Parcel Deliveries for the latest status.',metadata:{parcelDeliveryId:String(b._id)},route:`/parcel-delivery/track/${b._id}` };
-  const [title, message] = PARCEL_CUSTOMER_TEXT[b.history?.at(-1)?.action] || [opts.title, opts.message];
-  const jobs = [notifyUser(String(b.customerId),{ ...opts, title, message })];
+  const last = b.history?.at(-1)?.action;
+  const text = PARCEL_CUSTOMER_TEXT[last];
+  const [title, message] = (typeof text === 'function' ? text(b) : text) || [opts.title, opts.message];
+  // Internal review steps are not news for the customer.
+  const jobs = PARCEL_SILENT_FOR_CUSTOMER.has(last) ? [] : [notifyUser(String(b.customerId),{ ...opts, title, message })];
   // Riders who were just offered this booking get the offer itself, not a second "update" push.
   const fresh = new Set(b.assignment.offer ? offered.map(String) : []);
   for (const rider of fresh) jobs.push(notifyRider(rider, parcelOfferNotice(b, rider)));
@@ -137,7 +150,9 @@ export async function assignParcel(id,{partnerId,actor,version,reason} = {}) {
         ...(b.details.vehicle?.riderVehicleTypes?.length?{vehicleType:{$in:b.details.vehicle.riderVehicleTypes}}:{}),
         // Riders near the pickup, plus Go To riders whose route passes it (eligibility decides).
         $or:[{'currentLocation.lat':{$gte:lat-delta,$lte:lat+delta},'currentLocation.lng':{$gte:lng-delta/Math.max(.1,Math.cos(lat*Math.PI/180)),$lte:lng+delta/Math.max(.1,Math.cos(lat*Math.PI/180))}},goToRouteFilter({lat,lng})]}).session(session);
-      candidates = candidates.filter(p=>!b.assignment.attempts.some(a=>String(a.partnerId) === String(p._id) && a.outcome === 'rejected')).sort((a,c)=>distanceKm(riderPickupPosition(a),b.details.pickup)-distanceKm(riderPickupPosition(c),b.details.pickup));
+      // Riders who declined this round, or cancelled this booking before, are not offered it again.
+      const excluded = new Set((b.assignment.excludedPartnerIds || []).map(String));
+      candidates = candidates.filter(p=>!excluded.has(String(p._id)) && !b.assignment.attempts.some(a=>String(a.partnerId) === String(p._id) && a.outcome === 'rejected')).sort((a,c)=>distanceKm(riderPickupPosition(a),b.details.pickup)-distanceKm(riderPickupPosition(c),b.details.pickup));
     }
     const selected = [];
     for (const p of candidates) {
@@ -231,6 +246,8 @@ export async function sweepParcelsOnce() {
       try { const b = await parcelAutoCancelExpired(row._id); if (b) { expired++; await notifyParcel(b); } } catch { /* Retried on the next sweep. */ }
     }
     await queued.close().catch(() => {});
+    // Riders watched after a cancellation (possible off-app deals).
+    await sweepParcelFraudWatchesOnce().catch(() => {});
     return {processed:rows.length,expired};
   } finally { sweeping=false; }
 }

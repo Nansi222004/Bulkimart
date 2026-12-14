@@ -7,7 +7,7 @@ import { FinancialOverviewChart, OrderAnalyticsCharts } from '../components/Dash
 import './RecentOrders.css';
 
 export const SuperAdminDashboard = () => {
-  const { triggerToast, setActiveTab, dashboardOverviewLoading, dashboardOverviewError, dashboardFinance, dashboardFinanceError, dashboardOverview, fetchDashboardOverview } = useAdmin();
+  const { setActiveTab, setProductFilters, dashboardOverviewLoading, dashboardOverviewError, dashboardFinance, dashboardFinanceError, dashboardOverview, fetchDashboardOverview } = useAdmin();
   const access = useAdminAccess();
   const canFinance = canDo(access, 'finance.view');
   const canOrders = canDo(access, 'orders.view');
@@ -198,7 +198,14 @@ export const SuperAdminDashboard = () => {
             {lowStockAlerts.length === 0 ? (
               <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--sa-text-muted)', fontSize: 12 }}>No low-stock alerts.</div>
             ) : lowStockAlerts.map(item => (
-              <div key={item.name} className="sa-widget-row" style={{ cursor: 'pointer' }} onClick={() => triggerToast(`Navigating to stock manager for ${item.name}`)}>
+              <button type="button" key={`${item.name}-${item.category}`} className="sa-widget-row" style={{ cursor: 'pointer', width: '100%', textAlign: 'left', border: 0, background: 'transparent' }} onClick={() => {
+                if (canDo(access, 'products.view')) {
+                  setProductFilters({ status: 'all', type: '', search: item.name });
+                  setActiveTab('products');
+                } else {
+                  setActiveTab('fbb');
+                }
+              }} aria-label={`Open products filtered by ${item.name}`}>
                 <div className="sa-widget-left">
                   <div className="sa-widget-avatar" style={{ backgroundColor: 'rgba(249, 115, 22, 0.1)', color: 'var(--sa-warning)' }}>STOCK</div>
                   <div className="sa-widget-info">
@@ -209,7 +216,7 @@ export const SuperAdminDashboard = () => {
                 <div className="sa-widget-right">
                   <span className="sa-widget-value" style={{ color: 'var(--sa-error)' }}>{item.stock} left</span>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </div>

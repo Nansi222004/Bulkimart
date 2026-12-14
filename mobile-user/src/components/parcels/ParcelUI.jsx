@@ -25,6 +25,8 @@ import { useAppTheme } from '../../theme/ThemeContext';
 import SelectField from '../SelectField';
 import { newIdempotencyKey } from '../services/ServicePayment';
 import { initPushNotifications } from '../../lib/push';
+import { feedback } from '../../lib/feedback';
+import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCharges';
 import { bookedParcelAddress, parcelCategoryText, parcelWeightText, initialParcelJourney, parcelAddressError, parcelCustomerStatus, parcelDraftKey, parcelGoodsError, parcelJourneyInput, parcelLocationLookup, parcelMoney, parcelRequest, parcelVehicleMode, readParcelDraft, saveParcelPickup, savedParcelAddress, validParcelLocation, writeParcelDraft } from './parcelLogic';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
@@ -417,6 +419,10 @@ function TermsDialog({ terms, policy, onClose }) {
             : <><Text>• You can request cancellation until the delivery partner picks up your parcel.</Text><Text>• Cancellation requests are reviewed by our team.</Text></>}
           <Text>• After pickup the booking can no longer be cancelled.</Text>
           <Text>• Approved refunds go to your Bulkimart wallet. Cash paid to the partner is refunded after it is deposited with us.</Text>
+          {policy.charges ? <><Text style={styles.h3}>Waiting, cancellation and parking charges</Text>
+            {parcelChargeTermLines(policy.charges).map(t => <Text key={t}>• {t}</Text>)}
+            <Text>• Once the partner has reached the pickup point, you can cancel straight away; the charge is kept from an online refund, or taken from your Bulkimart wallet. Anything unpaid must be paid before your next parcel booking.</Text>
+            {policy.charges.vehicles?.length > 0 ? <Text>• Some vehicles have their own waiting and cancellation rates, shown when you book.</Text> : null}</> : null}
         </ScrollView>
         <PBtn variant="big" title="Close" onPress={onClose} />
       </View>
@@ -471,8 +477,14 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
   const run = async action => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
-    try { await action(); } catch (e) { if (mounted.current && e.name !== 'AbortError') setError(e.message); } finally { lock.current = false; if (mounted.current) setBusy(false); }
+    try { await action(); } catch (e) { if (mounted.current && e.name !== 'AbortError') { setError(e.message); setDuesPaise(e.meta?.code === 'PARCEL_DUES' ? e.meta.duePaise : 0); } } finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
+  // Charges owed from an earlier parcel block new quotes until paid (wallet top-up with Razorpay).
+  const [duesPaise, setDuesPaise] = useState(0);
+  const payDues = () => run(async () => {
+    if (!await payParcelDuesWithTopUp(duesPaise, feedback.ask)) return;
+    setDuesPaise(0); setError(''); setNotice('Pending charges paid. Loading your fare…');
+  });
   const requestQuote = async () => {
     const input = parcelJourneyInput(latest.current, policy), id = ++generation.current;
     controller.current?.abort(); controller.current = new AbortController();
@@ -565,7 +577,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
   const linkText = (title, onPress, Icon, disabled) => <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" hitSlop={8} style={[styles.link, disabled && { opacity: 0.5 }]}>
     {Icon ? <Icon size={16} color={BLUE} /> : null}<Text style={{ color: BLUE, fontWeight: '700', fontSize: 13 }}>{title}</Text></Pressable>;
   const messages = <>
-    {error ? <View><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{['vehicle', 'review'].includes(state.step) && !state.quote ? linkText('Try again', () => setError('')) : null}</View> : null}
+    {error ? <View><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{duesPaise > 0 ? linkText(`Pay ${parcelMoney(duesPaise)} now`, payDues) : ['vehicle', 'review'].includes(state.step) && !state.quote ? linkText('Try again', () => setError('')) : null}</View> : null}
     {notice ? <Text style={styles.notice}>{notice}</Text> : null}
   </>;
   const header = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
@@ -754,7 +766,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
       </PCard> : null}
       <PCard>
         <Text style={styles.h3}>Read before Booking</Text>
-        {['The fare is fixed for this route and vehicle. It changes only if you choose to add to it while we find a partner.', 'Only the delivery fee is charged, never the value of your goods.', ...(vehicle ? [`Your goods must fit the ${vehicleName}: up to ${vehicle.maxWeightKg} kg${vehicle.dimensionsCm ? `, ${vehicle.dimensionsCm.join(' × ')} cm` : ''}.`] : []), instant ? 'You can cancel free of charge until a delivery partner accepts.' : 'Cancellation requests are reviewed by our team.', 'Pickup and delivery are confirmed with one-time codes shown on your tracking page.'].map(line => <Text key={line} style={{ fontSize: 13, color: '#41526a', lineHeight: 20 }}>• {line}</Text>)}
+        {['The fare is fixed for this route and vehicle. It changes only if you choose to add to it while we find a partner.', 'Only the delivery fee is charged, never the value of your goods.', ...(vehicle ? [`Your goods must fit the ${vehicleName}: up to ${vehicle.maxWeightKg} kg${vehicle.dimensionsCm ? `, ${vehicle.dimensionsCm.join(' × ')} cm` : ''}.`] : []), instant ? 'You can cancel free of charge until a delivery partner accepts.' : 'Cancellation requests are reviewed by our team.', ...parcelChargeTermLines(policy.charges, state.vehicleId), 'Pickup and delivery are confirmed with one-time codes shown on your tracking page.'].map(line => <Text key={line} style={{ fontSize: 13, color: '#41526a', lineHeight: 20 }}>• {line}</Text>)}
         {linkText('Delivery, payment and cancellation terms', () => setTermsOpen(true))}
       </PCard>
       {!state.pending && expired ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text>Your fare has expired.</Text>{linkText('Refresh fare', () => change({}), null, busy)}</View> : null}

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { PUSH_CAPABILITIES } from "../constants/pushCapabilities.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -93,12 +94,29 @@ const userSchema = new Schema(
       sessionRoles: { type: [String], enum: ['buyer', 'seller', 'delivery'], default: undefined },
       // What this app build can do with a push (fcm.service.js PUSH_CAPABILITIES), e.g. the seller's repeating
       // Quick order ring. Absent on older builds, which keep plain notifications.
-      capabilities: { type: [String], enum: ['seller_quick_ring_v2'], default: undefined },
+      // Same list the server accepts (constants/pushCapabilities.js), so a new capability can never make the save fail.
+      capabilities: { type: [String], enum: [...PUSH_CAPABILITIES], default: undefined },
       lastUsedAt: { type: Date, default: Date.now },
       createdAt:  { type: Date, default: Date.now },
     }],
 
     isActive: { type: Boolean, default: true },
+    // An admin stopped this customer booking parcels (found dealing with a rider off the app).
+    // Training videos per app: which ones this account watched to the end, and "Skip for now" (training.controller.js).
+    training: {
+      type: new Schema({
+        seller: { watched: [{ type: ObjectId, ref: 'TrainingVideo' }], skippedUntil: Date, skips: { type: Number, default: 0 }, completedAt: Date },
+        delivery: { watched: [{ type: ObjectId, ref: 'TrainingVideo' }], skippedUntil: Date, skips: { type: Number, default: 0 }, completedAt: Date },
+      }, { _id: false }),
+      default: undefined, select: false,
+    },
+    // How riders rated this customer (shop deliveries and parcels). Never sent to the customer: select:false,
+    // read only by admin screens (customerRating.service.js).
+    riderRatings: {
+      type: new mongoose.Schema({ count: { type: Number, default: 0 }, total: { type: Number, default: 0 }, average: Number, low: { type: Number, default: 0 }, lastAt: Date }, { _id: false }),
+      default: undefined, select: false,
+    },
+    parcelBan: { at: Date, reason: String, bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'ParcelDelivery' }, by: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' } },
 
     // Legacy, read-disabled fields retained solely so old user documents and
     // their existing index remain compatible. No active code reads or writes

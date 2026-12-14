@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminPost, qs } from '../../../utils/adminApi';
-import { Badge, Btn, CardHead, Refused, Table, useLoad, when, who } from './accessUi';
+import { Badge, Btn, CardHead, PageControls, Refused, Table, useLoad, when, who } from './accessUi';
 import { Departments, Roles, Staff } from './AccessStaffRoles';
 import RecordAssignmentsTab from './RecordAssignmentsTab';
 import { ApprovalConfigAndDashboardPanel, MaskingPolicyPanel, SecurityActivityPanel, SessionSettingsPanel } from './AccessPoliciesPanels';
@@ -75,7 +75,8 @@ function Sessions() {
   const ui = useFeedback();
   const { triggerToast } = useAdmin();
   const [all, setAll] = useState(false);
-  const { data, error, reload } = useLoad(`/access/sessions${qs({ status: all ? 'all' : undefined, limit: 100 })}`);
+  const [page, setPage] = useState(1);
+  const { data, meta, error, reload } = useLoad(`/access/sessions${qs({ status: all ? 'all' : undefined, page, limit: 100 })}`);
   const revoke = async (s) => {
     const okToGo = await ui.ask({ title: 'End this session?', message: `${who(s.adminId)} is signed out on ${s.device || 'this device'}.${s.current ? ' This is your current session — you will be signed out.' : ''}`, confirmLabel: 'End session', destructive: true });
     if (!okToGo) return;
@@ -84,7 +85,7 @@ function Sessions() {
   };
   return (
     <section className="fbb-card">
-      <CardHead title="Sessions" action={<Btn onClick={() => setAll((v) => !v)}>{all ? 'Show active only' : 'Show ended too'}</Btn>}>
+      <CardHead title="Sessions" action={<Btn onClick={() => { setAll((v) => !v); setPage(1); }}>{all ? 'Show active only' : 'Show ended too'}</Btn>}>
         Every admin sign-in since session tracking started. Sign-ins made before it are not listed; “End all sessions” on Account review stops them too.
       </CardHead>
       <Refused error={error} />
@@ -96,6 +97,7 @@ function Sessions() {
         ['State', (s) => (s.revokedAt ? <Badge tone="is-bad">Ended · {String(s.revokeReason || '').replace(/_/g, ' ')}</Badge> : new Date(s.expiresAt) < new Date() ? <Badge>Expired</Badge> : <Badge tone="is-good">Active</Badge>)],
         ['', (s) => (!s.revokedAt && new Date(s.expiresAt) > new Date() ? <Btn onClick={() => revoke(s)}>End session</Btn> : null)],
       ]} />
+      <PageControls meta={meta} onPage={setPage} />
     </section>
   );
 }
@@ -103,10 +105,11 @@ function Sessions() {
 /* ------------------------------------------------------------------ login history / activity ------------------- */
 function Logins() {
   const [failedOnly, setFailedOnly] = useState(false);
-  const { data, error } = useLoad(`/access/login-history${qs({ outcome: failedOnly ? 'failed' : undefined, limit: 100 })}`);
+  const [page, setPage] = useState(1);
+  const { data, meta, error } = useLoad(`/access/login-history${qs({ outcome: failedOnly ? 'failed' : undefined, page, limit: 100 })}`);
   return (
     <section className="fbb-card">
-      <CardHead title="Login history" action={<Btn onClick={() => setFailedOnly((v) => !v)}>{failedOnly ? 'Show all' : 'Failed only'}</Btn>}>Admin sign-ins and failed attempts, with device and IP. Passwords and typed emails are never stored.</CardHead>
+      <CardHead title="Login history" action={<Btn onClick={() => { setFailedOnly((v) => !v); setPage(1); }}>{failedOnly ? 'Show all' : 'Failed only'}</Btn>}>Admin sign-ins and failed attempts, with device and IP. Passwords and typed emails are never stored.</CardHead>
       <Refused error={error} />
       <Table rows={data || []} empty="No sign-ins recorded yet." columns={[
         ['When', (e) => when(e.at)],
@@ -114,6 +117,7 @@ function Logins() {
         ['Result', (e) => (e.outcome === 'success' ? <Badge tone="is-good">Signed in</Badge> : <Badge tone="is-bad">Failed · {e.detail || ''}</Badge>)],
         ['Device', (e) => <>{e.userAgent ? e.userAgent.slice(0, 60) : '—'}<div className="fbb-sub">{e.ip || '—'}</div></>],
       ]} />
+      <PageControls meta={meta} onPage={setPage} />
     </section>
   );
 }
@@ -141,8 +145,9 @@ const timeOnly = (d) => (d ? new Date(d).toLocaleTimeString('en-IN', { hour: 'nu
 function Activity() {
   const [filter, setFilter] = useState({ kind: 'changes', outcome: '', coverage: '' });
   const [technical, setTechnical] = useState(false);
-  const { data, meta, error } = useLoad(`/access/activity${qs({ kind: filter.kind || undefined, outcome: filter.outcome || undefined, coverage: filter.coverage || undefined, limit: 100 })}`);
-  const set = (key) => (e) => setFilter((f) => ({ ...f, [key]: e.target.value }));
+  const [page, setPage] = useState(1);
+  const { data, meta, error } = useLoad(`/access/activity${qs({ kind: filter.kind || undefined, outcome: filter.outcome || undefined, coverage: filter.coverage || undefined, page, limit: 100 })}`);
+  const set = (key) => (e) => { setFilter((f) => ({ ...f, [key]: e.target.value })); setPage(1); };
   return (
     <section className="fbb-card">
       <CardHead title="Activity log">
@@ -170,6 +175,7 @@ function Activity() {
         ['Result', (e) => { const [tone, label] = RESULT[e.outcome] || ['', '—']; return <Badge tone={tone}>{label}</Badge>; }],
         ...(technical ? [['Technical', (e) => <span className="fbb-sub" style={{ wordBreak: 'break-all' }}>{e.action}<br />{[e.method, e.route].filter(Boolean).join(' ')}{e.status ? ` · HTTP ${e.status}` : ''}{e.recordId ? <><br />{e.recordId}</> : null}<br />IP {e.ip || '—'}</span>]] : []),
       ]} />
+      <PageControls meta={meta} onPage={setPage} />
     </section>
   );
 }

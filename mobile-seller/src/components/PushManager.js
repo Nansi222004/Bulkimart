@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { navigateTo } from '../navigation/navigationRef';
-import { isQuickOrderPush, isQuickOrderRingStop, notificationTarget } from '../utils/notificationRouting';
+import { isQuickOrderDelayPush, isQuickOrderPush, isQuickOrderRingStop, notificationTarget } from '../utils/notificationRouting';
 import { getInitialNotification, onForegroundMessage, onNotificationOpened, onTokenRefresh, syncPushIfEnabled } from '../services/push';
-import { ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrderId } from '../services/orderAlert';
+import { announceDelay, ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrderId } from '../services/orderAlert';
 import { showBanner } from './AppDialog';
 import QuickOrderAlert from './QuickOrderAlert';
 
@@ -14,7 +14,8 @@ import QuickOrderAlert from './QuickOrderAlert';
  * - Quick order alert tapped (app closed; native QuickOrderMessagingService) → open that order. Its ring goes on
  *   until the order is accepted / rejected (OrderDetailScreen), cancelled or past its deadline (QA #51).
  * - Foreground message:
- *   - new Quick Commerce order → ring for that order + a pop-up;
+ *   - new Quick Commerce order → ring for that order + the order pop-up (Accept / Reject right there);
+ *   - accepted Quick order not packed in time → short ring, "Order … is delayed" said aloud + a pop-up;
  *   - "stop ringing" (accepted / cancelled, maybe on another device) → stop that order's ring;
  *   - anything else → a banner at the top of the screen (tap to open); it hides by itself and never blocks.
  *   Android doesn't show a tray notification while the app is open.
@@ -42,11 +43,20 @@ export default function PushManager() {
           return;
         }
         const target = notificationTarget(data);
+        const title = message?.notification?.title || data.title;
+        const body = message?.notification?.body || data.body || '';
+        if (isQuickOrderDelayPush(data)) {
+          announceDelay(data.speak || title);
+          // A new order's pop-up waiting for Accept is not replaced by a reminder about another order.
+          setQuickOrder((current) => (current && current.kind !== 'delayed' && current.orderId !== String(data.orderId) ? current
+            : { kind: 'delayed', target, orderId: String(data.orderId || ''), title, body, key: message?.messageId || String(Date.now()) }));
+          return;
+        }
         if (isQuickOrderPush(data)) {
           ringOrder(data.orderId, data.ringUntil);
           setQuickOrder({
-            target, orderId: String(data.orderId || ''), title: message?.notification?.title || data.title,
-            body: message?.notification?.body || data.body || '', key: message?.messageId || String(Date.now()),
+            kind: 'new', target, orderId: String(data.orderId || ''), ringUntil: data.ringUntil, title, body,
+            key: message?.messageId || String(Date.now()),
           });
           return;
         }
@@ -70,6 +80,8 @@ export default function PushManager() {
       alert={quickOrder}
       onClose={() => setQuickOrder(null)}
       onView={() => { const target = quickOrder?.target; setQuickOrder(null); if (target) navigateTo(target); }}
+      // Rejecting needs a reason: open the order with its reason box already shown.
+      onReject={() => { const id = quickOrder?.orderId; setQuickOrder(null); if (id) navigateTo({ screen: 'OrderDetail', params: { id, openReject: true } }); }}
     />
   );
 }

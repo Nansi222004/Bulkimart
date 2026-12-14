@@ -12,6 +12,7 @@ import { requireFinanceOperation, financeFlags } from '../services/financeSafety
 import { getFinancePolicy } from '../services/financePolicy.service.js';
 import { createSellerPayoutRequest } from '../services/sellerPayout.service.js';
 import { sellerTaxStatement } from '../services/financeReports.service.js';
+import { createSellerReportLink, sellerReportCsv, verifySellerReportToken } from '../services/sellerReports.service.js';
 import { sellerOrderAmounts } from '../services/sellerOrderAmounts.service.js';
 import { sellerDashboardMetrics } from '../services/sellerDashboard.service.js';
 import { sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
@@ -127,3 +128,25 @@ export const requestSellerPayout = asyncHandler(async (req, res) => {
     key: req.get('Idempotency-Key') || req.body?.idempotencyKey, requestedBy: req.user._id });
   return ok(res, payoutPublic(payout), alreadyProcessed ? 'Payout request already recorded' : 'Payout request created');
 });
+
+// @route POST /api/sellers/reports/:kind/link { month? } — a 10-minute download link for a seller report
+// (GST, revenue, payments to date, outstanding payments; services/sellerReports.service.js).
+export const createSellerReportDownloadLink = asyncHandler(async (req, res) => {
+  const seller = await ownSeller(req);
+  return ok(res, createSellerReportLink({ sellerId: seller._id, kind: req.params.kind, month: req.body?.month }), 'Report link ready');
+});
+
+// @route GET /api/seller-report/:token — public, but only through a valid signed link; downloads the CSV.
+export const downloadSellerReport = async (req, res) => {
+  try {
+    const { sellerId, kind, month } = verifySellerReportToken(req.params.token);
+    const { filename, csv } = await sellerReportCsv(sellerId, kind, month);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' }).status(200).send(csv);
+  } catch (error) {
+    const status = error?.status && error.status < 500 ? error.status : 500;
+    if (status === 500) console.error('[SELLER REPORT] failed:', error.message);
+    res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).status(status)
+      .send(status === 500 ? 'The report could not be prepared. Please try again.' : error.message);
+  }
+};

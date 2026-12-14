@@ -1,7 +1,8 @@
 import { NativeModules, PermissionsAndroid as RNPermissions, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { hasLocationPermission, requestLocationPermission } from './geo';
+import { hasLocationPermission, locationDeclinedByRider, requestLocationPermission } from './geo';
 import { queuePermission } from './permissionQueue';
+import { discloseBackgroundLocation } from './disclosure';
 import { requestPushPermission } from './push';
 
 /**
@@ -57,11 +58,21 @@ export async function readDutySetup() {
 }
 
 async function enableLocation() {
-  if (!(await requestLocationPermission())) { await Native.openAppSettings().catch(() => {}); return false; }
+  if (!(await requestLocationPermission())) {
+    // Refused at the Android prompt before: open the app's settings. Said "No thanks" to our disclosure: respect it.
+    if (!locationDeclinedByRider()) await Native.openAppSettings().catch(() => {});
+    return false;
+  }
   if (!needsBackgroundPermission()) return true;
   if (await hasBackgroundLocation()) return true;
   // Android 11+ opens the location page for this app, where the rider picks "Allow all the time".
-  const result = await queuePermission(() => PermissionsAndroid.request(BACKGROUND)).catch(() => PermissionsAndroid.RESULTS.DENIED);
+  // Play policy: the background-location disclosure, agreed to, immediately before the Android prompt.
+  const result = await queuePermission(async () => {
+    if (await hasBackgroundLocation()) return PermissionsAndroid.RESULTS.GRANTED;
+    if (!(await discloseBackgroundLocation())) return 'declined';
+    return PermissionsAndroid.request(BACKGROUND);
+  }).catch(() => PermissionsAndroid.RESULTS.DENIED);
+  if (result === 'declined') return false;
   if (result === PermissionsAndroid.RESULTS.GRANTED) return true;
   // Asked before and refused: Android shows nothing more, so open the app's settings (Permissions → Location).
   await Native.openAppSettings().catch(() => {});

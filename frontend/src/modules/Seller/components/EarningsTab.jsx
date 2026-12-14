@@ -2,6 +2,7 @@ import React from 'react';
 import { useSeller } from '../context/SellerContext';
 import { sellerMoney as money } from '../utils/sellerFinanceRead';
 import SellerTaxStatement from './SellerTaxStatement';
+import SellerReportDownloads from './SellerReportDownloads';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const BUCKETS = { pending: 'Pending', held: 'On hold', eligible: 'Available', reserved: 'Payout requested', settled: 'Paid' };
@@ -93,6 +94,7 @@ export const EarningsTab = () => {
         </tr>)}</tbody>
       </table>{sales.orderCount > sales.orders.length && <p>Showing the latest {sales.orders.length} delivered orders. See Orders for the full list.</p>}</div> : <p>No delivered orders yet.</p>}
     </section>}
+    <SellerReportDownloads />
     <SellerTaxStatement />
     <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, overflow: 'hidden', marginBottom: 20 }}>
       <div style={{ padding: 16, fontWeight: 800 }}>Statement <small style={{ fontWeight: 400 }}>(latest 50 entries)</small></div><div style={{ overflowX: 'auto' }}>

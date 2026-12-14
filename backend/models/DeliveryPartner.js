@@ -179,6 +179,27 @@ const deliveryPartnerSchema = new Schema(
        */
       tips:    { type: Number, default: 0 },
     },
+    /**
+     * Parcel rides the rider cancelled (services/parcelCharges.service.js). `counted` ones within the
+     * admin's window lead to a warning, then 24-hour and 7-day suspensions; each counted one is also a
+     * 1-star rating. `excused` (proof given), `pending_review` (admin decides) and `waived` do not count.
+     */
+    cancelStrikes: [{
+      at: Date, bookingId: { type: ObjectId, ref: 'ParcelDelivery' }, reference: String,
+      reason: String, note: String, photoUrl: String,
+      status: { type: String, enum: ['counted', 'excused', 'pending_review', 'waived'] },
+      ratingApplied: Boolean, decidedBy: { type: ObjectId, ref: 'Admin' }, decidedAt: Date, decisionNote: String,
+    }],
+    /**
+     * Temporary block on going on duty: too many cancellations, an admin decision, or a hold while a
+     * suspected off-app deal is reviewed. Over once `until` has passed.
+     */
+    suspension: {
+      until: Date, kind: { type: String, enum: ['cancellations', 'admin', 'fraud_review'] },
+      reason: String, at: Date, bookingId: { type: ObjectId, ref: 'ParcelDelivery' },
+    },
+    // Set when the rider reached the admin-review number of cancellations; cleared by an admin.
+    cancelReview: { at: Date, count: Number },
     totalDeliveries: { type: Number, default: 0 },
     rating:          { type: Number, default: 0 },
     ratingCount:     { type: Number, default: 0 },

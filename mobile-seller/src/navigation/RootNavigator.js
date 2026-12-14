@@ -2,10 +2,12 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
 import SplashScreen from '../screens/auth/SplashScreen';
+import { LoadingView } from '../components/StateViews';
 import LoginScreen from '../screens/auth/LoginScreen';
 import NoSellerAccountScreen from '../screens/auth/NoSellerAccountScreen';
 import StatusGateScreen from '../screens/auth/StatusGateScreen';
 import OnboardingScreen from '../screens/onboarding/OnboardingScreen';
+import TrainingPromptScreen, { TrainingGateContext, useTrainingGate } from '../screens/onboarding/TrainingPromptScreen';
 import ReturnsScreen from '../screens/returns/ReturnsScreen';
 import ReturnDetailScreen from '../screens/returns/ReturnDetailScreen';
 import SupportScreen from '../screens/support/SupportScreen';
@@ -32,6 +34,7 @@ import OrderDetailScreen from '../screens/orders/OrderDetailScreen';
 import PayoutRequestScreen from '../screens/finance/PayoutRequestScreen';
 import PayoutHistoryScreen from '../screens/finance/PayoutHistoryScreen';
 import TaxStatementScreen from '../screens/finance/TaxStatementScreen';
+import ReportDownloadsScreen from '../screens/finance/ReportDownloadsScreen';
 import NotificationsScreen from '../screens/notifications/NotificationsScreen';
 import EditProfileScreen from '../screens/profile/EditProfileScreen';
 import PickupSyncScreen from '../screens/profile/PickupSyncScreen';
@@ -91,7 +94,9 @@ export default function RootNavigator() {
   if (gate === 'onboarding') {
     return (
       <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="TrainingPrompt" component={TrainingPromptScreen} />
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+        <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ headerShown: true, title: route.params?.video?.title || 'Training video' })} />
       </Stack.Navigator>
     );
   }
@@ -104,6 +109,23 @@ export default function RootNavigator() {
     );
   }
 
+  return <ApprovedApp />;
+}
+
+// New sellers still owing compulsory training see it first (Skip for now lets them in for a day).
+function ApprovedApp() {
+  const training = useTrainingGate();
+  if (training.phase === 'checking') return <LoadingView />;
+  if (training.phase === 'training') {
+    return (
+      <TrainingGateContext.Provider value={{ onFinish: training.finish }}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="TrainingPrompt" component={TrainingPromptScreen} />
+          <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ headerShown: true, title: route.params?.video?.title || 'Training video' })} />
+        </Stack.Navigator>
+      </TrainingGateContext.Provider>
+    );
+  }
   return (
     <>
     <PushManager />
@@ -113,6 +135,7 @@ export default function RootNavigator() {
       <Stack.Screen name="PayoutRequest" component={PayoutRequestScreen} options={{ title: 'Payout request' }} />
       <Stack.Screen name="PayoutHistory" component={PayoutHistoryScreen} options={{ title: 'Payout history' }} />
       <Stack.Screen name="TaxStatement" component={TaxStatementScreen} options={{ title: 'Tax statement' }} />
+      <Stack.Screen name="ReportDownloads" component={ReportDownloadsScreen} options={{ title: 'Download reports' }} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifications' }} />
       <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: 'Edit profile' }} />
       <Stack.Screen name="PickupSync" component={PickupSyncScreen} options={{ title: 'Pickup registration' }} />

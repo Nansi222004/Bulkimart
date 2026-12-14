@@ -394,8 +394,8 @@ export const carrierForMode = (mode) =>
 export const TICKET_REQUESTER_ROLE = {
   CUSTOMER: 'customer',
   SELLER: 'seller',
-  // Retired: no requester resolves to it now, but tickets raised from the old
-  // SHG portal still carry it and Ticket validates against this list on save.
+  // Retired requester role. Kept only so existing tickets remain valid when
+  // admins update their status or conversation.
   SHG: 'shg',
   DELIVERY: 'delivery',
 };

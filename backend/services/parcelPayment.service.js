@@ -109,8 +109,13 @@ export async function refundParcelBoostToWallet(b,actor,session) {
 }
 // Money the company holds for a cancelled booking that has not been refunded in any way yet:
 // a settled online capture, or cash the rider has already deposited. Cash still with the rider
-// is not refundable until its deposit is confirmed.
+// is not refundable until its deposit is confirmed. Money kept for cancellation charges (dry run, waiting,
+// parking) is never refundable (services/parcelCharges.service.js).
+export async function parcelRefundablePaise(b,session) { return parcelRefundableCollection(b,session); }
 async function parcelRefundableCollection(b,session) {
+  return Math.max(0, await parcelCollectionHeld(b,session) - (b.finance.chargesKeptPaise || 0));
+}
+async function parcelCollectionHeld(b,session) {
   if (b.status !== 'cancelled' || b.finance.earningPosted || b.finance.dispute || b.finance.gatewayDisputes?.length || b.finance.refundedPaise > 0 || b.finance.cashRefund || b.finance.walletRefund) return 0;
   if (b.paymentMethod === 'pay_driver') return b.cash.status === 'reconciled' ? b.cash.amountPaise : 0;
   const p = b.paymentId && await Payment.findById(b.paymentId).session(session);

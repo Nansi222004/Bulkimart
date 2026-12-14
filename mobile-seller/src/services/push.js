@@ -51,7 +51,8 @@ async function sendToken(token) {
   const deviceId = await getDeviceId();
   // seller_quick_ring_v2: this build rings for Quick orders itself (QuickOrderMessagingService), so the backend sends
   // it data-only Quick order messages that repeat until accept / cancel / deadline (QA #51).
-  await api.post('/api/notifications/tokens', { token, platform: 'android', deviceId, capabilities: Platform.OS === 'android' ? ['seller_quick_ring_v2'] : [] });
+  // seller_delay_voice_v1: it also rings and speaks "Order … is delayed" itself (alert/DelaySpeaker.kt).
+  await api.post('/api/notifications/tokens', { token, platform: 'android', deviceId, capabilities: Platform.OS === 'android' ? ['seller_quick_ring_v2', 'seller_delay_voice_v1'] : [] });
   await AsyncStorage.setItem(KEYS.token, token);
 }
 

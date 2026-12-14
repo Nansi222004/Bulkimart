@@ -42,3 +42,6 @@ export const isQuickOrderPush = (data) => data?.alert === 'quick_order_ring' || 
 
 /** The backend's "stop ringing" message: the Quick order was accepted or cancelled (possibly on another device). */
 export const isQuickOrderRingStop = (data) => data?.alert === 'quick_order_ring_stop';
+
+/** An accepted Quick order is not packed in time (backend quickOrderDelay.service.js): ring and say it aloud. */
+export const isQuickOrderDelayPush = (data) => data?.alert === 'quick_order_delayed' || data?.event === 'QUICK_ORDER_DELAYED';

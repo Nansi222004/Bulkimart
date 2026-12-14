@@ -333,3 +333,21 @@
 .parcel-workspace .parcel-rows-empty{color:#52647b;font-size:13px;margin:8px 0}
 .parcel-workspace .parcel-add-row{margin:0!important;background:#fff!important;color:var(--sf-action,#087c9f)!important;border:1.5px dashed var(--sf-action,#087c9f)!important;font-weight:700}
 @media(max-width:640px){.parcel-workspace .parcel-rows-head,.parcel-workspace .parcel-rows-row,.parcel-workspace .parcel-rows.is-tiers .parcel-rows-head,.parcel-workspace .parcel-rows.is-tiers .parcel-rows-row{grid-template-columns:repeat(3,minmax(0,1fr)) 36px;gap:6px}.parcel-workspace .parcel-rows-num,.parcel-workspace .parcel-rows-from,.parcel-workspace .parcel-rows-head>span:first-child,.parcel-workspace .parcel-rows:not(.is-tiers) .parcel-rows-head>span:nth-child(2){display:none}}
+
+/* Waiting, cancellation and parking charges; rider cancellations (ParcelChargesAdmin.jsx). */
+.parcel-admin-inline-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.parcel-admin-inline-actions button{min-height:36px}
+
+/* Waiting timer and extra charges on the sender's tracking page */
+.parcel-charges-card { display: grid; gap: 10px; }
+.parcel-waiting { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3d58a; }
+.parcel-waiting p { margin: 0; }
+.parcel-waiting small { color: #6b5a2a; }
+.parcel-charge-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.parcel-charge-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid #eee; }
+.parcel-charge-list li > span { display: grid; gap: 2px; min-width: 0; }
+.parcel-charge-status { font-size: 12px; color: #8a5a00; }
+.parcel-charge-status.disputed, .parcel-charge-status.due { color: #b42318; }
+.parcel-charge-struck { text-decoration: line-through; color: #888; }
+.parcel-inline-actions { display: flex; gap: 8px; width: 100%; }
+.parcel-inline-actions button { flex: 1; }

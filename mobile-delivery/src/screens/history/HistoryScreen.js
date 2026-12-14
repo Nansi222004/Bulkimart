@@ -4,6 +4,7 @@ import { Text } from '../../components/AppText';
 import StatusPill from '../../components/StatusPill';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
 import AppButton from '../../components/AppButton';
+import { RateCustomerSheet } from '../../components/RateCustomer';
 import * as deliveryApi from '../../services/delivery.api';
 import { HISTORY_TONE, HISTORY_TYPES, historyLabel } from '../../utils/status';
 import { formatDateTime } from '../../utils/format';
@@ -22,6 +23,7 @@ export default function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const generation = useRef(0);
+  const [rating, setRating] = useState(null); // { kind, id, label } being rated
 
   const load = useCallback(async (p, type) => {
     const g = ++generation.current;
@@ -56,6 +58,8 @@ export default function HistoryScreen() {
   if (error && !rows.length) return <View style={styles.fill}>{header}<ErrorView message={error} onRetry={() => load(1, filter)} /></View>;
 
   return (
+    <>
+    <RateCustomerSheet job={rating} onClose={() => { setRating(null); load(1, filter); }} />
     <FlatList
       style={styles.fill}
       contentContainerStyle={styles.list}
@@ -73,11 +77,14 @@ export default function HistoryScreen() {
             <Text style={type.label}>{item.orderNo || 'Order'}{item.kind === 'return_pickup' ? ' · Return pickup' : item.kind === 'parcel' ? ' · Parcel' : ''}</Text>
             <Text style={type.small}>{formatDateTime(item.timestamp)}{item.merchantName ? ` · ${item.merchantName}` : ''}</Text>
             {item.amount !== undefined ? <Text style={type.small}>Earned {formatRupees(item.amount)}{item.tip > 0 ? ` (incl. ${formatRupees(item.tip)} tip)` : ''}</Text> : null}
+            {item.customerRated ? <Text style={type.small}>{`You rated the customer ${'★'.repeat(item.customerRated)}`}</Text> : null}
+            {item.rateCustomer ? <AppButton small variant="outline" title="Rate customer" style={styles.rateBtn} onPress={() => setRating({ ...item.rateCustomer, label: item.orderNo })} /> : null}
           </View>
           <StatusPill tone={HISTORY_TONE[item.type] || 'neutral'} label={historyLabel(item.type)} />
         </View>
       )}
     />
+    </>
   );
 }
 
@@ -91,4 +98,5 @@ const styles = StyleSheet.create({
   chipTextOn: { color: colors.white },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
   flex: { flex: 1, gap: 2 },
+  rateBtn: { alignSelf: 'flex-start', marginTop: spacing.xs },
 });

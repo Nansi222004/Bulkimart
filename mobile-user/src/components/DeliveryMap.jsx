@@ -139,9 +139,9 @@ export default function DeliveryMap(props) {
    */
   const framePoints = (here ? [here, destination] : [shop, home]).filter(Boolean);
   const assigning = !rider && ['confirmed', 'preparing', 'dispatched'].includes(status);
-  // The status card covers about the bottom quarter of the small map (less of the full one); keep the rider and
-  // stops above it, and room at the top for the stop chips (and the close/re-centre buttons on the full map).
-  const cardShare = rider || assigning ? (fullScreen ? 0.15 : 0.3) : 0;
+  // On the full map the status card covers its bottom; keep the rider and stops above it, and room at the top for
+  // the stop chips (and the close/re-centre buttons). On the small map the card sits below the map, not on it.
+  const cardShare = (rider || assigning) && fullScreen ? 0.15 : 0;
   const region = regionAround(framePoints, { coveredBelow: cardShare, coveredAbove: fullScreen ? 0.15 : 0.12 });
   const frameKey = `${shop ? 's' : ''}${home ? 'h' : ''}${here ? 'r' : ''}|${rider?.leg || ''}`;
   useEffect(() => {
@@ -157,7 +157,8 @@ export default function DeliveryMap(props) {
       <Text style={{ fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>The map is unavailable. Search or enter the address instead.</Text>
     </View>;
   }
-  const cardPlace = fullScreen ? { bottom: insets.bottom + 16 } : null;
+  // Full map: the card floats over the bottom. Small map: it is drawn under the map so it never hides the route.
+  const cardPlace = fullScreen ? [styles.cardFloat, { bottom: insets.bottom + 16 }] : styles.cardBelow;
   return <View style={fullScreen ? styles.fullWrap : styles.wrap}>
     <MapView ref={map} provider={PROVIDER_GOOGLE} style={fullScreen ? { flex: 1 } : { height, width: '100%' }} onMapReady={() => setReady(true)} userInterfaceStyle="light"
       initialRegion={region || { latitude: 22.5937, longitude: 78.9629, latitudeDelta: 22, longitudeDelta: 22 }}
@@ -196,7 +197,9 @@ const styles = StyleSheet.create({
   unavailable: { borderRadius: 12, backgroundColor: '#f8fafc', borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#cbd5e1', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 20 },
   loading: { backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },
   routeError: { position: 'absolute', top: 10, left: 12, right: 12, backgroundColor: 'rgba(180,83,9,0.94)', borderRadius: 8, paddingVertical: 7, paddingHorizontal: 11 },
-  card: { position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: 'rgba(15,23,42,0.92)', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cardFloat: { position: 'absolute', left: 12, right: 12 },
+  cardBelow: { borderRadius: 0 },
+  card: { backgroundColor: 'rgba(15,23,42,0.92)', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   cardTitle: { color: '#fff', fontSize: 12, fontWeight: '800' },
   cardSub: { color: '#fff', fontSize: 10, opacity: 0.75 },
   cardVehicle: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },

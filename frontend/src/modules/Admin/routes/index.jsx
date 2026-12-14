@@ -161,7 +161,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'privacy':            return <PrivacyPolicyTab />;
       case 'user-wallets':       return <UserWalletsTab />;
       case 'wholesale':         return <WholesaleManagementTab />;
-      case 'sellers':
+      case 'sellers':           return <SellersTab defaultStatusFilter="all" />;
       // status values match the backend enum (lowercase)
       case 'coupons':          return <CouponsTab />;
       case 'vendors-all':       return <SellersTab defaultStatusFilter="all" />;

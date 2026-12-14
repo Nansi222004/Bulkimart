@@ -166,6 +166,16 @@ export const getParcel = (bookingId) => api.get(`/api/delivery/parcels/bookings/
 // POST /offer { action:'accept'|'reject', token, version }
 export const respondParcelOffer = (booking, action) => api.post(`/api/delivery/parcels/bookings/${id(booking._id)}/offer`, { action, token: booking.offer?.token, version: booking.version });
 // POST /actions { action, version, ...extra }
+// POST /api/delivery/customer-ratings { kind: 'order'|'parcel', id, rating, tags?, note? } — private rating of the
+// customer. For a shop order `id` is the delivery record (history row / completion reply `deliveryId`).
+export const rateCustomer = (body) => api.post('/api/delivery/customer-ratings', body).then(data);
+// POST /api/delivery/parcel-evidence/:id multipart 'photo' — a parking receipt or a photo backing a cancellation
+// for the rider's current parcel. Resolves the uploaded photo's URL, sent with add_parking / rider_cancel.
+export const uploadParcelEvidence = (bookingId, photo) => {
+  const fd = new FormData();
+  fd.append('photo', file(photo));
+  return api.post(`/api/delivery/parcel-evidence/${id(bookingId)}`, fd, multipart).then((body) => body?.data?.url);
+};
 export const parcelAction = (booking, action, extra = {}) => api.post(`/api/delivery/parcels/bookings/${id(booking._id)}/actions`, { action, version: booking.version, ...extra });
 
 // ---------------------------------------------------------------- Wallet (COD parcels, approved)

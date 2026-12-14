@@ -15,6 +15,8 @@ const schema = new mongoose.Schema({
   paymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment' },
   partnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'DeliveryPartner' },
   // The sender's 1–5 star rating of the rider, once, after delivery (same rule as shop orders).
+  // The rider's rating of the sender, once, within a day. Never in the customer's view (parcelDTO).
+  riderRatingOfCustomer: { type: new mongoose.Schema({ rating: { type: Number, min: 1, max: 5 }, tags: [String], note: String, ratedAt: Date }, { _id: false }), default: undefined },
   customerRating: { type: new mongoose.Schema({ rating: { type: Number, min: 1, max: 5 }, ratedAt: Date }, { _id: false }), default: undefined },
   assignment: { type: mongoose.Schema.Types.Mixed, default: () => ({ attempts: [], reason: '' }) },
   proof: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
@@ -25,10 +27,21 @@ const schema = new mongoose.Schema({
   finance: { type: mongoose.Schema.Types.Mixed, default: () => ({ held: true, refundedPaise: 0 }) },
   cancellation: mongoose.Schema.Types.Mixed,
   exception: mongoose.Schema.Types.Mixed,
+  // services/parcelCharges.service.js — when and how surely the rider reached each stop ({ pickup, dropoff }),
+  // waiting/cancellation/parking charges, rider photos (parking receipts, cancellation proof), and the checks
+  // run after a cancellation for riders and customers who cancel to deal off the app.
+  arrival: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  charges: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  evidence: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  fraudWatches: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  fraud: { type: mongoose.Schema.Types.Mixed, default: undefined },
   history: [{ _id: false, status: String, action: String, actorId: mongoose.Schema.Types.ObjectId, actorType: String, at: Date, reason: String }],
 }, { timestamps: true, optimisticConcurrency: true, minimize: false, autoIndex: false, autoCreate: false });
 schema.index({ reference: 1 }, { unique: true });
 schema.index({ customerId: 1, createdAt: -1 });
 schema.index({ partnerId: 1, status: 1 });
 schema.index({ status: 1, 'assignment.offer.expiresAt': 1 });
+schema.index({ customerId: 1, 'charges.duePaise': 1 });
+schema.index({ 'fraudWatches.status': 1 });
+schema.index({ 'fraud.status': 1 });
 export default mongoose.model('ParcelDelivery', schema);

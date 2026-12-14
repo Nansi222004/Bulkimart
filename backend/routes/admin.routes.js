@@ -1,3 +1,4 @@
+import { adminCustomerRiderRatings } from '../controllers/customerRating.controller.js';
 import { getCodChargeForAdmin, setCodChargeForAdmin } from '../controllers/codCharge.controller.js';
 import { previewRefundCompensation } from '../controllers/financeWorkflow.controller.js';
 import { getHistoricalExceptions } from '../controllers/financeWorkflow.controller.js';
@@ -361,6 +362,7 @@ router.delete('/coupons/:id', deleteCoupon);
 
 // ---- customers -------------------------------------------------------------
 router.get('/users', listUsers);
+router.get('/users/:id/rider-ratings', adminCustomerRiderRatings);
 router.patch('/users/:id/status', setUserStatus);
 router.delete('/users/:id', deleteCustomerAccount);
 

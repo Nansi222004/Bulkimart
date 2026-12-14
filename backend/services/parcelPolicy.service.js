@@ -114,6 +114,9 @@ export function validateParcelPolicy(input) {
       includedKm: v.includedKm === undefined || v.includedKm === null || v.includedKm === '' ? 0 : nonNegative(v.includedKm, `${label} included kilometres`, c.maxRouteKm),
     };
     for (const [k, min] of [['basePaise', 0], ['perKmPaise', 0], ['minimumPaise', 1], ['driverBasePaise', 0], ['driverPerKmPaise', 0]]) vehicle[k] = integer(v[k], `${label} ${k}`, min);
+    // Optional per-vehicle waiting and cancellation charges (blank = the policy's own values).
+    for (const [k, name, max] of [['freeWaitMinutes', 'free waiting minutes', 240], ['waitPerMinutePaise', 'waiting charge per minute', 100000], ['waitCapPaise', 'highest waiting charge', MAX_CHECKOUT_PAISE], ['dryRunFeePaise', 'cancellation (dry run) fee', MAX_CHECKOUT_PAISE]])
+      if (!blankValue(v[k])) vehicle[k] = integer(v[k], `${label} ${name}`, 0, max);
     if (vehicle.minimumPaise > c.maximumPaise || vehicle.driverBasePaise > c.maximumPaise) failParcel(`${label}: fares must stay within the highest delivery fee`);
     return vehicle;
   });
@@ -126,6 +129,10 @@ export function validateParcelPolicy(input) {
   c.adminQueueSeconds = input.adminQueueSeconds === undefined || input.adminQueueSeconds === null || input.adminQueueSeconds === ''
     ? PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS : integer(input.adminQueueSeconds, 'adminQueueSeconds', 0, 86400);
   if (c.adminQueueSeconds > 0 && c.adminQueueSeconds < 300) failParcel('Auto-cancel waiting time must be at least 5 minutes, or 0 to turn it off');
+  // Waiting, cancellation (dry run) and parking charges, and the rules for riders who cancel. Both are
+  // off on older policies, which keep working exactly as before (services/parcelCharges.service.js).
+  c.charges = parcelChargesConfig(input.charges);
+  c.riderRules = parcelRiderRulesConfig(input.riderRules);
   // Supported initial policy combinations are intentionally explicit.
   if (input.taxTreatment !== 'inclusive' || !['none', 'weight', undefined].includes(input.surcharges) || input.cancellationMode !== 'admin_review' || input.failureMode !== 'admin_review' || !['pickup', 'delivery', 'customer_choice'].includes(input.cashCollectionPoint) || input.partialCash !== false || typeof input.payDriverEnabled !== 'boolean') failParcel('Unsupported policy: require inclusive approved taxes, no surcharges, admin review, an approved cash collection point and exact cash');
   Object.assign(c, { taxTreatment: 'inclusive', surcharges: c.weightTiers.length ? 'weight' : 'none', cancellationMode: 'admin_review', failureMode: 'admin_review', cashCollectionPoint: input.cashCollectionPoint, partialCash: false, payDriverEnabled: input.payDriverEnabled });
@@ -134,6 +141,46 @@ export function validateParcelPolicy(input) {
   if (c.payDriverCategories.some(x => !c.categories.includes(x)) || c.minimumPaise > c.maximumPaise || c.driverBasePaise > c.maximumPaise) failParcel('Inconsistent fare or category policy');
   if (c.maxActiveTasks !== 1 || c.categories.some(x => c.prohibitedItems.includes(x))) failParcel('Initial parcel policy requires exclusive single-task custody and disjoint allowed/prohibited categories');
   return c;
+}
+const blankValue = v => v === undefined || v === null || v === '';
+// Suggested starting values, shown in the admin editor. Turned on only by the admin.
+export const PARCEL_CHARGE_DEFAULTS = Object.freeze({ enabled: false, arrivalRadiusMetres: 200, freeWaitMinutes: 5, waitPerMinutePaise: 200, waitCapPaise: 6000, dryRunFeePaise: 3000, driverShareBps: 8000, parkingEnabled: true, parkingAutoApprovePaise: 5000, parkingMaxPaise: 50000 });
+export const PARCEL_RIDER_RULE_DEFAULTS = Object.freeze({ enabled: false, strikeWindowDays: 7, warnAt: 3, suspendDayAt: 5, suspendWeekAt: 8, reviewAt: 10, fraudWatchMinutes: 60, fraudDropRadiusMetres: 300 });
+function parcelChargesConfig(x) {
+  if (blankValue(x)) return { enabled: false };
+  if (typeof x !== 'object' || Array.isArray(x)) failParcel('Invalid waiting and cancellation charges');
+  const d = PARCEL_CHARGE_DEFAULTS, val = (k, label, min, max) => blankValue(x[k]) ? d[k] : integer(x[k], label, min, max);
+  const c = {
+    enabled: x.enabled === true,
+    arrivalRadiusMetres: val('arrivalRadiusMetres', 'arrival distance (metres)', 50, 2000),
+    freeWaitMinutes: val('freeWaitMinutes', 'free waiting minutes', 0, 240),
+    waitPerMinutePaise: val('waitPerMinutePaise', 'waiting charge per minute', 0, 100000),
+    waitCapPaise: val('waitCapPaise', 'highest waiting charge', 0, MAX_CHECKOUT_PAISE),
+    dryRunFeePaise: val('dryRunFeePaise', 'cancellation (dry run) fee', 0, MAX_CHECKOUT_PAISE),
+    driverShareBps: val('driverShareBps', 'rider share of waiting and cancellation charges', 0, 10000),
+    parkingEnabled: x.parkingEnabled !== false,
+    parkingAutoApprovePaise: val('parkingAutoApprovePaise', 'parking amount approved without asking', 0, MAX_CHECKOUT_PAISE),
+    parkingMaxPaise: val('parkingMaxPaise', 'highest parking charge', 0, MAX_CHECKOUT_PAISE),
+  };
+  if (c.parkingAutoApprovePaise > c.parkingMaxPaise) failParcel('Parking approved without asking cannot be more than the highest parking charge');
+  return c;
+}
+function parcelRiderRulesConfig(x) {
+  if (blankValue(x)) return { enabled: false };
+  if (typeof x !== 'object' || Array.isArray(x)) failParcel('Invalid rider cancellation rules');
+  const d = PARCEL_RIDER_RULE_DEFAULTS, val = (k, label, min, max) => blankValue(x[k]) ? d[k] : integer(x[k], label, min, max);
+  const r = {
+    enabled: x.enabled === true,
+    strikeWindowDays: val('strikeWindowDays', 'days counted for cancellations', 1, 90),
+    warnAt: val('warnAt', 'cancellations before a warning', 1, 100),
+    suspendDayAt: val('suspendDayAt', 'cancellations before a 24-hour suspension', 1, 100),
+    suspendWeekAt: val('suspendWeekAt', 'cancellations before a 7-day suspension', 1, 100),
+    reviewAt: val('reviewAt', 'cancellations before admin review', 1, 100),
+    fraudWatchMinutes: val('fraudWatchMinutes', 'minutes a rider is watched after a cancellation', 10, 720),
+    fraudDropRadiusMetres: val('fraudDropRadiusMetres', 'distance from the drop point that counts as going there', 50, 5000),
+  };
+  if (!(r.warnAt < r.suspendDayAt && r.suspendDayAt < r.suspendWeekAt && r.suspendWeekAt <= r.reviewAt)) failParcel('Rider cancellation steps must go up: warning, then 24-hour suspension, then 7-day suspension, then admin review');
+  return r;
 }
 export function coordinate(n, max) { if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > max) failParcel('Valid map coordinates required'); return n; }
 export const parcelCashCollectionPoints = config => config?.cashCollectionPoint === 'customer_choice' ? ['pickup', 'delivery'] : [config?.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery'];
@@ -149,10 +196,13 @@ export function validateParcelDetails(input, c, distance) {
   const address = (a = {}, label) => {
     if (!a || typeof a !== 'object' || Array.isArray(a)) failParcel('Complete address required');
     const v = { address: boundedText(a.address, 'Address'), name: boundedText(a.name, 'Contact name', 100), phone: boundedText(a.phone, 'Phone', 20), pincode: boundedText(a.pincode, 'Pincode', 6), lat: coordinate(a.lat, 90), lng: coordinate(a.lng, 180) };
-    if (!/^\d{6}$/.test(v.pincode) || !/^\+?[1-9]\d{9,14}$/.test(v.phone)) failParcel('Valid phone and pincode required');
+    const place = label === 'Pickup' ? 'pickup' : 'drop';
+    if (!/^\d{6}$/.test(v.pincode)) failParcel(`Please enter a valid 6-digit pincode for the ${place} address.`);
+    if (!/^\+?[1-9]\d{9,14}$/.test(v.phone)) failParcel(`Please enter a valid mobile number for the ${place} contact.`);
     const matchingAreas = c.areas.filter(x => x.pincodes.includes(v.pincode));
-    if (!matchingAreas.length) failParcel(`${label} address is outside approved service areas: pincode ${v.pincode} is not approved for parcel delivery. Choose another location.`);
-    if (!matchingAreas.some(x => distance(x, v) <= x.radiusKm)) failParcel(`${label} address is outside approved service areas: the selected pin is outside the coverage radius for pincode ${v.pincode}. Check the map pin.`);
+    // Shown to customers as-is: say plainly what is wrong and what to do next.
+    if (!matchingAreas.length) failParcel(`Sorry, parcel delivery is not available at pincode ${v.pincode} yet. Please choose a different ${place} location.`);
+    if (!matchingAreas.some(x => distance(x, v) <= x.radiusKm)) failParcel(`Sorry, this ${place} location is a little outside our parcel delivery area for pincode ${v.pincode}. Please move the map pin to the exact address or choose a nearby location.`);
     return v;
   };
   if (!c.categories.includes(input.category) || input.acceptRestrictions !== true) failParcel('Select an approved category and accept parcel restrictions');

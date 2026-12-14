@@ -31,6 +31,11 @@ class QuickOrderMessagingService : ReactNativeFirebaseMessagingService() {
     when (data["alert"]) {
       "quick_order_ring" -> if (!appInForeground()) showQuickOrder(this, data)
       "quick_order_ring_stop" -> data["orderId"]?.let { cancelQuickOrder(this, it) }
+      // An accepted Quick order is late: ring once and say so aloud (the open app does this in PushManager).
+      "quick_order_delayed" -> if (!appInForeground()) {
+        showDelayedOrder(this, data)
+        DelaySpeaker.speak(this, data["speak"] ?: data["title"])
+      }
     }
     super.onMessageReceived(remoteMessage)
   }
@@ -73,6 +78,30 @@ class QuickOrderMessagingService : ReactNativeFirebaseMessagingService() {
       val notification = builder.build().apply { flags = flags or Notification.FLAG_INSISTENT }
       try {
         context.getSystemService(NotificationManager::class.java)?.notify(tag(orderId), NOTIFICATION_ID, notification)
+      } catch (_: SecurityException) { /* notification permission revoked */ }
+    }
+
+    /** "Order … is delayed": rings once on the Quick orders channel (not insistent) and opens the order on tap. */
+    fun showDelayedOrder(context: Context, data: Map<String, String>) {
+      val orderId = data["orderId"] ?: return
+      OrderAlertModule.ensureChannel(context)
+      val open = Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(EXTRA_ORDER_ID, orderId)
+      val tap = PendingIntent.getActivity(context, ("delay-$orderId").hashCode(), open,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+      val notification = NotificationCompat.Builder(context, OrderAlertModule.CHANNEL_ID)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(data["title"]?.takeIf { it.isNotBlank() } ?: "Quick order is delayed")
+        .setContentText(data["body"]?.takeIf { it.isNotBlank() } ?: "Pack it and mark it Ready for pickup.")
+        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setContentIntent(tap)
+        .setAutoCancel(true)
+        .build()
+      try {
+        context.getSystemService(NotificationManager::class.java)?.notify("quick-delay-$orderId", NOTIFICATION_ID, notification)
       } catch (_: SecurityException) { /* notification permission revoked */ }
     }
 

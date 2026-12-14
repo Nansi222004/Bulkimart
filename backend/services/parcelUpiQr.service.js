@@ -123,6 +123,9 @@ export async function createParcelUpiQr({ id, partnerId }) {
   if (!atCollectionPoint(b)) failParcel(`Show the QR at the ${(b.cash?.collectionPoint || 'delivery') === 'pickup' ? 'pickup' : 'drop'} point, after you arrive.`, 409);
   if (view.status === 'active' && new Date(b.upiQr.closeBy).getTime() - Date.now() > REUSE_MARGIN_MS) return view;
 
+  // The waiting clock stops here, and any waiting charge joins the amount on the QR.
+  const { stopParcelWaitingForCollection } = await import('./parcelCharges.service.js');
+  b = (await stopParcelWaitingForCollection(b._id, partnerId)) || b;
   const amountPaise = b.pricing.totalPaise;
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) failParcel('Nothing to collect for this parcel', 409);
   let qr;

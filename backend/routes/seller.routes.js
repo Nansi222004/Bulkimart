@@ -38,7 +38,7 @@ import { requireApprovedSeller } from '../middlewares/vendor.middleware.js';
 import { listCampaignsForSeller, getCampaignForSeller, acceptCampaignParticipation, rejectCampaignParticipation, withdrawCampaignParticipation } from '../controllers/campaign.controller.js';
 import { getSellerOrderInvoice, createSellerInvoicePrintLink, getSellerOrderCreditNotes } from '../controllers/taxInvoice.controller.js';
 import {
-  getSellerFinanceSummary, listSellerLedger, getSellerOrderFinance, requestSellerPayout, getSellerTaxStatement,
+  getSellerFinanceSummary, listSellerLedger, getSellerOrderFinance, requestSellerPayout, getSellerTaxStatement, createSellerReportDownloadLink,
 } from '../controllers/sellerFinance.controller.js';
 import { uploadFields, uploadSingle, uploadPickupInvoice, uploadBrandDocuments } from '../middlewares/upload.middleware.js';
 import * as sellerBrands from '../controllers/sellerBrand.controller.js';
@@ -176,6 +176,8 @@ router.post('/orders/:id/invoice/print-link', requireApprovedSeller, createSelle
 router.get('/finances/summary', requireApprovedSeller, getSellerFinanceSummary);
 router.get('/finances/ledger', requireApprovedSeller, listSellerLedger);
 router.get('/finances/tax-statement', requireApprovedSeller, getSellerTaxStatement);
+// Downloads (GST, revenue, payments to date, outstanding): a signed 10-minute link to GET /api/seller-report/:token.
+router.post('/reports/:kind/link', requireApprovedSeller, createSellerReportDownloadLink);
 router.post('/payouts', requireApprovedSeller, requestSellerPayout);
 router.patch('/channels', requireApprovedSeller, updateSalesChannels);
 router.post('/wholesale-request', requireApprovedSeller, requestWholesaleChannel);

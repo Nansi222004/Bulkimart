@@ -11,6 +11,7 @@ import { apiUrl } from '../../../utils/api';
 import { SELLER_SESSION_CHANGED } from '../../../utils/portalSession';
 import { deregisterPushToken } from '../../../utils/firebaseMessaging';
 import { disconnectSocket } from '../../../utils/socket';
+import OnboardingTrainingPrompt from '../../shared/OnboardingTrainingPrompt';
 import '../Seller.css';
 
 /**
@@ -190,7 +191,10 @@ const SellerRoutesContent = () => {
 
     // Signed in but registration not started or unfinished.
     if (state.status === 'none' || state.status === 'incomplete') {
-      return <OnboardingPage onSubmitted={loadStatus} />;
+      return <>
+        <OnboardingPage onSubmitted={loadStatus} />
+        {state.status === 'incomplete' ? <OnboardingTrainingPrompt audience="seller" token={localStorage.getItem('sellerToken')} /> : null}
+      </>;
     }
 
     if (state.status === 'approved') {

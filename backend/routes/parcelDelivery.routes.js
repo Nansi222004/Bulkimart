@@ -26,6 +26,10 @@ customerParcelRouter.get('/bookings/:id',wrap(c.detail));
 customerParcelRouter.post('/bookings/:id/cancellation',wrap(c.cancel));
 customerParcelRouter.post('/bookings/:id/boost',wrap(c.boost));
 customerParcelRouter.post('/bookings/:id/rating',wrap(c.rate));
+// Waiting, parking and cancellation charges: decide a parking charge, see and pay what is owed from earlier parcels.
+customerParcelRouter.post('/bookings/:id/charges/:chargeId',wrap(c.decideCharge));
+customerParcelRouter.get('/dues',wrap(c.dues));
+customerParcelRouter.post('/dues/pay',wrap(c.payDues));
 customerParcelRouter.post('/bookings/:id/payment',wrap(c.pay));
 customerParcelRouter.post('/payments/verify',wrap(c.verify));
 customerParcelRouter.post('/bookings/:id/payment-status',wrap(c.paymentStatus));
@@ -45,6 +49,9 @@ adminParcelRouter.use(protect,requireAdmin,permission('manage_orders'),mode('adm
 adminParcelRouter.get('/bookings',wrap(c.list)); adminParcelRouter.get('/bookings/:id',wrap(c.detail));
 adminParcelRouter.get('/bookings/:id/candidates',wrap(c.candidates)); adminParcelRouter.post('/bookings/:id/assign',wrap(c.assign));
 adminParcelRouter.post('/bookings/:id/actions',wrap(c.adminAction));
+// Riders' parcel cancellations: strikes to confirm or waive, suspensions to lift.
+adminParcelRouter.get('/rider-cancellations',wrap(c.riderCancellations));
+adminParcelRouter.post('/riders/:partnerId/cancellations',wrap(c.decideRiderCancellation));
 adminParcelRouter.get('/policy',permission('manage_finance'),wrap(c.policies)); adminParcelRouter.post('/policy',permission('manage_finance'),wrap(c.savePolicy));
 adminParcelRouter.post('/bookings/:id/refund',permission('manage_finance'),wrap(c.refund));
 adminParcelRouter.post('/bookings/:id/recover-payment',permission('manage_finance'),wrap(c.recover));

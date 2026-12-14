@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminPut, qs } from '../../../utils/adminApi';
-import { Badge, Btn, CardHead, Refused, Table, useLoad, when, who } from './accessUi';
+import { Badge, Btn, CardHead, PageControls, Refused, Table, useLoad, when, who } from './accessUi';
 import ApprovalsTab from './ApprovalsTab';
 
 export function MaskingPolicyPanel() {
@@ -185,7 +185,8 @@ export function ApprovalConfigAndDashboardPanel() {
 export function SecurityActivityPanel() {
   const [outcome, setOutcome] = useState('');
   const [action, setAction] = useState('');
-  const { data, meta, error, reload } = useLoad(`/access/security-activity${qs({ outcome: outcome || undefined, action: action || undefined, limit: 100 })}`);
+  const [page, setPage] = useState(1);
+  const { data, meta, error, reload } = useLoad(`/access/security-activity${qs({ outcome: outcome || undefined, action: action || undefined, page, limit: 100 })}`);
 
   return (
     <section className="fbb-card">
@@ -193,13 +194,13 @@ export function SecurityActivityPanel() {
         title="Security Activity"
         action={
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <select className="fbb-input" value={outcome} onChange={(e) => setOutcome(e.target.value)} aria-label="Filter outcome">
+            <select className="fbb-input" value={outcome} onChange={(e) => { setOutcome(e.target.value); setPage(1); }} aria-label="Filter outcome">
               <option value="">All outcomes</option>
               <option value="success">Success</option>
               <option value="failed">Failed</option>
               <option value="denied">Denied</option>
             </select>
-            <select className="fbb-input" value={action} onChange={(e) => setAction(e.target.value)} aria-label="Filter event">
+            <select className="fbb-input" value={action} onChange={(e) => { setAction(e.target.value); setPage(1); }} aria-label="Filter event">
               <option value="">All security events</option>
               <option value="auth.login">Successful logins</option>
               <option value="auth.login_failed">Failed logins</option>
@@ -232,6 +233,7 @@ export function SecurityActivityPanel() {
           ['Device / IP', (e) => <>{e.userAgent ? e.userAgent.slice(0, 50) : '—'}<div className="fbb-sub">{e.ip || '—'}</div></>],
         ]}
       />
+      <PageControls meta={meta} onPage={setPage} />
     </section>
   );
 }

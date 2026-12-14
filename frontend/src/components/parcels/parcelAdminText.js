@@ -20,6 +20,7 @@ export function adminUnavailableReason(partner) {
     location_clock_invalid:'The saved location time is invalid. Ask the partner to update their location again.',
     off_duty:'Not available for a new pickup. The partner may be off duty or already carrying a delivery.',
     reserved_for_another_parcel:'Already assigned to another parcel.',
+    suspended:'Suspended for now (too many cancelled rides, or on hold while a cancelled parcel is reviewed). See Rider cancellations.',
     return_pickup_in_progress:'A return pickup is being accepted. Try again after it finishes.',
     busy_with_delivery:'Already carrying a delivery or return pickup.',
     cash_debt_limit:'Owes Bulkimart too much from COD parcel cash for another cash parcel (see Rider Wallets). Online parcels are still offered.',

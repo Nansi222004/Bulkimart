@@ -1,6 +1,6 @@
 // Firebase Cloud Messaging (FCM) push notification service
 import { getMessaging } from 'firebase-admin/messaging';
-import { isSellerQuickRing, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES } from '../constants/pushCapabilities.js';
+import { isSellerQuickRing, isSellerDelayAlert, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES } from '../constants/pushCapabilities.js';
 export { isSellerQuickRing, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES };
 import { getFirebaseApp } from '../config/firebaseAdmin.js';
 import { isMockIntegrationEnabled } from '../config/runtime.js';
@@ -48,7 +48,7 @@ export const pushMessage = ({ title, body, data, image, web, nativeRing = false 
   // Data-only: Android hands it to the app even when closed, and the app shows the repeating alert itself.
   if (!web && nativeRing && ringsSeller(data)) {
     return {
-      data: { ...data, title: String(title ?? ''), body: String(body ?? ''), alert: 'quick_order_ring' },
+      data: { ...data, title: String(title ?? ''), body: String(body ?? ''), alert: isSellerDelayAlert(data) ? 'quick_order_delayed' : 'quick_order_ring' },
       android: { priority: 'high', ttl: 15 * 60 * 1000, ...(topic ? { collapseKey: topic } : {}) },
     };
   }

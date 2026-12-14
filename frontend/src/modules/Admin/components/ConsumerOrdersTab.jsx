@@ -57,13 +57,19 @@ const downloadCsv = (filename, csvString) => {
 };
 
 export const ConsumerOrdersTab = () => {
-  const { customerOrders, customerOrdersLoading, customerOrdersMeta, fetchCustomerOrders, triggerToast } = useAdmin();
+  const { customerOrders, customerOrdersLoading, customerOrdersMeta, fetchCustomerOrders, triggerToast, adminSearchRequest } = useAdmin();
 
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState(null);
+
+  useEffect(() => {
+    if (adminSearchRequest?.tab !== 'user-orders') return;
+    setSearch(adminSearchRequest.query || '');
+    setPage(1);
+  }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   // Any filter change starts back at page 1 — staying on page 4 of a
   // narrower result set would just show "no matching records" for no

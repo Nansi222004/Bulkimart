@@ -33,7 +33,7 @@ const getRoleLabel = (role) => {
   const r = String(role).toLowerCase();
   if (r === 'delivery' || r === 'rider') return 'Delivery Partner';
   if (r === 'seller' || r === 'vendor') return 'Seller';
-  if (r === 'shg') return 'SHG Partner';
+  if (r === 'shg') return 'Legacy requester';
   if (r === 'admin') return 'Admin Support';
   return role.charAt(0).toUpperCase() + role.slice(1);
 };
@@ -55,19 +55,20 @@ const isImageAttachment = (att) => {
 
 export const TicketsTab = () => {
   const {
-    tickets, ticketsLoading, ticketsError, fetchTickets,
+    tickets, ticketsLoading, ticketsError, ticketsPagination, fetchTickets,
     ticketCategoryFilter, setTicketCategoryFilter,
     ticketRoleFilter, setTicketRoleFilter,
     selectedTicket, setSelectedTicket,
     ticketDetail, ticketMessages, ticketDetailLoading, setActiveTab,
     openTicketDetail, replyToTicket, addInternalNote, changeTicketStatus, resolveTicket,
     ticketReply, setTicketReply,
-    searchQuery, setSearchQuery,
+    searchQuery, setSearchQuery, adminSearchRequest,
     filterStatus, setFilterStatus,
   } = useAdmin();
 
   const [noteText, setNoteText] = useState('');
   const [showNoteBox, setShowNoteBox] = useState(false);
+  const [page, setPage] = useState(1);
   const access = useAdminAccess();
   const canEditSupport = canDo(access, 'support.edit');
   const canReplySupport = canDo(access, 'support.create') || canEditSupport;
@@ -80,10 +81,15 @@ export const TicketsTab = () => {
         searchQuery,
         ticketCategoryFilter === 'All' ? 'all' : ticketCategoryFilter,
         ticketRoleFilter === 'All' ? 'all' : ticketRoleFilter,
+        page,
       );
     }, searchQuery ? 300 : 0);
     return () => clearTimeout(t);
-  }, [searchQuery, filterStatus, ticketCategoryFilter, ticketRoleFilter, fetchTickets]);
+  }, [searchQuery, filterStatus, ticketCategoryFilter, ticketRoleFilter, page, fetchTickets]);
+
+  useEffect(() => {
+    if (adminSearchRequest?.tab === 'tickets') setPage(1);
+  }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   const activeTicket = selectedTicket ? {
     ...selectedTicket,
@@ -130,24 +136,30 @@ export const TicketsTab = () => {
             className="admin-search-input"
             placeholder="Search by ticket #, name, email, subject..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
           />
         </div>
-        <select className="admin-filter-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+        <select className="admin-filter-select" value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}>
           <option value="All">All Statuses</option>
           {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
         </select>
-        <select className="admin-filter-select" value={ticketRoleFilter} onChange={(e) => setTicketRoleFilter(e.target.value)}>
+        <select className="admin-filter-select" value={ticketRoleFilter} onChange={(e) => { setTicketRoleFilter(e.target.value); setPage(1); }}>
           <option value="All">All Roles</option>
           <option value="customer">Customer</option>
           <option value="seller">Seller</option>
           <option value="delivery">Delivery Partner</option>
         </select>
-        <select className="admin-filter-select" value={ticketCategoryFilter} onChange={(e) => setTicketCategoryFilter(e.target.value)}>
+        <select className="admin-filter-select" value={ticketCategoryFilter} onChange={(e) => { setTicketCategoryFilter(e.target.value); setPage(1); }}>
           <option value="All">All Categories</option>
           {CATEGORY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </div>
+
+      {ticketsPagination?.pages > 1 && <div className="admin-action-row" style={{ justifyContent: 'center' }}>
+        <button className="admin-btn-sm details" disabled={ticketsLoading || page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button>
+        <span>Page {page} of {ticketsPagination.pages} · {ticketsPagination.total} tickets</span>
+        <button className="admin-btn-sm details" disabled={ticketsLoading || page >= ticketsPagination.pages} onClick={() => setPage(value => value + 1)}>Next</button>
+      </div>}
 
       {/* Tickets List */}
       <div className="admin-list-container">
@@ -180,7 +192,7 @@ export const TicketsTab = () => {
                 </div>
                 <div className="admin-item-row">
                   <span className="admin-item-label">Role</span>
-                  <span className="admin-item-value" style={{ textTransform: 'capitalize' }}>{t.requesterRole || 'Customer'}</span>
+                    <span className="admin-item-value">{getRoleLabel(t.requesterRole)}</span>
                 </div>
                 <div className="admin-item-row">
                   <span className="admin-item-label">Category</span>

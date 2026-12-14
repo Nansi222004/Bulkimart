@@ -22,6 +22,16 @@ export function Table({ columns, rows, empty = 'Nothing here.' }) {
     </div>
   );
 }
+export function PageControls({ meta = {}, onPage }) {
+  const page = Number(meta.page) || 1;
+  const pages = Math.max(1, Math.ceil((Number(meta.total) || 0) / (Number(meta.limit) || 50)));
+  if (pages <= 1) return null;
+  return <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: '14px 0' }}>
+    <Btn disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Btn>
+    <span>Page {page} of {pages} · {Number(meta.total).toLocaleString('en-IN')} records</span>
+    <Btn disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Btn>
+  </div>;
+}
 export function useLoad(path) {
   const [state, setState] = useState({ data: null, meta: {}, error: '' });
   const reload = useCallback(async () => {

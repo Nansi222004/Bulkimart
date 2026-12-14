@@ -12,6 +12,7 @@ import { navigateTo } from './navigationRef';
 import LoginScreen from '../screens/auth/LoginScreen';
 import { ApplicationStatusScreen, SessionErrorScreen, SplashScreen } from '../screens/auth/SessionScreens';
 import OnboardingScreen from '../screens/onboarding/OnboardingScreen';
+import TrainingPromptScreen, { TrainingGateContext, useTrainingGate } from '../screens/onboarding/TrainingPromptScreen';
 import DutyScreen from '../screens/duty/DutyScreen';
 import EarningsScreen from '../screens/earnings/EarningsScreen';
 import CashScreen from '../screens/earnings/CashScreen';
@@ -121,7 +122,20 @@ function OfferHost() {
   return null;
 }
 
+// New riders still owing compulsory training see it first (Skip for now lets them in for a day).
 function ApprovedStack() {
+  const training = useTrainingGate();
+  if (training.phase === 'checking') return <SplashScreen />;
+  if (training.phase === 'training') {
+    return (
+      <TrainingGateContext.Provider value={{ onFinish: training.finish }}>
+        <Stack.Navigator screenOptions={STACK_OPTIONS}>
+          <Stack.Screen name="TrainingPrompt" component={TrainingPromptScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ title: route.params?.video?.title || 'Training video' })} />
+        </Stack.Navigator>
+      </TrainingGateContext.Provider>
+    );
+  }
   return (
     <DutyProvider>
       <Stack.Navigator screenOptions={STACK_OPTIONS}>
@@ -151,7 +165,11 @@ function ApplicantStack({ status }) {
   return (
     <Stack.Navigator screenOptions={STACK_OPTIONS}>
       {status === 'incomplete'
-        ? <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ headerShown: false }} />
+        ? <>
+          <Stack.Screen name="TrainingPrompt" component={TrainingPromptScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ title: route.params?.video?.title || 'Training video' })} />
+        </>
         : <Stack.Screen name="Status" component={ApplicationStatusScreen} options={{ headerShown: false }} />}
       {status === 'rejected' ? <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ title: 'Update application' }} /> : null}
       <Stack.Screen name="Support" component={SupportScreen} options={{ title: 'Help & support' }} />

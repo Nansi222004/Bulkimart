@@ -53,6 +53,14 @@ export default function OrderDetailScreen({ route, navigation }) {
   useEffect(() => { load(); }, [load]);
   // A Quick order rings until it leaves "placed": accepted, rejected or cancelled (QA #51).
   useEffect(() => { if (order?._id && order.status !== 'placed') stopOrderRing(order._id); }, [order?._id, order?.status]);
+  // Reject from the new-order pop-up: show the reason box once the order is loaded.
+  const rejectAsked = useRef(!route.params?.openReject);
+  useEffect(() => {
+    if (rejectAsked.current || !order) return;
+    rejectAsked.current = true;
+    const reject = actionsFor(order).find((a) => a.reject);
+    if (reject) setPrompt({ kind: 'reject', action: reject });
+  }, [order]);
   // Background refresh only while this screen is visible. Returning from delivery setup re-reads at once.
   const firstFocus = useRef(true);
   useFocusEffect(useCallback(() => {

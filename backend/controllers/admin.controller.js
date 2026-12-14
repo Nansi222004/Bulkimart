@@ -1,3 +1,4 @@
+import { FLAG_LOW_COUNT, riderRatingSummary } from '../services/customerRating.service.js';
 import { itemGrossExpression } from '../services/productGst.service.js';
 import { itemGrossPaise } from '../services/productGst.service.js';
 import { moneyPaise as dashboardMoneyPaise } from '../utils/financeMoney.js';
@@ -689,6 +690,9 @@ export const listUsers = asyncHandler(async (req, res) => {
     baseFilter.addresses = { $elemMatch: elemMatch };
   }
 
+  // Customers riders rated low many times (customerRating.service.js).
+  if (req.query.riderRating === 'flagged' || status === 'flagged_by_riders') baseFilter['riderRatings.low'] = { $gte: FLAG_LOW_COUNT };
+
   if (status === 'blocked') {
     baseFilter.isActive = false;
   } else if (status === 'active' || status === 'inactive') {
@@ -701,9 +705,10 @@ export const listUsers = asyncHandler(async (req, res) => {
   const { filter } = await buildScopedMongoFilter(req, 'customers', baseFilter);
 
   const [users, total] = await Promise.all([
-    User.find(filter).select('-wallet.transactions').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    User.find(filter).select('-wallet.transactions +riderRatings').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     User.countDocuments(filter),
   ]);
+  for (const u of users) { u.riderRating = riderRatingSummary(u.riderRatings); delete u.riderRatings; }
 
   return paginated(res, await maskPayloadForRequest(req, 'users', users), { page, limit, total });
 });

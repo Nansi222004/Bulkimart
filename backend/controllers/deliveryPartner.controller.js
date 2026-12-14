@@ -1,3 +1,4 @@
+import { customerRatingWindow, parcelFinishedAt } from '../services/customerRating.service.js';
 import { riderIneligibility, riderPickupPosition } from '../services/riderEligibility.service.js';
 import { activeGoTo, goToRouteFilter, goToArrivalCheck } from '../services/goTo.service.js';
 import { storePickup, requireOrderPickup, orderStoreId, pickupCoordinates } from '../services/storePickup.service.js';
@@ -505,9 +506,15 @@ export const getMyProfile = asyncHandler(async (req, res) => {
 
   // The name and phone are on the User record, but every screen that shows a
   // rider needs them next to the partner data, so send them together.
+  // Parcel cancellations: a running suspension (with the text to show) and how many count right now.
+  const { riderSuspended, riderSuspensionText, parcelRiderRules } = await import('../services/parcelCharges.service.js');
+  const rules = await parcelRiderRules().catch(() => null);
+  const since = rules ? Date.now() - rules.strikeWindowDays * 86400000 : 0;
   return ok(res, {
     ...partner.toObject(),
     isLicenseExpired,
+    suspension: riderSuspended(partner) ? { ...partner.toObject().suspension, text: riderSuspensionText(partner) } : null,
+    cancellations: rules ? { counted: (partner.cancelStrikes || []).filter((s) => s.status === 'counted' && new Date(s.at).getTime() >= since).length, windowDays: rules.strikeWindowDays, warnAt: rules.warnAt, suspendDayAt: rules.suspendDayAt, suspendWeekAt: rules.suspendWeekAt } : null,
     finance: await riderFinancialSummary(partner),
     name: req.user.name,
     phone: req.user.phone,
@@ -2037,6 +2044,7 @@ export const verifyDeliveryOtp = asyncHandler(async (req, res) => {
       // Idempotent: a duplicate completion is not an error, just a no-op —
       // no second earnings credit, no second delivery count increment.
       return ok(res, {
+        deliveryId: delivery._id,
         earnings: current.partnerEarnings ?? 0,
         tip: current.partnerTip ?? 0,
         earningStatus: current.financialEarningStatus || 'eligible',
@@ -2087,7 +2095,8 @@ export const verifyDeliveryOtp = asyncHandler(async (req, res) => {
     console.error(err);
   }
 
-  return ok(res, { earnings: creditedEarnings, tip: creditedTip, earningStatus, codCollection },
+  // deliveryId: the rider app asks the rider to rate the customer for this delivery (customer-ratings).
+  return ok(res, { deliveryId: delivery._id, earnings: creditedEarnings, tip: creditedTip, earningStatus, codCollection },
     earningStatus === 'reconciliation_required' ? 'Delivery completed; earnings require verified rate and distance reconciliation' : earningStatus === 'held' ? 'Delivery completed; earnings recorded as held pending verified-funds release' : tipEarned > 0
       ? `Delivery completed — ₹${earnings} earned, including a ₹${tipEarned} tip from the customer`
       : 'Delivery verified and completed successfully');
@@ -2264,6 +2273,9 @@ export const toggleAvailability = asyncHandler(async (req, res) => {
    * work without abandoning what they are already holding.
    */
   if (wantsWork) {
+    // Too many cancelled parcel rides, an admin suspension, or a hold while a cancelled parcel is reviewed.
+    const { riderSuspended, riderSuspensionText } = await import('../services/parcelCharges.service.js');
+    if (riderSuspended(partner)) throw httpError(403, riderSuspensionText(partner), { code: 'RIDER_SUSPENDED', until: partner.suspension.until, kind: partner.suspension.kind });
     if (
       partner.vehicleType !== 'bicycle' &&
       partner.drivingLicense?.expiryDate &&
@@ -2489,7 +2501,7 @@ export const getRiderHistory = asyncHandler(async (req, res) => {
             ? Object.keys(DELIVERY_TYPE_BY_STATUS).find((k) => DELIVERY_TYPE_BY_STATUS[k] === wantedType)
             : { $in: Object.keys(DELIVERY_TYPE_BY_STATUS) },
         })
-          .select('orderId returnId direction status endTime updatedAt partnerEarnings partnerTip')
+          .select('orderId returnId direction status endTime updatedAt partnerEarnings partnerTip +riderRatingOfCustomer')
           .populate('orderId', 'orderNo')
           .populate('returnId', 'returnNumber')
           .lean()
@@ -2529,11 +2541,16 @@ export const getRiderHistory = asyncHandler(async (req, res) => {
         // delivery's pay the customer chose to add.
         if (d.partnerTip > 0) item.tip = d.partnerTip;
       }
+      // The rider's private rating of the customer: given, or still open (within a day of delivery).
+      if (type === 'DELIVERED' && !isReturn) {
+        if (d.riderRatingOfCustomer?.rating) item.customerRated = d.riderRatingOfCustomer.rating;
+        else if (customerRatingWindow(d.endTime || d.updatedAt, false)) item.rateCustomer = { kind: 'order', id: String(d._id) };
+      }
       return item;
     });
 
   const parcelItems = (await Parcel.find({ $or: [{ partnerId: partner._id }, { 'assignment.attempts.partnerId': partner._id }] })
-    .select('reference status partnerId pricing.driverPaise proof.delivery.verifiedAt exception assignment.attempts updatedAt').lean())
+    .select('reference status partnerId pricing.driverPaise proof.delivery.verifiedAt exception assignment.attempts updatedAt riderRatingOfCustomer history.action history.at').lean())
     .flatMap((b) => parcelHistoryItems(b, partner._id))
     .filter((item) => !wantedType || item.type === wantedType);
 
@@ -2554,7 +2571,11 @@ function parcelHistoryItems(b, partnerId) {
   const offers = (b.assignment?.attempts || []).filter((a) => String(a.partnerId) === String(partnerId) && ['rejected', 'timeout'].includes(a.outcome))
     .map((a) => ({ ...base, id: `${b._id}:${a.token}`, type: a.outcome === 'rejected' ? 'DECLINED_BY_RIDER' : 'OFFER_EXPIRED', timestamp: a.resolvedAt || a.expiresAt || a.offeredAt }));
   if (!mine) return offers;
-  if (b.status === 'delivered') return [...offers, { ...base, id: String(b._id), type: 'DELIVERED', timestamp: b.proof?.delivery?.verifiedAt || b.updatedAt, amount: (b.pricing?.driverPaise || 0) / 100 }];
+  // The rider's private rating of the sender: given, or still open (delivered, or the sender did not come).
+  const rating = b.riderRatingOfCustomer?.rating ? { customerRated: b.riderRatingOfCustomer.rating }
+    : customerRatingWindow(parcelFinishedAt(b), false) ? { rateCustomer: { kind: 'parcel', id: String(b._id) } } : {};
+  if (b.status === 'delivered') return [...offers, { ...base, id: String(b._id), type: 'DELIVERED', timestamp: b.proof?.delivery?.verifiedAt || b.updatedAt, amount: (b.pricing?.driverPaise || 0) / 100, ...rating }];
+  if (b.status === 'cancelled' && parcelFinishedAt(b)) return [...offers, { ...base, id: String(b._id), type: 'FAILED', timestamp: parcelFinishedAt(b), ...rating }];
   if (b.status === 'delivery_failed' || (b.status === 'cancelled' && b.exception)) return [...offers, { ...base, id: String(b._id), type: 'FAILED', timestamp: b.exception?.at || b.updatedAt }];
   return offers;
 }

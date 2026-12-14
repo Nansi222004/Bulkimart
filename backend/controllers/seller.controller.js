@@ -8,6 +8,7 @@ import { storePickup, pickupLocationError, pickupCoordinates } from '../services
 import { saveWholesaleTransition } from '../services/wholesaleLifecycle.service.js';
 import { parseStoreProfile } from '../services/sellerProfile.service.js';
 import { notifyAllAdmins, notifyUser, stopSellerQuickRing, NOTIFICATION_EVENT } from '../services/notification.service.js';
+import { sellerDelayedQuickOrders } from '../services/quickOrderDelay.service.js';
 import { sellerOrderActions, shipmentLocked } from '../services/sellerOrderActions.service.js';
 import { sellerOrderAmounts } from '../services/sellerOrderAmounts.service.js';
 import { eligiblePaymentStages, orderPaymentReady, sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
@@ -562,11 +563,14 @@ export const getDashboard = asyncHandler(async (req, res) => {
   ]);
 
   const metrics = await sellerDashboardMetrics(seller._id, channel);
+  // Quick orders accepted but not packed in time (the same rule as the "order is delayed" ring).
+  const quickDelayed = channel === CHANNEL.ECOM ? [] : await sellerDelayedQuickOrders(seller._id);
   res.status(200).json({
     success: true, channel,
     kpis: { ...metrics.kpis, rating: seller.rating, productCount, liveCount, lowStockCount, outOfStockCount },
     byChannel: metrics.byChannel,
     salesPerformance: metrics.salesPerformance,
+    quickDelayed,
   });
 });
 

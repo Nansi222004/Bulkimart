@@ -84,6 +84,7 @@ export const AdminProvider = ({ children }) => {
   }, []);
   const [toastMessage, setToastMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [adminSearchRequest, setAdminSearchRequest] = useState(null);
   const [filterStatus, setFilterStatus] = useState('All');
 
   // Modals & sub-state
@@ -136,19 +137,24 @@ export const AdminProvider = ({ children }) => {
   const [sellersLoading, setSellersLoading] = useState(false);
   const [sellersError, setSellersError] = useState('');
   const [sellerCounts, setSellerCounts] = useState({ pending: 0, approved: 0 });
+  const [sellerPagination, setSellerPagination] = useState({ page: 1, limit: 100, total: 0, pages: 0 });
+  const sellerListPage = useRef(1);
 
   const [sellerDetail, setSellerDetail] = useState(null);
   const [sellerDetailLoading, setSellerDetailLoading] = useState(false);
 
-  const fetchSellers = useCallback(async (status = 'all', search = '') => {
+  const fetchSellers = useCallback(async (status = 'all', search = '', page = sellerListPage.current) => {
+    sellerListPage.current = page;
     setSellersLoading(true);
     setSellersError('');
     try {
-      const { data } = await adminGet(`/sellers${qs({ status, search, limit: 100 })}`);
+      const { data, meta } = await adminGet(`/sellers${qs({ status, search, page, limit: 100 })}`);
       setSellers(data || []);
+      setSellerPagination(meta || { page, limit: 100, total: (data || []).length, pages: 1 });
     } catch (err) {
       setSellersError(err.message);
       setSellers([]);
+      setSellerPagination({ page, limit: 100, total: 0, pages: 0 });
     } finally {
       setSellersLoading(false);
     }
@@ -332,6 +338,8 @@ export const AdminProvider = ({ children }) => {
   //    fabricated per-channel price and stock.
   // ==========================================================================
   const [products, setProducts] = useState([]);
+  const [productsPagination, setProductsPagination] = useState({ page: 1, limit: 100, total: 0, pages: 0 });
+  const productListPage = useRef(1);
   const [productsLoading, setProductsLoading] = useState(false);
   const [productsError, setProductsError] = useState('');
   const [productFilters, setProductFilters] = useState({ status: 'all', type: '', search: '' });
@@ -345,19 +353,22 @@ export const AdminProvider = ({ children }) => {
    * as if one listing lived on both. It does not: a product carries a `type`
    * of ecommerce or grocery, and a seller who wants both creates two.
    */
-  const fetchAdminProducts = useCallback(async (filters = {}) => {
+  const fetchAdminProducts = useCallback(async (filters = {}, page = productListPage.current) => {
+    productListPage.current = page;
     productListRequest.current?.abort();
     const controller = new AbortController(); productListRequest.current = controller;
     setProductsLoading(true);
     setProductsError('');
     try {
-      const { data } = await adminGet(`/products${qs({ limit: 100, ...filters })}`, { signal: controller.signal });
+      const { data, meta } = await adminGet(`/products${qs({ page, limit: 100, ...filters })}`, { signal: controller.signal });
       if (productListRequest.current !== controller || controller.signal.aborted) return;
       setProducts((data || []).map(productView));
+      setProductsPagination(meta || { page, limit: 100, total: (data || []).length, pages: 1 });
     } catch (err) {
       if (productListRequest.current !== controller || controller.signal.aborted) return;
       setProductsError(err.message);
       setProducts([]);
+      setProductsPagination({ page, limit: 100, total: 0, pages: 0 });
     } finally {
       if (productListRequest.current === controller && !controller.signal.aborted) setProductsLoading(false);
     }
@@ -484,6 +495,8 @@ export const AdminProvider = ({ children }) => {
 
   // 4. SUPPORT TICKETS STATE — live from GET /api/admin/tickets
   const [tickets, setTickets] = useState([]);
+  const [ticketsPagination, setTicketsPagination] = useState({ page: 1, limit: 100, total: 0, pages: 0 });
+  const ticketListPage = useRef(1);
   const [ticketsLoading, setTicketsLoading] = useState(false);
   const [ticketsError, setTicketsError] = useState('');
   const [ticketCategoryFilter, setTicketCategoryFilter] = useState('All');
@@ -511,15 +524,18 @@ export const AdminProvider = ({ children }) => {
     raw: t,
   });
 
-  const fetchTickets = useCallback(async (status = 'all', search = '', category = 'all', requesterRole = 'all') => {
+  const fetchTickets = useCallback(async (status = 'all', search = '', category = 'all', requesterRole = 'all', page = ticketListPage.current) => {
+    ticketListPage.current = page;
     setTicketsLoading(true);
     setTicketsError('');
     try {
-      const { data } = await adminGet(`/tickets${qs({ status, search, category, requesterRole, limit: 100 })}`);
+      const { data, meta } = await adminGet(`/tickets${qs({ status, search, category, requesterRole, page, limit: 100 })}`);
       setTickets((data || []).map(mapTicketRow));
+      setTicketsPagination(meta || { page, limit: 100, total: (data || []).length, pages: 1 });
     } catch (err) {
       setTicketsError(err.message);
       setTickets([]);
+      setTicketsPagination({ page, limit: 100, total: 0, pages: 0 });
     } finally {
       setTicketsLoading(false);
     }
@@ -886,6 +902,7 @@ export const AdminProvider = ({ children }) => {
   const [riderStatusFilter, setRiderStatusFilter] = useState('all');
 
   const [riders, setRiders] = useState([]);
+  const [ridersPagination, setRidersPagination] = useState({ page: 1, limit: 100, total: 0, pages: 0 });
   const [ridersLoading, setRidersLoading] = useState(false);
   const [ridersError, setRidersError] = useState('');
   const [riderCounts, setRiderCounts] = useState({ pending: 0, approved: 0 });
@@ -901,19 +918,21 @@ export const AdminProvider = ({ children }) => {
    * any approve/suspend can reload the exact view the admin is looking at
    * rather than resetting them to an unfiltered list.
    */
-  const riderQuery = useRef({ status: 'all', search: '', state: '', city: '' });
+  const riderQuery = useRef({ status: 'all', search: '', state: '', city: '', page: 1 });
 
-  const fetchRiders = useCallback(async (status = 'all', search = '', { state = '', city = '' } = {}) => {
-    riderQuery.current = { status, search, state, city };
+  const fetchRiders = useCallback(async (status = 'all', search = '', { state = '', city = '', page = riderQuery.current.page } = {}) => {
+    riderQuery.current = { status, search, state, city, page };
     setRidersLoading(true);
     setRidersError('');
     try {
-      const { data, meta } = await adminGet(`/delivery-partners${qs({ status, search, state, city, limit: 100 })}`);
+      const { data, meta } = await adminGet(`/delivery-partners${qs({ status, search, state, city, page, limit: 100 })}`);
       setRiders(data || []);
+      setRidersPagination(meta || { page, limit: 100, total: (data || []).length, pages: 1 });
       if (meta?.filters) setRiderFilterOptions(meta.filters);
     } catch (err) {
       setRidersError(err.message);
       setRiders([]);
+      setRidersPagination({ page, limit: 100, total: 0, pages: 0 });
     } finally {
       setRidersLoading(false);
     }
@@ -921,8 +940,8 @@ export const AdminProvider = ({ children }) => {
 
   /** Reload the current view — what the Refresh button calls. */
   const refreshRiders = useCallback(() => {
-    const { status, search, state, city } = riderQuery.current;
-    return fetchRiders(status, search, { state, city });
+    const { status, search, state, city, page } = riderQuery.current;
+    return fetchRiders(status, search, { state, city, page });
   }, [fetchRiders]);
 
   /**
@@ -1095,12 +1114,15 @@ export const AdminProvider = ({ children }) => {
       triggerToast,
       searchQuery,
       setSearchQuery,
+      adminSearchRequest,
+      setAdminSearchRequest,
       filterStatus,
       setFilterStatus,
       logs,
       sellers,
       sellersLoading,
       sellersError,
+      sellerPagination,
       sellerCounts,
       sellerDetail,
       sellerDetailLoading,
@@ -1121,6 +1143,7 @@ export const AdminProvider = ({ children }) => {
       products,
       productsLoading,
       productsError,
+      productsPagination,
       productFilters,
       setProductFilters,
       fetchAdminProducts,
@@ -1138,6 +1161,7 @@ export const AdminProvider = ({ children }) => {
       tickets,
       ticketsLoading,
       ticketsError,
+      ticketsPagination,
       ticketCategoryFilter, setTicketCategoryFilter,
       ticketRoleFilter, setTicketRoleFilter,
       ticketDetail, ticketMessages, ticketDetailLoading,
@@ -1191,6 +1215,7 @@ export const AdminProvider = ({ children }) => {
       riders,
       ridersLoading,
       ridersError,
+      ridersPagination,
       riderCounts,
       fleetStats,
       fetchFleetStats,

@@ -23,6 +23,9 @@ export default function CampaignBuilderScreen({ route, navigation }) {
   const [name, setName] = useState(existing?.name || '');
   const [packageId, setPackageId] = useState(existing?.packageId ? String(existing.packageId) : '');
   const [selected, setSelected] = useState(() => (existing?.products || []).map((p) => String(p.id)));
+  // productId -> variantId. The server needs the variant (size, colour…) of every product that has variants;
+  // without it a new campaign was refused (409, shown as "changed elsewhere").
+  const [variantOf, setVariantOf] = useState(() => Object.fromEntries((existing?.items || []).filter((i) => i.variantId).map((i) => [String(i.productId), String(i.variantId)])));
   const [categoryId, setCategoryId] = useState(existing?.category?.id ? String(existing.category.id) : '');
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time || '09:00');
@@ -42,6 +45,13 @@ export default function CampaignBuilderScreen({ route, navigation }) {
   useEffect(() => { listAdvertisingPackages().then(setPackages).catch((e) => { setPackages([]); setLoadError(e.message); }); }, []);
   useEffect(() => { setProducts(null); loadProducts(); }, [loadProducts]);
 
+  // Products already in a draft (or saved without a variant) get their first in-stock variant once the list loads.
+  useEffect(() => {
+    const missing = (products || []).filter((p) => selected.includes(String(p.id)) && !variantOf[String(p.id)])
+      .map((p) => [String(p.id), (p.variants || []).find((v) => v.id && v.stock > 0)]).filter(([, v]) => v);
+    if (missing.length) setVariantOf((current) => ({ ...current, ...Object.fromEntries(missing.map(([id, v]) => [id, String(v.id)])) }));
+  }, [products, selected, variantOf]);
+
   const modulePackages = useMemo(() => (packages || []).filter((p) => p.module === module), [packages, module]);
   const pkg = modulePackages.find((p) => String(p.id) === packageId) || null;
   const chosen = useMemo(() => (products || []).filter((p) => selected.includes(String(p.id))), [products, selected]);
@@ -59,8 +69,10 @@ export default function CampaignBuilderScreen({ route, navigation }) {
     if (!p.eligible) return;
     const id = String(p.id);
     if (selected.includes(id)) { setSelected(selected.filter((x) => x !== id)); return; }
+    const firstInStock = (p.variants || []).find((v) => v.id && v.stock > 0);
     const max = pkg?.maxProducts || 20;
     if (selected.length >= max) { showAlert('Products', `This package allows up to ${max} ${max === 1 ? 'product' : 'products'} per ad.`); return; }
+    if (firstInStock && !variantOf[id]) setVariantOf({ ...variantOf, [id]: String(firstInStock.id) });
     setSelected([...selected, id]);
   };
 
@@ -76,7 +88,7 @@ export default function CampaignBuilderScreen({ route, navigation }) {
       iso && new Date(iso) <= new Date() && 'Choose a start date and time in the future.',
     ].filter(Boolean);
     if (issues.length) { setError(issues.join('\n')); return; }
-    const input = { name: name.trim(), packageId, categoryId, items: selected.map((productId) => ({ productId })), requestedStartAt: iso };
+    const input = { name: name.trim(), packageId, categoryId, items: selected.map((productId) => ({ productId, ...(variantOf[productId] ? { variantId: variantOf[productId] } : {}) })), requestedStartAt: iso };
     setBusy(true);
     try {
       const body = existing
@@ -85,7 +97,11 @@ export default function CampaignBuilderScreen({ route, navigation }) {
       ToastAndroid.show(existing ? 'Campaign saved' : 'Draft created', ToastAndroid.SHORT);
       const id = body?.data?.id || existing?.id;
       if (id) navigation.replace('CampaignDetail', { id, title: input.name }); else navigation.goBack();
-    } catch (e) { setError(e.status === 409 ? 'This campaign changed elsewhere. Go back and open it again.' : e.message || 'Could not save the campaign'); }
+    } catch (e) {
+      // The server says why (out of stock, wrong category…). Only an edit can clash with a change made elsewhere.
+      const changed = existing && e.status === 409 && /changed/i.test(e.message || '');
+      setError(changed ? 'This campaign changed elsewhere. Go back and open it again.' : e.message || 'Could not save the campaign');
+    }
     finally { setBusy(false); }
   };
 
@@ -123,17 +139,39 @@ export default function CampaignBuilderScreen({ route, navigation }) {
         </View>
         {loadError ? <InlineNotice tone="error">{loadError}</InlineNotice> : null}
         {!products ? <Text style={type.small}>Loading products…</Text> : products.map((p) => {
-          const on = selected.includes(String(p.id));
+          const id = String(p.id);
+          const on = selected.includes(id);
+          const choices = (p.variants || []).filter((v) => v.id);
           return (
-            <Pressable key={p.id} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: !p.eligible }} onPress={() => toggle(p)}
-              style={[styles.product, on && styles.optionOn, !p.eligible && styles.disabled]}>
-              {p.image ? <Image source={{ uri: p.image }} style={styles.thumb} /> : <View style={styles.thumb} />}
-              <View style={styles.flex}>
-                <Text style={type.label} numberOfLines={2}>{p.name}</Text>
-                <Text style={type.small}>{p.eligible ? (p.sku || '') : p.reason}</Text>
-              </View>
-              <Text style={styles.check}>{on ? '✓' : ''}</Text>
-            </Pressable>
+            <View key={p.id} style={styles.productWrap}>
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: !p.eligible }} onPress={() => toggle(p)}
+                style={[styles.product, on && styles.optionOn, !p.eligible && styles.disabled]}>
+                {p.image ? <Image source={{ uri: p.image }} style={styles.thumb} /> : <View style={styles.thumb} />}
+                <View style={styles.flex}>
+                  <Text style={type.label} numberOfLines={2}>{p.name}</Text>
+                  <Text style={type.small}>{p.eligible ? (p.sku || '') : p.reason}</Text>
+                </View>
+                <Text style={styles.check}>{on ? '✓' : ''}</Text>
+              </Pressable>
+              {/* Which variant the ad shows (the same choice as the seller website). */}
+              {on && choices.length > 1 ? (
+                <View style={styles.variants}>
+                  <Text style={type.small}>Variant to advertise</Text>
+                  <View style={styles.variantRow}>
+                    {choices.map((v) => {
+                      const picked = variantOf[id] === String(v.id);
+                      const out = !(v.stock > 0);
+                      return (
+                        <Pressable key={v.id} accessibilityRole="radio" accessibilityState={{ checked: picked, disabled: out }} disabled={out}
+                          onPress={() => setVariantOf({ ...variantOf, [id]: String(v.id) })} style={[styles.variant, picked && styles.optionOn, out && styles.disabled]}>
+                          <Text style={[type.small, picked && styles.variantOn]}>{v.name || 'Variant'}{out ? ' · out of stock' : ''}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+            </View>
           );
         })}
       </Card>
@@ -160,6 +198,11 @@ const styles = StyleSheet.create({
   optionOn: { borderColor: colors.primaryDark, backgroundColor: colors.aquaLight },
   disabled: { opacity: 0.5 },
   product: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.sm },
+  productWrap: { gap: spacing.xs },
+  variants: { gap: spacing.xs, paddingLeft: spacing.sm },
+  variantRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  variant: { borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.pill, paddingVertical: 6, paddingHorizontal: spacing.md },
+  variantOn: { color: colors.primaryDark, fontWeight: '700' },
   thumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: colors.surface },
   flex: { flex: 1 },
   check: { width: 20, fontWeight: '900', color: colors.primaryDark },

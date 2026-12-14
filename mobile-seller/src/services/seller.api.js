@@ -52,3 +52,11 @@ export const getTaxStatement = () => api.get('/api/sellers/finances/tax-statemen
 // idempotencyKey must be reused when retrying the same request.
 export const requestPayout = (amount, idempotencyKey) =>
   api.post('/api/sellers/payouts', { amount }, { headers: { 'Idempotency-Key': idempotencyKey } });
+
+// Short-lived signed link to a CSV report (gst | revenue | payments | outstanding); month is YYYY-MM.
+export async function getReportDownloadLink(kind, month) {
+  const body = await api.post(`/api/sellers/reports/${encodeURIComponent(kind)}/link`, month ? { month } : {});
+  const path = body?.data?.path;
+  if (body?.success === false || typeof path !== 'string' || !path.startsWith('/api/seller-report/')) throw new Error(body?.message || 'The report could not be prepared');
+  return path;
+}

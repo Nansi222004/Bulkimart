@@ -20,6 +20,7 @@ import ParcelOfferPopup from '../../../components/parcels/ParcelOfferPopup';
 import '../Delivery.css';
 import { DELIVERY_SESSION_CHANGED } from '../../../utils/deliverySession';
 import ReferEarnPanel from '../../../components/referral/ReferEarnPanel';
+import OnboardingTrainingPrompt from '../../shared/OnboardingTrainingPrompt';
 
 const PAGE_TITLES = { earnings: 'Earnings', history: 'Trip History', returns: 'Return Pickups', profile: 'My Profile', support: 'Help & Support', 'privacy-policy': 'Privacy Policy', refer: 'Refer & Earn' };
 
@@ -113,6 +114,7 @@ const DeliveryRoutesContent = () => {
         <div className="delivery-main-viewport delivery-onboarding-viewport">
           <DeliveryOnboardingPage />
         </div>
+        {riderProfile?.status === 'incomplete' ? <OnboardingTrainingPrompt audience="delivery" token={localStorage.getItem('deliveryToken')} /> : null}
       </div>
     );
   }

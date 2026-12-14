@@ -21,6 +21,7 @@ import { reconcileCreationAttempt } from '../services/paymentRecovery.service.js
 import { createParcelUpiQr, refreshParcelUpiQr, settleOrCloseParcelQrBeforeCash } from '../services/parcelUpiQr.service.js';
 import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
 import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskAddressValue } from '../services/masking.service.js';
+import { parcelCustomerDues, payParcelDues, decideParcelCharge, decideParcelFraud, startParcelFraudWatch, notifyParcelFraud, riderCancellationsOverview, decideRiderStrike, parcelChargesSummary } from '../services/parcelCharges.service.js';
 
 const maskParcelDtoForAdmin = async (req, dtoOrList) => {
   if (req.parcelMode !== 'admin' && req.userType !== 'admin') return dtoOrList;
@@ -101,7 +102,7 @@ const dtoFor = (req,b) => {
 export async function catalogue(_req,res) {
   requireParcel('catalogue');
   const p=await Policy.findById('parcel');
-  return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',ready:new Date(p.config.effectiveAt)<=new Date()}:null);
+  return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',charges:parcelChargesSummary(p.config),ready:new Date(p.config.effectiveAt)<=new Date()}:null);
 }
 const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',status:parcelVehicleStatus(v),description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm});
 const quotePricing=x=>({policyVersion:x.policyVersion,totalPaise:x.totalPaise,basePaise:x.basePaise,distancePaise:x.distancePaise,taxPaise:x.taxPaise,weightSurchargePaise:x.weightSurchargePaise||0,handlingFeePaise:x.handlingFeePaise||0,includedKm:x.includedKm||0,bands:x.bands||[],minimumAdjustmentPaise:x.totalPaise-x.basePaise-x.distancePaise-(x.weightSurchargePaise||0)-(x.handlingFeePaise||0),distanceMetres:x.distanceMetres,currency:'INR'});
@@ -128,6 +129,9 @@ export async function list(req,res) {
   const filter=req.parcelMode==='customer'?{customerId:req.user._id}:req.parcelMode==='driver'?{$or:[{partnerId:req.parcelPartner._id},parcelOfferFilter(req.parcelPartner._id)]}:{};
   // `needs_review` is the admin queue: rider help requests and customer cancellation requests.
   if(req.parcelMode==='admin' && req.query.status==='needs_review') filter.status={$in:PARCEL_REVIEW_STATES};
+  // `fraud_review`: cancelled bookings flagged as a possible off-app deal; `charge_review`: parking the customer declined.
+  else if(req.parcelMode==='admin' && req.query.status==='fraud_review') filter['fraud.status']='open';
+  else if(req.parcelMode==='admin' && req.query.status==='charge_review') filter['charges.items']={$elemMatch:{status:'disputed'}};
   // `active`: the rider's trips in progress (assigned until delivered).
   else if(req.parcelMode==='driver' && req.query.status==='active') filter.status={$in:RIDER_CONTACT_STATES};
   else if(req.query.status) filter.status=String(req.query.status);
@@ -179,7 +183,7 @@ export async function rate(req,res) {
   return ok(res,{rating},'Delivery partner rated');
 }
 export async function boost(req,res) { const b=await boostParcel(req.params.id,req.user._id,req.body); return ok(res,parcelDTO(b)); }
-export async function cancel(req,res) { const b=await parcelCustomerCancel(req.params.id,req.user._id,req.body); await notifyParcel(b); return ok(res,parcelDTO(b)); }
+export async function cancel(req,res) { const b=await parcelCustomerCancel(req.params.id,req.user._id,req.body); await notifyParcel(b); if(b.$locals?.fraudFlagged) await notifyParcelFraud(b); return ok(res,parcelDTO(b)); }
 export async function pay(req,res) { return ok(res,await initiateParcelPayment(req.params.id,req.user._id,req.body,req.get('Idempotency-Key'))); }
 export async function verify(req,res) { if(!mongoose.isValidObjectId(req.body.orderId)) failParcel('Invalid booking ID'); return ok(res,await verifyParcelPayment(req.body.orderId,req.user._id,req.body)); }
 export async function paymentStatus(req,res) { return ok(res,await verifyParcelPayment(req.params.id,req.user._id,{},true)); }
@@ -193,7 +197,73 @@ export async function driverAction(req,res) {
   }
   const b=await parcelDriverAction(req.params.id,req.parcelPartner._id,req.body);
   if(b.invalidProof) failParcel('Invalid proof code',400);
-  await notifyParcel(b); return ok(res,parcelDTO(b,'driver',req.parcelPartner._id));
+  await notifyParcel(b);
+  if(b.$locals?.fraudFlagged) await notifyParcelFraud(b);
+  const cancel=b.$locals?.riderCancel;
+  if(cancel) {
+    await notifyRiderCancel(cancel);
+    // Straight back to the nearest other riders (the 30 s sweep retries if this fails).
+    try { await assignParcel(b._id); } catch { /* durable sweep */ }
+    return ok(res,{...parcelDTO(b,'driver',req.parcelPartner._id),riderCancel:cancel},cancel.status==='counted'?'Ride cancelled. This counts as a cancellation on your account.':'Ride cancelled.');
+  }
+  return ok(res,parcelDTO(b,'driver',req.parcelPartner._id));
+}
+// What the rider is told after cancelling: whether it counts, and any warning or suspension it led to.
+async function notifyRiderCancel(c) {
+  const { notifyRider }=await import('../services/notification.service.js');
+  const until=c.until?new Date(c.until).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+  const message=c.level==='week'||c.level==='day'?`You have cancelled ${c.count} rides recently, so you cannot go on duty until ${until}.`
+    :c.level==='warning'?`You have cancelled ${c.count} rides recently. Cancelling more rides will suspend your account for a while and lowers your rating.`
+    :c.status==='pending_review'?'Our team will check your reason. If it is not accepted, it counts as a cancellation.'
+    :c.status==='counted'?'This cancellation counts against your account and lowers your rating.':'';
+  if(message) await notifyRider(c.partnerId,{event:'PARCEL_UPDATED',dedupeKey:`PARCEL_RIDER_CANCEL:${c.partnerId}:${Date.now()}`,title:c.level==='week'||c.level==='day'?'You are suspended for now':c.level==='warning'?'Warning: too many cancelled rides':'Ride cancelled',message,route:'/delivery'}).catch(()=>{});
+}
+// ---------------------------------------------------------------- waiting, cancellation and parking charges
+// GET /api/parcel-delivery/dues — charges the customer still owes from earlier parcels.
+export async function dues(req,res) { return ok(res,await parcelCustomerDues(req.user._id)); }
+// POST /api/parcel-delivery/dues/pay — pays them from the Bulkimart wallet, as far as the balance goes.
+export async function payDues(req,res) {
+  const result=await payParcelDues(req.user._id);
+  return ok(res,result,result.duePaise?'Your wallet does not have enough money to pay everything. Add money and try again.':'Pending charges paid.');
+}
+// POST /api/parcel-delivery/bookings/:id/charges/:chargeId { decision: approve|decline, version } — a parking charge
+// above the automatic limit. Declining sends it to our team.
+export async function decideCharge(req,res) {
+  const b=await financialTransaction(async session=>{
+    const b=await ownedParcel(req.params.id,req.user._id,session); parcelVersion(b,req.body.version);
+    await decideParcelCharge(b,String(req.params.chargeId||''),req.body.decision,'customer',session);
+    parcelEvent(b,{id:req.user._id,type:'customer'},req.body.decision==='approve'?'charge_approved':'charge_disputed');
+    touchParcel(b); await b.save({session}); return b;
+  });
+  if(req.body.decision!=='approve') {
+    const { notifyAllAdmins }=await import('../services/notification.service.js');
+    await notifyAllAdmins({event:'PARCEL_UPDATED',dedupeKey:`PARCEL_CHARGE_DISPUTE:${b._id}:${req.params.chargeId}`,title:`Parcel #${String(b.reference||b._id).slice(-6).toUpperCase()}: parking charge disputed`,message:'The customer declined a parking charge. Check the receipt and decide.',metadata:{parcelDeliveryId:String(b._id)},route:`/admin/parcel-delivery?parcel=${b._id}`}).catch(()=>{});
+  }
+  return ok(res,parcelDTO(b));
+}
+// POST /api/delivery/parcel-evidence/:id (multipart 'photo') — a parking receipt or a photo backing a cancellation,
+// for the rider's current booking. Returns { url } to send with the action.
+export async function uploadEvidence(req,res) {
+  if(!mongoose.isValidObjectId(req.params.id)) failParcel('Invalid booking ID');
+  if(!req.file) failParcel('Add a photo.');
+  if(!/^image\/(jpeg|png|webp)$/.test(req.file.mimetype)) failParcel('Upload a JPEG, PNG or WEBP photo.');
+  const b=await Parcel.findOne({_id:req.params.id,partnerId:req.partner._id}).select('_id evidence').lean();
+  if(!b) failParcel('This parcel is not assigned to you.',404);
+  if((b.evidence?.photos||[]).length>=20) failParcel('Too many photos for this parcel.',409);
+  const { uploadToCloudinary }=await import('../services/cloudinary.service.js');
+  const { mediaContext }=await import('../services/media.service.js');
+  const url=await uploadToCloudinary(req.file.buffer,`parcel-evidence/${b._id}`,mediaContext(req,req.file));
+  await Parcel.updateOne({_id:b._id,partnerId:req.partner._id},{$push:{'evidence.photos':{url,by:String(req.partner._id),at:new Date()}}});
+  return created(res,{url},'Photo uploaded');
+}
+// Admin: riders with recent cancellations, ones waiting for a decision, and suspensions.
+export async function riderCancellations(_req,res) { return ok(res,await riderCancellationsOverview()); }
+// Admin: POST /riders/:partnerId/cancellations { action: waive|confirm|lift_suspension, strikeId?, reason }
+export async function decideRiderCancellation(req,res) {
+  if(!mongoose.isValidObjectId(req.params.partnerId)) failParcel('Invalid rider ID');
+  if(!['waive','confirm','lift_suspension'].includes(req.body.action)) failParcel('Choose waive, confirm or lift suspension');
+  await decideRiderStrike(req.params.partnerId,req.body,req.user._id);
+  return ok(res,await riderCancellationsOverview());
 }
 // The rider's one-time UPI QR for a cash parcel's fare (POST shows or reuses it; GET is polled until paid).
 export async function upiQr(req,res) { return ok(res,await createParcelUpiQr({ id:req.params.id, partnerId:req.parcelPartner._id })); }
@@ -250,6 +320,8 @@ export async function adminAction(req,res) {
       if(req.body.refundTo!==undefined && !['wallet','original'].includes(req.body.refundTo)) failParcel('Choose wallet or original payment method for the refund');
       b.cancellation.refundTo=req.body.refundTo||'wallet';
       await autoRefundParcelToWallet(b,{type:'system'},session);
+      // A rider was on this booking: check they do not do the trip off the app.
+      if(b.partnerId) await startParcelFraudWatch(b,{partnerId:b.partnerId,by:'customer',reason:'customer_cancelled',session});
     } else if(action==='reject_cancellation') {
       if(b.status!=='cancellation_review') failParcel('Cancellation review required',409);
       if(parcelOperationalHold(b)) failParcel('Financial review prevents resuming delivery',409);
@@ -297,10 +369,20 @@ export async function adminAction(req,res) {
       // The rider gave the cash back, so they no longer owe it.
       if(b.cash.settlement==='rider_wallet') await parcelCashReturnedToWallet(b,session);
       b.finance.refundedPaise=b.cash.amountPaise; b.finance.refundStatus='confirmed'; b.cash.status='refunded_with_evidence'; parcelEvent(b,actor,action,b.status,reason);
+    } else if(action==='charge_decision') {
+      // A parking charge the customer declined (or has not answered): the admin approves or declines it.
+      await decideParcelCharge(b,String(req.body.chargeId||''),req.body.decision,'admin',session);
+      parcelEvent(b,actor,req.body.decision==='approve'?'charge_approved':'charge_declined',b.status,reason);
+    } else if(action==='fraud_decision') {
+      // A cancelled booking flagged as a possible off-app deal.
+      await decideParcelFraud(b,req.body,req.user._id,session);
+      parcelEvent(b,actor,'fraud_reviewed',b.status,`${req.body.decision}: ${reason}`);
     } else failParcel('Unsupported admin action');
     touchParcel(b); await b.save({session}); return b;
   });
-  await notifyParcel(b); return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,b)));
+  await notifyParcel(b);
+  if(b.$locals?.fraudFlagged) await notifyParcelFraud(b);
+  return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,b)));
 }
 export async function refund(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);

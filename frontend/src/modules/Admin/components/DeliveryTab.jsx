@@ -75,6 +75,8 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
     riders,
     ridersLoading,
     ridersError,
+    ridersPagination,
+    adminSearchRequest,
     setRiderStatusFilter,
     fetchRiders,
     riderFilterOptions,
@@ -93,11 +95,18 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
+  const [page, setPage] = useState(1);
   const [tab, setTab] = useUrlState('status', defaultStatusFilter || 'All');
   const lastDefaultFilter = useRef(defaultStatusFilter);
   const [dossierTab, setDossierTab] = useState('application');
   const [riderRadiusInput, setRiderRadiusInput] = useState('');
   const [removing, setRemoving] = useState(false);
+
+  useEffect(() => {
+    if (adminSearchRequest?.tab !== 'delivery-dashboard') return;
+    setSearch(adminSearchRequest.query || '');
+    setPage(1);
+  }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   const removeRider = async () => {
     if (!riderDetail || removing) return;
@@ -119,16 +128,16 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
 
   const load = useCallback(() => {
     setRiderStatusFilter(serverStatus);
-    fetchRiders(serverStatus, search, { state: stateFilter, city: cityFilter });
+    fetchRiders(serverStatus, search, { state: stateFilter, city: cityFilter, page });
     fetchRiderCounts();
-  }, [serverStatus, search, stateFilter, cityFilter, fetchRiders, fetchRiderCounts, setRiderStatusFilter]);
+  }, [serverStatus, search, stateFilter, cityFilter, page, fetchRiders, fetchRiderCounts, setRiderStatusFilter]);
 
   // The sidebar mounts this with a different filter per entry, so follow it.
   useEffect(() => {
     // Only a different sidebar entry changes it; on first load the tab in the URL wins.
     if (lastDefaultFilter.current === defaultStatusFilter) return;
     lastDefaultFilter.current = defaultStatusFilter;
-    if (defaultStatusFilter) setTab(defaultStatusFilter);
+    if (defaultStatusFilter) { setTab(defaultStatusFilter); setPage(1); }
   }, [defaultStatusFilter]);
 
   // Debounced: the search box drives a server query, not a local array filter,
@@ -152,14 +161,14 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
             className="admin-search-input"
             placeholder="Search by vehicle number, licence number or pincode..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
 
         <select
           className="admin-filter-select"
           value={tab}
-          onChange={(e) => setTab(e.target.value)}
+          onChange={(e) => { setTab(e.target.value); setPage(1); }}
         >
           <option value="All">All Applications</option>
           <option value="Pending">Pending Verification</option>
@@ -173,6 +182,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
           value={stateFilter}
           onChange={(e) => {
             setStateFilter(e.target.value);
+            setPage(1);
             // A city from the previously selected state matches nothing, and
             // would leave the list mysteriously empty.
             setCityFilter('');
@@ -185,7 +195,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
         <select
           className="admin-filter-select"
           value={cityFilter}
-          onChange={(e) => setCityFilter(e.target.value)}
+          onChange={(e) => { setCityFilter(e.target.value); setPage(1); }}
         >
           <option value="">All Cities</option>
           {(riderFilterOptions.cities || []).map((c) => <option key={c} value={c}>{c}</option>)}
@@ -200,6 +210,12 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
           {ridersLoading ? 'Loading…' : '⟳ Refresh'}
         </button>
       </div>
+
+      {!ridersError && (ridersPagination?.pages || 0) > 1 && <div className="admin-action-row" style={{ justifyContent: 'center' }}>
+        <button className="admin-btn-sm details" disabled={ridersLoading || page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button>
+        <span>Page {page} of {ridersPagination.pages} · {ridersPagination.total} delivery partners</span>
+        <button className="admin-btn-sm details" disabled={ridersLoading || page >= ridersPagination.pages} onClick={() => setPage(value => value + 1)}>Next</button>
+      </div>}
 
       <div className="admin-list-container">
         {ridersLoading && riders.length === 0 ? (

@@ -12,6 +12,8 @@ import { postLedgerEntry } from './sellerLedger.service.js';
 import { getRoute } from './maps.service.js';
 import { pinWarnings } from './pinCheck.service.js';
 import { distanceKm } from '../utils/geo.js';
+import { customerRatingWindow, parcelFinishedAt } from './customerRating.service.js';
+import { parcelArrival, stopParcelWaiting, parcelWaiting, parcelCollectionStop, settleParcelCharges, parcelCancellationCharge, cancelParcelWithCharge, addParcelParking, riderCancelParcel, startParcelFraudWatch, assertParcelCustomerCanBook, parcelChargesView, riderSuspended, parcelCollectNowPaise } from './parcelCharges.service.js';
 import { currentParcelPolicy, validateParcelDetails, parcelFare, requireParcel, failParcel, boundedText, integer, parcelSettlementBlockers, parcelOperationalHold, parcelCashCollectionPoints, boostedParcelPricing, parcelVehicles, parcelVehicleStatus, parcelVehicleFits, parcelVehicleSnapshot, PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS } from './parcelPolicy.service.js';
 export const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Customers may cancel only until the rider has collected the parcel. After pickup,
@@ -25,7 +27,7 @@ export const parcelKey = key => { if (typeof key !== 'string' || !/^[a-zA-Z0-9-]
 export function parcelEvent(b, actor, action, status = b.status, reason = '') {
   b.status = status; b.history.push({ status, action, actorId: actor.id, actorType: actor.type, at: new Date(), reason });
 }
-export function touchParcel(b) { for (const k of ['assignment','proof','finance','cash','cancellation','exception']) b.markModified(k); }
+export function touchParcel(b) { for (const k of ['assignment','proof','finance','cash','cancellation','exception','arrival','charges','evidence','fraudWatches','fraud']) b.markModified(k); }
 export function parcelVersion(b, version) { if (!Number.isSafeInteger(version) || b.__v !== version) failParcel('Booking changed; refresh before continuing',409); }
 export async function ownedParcel(id, customerId, session) {
   const b = await Parcel.findOne({ _id:id, customerId }).session(session || null);
@@ -56,6 +58,8 @@ export async function parcelVehicleEtas(policy, pickup, vehicles) {
 }
 export async function quoteParcel(customerId, input) {
   requireParcel('booking');
+  // Earlier charges are paid from the wallet first; a customer who still owes, or is on hold, cannot book.
+  await assertParcelCustomerCanBook(customerId);
   const p = await currentParcelPolicy();
   const details = validateParcelDetails(input,p.config,distanceKm);
   let route;
@@ -165,15 +169,27 @@ export function parcelDTO(b, mode = 'customer', partnerId) {
     proof:mode === 'admin'?{ pickupVerifiedAt:v.proof.pickup?.verifiedAt,deliveryVerifiedAt:v.proof.delivery?.verifiedAt }:undefined,
     cancellation:mode === 'admin'?v.cancellation:v.cancellation?{ status:v.cancellation.status }:undefined,
     exception:mode === 'admin'?v.exception:v.exception?{ reason:v.exception.reason }:undefined,
-    refund: { status:v.finance.refundStatus || 'none', refundedPaise:v.finance.refundedPaise || 0, ...(v.finance.walletRefund?{ toWallet:true }:{}) } };
+    refund: { status:v.finance.refundStatus || 'none', refundedPaise:v.finance.refundedPaise || 0, ...(v.finance.walletRefund?{ toWallet:true }:{}), ...(v.finance.chargesKeptPaise?{ chargesKeptPaise:v.finance.chargesKeptPaise }:{}) },
+    // Waiting, cancellation and parking charges (absent while the policy has none for this booking).
+    ...(chargesView(v, mode)),
+    // The rider's private rating of the sender (rider and admin only; never in the customer's view).
+    ...(mode === 'driver' ? { customerRatedByRider:v.riderRatingOfCustomer?.rating || undefined, canRateCustomer:Boolean(customerRatingWindow(parcelFinishedAt(v), v.riderRatingOfCustomer?.rating)) } : {}),
+    ...(mode === 'admin' && v.riderRatingOfCustomer ? { riderRatingOfCustomer:v.riderRatingOfCustomer } : {}),
+    // The cash to take at the collection point now (fare, charges added to it, waiting still running).
+    ...(mode === 'driver' && v.paymentMethod === 'pay_driver' && v.cash?.status === 'outstanding' && v.pricing.policy?.charges?.enabled ? { collectPaise:parcelCollectNowPaise(v) } : {}),
+    ...(mode !== 'customer' && v.arrival ? { arrival:v.arrival } : {}),
+    ...(mode === 'admin' && (v.fraud || v.fraudWatches) ? { fraud:v.fraud, fraudWatches:v.fraudWatches, evidence:v.evidence } : {}),
+    ...(mode === 'customer' && v.cancellation?.chargePaise ? { cancellationChargePaise:v.cancellation.chargePaise } : {}) };
 }
+const chargesView = (v, mode) => { const charges = parcelChargesView(v, mode); return charges ? { charges } : {}; };
 export async function releaseParcelRider(b,session) {
   const rider = b.partnerId || b.assignment.offer?.partnerId;
   if (!rider) return;
   const p = await Partner.findOne({ _id:rider,'parcelReservation.bookingId':b._id }).session(session);
   if (p) {
     const u = await User.findById(p.userId).select('isActive roles').session(session);
-    p.isAvailable = Boolean(p.parcelReservation.previousDuty && p.status==='approved' && u?.isActive && u.roles?.includes('delivery'));
+    // A rider suspended meanwhile (cancellations, review hold) stays off duty.
+    p.isAvailable = Boolean(p.parcelReservation.previousDuty && p.status==='approved' && u?.isActive && u.roles?.includes('delivery') && !riderSuspended(p));
     p.parcelReservation = undefined; await p.save({ session });
   }
 }
@@ -183,7 +199,7 @@ export async function releaseParcelRider(b,session) {
  * excluded until a top-up payment flow exists (the captured amount must equal the fare).
  */
 // When the current search began: online payment, the latest fare boost, or else the booking itself.
-export const parcelSearchStart = b => [...(b.history || [])].reverse().find(e => ['payment_verified', 'fare_boosted'].includes(e.action))?.at || b.createdAt || new Date();
+export const parcelSearchStart = b => [...(b.history || [])].reverse().find(e => ['payment_verified', 'fare_boosted', 'rider_cancelled'].includes(e.action))?.at || b.createdAt || new Date();
 export function parcelBoostState(b) {
   const c = b.pricing?.policy || {};
   const used = b.pricing?.boostPaise || 0;
@@ -311,6 +327,22 @@ export async function parcelCustomerCancel(id, customerId, input) {
       await refundParcelBoostToWallet(b,{ type:'system' },session);
       touchParcel(b); await b.save({ session }); return b;
     }
+    // The rider has reached the pickup (GPS-verified): cancelling now costs the dry-run fee plus any waiting
+    // charge, and takes effect at once. The customer must have seen and accepted the amount; a minute's
+    // waiting that ticked over meanwhile is not charged.
+    const charge = parcelCancellationCharge(b);
+    if (charge && !b.cash?.collectedAt && b.cash?.method !== 'upi_qr') {
+      const accepted = input.acceptChargePaise;
+      if (!Number.isSafeInteger(accepted) || accepted < charge.totalPaise - charge.ratePaise) {
+        throw httpError(409, `Cancelling now costs ${parcelMoneyText(charge.totalPaise)} because your delivery partner has reached the pickup point${charge.waitingPaise ? ' and has been waiting' : ''}. Confirm to cancel.${Number.isSafeInteger(accepted) ? '' : ' If you cannot confirm here, update the app or contact support.'}`,
+          { code:'PARCEL_CANCEL_CHARGE', chargePaise:charge.totalPaise, dryRunPaise:charge.dryRunPaise, waitingPaise:charge.waitingPaise });
+      }
+      if (accepted < charge.totalPaise) { const cut = charge.totalPaise - accepted; charge.waitingPaise = Math.max(0, charge.waitingPaise - cut); charge.totalPaise = charge.dryRunPaise + charge.waitingPaise; }
+      const partnerId = b.partnerId;
+      await cancelParcelWithCharge(b, session, { actor:{ id:customerId, type:'customer' }, action:'cancelled_by_customer', reason, charge });
+      await startParcelFraudWatch(b, { partnerId, by:'customer', reason:'customer_cancelled', session });
+      touchParcel(b); await b.save({ session }); return b;
+    }
     b.cancellation = { status:'requested', priorState:b.status, reason, requestedAt:new Date() };
     parcelEvent(b,{ id:customerId,type:'customer' },'cancellation_requested','cancellation_review');
     touchParcel(b); await b.save({ session }); return b;
@@ -331,16 +363,25 @@ export async function parcelDriverAction(id,partnerId,input) {
     const transitions = { driver_arriving:'driver_assigned',arrived_at_pickup:'driver_arriving',in_transit:'picked_up',arrived_at_dropoff:'in_transit' };
     if (transitions[action]) {
       if (b.status !== transitions[action]) failParcel('Invalid task transition',409);
+      // "Reached": where the rider is decides whether waiting and cancellation charges can apply.
+      if (action === 'arrived_at_pickup' || action === 'arrived_at_dropoff') {
+        const stop = action === 'arrived_at_pickup' ? 'pickup' : 'dropoff';
+        b.arrival = { ...(b.arrival || {}), [stop]: parcelArrival(b, stop, p, input) };
+        if (Number.isFinite(input.lat) && Number.isFinite(input.lng) && Math.abs(input.lat) <= 90 && Math.abs(input.lng) <= 180) await Partner.updateOne({ _id:p._id },{ $set:{ currentLocation:{ lat:input.lat, lng:input.lng, updatedAt:new Date() } } },{ session });
+      }
       parcelEvent(b,actor,action,action);
     } else if (['pickup_code','delivery_code'].includes(action)) {
       const pickup = action === 'pickup_code', kind = pickup?'pickup':'delivery';
       if (b.status !== (pickup?'arrived_at_pickup':'arrived_at_dropoff')) failParcel('Arrive before requesting proof',409);
+      // The person is here with the parcel: the waiting clock stops.
+      stopParcelWaiting(b, pickup ? 'pickup' : 'dropoff');
       if (b.proof[kind]?.attempts >= 5) failParcel('Proof attempts exhausted; admin review required',409);
       if (!b.proof[kind] || new Date(b.proof[kind].expiresAt) <= new Date()) b.proof[kind] = { code:crypto.randomInt(100000,1000000).toString(), attempts:b.proof[kind]?.attempts || 0, expiresAt:new Date(Date.now()+600000) };
       parcelEvent(b,actor,action);
     } else if (['verify_pickup','verify_delivery'].includes(action)) {
       const pickup = action === 'verify_pickup', kind = pickup?'pickup':'delivery', proof = b.proof[kind];
       if (b.status !== (pickup?'arrived_at_pickup':'arrived_at_dropoff') || !proof || new Date(proof.expiresAt) <= new Date() || proof.attempts >= 5) failParcel('Valid proof required',409);
+      stopParcelWaiting(b, pickup ? 'pickup' : 'dropoff');
       proof.attempts++;
       if (!/^\d{6}$/.test(input.code || '') || !crypto.timingSafeEqual(Buffer.from(proof.code),Buffer.from(String(input.code)))) {
         touchParcel(b); await b.save({ session }); return { invalidProof:true };
@@ -361,12 +402,26 @@ export async function parcelDriverAction(id,partnerId,input) {
           await parcelEarningToWallet(b,session);
           b.finance.walletEarning = true;
         }
+        // Waiting and parking charges not in the cash fare: from the customer's wallet now, or owed.
+        await settleParcelCharges(b,session);
         await releaseParcelRider(b,session);
       }
     } else if (action === 'collect_cash') {
       requireParcel('pay_driver');
       const collectionPoint = b.cash.collectionPoint || 'delivery';
-      if (b.paymentMethod !== 'pay_driver' || b.status !== (collectionPoint === 'pickup' ? 'arrived_at_pickup' : 'arrived_at_dropoff') || input.amountPaise !== b.pricing.totalPaise || b.paymentId) failParcel('Exact authorized cash fee at the selected collection point required',409);
+      if (b.paymentMethod !== 'pay_driver' || b.status !== (collectionPoint === 'pickup' ? 'arrived_at_pickup' : 'arrived_at_dropoff') || b.paymentId) failParcel('Exact authorized cash fee at the selected collection point required',409);
+      // The waiting clock stops and its charge joins the cash. The rider's screen may be up to a minute
+      // behind, so the amount it showed a minute ago is accepted too.
+      const stop = parcelCollectionStop(b);
+      if (!b.cash.collectedAt && !b.charges?.waiting?.[stop] && parcelWaiting(b, stop)) {
+        const now = Date.now(), base = b.pricing.totalPaise;
+        const earlier = parcelWaiting(b, stop, new Date(now - 60000)).amountPaise, latest = parcelWaiting(b, stop, new Date(now)).amountPaise;
+        stopParcelWaiting(b, stop, new Date(input.amountPaise === base + earlier && earlier !== latest ? now - 60000 : now));
+      }
+      if (!b.cash.collectedAt && input.amountPaise !== b.pricing.totalPaise) {
+        const extras = b.pricing.extrasPaise || 0;
+        failParcel(`Collect ${parcelMoneyText(b.pricing.totalPaise)}${extras ? ` (delivery fee ${parcelMoneyText(b.pricing.totalPaise - extras)} + waiting/parking ${parcelMoneyText(extras)})` : ''}. Refresh to see the latest amount.`,409);
+      }
       if (b.cash.method === 'upi_qr') failParcel('The customer already paid by UPI. Do not take cash.',409);
       // The rider app has already checked and closed any QR on screen (settleOrCloseParcelQrBeforeCash).
       if (b.upiQr?.status === 'active') { b.upiQr.status = 'closed'; b.markModified('upiQr'); }
@@ -389,6 +444,26 @@ export async function parcelDriverAction(id,partnerId,input) {
       b.exception = { reason:input.reason, priorState:b.status, by:partnerId, at:new Date(), status:'admin_review' }; b.finance.held = true;
       parcelEvent(b,actor,'exception','delivery_failed',input.reason);
       // Retain the reservation until admin decides custody/return handling.
+    } else if (action === 'customer_not_available') {
+      // Dry run: the rider reached the pickup (GPS-verified), waited the free time and the sender did not come.
+      if (b.status !== 'arrived_at_pickup') failParcel('You can mark the sender not available only at the pickup point.',409);
+      const w = parcelWaiting(b,'pickup'), charge = parcelCancellationCharge(b);
+      if (!w || !charge) failParcel('This booking has no cancellation charge (charges are off, or your arrival was not confirmed at the pickup point). Use "Need help" instead.',409);
+      if (!w.frozen && new Date() < new Date(w.freeUntil)) failParcel(`Please wait until ${new Date(w.freeUntil).toLocaleTimeString('en-IN',{ timeZone:'Asia/Kolkata', hour:'numeric', minute:'2-digit' })} (free waiting time) and call the sender before marking them not available.`,409);
+      if (b.cash?.collectedAt || b.cash?.method === 'upi_qr') failParcel('The sender has paid, so they are here. Ask them for the pickup code.',409);
+      if (Number.isFinite(input.lat) && Number.isFinite(input.lng)) {
+        const km = distanceKm(input, b.details.pickup), metres = Number.isFinite(km) ? Math.round(km * 1000) : 0, radius = b.pricing.policy.charges.arrivalRadiusMetres;
+        if (metres > radius) failParcel(`You are about ${metres} m from the pickup point. Go back to the pickup point to mark the sender not available.`,409);
+      }
+      const rider = b.partnerId;
+      await cancelParcelWithCharge(b, session, { actor, action:'customer_not_available', reason:'The sender was not available at the pickup point', charge });
+      await startParcelFraudWatch(b, { partnerId:rider, by:'driver', reason:'customer_not_available', session });
+    } else if (action === 'rider_cancel') {
+      // Before pickup only; the booking goes back to other riders (the controller sends it out again).
+      await riderCancelParcel(b, p, input, session);
+    } else if (action === 'add_parking') {
+      addParcelParking(b, partnerId, input);
+      parcelEvent(b,actor,'parking_added');
     } else failParcel('Unsupported driver action');
     touchParcel(b); await b.save({ session }); return b;
   });

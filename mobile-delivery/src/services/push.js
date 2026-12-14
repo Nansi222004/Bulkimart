@@ -1,5 +1,6 @@
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { queuePermission } from './permissionQueue';
+import { discloseNotifications } from './disclosure';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import messaging from '@react-native-firebase/messaging';
 import { v4 as uuidv4 } from 'uuid';
@@ -42,7 +43,12 @@ export async function getDeviceId() {
 export async function requestPushPermission() {
   if (Platform.OS !== 'android' || Platform.Version < 33) return true;
   // Queued so it never collides with the location prompt (see permissionQueue.js).
-  const result = await queuePermission(() => PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS));
+  // Play policy: our own disclosure, agreed to, immediately before the Android prompt.
+  const result = await queuePermission(async () => {
+    if (await hasPushPermission()) return PermissionsAndroid.RESULTS.GRANTED;
+    if (!(await discloseNotifications())) return PermissionsAndroid.RESULTS.DENIED;
+    return PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+  });
   return result === PermissionsAndroid.RESULTS.GRANTED;
 }
 

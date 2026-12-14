@@ -543,7 +543,7 @@ export default function CheckoutScreen() {
         {!isDigitalCart && <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}><Text style={{ fontSize: 18 }}>🚚</Text><Text style={{ fontSize: 14, fontWeight: '700' }}>Delivery Details</Text></View>
           <View style={{ gap: 8 }}>{groups.map(group => <View key={group.key} style={[styles.deliveryRow, { borderColor: theme.border, backgroundColor: theme.pageBackground }]}>
-            <Text style={{ fontWeight: '600', fontSize: 12.5, flexShrink: 1 }}>{group.seller?.name || 'Store'}</Text>
+            <Text style={{ fontWeight: '700', fontSize: 13 }} numberOfLines={2}>{group.seller?.name || 'Store'}</Text>
             <Text style={[styles.deliveryPill, { color: primary, backgroundColor: theme.primaryLight }]}>{group.channel === 'grocery' ? `⚡ Quick Commerce delivery${quickEta ? ` · ${formatEta(quickEta)}` : ''}` : group.requestedMode === 'same_day' ? '🚀 Same-Day via Bulkimart delivery' : '📦 Regular delivery'}</Text>
           </View>)}</View>
           <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 10, lineHeight: 18 }}>Delivery arranged after store acceptance. All delivery charges are included in your bill and will not add a customer charge.</Text>
@@ -737,8 +737,9 @@ const styles = StyleSheet.create({
   radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 9, height: 9, borderRadius: 5 },
   labelPill: { fontSize: 9, fontWeight: '800', color: '#fff', paddingVertical: 1, paddingHorizontal: 8, borderRadius: 20, overflow: 'hidden' },
-  deliveryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1 },
-  deliveryPill: { fontWeight: '700', fontSize: 11.5, paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, overflow: 'hidden' },
+  // Store name on its own line, delivery type under it: side by side, a long label squeezed the name to one letter per line.
+  deliveryRow: { gap: 6, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1 },
+  deliveryPill: { alignSelf: 'flex-start', fontWeight: '700', fontSize: 11.5, paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, overflow: 'hidden' },
   walletPill: { fontSize: 10.5, fontWeight: '800', paddingVertical: 2, paddingHorizontal: 8, borderRadius: 12, overflow: 'hidden' },
   couponInput: { flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 14, borderWidth: 1.5, borderRadius: 8, fontSize: 13 },
   applyBtn: { paddingVertical: 10, paddingHorizontal: 20, borderRadius: 8, justifyContent: 'center' },

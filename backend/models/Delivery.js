@@ -108,6 +108,11 @@ const deliverySchema = new Schema(
       rating: { type: Number, min: 1, max: 5 },
       ratedAt: Date,
     },
+    // The rider's rating of the customer, once, within a day of delivery. Never shown to the customer.
+    riderRatingOfCustomer: {
+      type: new Schema({ rating: { type: Number, min: 1, max: 5 }, tags: [String], note: String, ratedAt: Date }, { _id: false }),
+      default: undefined, select: false,
+    },
     partnerEarnings:Number,
     financialEarningStatus: { type: String, enum: ['held', 'eligible', 'reconciliation_required', 'zero_value'] },
 

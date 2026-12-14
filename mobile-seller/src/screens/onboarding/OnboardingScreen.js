@@ -345,13 +345,21 @@ export default function OnboardingScreen() {
             {gstNo ? (
               <>
                 <Text style={type.label}>Would you like Bulkimart to help you apply for GST?</Text>
-                <View style={styles.row}>
-                  {[['assistance', 'Yes, apply through Bulkimart'], ['without_gstin', 'No, continue without GST']].map(([value, label]) => (
-                    <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: gst.choice === value }} style={[styles.pill, styles.flex, gst.choice === value && styles.choiceOn]}
-                      onPress={() => edit('documents', setGst)({ ...gst, choice: value, ...(value === 'without_gstin' ? { consent: false } : {}) })}>
-                      <Text style={[type.small, gst.choice === value && styles.on]}>{label}</Text>
-                    </Pressable>
-                  ))}
+                {/* Full-width radio rows with a tick, so the choice is obvious and the label never wraps into a narrow box. */}
+                <View style={styles.radioList}>
+                  {[['assistance', 'Yes, apply through Bulkimart', 'Our team helps you get a GSTIN'], ['without_gstin', 'No, continue without GST', 'You can add a GSTIN later']].map(([value, label, hint]) => {
+                    const on = gst.choice === value;
+                    return (
+                      <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label} style={[styles.radioRow, on && styles.choiceOn]}
+                        onPress={() => edit('documents', setGst)({ ...gst, choice: value, ...(value === 'without_gstin' ? { consent: false } : {}) })}>
+                        <View style={[styles.radio, on && styles.radioOn]}>{on ? <Text style={styles.radioTick}>✓</Text> : null}</View>
+                        <View style={styles.flex}>
+                          <Text style={[type.label, on && styles.on]}>{label}</Text>
+                          <Text style={type.small}>{hint}</Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
                 </View>
                 {gstInfo.state === 'loading' ? <Text style={type.small}>Loading GST assistance details…</Text> : null}
                 {gstInfo.state === 'error' ? <InlineNotice tone="warning">We couldn't load GST assistance details. You can still request assistance.</InlineNotice> : null}
@@ -440,6 +448,11 @@ const styles = StyleSheet.create({
   fbbBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
   on: { color: colors.primaryDark },
   gst: { gap: spacing.sm, marginTop: spacing.sm },
+  radioList: { gap: spacing.sm },
+  radioRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 56, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.white },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.primaryDark, backgroundColor: colors.primaryDark },
+  radioTick: { color: colors.white, fontSize: 14, fontWeight: '800', lineHeight: 16 },
   row: { flexDirection: 'row', gap: spacing.sm },
   pill: { minHeight: 44, paddingHorizontal: spacing.lg, borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   box: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },

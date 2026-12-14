@@ -5,6 +5,8 @@ import { VEHICLE_PICTURES } from './vehiclePictures';
 import ParcelLocationPicker from './ParcelLocationPicker';
 import ParcelMap from './ParcelMap';
 import { parcelRequest, parcelMoney, validParcelLocation, saveParcelPickup } from './parcelApi';
+import { useFeedback } from '../feedback/FeedbackProvider';
+import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCustomerCharges';
 import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, PARCEL_STEPS } from './parcelJourney';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
@@ -65,6 +67,7 @@ export function ParcelTermsDialog({ terms, policy, onClose }) {
       <h3>Delivery</h3><ul>{parcelVehicleMode(policy) ? <li>Your goods must fit the vehicle you choose (its weight and load space are shown on the Select vehicle screen).</li> : <li>Parcels up to {policy.maxWeightKg} kg, each side up to {policy.maxDimensionCm} cm.</li>}{policy.prohibitedItems?.length > 0 && <li>Not allowed: {policy.prohibitedItems.join(', ')}.</li>}<li>The delivery partner confirms pickup and delivery with one-time codes shown in your tracking page.</li></ul>
       <h3>Payment</h3><ul><li>Pay online with Razorpay, or pay the delivery partner in cash where offered.</li><li>Only the delivery fee is charged — never the value of your parcel.</li></ul>
       <h3>Cancellation and refunds</h3><ul>{instant ? <><li>Until a delivery partner accepts, you can cancel at once. Any amount you paid goes back to your Bulkimart wallet straight away.</li><li>After a partner accepts and until pickup, cancellation requests are reviewed by our team.</li></> : <><li>You can request cancellation until the delivery partner picks up your parcel.</li><li>Cancellation requests are reviewed by our team.</li></>}<li>After pickup the booking can no longer be cancelled.</li><li>Approved refunds go to your Bulkimart wallet. Cash paid to the partner is refunded after it is deposited with us.</li></ul>
+      {policy.charges && <><h3>Waiting, cancellation and parking charges</h3><ul>{parcelChargeTermLines(policy.charges).map(t => <li key={t}>{t}</li>)}<li>Once the partner has reached the pickup point, you can cancel straight away; the charge is kept from an online refund, or taken from your Bulkimart wallet. Anything unpaid must be paid before your next parcel booking.</li>{policy.charges.vehicles?.length > 0 && <li>Some vehicles have their own waiting and cancellation rates, shown when you book.</li>}</ul></>}
     </div>
     <button type="button" className="parcel-primary" onClick={onClose}>Close</button>
   </section></div>;
@@ -115,9 +118,16 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
   const run = async action => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
-    try { await action(); } catch (e) { if (mounted.current && e.name !== 'AbortError') setError(e.message); }
+    try { await action(); } catch (e) { if (mounted.current && e.name !== 'AbortError') { setError(e.message); setDuesPaise(e.meta?.code === 'PARCEL_DUES' ? e.meta.duePaise : 0); } }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
+  // Charges owed from an earlier parcel block new quotes until paid (wallet top-up with Razorpay).
+  const dialog = useFeedback();
+  const [duesPaise, setDuesPaise] = useState(0);
+  const payDues = () => run(async () => {
+    if (!await payParcelDuesWithTopUp(duesPaise, dialog.ask)) return;
+    setDuesPaise(0); setError(''); setNotice('Pending charges paid. Loading your fare…');
+  });
   const requestQuote = async () => {
     const input = parcelJourneyInput(latest.current, policy), id = ++generation.current;
     controller.current?.abort(); controller.current = new AbortController();
@@ -208,7 +218,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
   });
   const stop = (kind, extra) => <div className={'parcel-stop ' + kind}><span className="parcel-stop-dot" aria-hidden="true"/><div><strong>{[state[kind].name, state[kind].phone].filter(Boolean).join(' · ') || (kind === 'pickup' ? 'Pickup' : 'Drop')}</strong><small>{[state[kind].building, state[kind].address].filter(Boolean).join(', ')}</small></div>{extra}</div>;
   const header = (title, sub) => <header className="parcel-flow-header">{state.step === 'start' ? <a href="/" aria-label="Back to home"><ArrowLeft size={22}/></a> : <button type="button" aria-label="Back to previous step" disabled={busy || !!state.pending} onClick={back}><ArrowLeft size={22}/></button>}<div><h2>{title}</h2>{sub && <p>{sub}</p>}</div></header>;
-  const messages = <>{error && <p role="alert" className="parcel-error">{error}{['vehicle', 'review'].includes(state.step) && !state.quote && <button type="button" className="parcel-text-button" onClick={() => setError('')}>Try again</button>}</p>}{notice && <p role="status" className="parcel-notice">{notice}</p>}</>;
+  const messages = <>{error && <p role="alert" className="parcel-error">{error}{duesPaise > 0 ? <button type="button" className="parcel-text-button" disabled={busy} onClick={payDues}>Pay {parcelMoney(duesPaise)} now</button> : ['vehicle', 'review'].includes(state.step) && !state.quote && <button type="button" className="parcel-text-button" onClick={() => setError('')}>Try again</button>}</p>}{notice && <p role="status" className="parcel-notice">{notice}</p>}</>;
 
   // ---- Home (as in the parcel app): pickup bar, vehicles, recent trips and good-to-know cards
   if (state.step === 'start') {
@@ -329,6 +339,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         <li>Only the delivery fee is charged, never the value of your goods.</li>
         {vehicle && <li>Your goods must fit the {vehicleName}: up to {vehicle.maxWeightKg} kg{vehicle.dimensionsCm ? `, ${vehicle.dimensionsCm.join(' × ')} cm` : ''}.</li>}
         <li>{instant ? 'You can cancel free of charge until a delivery partner accepts.' : 'Cancellation requests are reviewed by our team.'}</li>
+        {parcelChargeTermLines(policy.charges, state.vehicleId).map(t => <li key={t}>{t}</li>)}
         <li>Pickup and delivery are confirmed with one-time codes shown on your tracking page.</li>
       </ul><button type="button" className="parcel-terms-link" onClick={() => setTermsOpen(true)}>Delivery, payment and cancellation terms</button></section>
       {!state.pending && expired && <p className="parcel-quote-status" role="status">Your fare has expired. <button type="button" className="parcel-text-button" disabled={busy} onClick={() => change({})}>Refresh fare</button></p>}

@@ -17,6 +17,10 @@ const formatPaise = (paise) => (paise === null || paise === undefined || paise =
 import { formatTime } from '../../utils/format';
 import { PARCEL_ACTION_NOTICE, PARCEL_NEXT_STEP, PARCEL_PROBLEMS, parcelFriendlyError, parcelStatus, shortParcelNumber } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
+import { confirmDialog } from '../../components/AppDialog';
+import { getCurrentPoint } from '../../services/geo';
+import { RateCustomerCard } from '../../components/RateCustomer';
+import { RiderCancelForm, RiderChargesList, RiderParkingForm, RiderWaitingCard } from './ParcelRiderCharges';
 
 /**
  * Parcel deliveries (web ParcelRiderInbox + ParcelDriverOperations), /api/delivery/parcels/*.
@@ -78,6 +82,9 @@ export function ParcelDetailScreen({ route, navigation }) {
   const [problem, setProblem] = useState(PARCEL_PROBLEMS[0][0]);
   const [payMode, setPayMode] = useState('cash'); // fare collection: 'cash' or 'upi' (QR)
   const lock = useRef(false);
+  // The rider's cancellation count, shown when they choose to cancel.
+  const [cancellations, setCancellations] = useState(null);
+  useEffect(() => { deliveryApi.getMyProfile().then((me) => setCancellations(me?.cancellations || null)).catch(() => {}); }, []);
 
   const load = useCallback(async () => {
     try { setDetail(await deliveryApi.getParcel(id)); setError(''); }
@@ -127,11 +134,65 @@ export function ParcelDetailScreen({ route, navigation }) {
   const earning = detail.finance?.earningPaise ?? detail.earningPaise ?? detail.pricing?.driverPaise;
   const offerExpired = isOffer && new Date(detail.offer.expiresAt) <= new Date();
   const act = (action, extra) => run(() => deliveryApi.parcelAction(detail, action, extra), PARCEL_ACTION_NOTICE[action] || 'Delivery updated.');
+  // What to collect now: the fare plus waiting/parking charges added to it (server figure), else the fare.
+  const collectPaise = detail.collectPaise ?? detail.feePaise;
+  const extraPaise = collectPaise - detail.feePaise;
+  // Reached: sends the phone's position so the server can confirm the rider is at the address (it starts
+  // the waiting clock). Too far: the rider can still say they are there; then no waiting charges apply.
+  const reach = (action) => run(async () => {
+    const fix = await getCurrentPoint({ timeout: 10000 });
+    const point = fix.ok ? { lat: fix.point.lat, lng: fix.point.lng } : {};
+    try { await deliveryApi.parcelAction(detail, action, point); }
+    catch (e) {
+      if (e.code !== 'ARRIVAL_TOO_FAR') throw e;
+      const yes = await confirmDialog({ title: 'You seem far from the address', message: e.message, confirmLabel: 'I am here', cancelLabel: 'Go closer' });
+      if (!yes) return;
+      await deliveryApi.parcelAction(detail, action, { ...point, force: true });
+    }
+    toast.show(PARCEL_ACTION_NOTICE[action] || 'Arrival recorded.', 'success');
+  });
+  const notAvailable = async () => {
+    const charge = detail.charges?.cancelCharge;
+    const yes = await confirmDialog({ title: 'Sender not available?', message: `This cancels the booking. The sender pays ${charge ? formatPaise(charge.totalPaise) : 'a cancellation fee'} and you get your share. Call the sender first. Your location is checked.`, confirmLabel: 'Mark not available', cancelLabel: 'Keep waiting', destructive: true });
+    if (!yes) return;
+    run(async () => {
+      const fix = await getCurrentPoint({ timeout: 10000 });
+      await deliveryApi.parcelAction(detail, 'customer_not_available', fix.ok ? { lat: fix.point.lat, lng: fix.point.lng } : {});
+    }, 'Booking cancelled. Your share of the fee is added to your earnings.');
+  };
+  const addParking = async ({ amountPaise, photo }) => {
+    let ok = false;
+    await run(async () => {
+      const photoUrl = await deliveryApi.uploadParcelEvidence(detail._id, photo);
+      await deliveryApi.parcelAction(detail, 'add_parking', { amountPaise, photoUrl });
+      ok = true;
+    }, 'Parking charge added.');
+    return ok;
+  };
+  // Cancelling hands the booking to other riders, so it leaves this rider's list: go back instead of reloading.
+  const riderCancel = async ({ reason, note, photo }) => {
+    if (lock.current) return;
+    const yes = await confirmDialog({ title: 'Cancel this ride?', message: 'The parcel goes to another delivery partner. You cannot take it back.', confirmLabel: 'Cancel ride', cancelLabel: 'Keep ride', destructive: true });
+    if (!yes) return;
+    lock.current = true; setBusy(true); setError('');
+    try {
+      const photoUrl = photo ? await deliveryApi.uploadParcelEvidence(detail._id, photo) : undefined;
+      const body = await deliveryApi.parcelAction(detail, 'rider_cancel', { reason, ...(note ? { note } : {}), ...(photoUrl ? { photoUrl } : {}) });
+      const status = body?.data?.riderCancel?.status;
+      toast.show(status === 'counted' ? 'Ride cancelled. This counts as a cancellation on your account.' : status === 'pending_review' ? 'Ride cancelled. Our team will check your reason.' : 'Ride cancelled.', status === 'counted' ? undefined : 'success');
+      lock.current = false; setBusy(false);
+      navigation.goBack();
+    } catch (e) {
+      setError(parcelFriendlyError(e));
+      lock.current = false; setBusy(false); load();
+    }
+  };
+  const canRiderCancel = ['driver_assigned', 'driver_arriving', 'arrived_at_pickup'].includes(detail.status) && !['collected_unreconciled', 'reconciled'].includes(detail.cash?.status) && detail.cash?.method !== 'upi_qr';
   const payment = detail.paymentMethod === 'online'
     ? (detail.paymentStatus === 'paid' ? 'Paid online · Do not collect cash' : 'Online payment needs checking')
     : detail.cash?.method === 'upi_qr' ? 'Paid by UPI · Do not collect cash'
     : ['collected_unreconciled', 'reconciled'].includes(detail.cash?.status) ? 'Cash received · No more cash to collect'
-      : `Collect ${formatPaise(detail.feePaise)} at ${detail.cashCollectionPoint === 'pickup' ? 'pickup from the sender' : 'delivery from the recipient'}`;
+      : `Collect ${formatPaise(collectPaise)} at ${detail.cashCollectionPoint === 'pickup' ? 'pickup from the sender' : 'delivery from the recipient'}`;
 
   return (
     <Screen refreshing={false} onRefresh={load}>
@@ -165,19 +226,20 @@ export function ParcelDetailScreen({ route, navigation }) {
             {/* Directions sit just above "Reached …": go in Google Maps, come back, tap Reached. */}
             {detail.status === 'driver_arriving' && detail.details?.pickup ? <NavigateButtons label="🧭 Go to pickup" point={detail.details.pickup} address={detail.details.pickup.address} /> : null}
             {detail.status === 'in_transit' && detail.details?.dropoff ? <NavigateButtons label="🧭 Go for delivery" point={detail.details.dropoff} address={detail.details.dropoff.address} /> : null}
-            <AppButton title={next.label} variant={['driver_arriving', 'in_transit'].includes(detail.status) ? 'accent' : undefined} loading={busy} onPress={() => act(next.action)} />
+            <AppButton title={next.label} variant={['driver_arriving', 'in_transit'].includes(detail.status) ? 'accent' : undefined} loading={busy} onPress={() => (['arrived_at_pickup', 'arrived_at_dropoff'].includes(next.action) ? reach(next.action) : act(next.action))} />
           </>) : null}
           {cashHere ? (
             <View style={styles.cash}>
-              <Text style={type.heading}>Collect {formatPaise(detail.feePaise)} first</Text>
-              <Text style={type.small}>Receive the exact delivery fee from {payer === 'sender' ? 'the sender' : 'the recipient'} in cash or by UPI QR.</Text>
+              <Text style={type.heading}>Collect {formatPaise(collectPaise)} first</Text>
+              <Text style={type.small}>Receive the exact amount from {payer === 'sender' ? 'the sender' : 'the recipient'} in cash or by UPI QR{extraPaise > 0 ? `: delivery fee ${formatPaise(detail.feePaise)} + waiting/parking ${formatPaise(extraPaise)}` : ''}.</Text>
               {/* Cash or a one-time Razorpay UPI QR; a paid QR is confirmed by the server, then this card goes away. */}
               <CodUpiQr orderId={detail._id} mode={payMode} onModeChange={setPayMode} onPaidChange={onQrPaid}
                 createQr={deliveryApi.createParcelQr} getQr={deliveryApi.getParcelQr} payer={payer}
                 doneHint={`The ${payer} paid by UPI. Do not collect any cash.`} />
-              {payMode === 'cash' ? <AppButton title={`I received ${formatPaise(detail.feePaise)} cash`} variant="accent" loading={busy} onPress={() => act('collect_cash', { amountPaise: detail.feePaise })} /> : null}
+              {payMode === 'cash' ? <AppButton title={`I received ${formatPaise(collectPaise)} cash`} variant="accent" loading={busy} onPress={() => act('collect_cash', { amountPaise: collectPaise })} /> : null}
             </View>
           ) : null}
+          {atAddress ? <RiderWaitingCard charges={detail.charges} busy={busy} onNotAvailable={atPickup ? notAvailable : null} /> : null}
           {atAddress ? (
             <>
               <Text style={type.body}>{atPickup ? 'Ask the sender for the 6-digit pickup code from their tracking page.' : 'Ask the recipient for the 6-digit delivery code.'}</Text>
@@ -188,6 +250,8 @@ export function ParcelDetailScreen({ route, navigation }) {
               {cashHere ? <Text style={type.small}>Record the cash payment before confirming.</Text> : null}
             </>
           ) : null}
+          {['arrived_at_pickup', 'picked_up', 'in_transit', 'arrived_at_dropoff'].includes(detail.status) ? <RiderParkingForm charges={detail.charges} busy={busy} onSubmit={addParking} /> : null}
+          {canRiderCancel ? <RiderCancelForm busy={busy} cancellations={cancellations} onSubmit={riderCancel} /> : null}
         </Card>
       ) : null}
 
@@ -196,6 +260,10 @@ export function ParcelDetailScreen({ route, navigation }) {
           {detail.status === 'delivered' ? 'The parcel has been delivered. Thank you!' : detail.status === 'cancelled' ? 'This booking is closed. You do not need to continue.' : 'This delivery is paused while the team reviews it. Keep any collected parcel safe and wait for instructions.'}
         </InlineNotice>
       ) : null}
+
+      {/* After the job: a private rating of the sender (delivered, or the sender did not come). */}
+      {!isOffer && detail.canRateCustomer ? <RateCustomerCard job={{ kind: 'parcel', id: detail._id, label: shortParcelNumber(detail) }} title="Rate the sender" onDone={() => load()} /> : null}
+      {!isOffer && detail.customerRatedByRider ? <Text style={type.small}>{`You rated the sender ${'★'.repeat(detail.customerRatedByRider)}${'☆'.repeat(5 - detail.customerRatedByRider)}`}</Text> : null}
 
       {detail.details?.pickup ? (
         <>
@@ -228,6 +296,7 @@ export function ParcelDetailScreen({ route, navigation }) {
         </>
       ) : null}
 
+      {!isOffer ? <RiderChargesList charges={detail.charges} /> : null}
       {!isOffer && !closed ? (
         <Card title="Need help with this delivery?">
           <Text style={type.small}>Tell the team what is wrong. This pauses the delivery until they review it.</Text>

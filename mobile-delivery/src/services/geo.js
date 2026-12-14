@@ -2,6 +2,7 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 import { roundCoord } from '../utils/location';
 import { queuePermission } from './permissionQueue';
+import { discloseLocation } from './disclosure';
 
 /**
  * Location in JavaScript is foreground only: asked when the rider goes on duty, starts a trip, or taps
@@ -25,13 +26,20 @@ export async function hasLocationPermission() {
   return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
 }
 
+// True when the last request stopped because the rider tapped "No thanks" on our disclosure (no Android prompt).
+let declinedByRider = false;
+export const locationDeclinedByRider = () => declinedByRider;
+
 export async function requestLocationPermission() {
+  declinedByRider = false;
   if (Platform.OS !== 'android') return true;
   if (await hasLocationPermission()) return true;
   // Queued so it never collides with the notification prompt (see permissionQueue.js). Fine and coarse are
   // requested together, as Android 12+ expects; deliveries need the precise one.
   return queuePermission(async () => {
     if (await hasLocationPermission()) return true;
+    // Play policy: our own disclosure, agreed to, immediately before the Android prompt.
+    if (!(await discloseLocation())) { declinedByRider = true; return false; }
     const { ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION } = PermissionsAndroid.PERMISSIONS;
     const result = await PermissionsAndroid.requestMultiple([ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION]);
     return result[ACCESS_FINE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED;

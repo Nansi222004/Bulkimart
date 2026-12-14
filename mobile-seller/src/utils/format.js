@@ -61,3 +61,9 @@ export const addressText = (address) =>
 
 export const monthName = (month) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+// The last `count` months in India time, newest first, as YYYY-MM (report month picker).
+export function recentMonths(now = Date.now(), count = 6) {
+  const ist = new Date(now + 330 * 60 * 1000);
+  return Array.from({ length: count }, (_, i) => new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+}

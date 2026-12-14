@@ -14,7 +14,7 @@ const AUDIENCES = [
   { id: 'seller', label: 'Seller app' },
   { id: 'delivery', label: 'Delivery app' },
 ];
-const EMPTY = { title: '', description: '', topic: '', sortOrder: 0, source: 'upload', youtubeUrl: '', videoUrl: '', isPublished: true };
+const EMPTY = { title: '', description: '', topic: '', sortOrder: 0, source: 'upload', youtubeUrl: '', videoUrl: '', isPublished: true, required: false };
 const MAX_MB = 300;
 
 const box = { background: 'var(--sa-card-bg, #fff)', border: '1px solid var(--sa-border, #e2e8f0)', borderRadius: 12, padding: 20 };
@@ -85,7 +85,7 @@ export default function TrainingVideosTab() {
     if (form.source === 'youtube' && !form.youtubeUrl.trim()) { ui.notify('Paste the YouTube link.', { type: 'error' }); return; }
     const payload = {
       audience, title: form.title, description: form.description, topic: form.topic, sortOrder: Number(form.sortOrder) || 0,
-      isPublished: form.isPublished, source: form.source,
+      isPublished: form.isPublished, required: Boolean(form.required), source: form.source,
       ...(form.source === 'upload' ? { videoUrl: form.videoUrl } : { youtubeUrl: form.youtubeUrl }),
     };
     setSaving(true);
@@ -169,6 +169,12 @@ export default function TrainingVideosTab() {
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, fontWeight: 600, marginBottom: 16 }}>
             <input type="checkbox" checked={form.isPublished} onChange={(e) => set('isPublished', e.target.checked)} /> Show in the app
           </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, fontWeight: 600, marginBottom: 16 }}>
+            <input type="checkbox" checked={Boolean(form.required)} onChange={(e) => set('required', e.target.checked)} style={{ marginTop: 2 }} />
+            <span>Compulsory for new {audience === 'seller' ? 'sellers' : 'delivery partners'}
+              <small style={{ display: 'block', fontWeight: 400, color: 'var(--admin-text-muted, #64748b)' }}>They see the training screen until they watch it to the end. They can tap "Skip for now"; the screen comes back the next day.</small>
+            </span>
+          </label>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" style={button(true)} disabled={saving || progress !== null}>{saving ? 'Saving…' : 'Save'}</button>
             <button type="button" style={button(false)} disabled={saving || progress !== null} onClick={() => setForm(null)}>Cancel</button>
@@ -192,6 +198,7 @@ export default function TrainingVideosTab() {
                       <div style={{ fontSize: 12, color: 'var(--sa-text-secondary)' }}>
                         {v.source === 'youtube' ? 'YouTube' : 'Uploaded'}{v.durationSec ? ` · ${minutes(v.durationSec)}` : ''} · order {v.sortOrder}
                         {!v.isPublished && <span style={{ marginLeft: 6, color: '#b45309', fontWeight: 700 }}>· Hidden</span>}
+                        {v.required && <span style={{ marginLeft: 6, color: '#b91c1c', fontWeight: 700 }}>· Compulsory</span>}
                       </div>
                     </div>
                     <a href={v.watchUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, fontWeight: 700 }}>Watch</a>

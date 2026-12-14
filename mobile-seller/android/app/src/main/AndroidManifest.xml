@@ -9,9 +9,11 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- Lets the camera intent resolve on Android 11+ -->
+    <!-- Lets the camera intent resolve on Android 11+, and the text-to-speech engine bind ("Order … is delayed",
+         alert/DelaySpeaker.kt) -->
     <queries>
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application

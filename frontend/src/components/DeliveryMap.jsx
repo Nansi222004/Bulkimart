@@ -419,8 +419,8 @@ export const DeliveryMap = ({
       {/* The waiting state, which is most of the customer's experience. */}
       {ready && assigning && (
         <div style={{
-          position: 'absolute', left: 12, right: 12, bottom: 12,
-          background: 'rgba(15,23,42,0.92)', color: '#fff', borderRadius: 10,
+          // Below the map, not over it, so the route and pins stay visible.
+          background: 'rgba(15,23,42,0.94)', color: '#fff',
           padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10,
         }}>
           <span style={{
@@ -440,8 +440,8 @@ export const DeliveryMap = ({
 
       {ready && rider && showRiderCard && (
         <div style={{
-          position: 'absolute', left: 12, right: 12, bottom: 12,
-          background: 'rgba(15,23,42,0.92)', color: '#fff', borderRadius: 10,
+          // Below the map, not over it, so the route and pins stay visible.
+          background: 'rgba(15,23,42,0.94)', color: '#fff',
           padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10,
         }}>
           <span style={{ fontSize: 18 }}>🛵</span>

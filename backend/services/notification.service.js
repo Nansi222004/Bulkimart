@@ -14,7 +14,7 @@ import Admin from '../models/Admin.js';
 import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import { sendPushNotification, sendBulkNotification, sendDataMessage } from './fcm.service.js';
-import { isSellerQuickRing, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES } from '../constants/pushCapabilities.js';
+import { isSellerQuickRing, nativeRingCapability, SELLER_NATIVE_RING_CAPABILITY, PUSH_CAPABILITIES } from '../constants/pushCapabilities.js';
 
 // Fine-grained business-event constants — stored on Notification.event.
 export const NOTIFICATION_EVENT = {
@@ -29,6 +29,8 @@ export const NOTIFICATION_EVENT = {
   OTP_READY: 'OTP_READY',
   DELIVERY_DELAYED: 'DELIVERY_DELAYED',
   NO_RIDER_FOUND: 'NO_RIDER_FOUND',
+  // An accepted Quick order is still not packed past its target time: rings and speaks in the seller app.
+  QUICK_ORDER_DELAYED: 'QUICK_ORDER_DELAYED',
   RIDER_PING: 'RIDER_PING',
   // Seller picked a specific rider for an order / that rider turned it down.
   RIDER_REQUESTED: 'RIDER_REQUESTED',
@@ -95,6 +97,7 @@ const EVENT_CATEGORY = {
   OTP_READY: 'delivery',
   DELIVERY_DELAYED: 'delivery',
   NO_RIDER_FOUND: 'delivery',
+  QUICK_ORDER_DELAYED: 'order',
   RIDER_PING: 'delivery',
   RIDER_REQUESTED: 'delivery',
   RIDER_DECLINED: 'delivery',
@@ -212,7 +215,7 @@ export const pushToUser = async (userId, { title, message, data, image }, Model 
     const fcmData = stringifyData({ ...data, recipientId: String(userId) });
 
     // A seller's Quick order rings natively (repeating) on app builds that support it; others get the plain push.
-    const nativeRingCapable = token => isSellerQuickRing(data) && Boolean(user.pushTokens?.find(t => t.token === token)?.capabilities?.includes(SELLER_NATIVE_RING_CAPABILITY));
+    const nativeRingCapable = token => isSellerQuickRing(data) && Boolean(user.pushTokens?.find(t => t.token === token)?.capabilities?.includes(nativeRingCapability(data)));
     for (const [web, nativeRing] of [[true, false], [false, false], [false, true]]) {
       const group = tokens.filter(token => (user.pushTokens?.find(t => t.token === token)?.platform === 'web' || (!user.pushTokens?.length && user.fcmPlatform === 'web')) === web
         && (web || nativeRingCapable(token) === nativeRing));

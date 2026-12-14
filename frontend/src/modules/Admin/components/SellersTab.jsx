@@ -72,6 +72,8 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
   const ui = useFeedback();
   const {
     sellers, sellersLoading, sellersError,
+    sellerPagination,
+    adminSearchRequest,
     sellerDetail, sellerDetailLoading, fetchSellerDetail, setSellerDetail,
     fetchSellers, fetchSellerCounts,
     sellerStatusFilter, setSellerStatusFilter,
@@ -86,22 +88,30 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
   // The global searchQuery is intentionally NOT used here so switching from
   // "Approved Vendors" to "Pending Approval" does not carry the search forward.
   const [localSearch, setLocalSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   // The sidebar passes the status for the tab that was clicked.
   // Reset local search whenever the tab changes (Bug #205).
   useEffect(() => {
     setSellerStatusFilter(defaultStatusFilter);
     setLocalSearch('');
+    setPage(1);
   }, [defaultStatusFilter, setSellerStatusFilter]);
+
+  useEffect(() => {
+    if (adminSearchRequest?.tab !== 'vendor-dashboard') return;
+    setLocalSearch(adminSearchRequest.query || '');
+    setPage(1);
+  }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   // Debounced refetch whenever the tab or the search box changes.
   useEffect(() => {
     const t = setTimeout(() => {
-      fetchSellers(sellerStatusFilter, localSearch);
+      fetchSellers(sellerStatusFilter, localSearch, page);
       fetchSellerCounts();
     }, localSearch ? 300 : 0);
     return () => clearTimeout(t);
-  }, [sellerStatusFilter, localSearch, fetchSellers, fetchSellerCounts]);
+  }, [sellerStatusFilter, localSearch, page, fetchSellers, fetchSellerCounts]);
 
   const d = sellerDetail;
 
@@ -127,13 +137,13 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
             className="admin-search-input"
             placeholder="Search by business name, store or city..."
             value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
+            onChange={(e) => { setLocalSearch(e.target.value); setPage(1); }}
           />
         </div>
         <select
           className="admin-filter-select"
           value={sellerStatusFilter}
-          onChange={(e) => setSellerStatusFilter(e.target.value)}
+          onChange={(e) => { setSellerStatusFilter(e.target.value); setPage(1); }}
         >
           {STATUS_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
@@ -156,7 +166,7 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
             <button
               className="admin-btn-sm details"
               style={{ marginTop: 12 }}
-              onClick={() => fetchSellers(sellerStatusFilter, searchQuery)}
+              onClick={() => fetchSellers(sellerStatusFilter, localSearch, page)}
             >
               Retry
             </button>
@@ -227,13 +237,19 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
           ))}
       </div>
 
+      {!sellersError && (sellerPagination?.pages || 0) > 1 && <div className="admin-action-row" style={{ justifyContent: 'center' }}>
+        <button className="admin-btn-sm details" disabled={sellersLoading || page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button>
+        <span>Page {page} of {sellerPagination.pages} · {sellerPagination.total} vendors</span>
+        <button className="admin-btn-sm details" disabled={sellersLoading || page >= sellerPagination.pages} onClick={() => setPage(value => value + 1)}>Next</button>
+      </div>}
+
       {/* ================= FULL REGISTRATION DOSSIER ================= */}
       {(sellerDetailLoading || d) && (
         <SellerDetailModal
           seller={d}
           loading={sellerDetailLoading}
           onClose={() => setSellerDetail(null)}
-          onRefresh={() => fetchSellers(sellerStatusFilter, searchQuery)}
+          onRefresh={() => fetchSellerDetail(d._id)}
         />
       )}
     </>

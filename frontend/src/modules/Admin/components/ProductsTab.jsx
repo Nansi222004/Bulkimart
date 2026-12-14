@@ -45,6 +45,8 @@ export const ProductsTab = ({ detailPage = false }) => {
     products,
     productsLoading,
     productsError,
+    productsPagination,
+    adminSearchRequest,
     setProductFilters,
     fetchAdminProducts,
     restoreProduct,
@@ -58,6 +60,12 @@ export const ProductsTab = ({ detailPage = false }) => {
   const [search, setSearch] = useState(productFilters?.search || '');
   const [status, setStatus] = useState(productFilters?.status || 'approved');
   const [channel, setChannel] = useState(productFilters?.type || '');
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    if (adminSearchRequest?.tab !== 'products') return;
+    setSearch(adminSearchRequest.query || '');
+    setPage(1);
+  }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
   const [deletingProductId, setDeletingProductId] = useState(null);
   const [detailError, setDetailError] = useState('');
   const [detailLoading, setDetailLoading] = useState(false);
@@ -87,8 +95,8 @@ export const ProductsTab = ({ detailPage = false }) => {
   const load = useCallback(() => {
     const filters = { status, type: channel, search };
     setProductFilters(filters);
-    fetchAdminProducts(filters);
-  }, [status, channel, search, fetchAdminProducts, setProductFilters]);
+    fetchAdminProducts(filters, page);
+  }, [status, channel, search, page, fetchAdminProducts, setProductFilters]);
 
   // Debounced, because the search runs on the server rather than over a local
   // array — one request per keystroke otherwise.
@@ -108,17 +116,17 @@ export const ProductsTab = ({ detailPage = false }) => {
             className="admin-search-input"
             placeholder="Search products by name..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
 
-        <select className="admin-filter-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <select className="admin-filter-select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
           {STATUS_TABS.map((t) => (
             <option key={t.value} value={t.value}>{t.label}</option>
           ))}
         </select>
 
-        <select className="admin-filter-select" value={channel} onChange={(e) => setChannel(e.target.value)}>
+        <select className="admin-filter-select" value={channel} onChange={(e) => { setChannel(e.target.value); setPage(1); }}>
           {CHANNEL_TABS.map((t) => (
             <option key={t.value} value={t.value}>{t.label}</option>
           ))}
@@ -128,6 +136,12 @@ export const ProductsTab = ({ detailPage = false }) => {
           {productsLoading ? 'Loading…' : '⟳ Refresh'}
         </button>
       </div>
+
+      {!productsError && (productsPagination?.pages || 0) > 1 && <div className="admin-action-row" style={{ justifyContent: 'center' }}>
+        <button className="admin-btn-sm details" disabled={productsLoading || page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button>
+        <span>Page {page} of {productsPagination.pages} · {productsPagination.total} products</span>
+        <button className="admin-btn-sm details" disabled={productsLoading || page >= productsPagination.pages} onClick={() => setPage(value => value + 1)}>Next</button>
+      </div>}
 
       <div className="admin-list-container">
         {productsLoading && products.length === 0 ? (

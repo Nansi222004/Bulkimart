@@ -657,6 +657,9 @@ const orderSchema = new Schema(
      * unnoticed, and it is what an admin assignment board would query on.
      */
     needsManualAssignment: { type: Boolean, default: false },
+    // Quick orders accepted but not packed in time: how many "order is delayed" reminders the seller got, and when
+    // (services/quickOrderDelay.service.js).
+    quickDelay: { reminders: { type: Number, default: 0 }, lastAt: Date },
     returnReason: String,
     returnImages: [String],
     notes:        String,

@@ -46,6 +46,7 @@ export default function DashboardScreen({ navigation }) {
   const avg = k?.avgOrderValue;
   const channelRevenue = (key) => byChannel?.[key]?.revenue;
   const goOrders = (tab) => navigation.navigate('Orders', { tab });
+  const delayed = Array.isArray(data?.quickDelayed) ? data.quickDelayed : [];
 
   if (loading && !data) return <LoadingView message="Updating dashboard…" />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} retryLabel="Retry dashboard" />;
@@ -57,6 +58,21 @@ export default function DashboardScreen({ navigation }) {
         <Text style={type.small}>Figures across all your storefronts</Text>
       </View>
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
+
+      {/* Quick orders accepted but not packed in time: the same orders the phone rings and speaks about. */}
+      {delayed.length ? (
+        <View style={styles.delayed}>
+          <Text style={styles.delayedTitle}>⏰ {delayed.length} Quick order{delayed.length === 1 ? ' is' : 's are'} delayed</Text>
+          <Text style={type.small}>Pack {delayed.length === 1 ? 'it' : 'them'} and mark Ready for pickup.</Text>
+          {delayed.map((o) => (
+            <Pressable key={o._id} accessibilityRole="button" onPress={() => navigation.navigate('OrderDetail', { id: o._id, orderNo: o.orderNo })}
+              android_ripple={{ color: 'rgba(0,0,0,0.05)' }} style={styles.delayedRow}>
+              <Text style={styles.delayedOrder}>{o.orderNo}</Text>
+              <Text style={styles.delayedLate}>{o.minutesLate} min late ›</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       <View style={styles.grid}>
         <Kpi title="Total Revenue" value={kpiMoney(revenue)} hint="Completed sales after discounts" icon="₹" onPress={() => navigation.navigate('Earnings')}>
@@ -93,6 +109,11 @@ export default function DashboardScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   grid: { gap: spacing.md },
+  delayed: { backgroundColor: colors.errorLight, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.error, padding: spacing.lg, gap: spacing.xs },
+  delayedTitle: { fontSize: 17, fontWeight: '800', color: colors.error },
+  delayedRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.white, borderRadius: radius.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.xs },
+  delayedOrder: { fontSize: 15, fontWeight: '700', color: colors.text },
+  delayedLate: { fontSize: 14, fontWeight: '800', color: colors.error },
   kpi: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, gap: 4 },
   kpiHead: { flexDirection: 'row', justifyContent: 'space-between' },
   kpiTitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },

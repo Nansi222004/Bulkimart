@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext';
 import { useToast } from '../components/Toast';
 import * as deliveryApi from '../services/delivery.api';
 import { connectRiderSocket, disconnectRiderSocket, onRiderEvent } from '../services/socket';
-import { getCurrentPoint, requestLocationPermission, watchPoint } from '../services/geo';
+import { getCurrentPoint, watchPoint } from '../services/geo';
 import { startDutyService, startTripLocation, stopDutyService, stopTripLocation, tripLocationRunning } from '../services/tripLocation';
 import { registerPush } from '../services/push';
 import { getUnreadCount } from '../services/notifications.api';
@@ -50,11 +50,15 @@ export function DutyProvider({ children }) {
   const [toggling, setToggling] = useState(false);
   const [offer, setOffer] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
+  // After a shop delivery: ask the rider to rate the customer (private). { kind:'order', id: deliveryId, label }.
+  const [ratePrompt, setRatePrompt] = useState(null);
+  const clearRatePrompt = useCallback(() => setRatePrompt(null), []);
   const [activeLoaded, setActiveLoaded] = useState(false);
   const [returnPickups, setReturnPickups] = useState({ pending: [], active: [], history: [] });
   const [returnOffer, setReturnOffer] = useState(null);
   const [parcelOffer, setParcelOffer] = useState(null); // a parcel booking carrying a live `offer`
-  const [activeParcelId, setActiveParcelId] = useState(null); // parcel trip in progress, for live location
+  const [activeParcel, setActiveParcel] = useState(null); // parcel trip in progress: live location + home card
+  const activeParcelId = activeParcel?._id ? String(activeParcel._id) : null;
   const closedParcelOffers = useRef(new Set());          // offer tokens answered or expired on this phone
   const [summary, setSummary] = useState(null);       // GET /earnings/summary data
   const [summaryError, setSummaryError] = useState('');
@@ -93,8 +97,8 @@ export function DutyProvider({ children }) {
   }, [approved]);
 
   const loadActiveParcel = useCallback(async () => {
-    if (!approved) { setActiveParcelId(null); return; }
-    try { const b = await deliveryApi.getActiveParcel(); setActiveParcelId(b?._id ? String(b._id) : null); }
+    if (!approved) { setActiveParcel(null); return; }
+    try { const b = await deliveryApi.getActiveParcel(); setActiveParcel(b?._id ? b : null); }
     catch { /* offline: keep sharing for the trip we know about */ }
   }, [approved]);
 
@@ -169,7 +173,8 @@ export function DutyProvider({ children }) {
       if (cancelled || result.ok || result.reason === 'permission' || tries >= 6) return;
       timer = setTimeout(() => attempt(tries + 1, false), Math.min(60000, 5000 * 2 ** tries));
     };
-    (async () => { await attempt(0, true); if (!cancelled) await requestLocationPermission(); })();
+    // Location is not asked here: Play requires the request in context (going on duty, a trip), after our disclosure.
+    attempt(0, true);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [approved, profile?._id]);
 
@@ -358,6 +363,7 @@ export function DutyProvider({ children }) {
       return true;
     } catch (e) {
       toast.show(e.message || 'Could not change your duty status', 'error');
+      if (e.code === 'RIDER_SUSPENDED') { setOnline(false); refreshProfile(); } // shows the suspension on Duty
       return false;
     } finally {
       setToggling(false);
@@ -479,6 +485,7 @@ export function DutyProvider({ children }) {
     try {
       const body = await deliveryApi.verifyDeliveryOtp(activeOrder.orderId, otp, codCollected);
       const d = body?.data || {};
+      if (d.deliveryId) setRatePrompt({ kind: 'order', id: String(d.deliveryId), label: activeOrder.orderNo || '' });
       setActiveOrder(null);
       refreshProfile();
       loadSummary();
@@ -559,14 +566,14 @@ export function DutyProvider({ children }) {
     offer, acceptOffer, declineOffer, expireOffer,
     activeOrder, activeLoaded, restoreActive, startPicking, markArrivedAtStore, confirmPickup, startDelivery, markArrivedAtCustomer, sendDeliveryCode, completeDelivery, cancelActive,
     returnPickups, loadReturnPickups, returnOffer, acceptReturn, declineReturn, expireReturn, sendReturnCode, confirmReturnPickup,
-    parcelOffer, checkParcelOffers, acceptParcel, declineParcel, closeParcelOffer,
+    parcelOffer, checkParcelOffers, acceptParcel, declineParcel, closeParcelOffer, activeParcel, loadActiveParcel,
     summary, summaryError, loadSummary,
-    presence, tripSharing, riderLocation, unreadCount, loadUnread,
+    presence, tripSharing, riderLocation, unreadCount, loadUnread, ratePrompt, clearRatePrompt,
   }), [approved, online, toggling, setDuty, licenseExpired, codOutstanding, codBlocked, offer, acceptOffer, declineOffer, expireOffer,
     activeOrder, activeLoaded, restoreActive, startPicking, markArrivedAtStore, confirmPickup, startDelivery, markArrivedAtCustomer, sendDeliveryCode, completeDelivery, cancelActive,
     returnPickups, loadReturnPickups, returnOffer, acceptReturn, declineReturn, expireReturn, sendReturnCode, confirmReturnPickup,
-    parcelOffer, checkParcelOffers, acceptParcel, declineParcel, closeParcelOffer,
-    summary, summaryError, loadSummary, presence, tripSharing, riderLocation, unreadCount, loadUnread]);
+    parcelOffer, checkParcelOffers, acceptParcel, declineParcel, closeParcelOffer, activeParcel, loadActiveParcel,
+    summary, summaryError, loadSummary, presence, tripSharing, riderLocation, unreadCount, loadUnread, ratePrompt, clearRatePrompt]);
 
   return <DutyContext.Provider value={value}>{children}</DutyContext.Provider>;
 }
