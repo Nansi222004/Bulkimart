@@ -138,7 +138,8 @@ export default function DutyScreen({ navigation }) {
 
       {/* Suspended for too many ride cancellations, or while the team reviews a booking. */}
       {profile?.suspension?.text ? <InlineNotice tone="error">{profile.suspension.text}</InlineNotice> : null}
-      {!profile?.suspension?.text && profile?.cancellations?.counted >= (profile.cancellations.warnAt || Infinity) ? (
+      {/* cancellations is null while the admin has the rider cancellation rules switched off. */}
+      {!profile?.suspension?.text && profile?.cancellations && profile.cancellations.counted >= (profile.cancellations.warnAt || Infinity) ? (
         <InlineNotice tone="warning">{`You cancelled ${profile.cancellations.counted} rides in the last ${profile.cancellations.windowDays} days. At ${profile.cancellations.suspendDayAt} you are suspended for a day, at ${profile.cancellations.suspendWeekAt} for a week.`}</InlineNotice>
       ) : null}
       {duty.licenseExpired ? (
