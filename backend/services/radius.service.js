@@ -1,4 +1,5 @@
 import { distanceKm } from '../utils/geo.js';
+import { httpError } from '../utils/response.js';
 
 /**
  * The one place "is X within Y's configured radius" gets decided —
@@ -48,4 +49,25 @@ export const serviceableIds = (entries, referenceLocation) => {
     if (isWithinRadius(e.location, referenceLocation, e.radiusKm)) ids.add(String(e.id));
   }
   return ids;
+};
+
+/**
+ * Distance for pricing a Quick (own-rider) delivery from a store to the customer.
+ *
+ * A store pinned far away (a wrong GPS pin, or simply the wrong city) used to price the rider leg at
+ * thousands of km, and checkout then failed with a confusing money-limit error. Beyond the store's own
+ * service radius, or the platform's absolute 100 km ceiling when the store has none, the customer is
+ * told plainly that this store does not deliver to the address.
+ */
+export const QUICK_DELIVERY_CEILING_KM = 100;
+export const quickDeliveryDistanceKm = (seller, destination) => {
+  const km = distanceKm(seller?.storeDetails, destination);
+  if (km === undefined) return undefined;
+  const limit = Number.isFinite(Number(seller?.serviceRadiusKm)) && seller?.serviceRadiusKm !== null
+    ? Math.min(Number(seller.serviceRadiusKm), QUICK_DELIVERY_CEILING_KM) : QUICK_DELIVERY_CEILING_KM;
+  if (km > limit) {
+    const store = seller?.storeDetails?.name || seller?.businessName || 'This store';
+    throw httpError(409, `${store} does not deliver to this address (${Math.round(km).toLocaleString('en-IN')} km away). Choose a nearer address or remove its items.`, { code: 'OUT_OF_DELIVERY_AREA' });
+  }
+  return km;
 };

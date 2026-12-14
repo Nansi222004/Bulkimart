@@ -37,8 +37,13 @@ export function notificationTarget(n = {}) {
   return null;
 }
 
-/** A new Quick Commerce order (backend: sellerOrderNotification metadata.orderType 'grocery'). Only these ring. */
-export const isQuickOrderPush = (data) => data?.alert === 'quick_order_ring' || (data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery');
+/** A newly paid/placed seller order. Quick Commerce orders also ring. */
+export const isSellerNewOrderPush = (data) => data?.alert === 'quick_order_ring'
+  || (data?.event === 'ORDER_CREATED' && Boolean(data?.orderId));
+
+/** Quick Commerce orders use the persistent ring and acceptance countdown. */
+export const isQuickOrderPush = (data) => data?.alert === 'quick_order_ring'
+  || (data?.event === 'ORDER_CREATED' && data?.orderType === 'grocery');
 
 /** The backend's "stop ringing" message: the Quick order was accepted or cancelled (possibly on another device). */
 export const isQuickOrderRingStop = (data) => data?.alert === 'quick_order_ring_stop';

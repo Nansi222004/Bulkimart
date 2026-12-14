@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { navigateTo } from '../navigation/navigationRef';
-import { isQuickOrderDelayPush, isQuickOrderPush, isQuickOrderRingStop, notificationTarget } from '../utils/notificationRouting';
+import { isQuickOrderDelayPush, isQuickOrderPush, isQuickOrderRingStop, isSellerNewOrderPush, notificationTarget } from '../utils/notificationRouting';
 import { getInitialNotification, onForegroundMessage, onNotificationOpened, onTokenRefresh, syncPushIfEnabled } from '../services/push';
 import { announceDelay, ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrderId } from '../services/orderAlert';
 import { showBanner } from './AppDialog';
@@ -14,7 +14,7 @@ import QuickOrderAlert from './QuickOrderAlert';
  * - Quick order alert tapped (app closed; native QuickOrderMessagingService) → open that order. Its ring goes on
  *   until the order is accepted / rejected (OrderDetailScreen), cancelled or past its deadline (QA #51).
  * - Foreground message:
- *   - new Quick Commerce order → ring for that order + the order pop-up (Accept / Reject right there);
+ *   - new seller order → the order pop-up (Accept / Reject right there); Quick Commerce also rings;
  *   - accepted Quick order not packed in time → short ring, "Order … is delayed" said aloud + a pop-up;
  *   - "stop ringing" (accepted / cancelled, maybe on another device) → stop that order's ring;
  *   - anything else → a banner at the top of the screen (tap to open); it hides by itself and never blocks.
@@ -55,9 +55,14 @@ export default function PushManager() {
         if (isQuickOrderPush(data)) {
           ringOrder(data.orderId, data.ringUntil);
           setQuickOrder({
-            kind: 'new', target, orderId: String(data.orderId || ''), ringUntil: data.ringUntil, title, body,
+            kind: 'new', orderType: data.orderType, target, orderId: String(data.orderId || ''), ringUntil: data.ringUntil, title, body,
             key: message?.messageId || String(Date.now()),
           });
+          return;
+        }
+        if (isSellerNewOrderPush(data)) {
+          setQuickOrder({ kind: 'new', orderType: data.orderType, target, orderId: String(data.orderId || ''), title, body,
+            key: message?.messageId || String(Date.now()) });
           return;
         }
         showBanner({

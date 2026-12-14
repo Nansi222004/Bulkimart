@@ -6,7 +6,6 @@ import Card from '../../components/Card';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { useDuty } from '../../context/DutyContext';
-import ActiveDeliveryView from '../active/ActiveDeliveryView';
 import { RateCustomerSheet } from '../../components/RateCustomer';
 import * as deliveryApi from '../../services/delivery.api';
 import WalletCard from '../../components/WalletCard';
@@ -15,12 +14,12 @@ import { readDutySetup } from '../../services/dutySetup';
 import { formatRupees } from '../../utils/money';
 import { deliveryCounts } from '../../utils/deliveryCounts';
 import { formatTime, ratingSummary } from '../../utils/format';
-import { PARCEL_NEXT_STEP, parcelStatus, shortParcelNumber } from '../../utils/status';
+import { PARCEL_NEXT_STEP, parcelStatus, shortParcelNumber, stageLabel } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
- * Duty tab (web DeliveryDashboardPage). While a delivery is active this tab shows that
- * delivery instead, exactly as the web portal replaces the dashboard with ActiveDeliveryPage.
+ * Duty tab (web DeliveryDashboardPage). It is always the home page: a delivery in progress shows
+ * at the top as a highlighted Ongoing card, and tapping it opens the Current delivery screen.
  * All figures come from the server: today's and total earnings from /earnings/summary and
  * /me, COD custody from /me finance.reportedCodOutstanding.
  */
@@ -70,8 +69,6 @@ export default function DutyScreen({ navigation }) {
     setRefreshing(false);
   }, [refreshProfile, duty, loadGoTo]);
 
-  if (duty.activeOrder) return <ActiveDeliveryView navigation={navigation} />;
-
   const rating = ratingSummary(profile);
   const daily = duty.summary?.daily;
   // From the server, counted once (profile earnings already include newer parcel pay; older servers lack it).
@@ -90,9 +87,21 @@ export default function DutyScreen({ navigation }) {
       </View>
 
       {/* Ongoing work first and highlighted, so the rider never has to dig through menus to continue a trip. */}
-      {duty.activeParcel || activeReturns ? (
+      {duty.activeOrder || duty.activeParcel || activeReturns ? (
         <View style={styles.ongoing}>
           <Text style={styles.ongoingLabel}>● ONGOING</Text>
+          {duty.activeOrder ? (
+            <Card title={`🛵 ${duty.activeOrder.orderNo || 'Current order'}`} style={styles.ongoingCard}
+              onPress={() => navigation.navigate('ActiveDelivery')}
+              right={<Text style={styles.ongoingPill}>{stageLabel(duty.activeOrder.stage)}</Text>}>
+              <Text style={type.body} numberOfLines={2}>
+                {duty.activeOrder.step === 'transit'
+                  ? `Deliver to ${duty.activeOrder.customerName || 'customer'}${duty.activeOrder.customerAddress ? ` · ${duty.activeOrder.customerAddress}` : ''}`
+                  : `Pick up from ${duty.activeOrder.merchantName || 'store'}${duty.activeOrder.merchantAddress ? ` · ${duty.activeOrder.merchantAddress}` : ''}`}
+              </Text>
+              <Text style={styles.ongoingLink}>Open current delivery ›</Text>
+            </Card>
+          ) : null}
           {duty.activeParcel ? (
             <Card title={`📦 ${shortParcelNumber(duty.activeParcel)}`} style={styles.ongoingCard}
               onPress={() => navigation.navigate('ParcelDetail', { id: duty.activeParcel._id })}

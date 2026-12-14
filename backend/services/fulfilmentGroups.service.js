@@ -13,10 +13,9 @@ import { applyCouponCode } from './coupon.service.js';
 import { CHANNEL, CHANNELS, DELIVERY_MODE, DELIVERY_METHOD } from '../constants/enums.js';
 import { effectiveDeliveryMethod, fulfillmentOwnerFor, codAvailabilityFor, fbbSellableFor } from './deliveryMethod.service.js';
 import { selfDeliveryServes, selfDeliveryUnavailableMessage } from './selfDeliveryArea.service.js';
-import { distanceKm } from '../utils/geo.js';
 import { resolveCampaignPricesForProducts, campaignUnitPrice } from './campaign.service.js';
 import { resolveInventoryItem, isUnlimitedDigital } from './inventory.service.js';
-import { isWithinRadius } from './radius.service.js';
+import { isWithinRadius, quickDeliveryDistanceKm } from './radius.service.js';
 import { httpError } from '../utils/response.js';
 import { DELIVERY_MODES } from '../constants/enums.js';
 import { quoteWholesaleVariant } from './wholesaleEligibility.service.js';
@@ -261,7 +260,7 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
      */
     const groupDistanceKm = sameDayApplies
       ? sameDay.distanceKm
-      : (first.channel === CHANNEL.GROCERY ? distanceKm(seller?.storeDetails, destination) : undefined);
+      : (first.channel === CHANNEL.GROCERY ? quickDeliveryDistanceKm(seller, destination) : undefined);
 
     let groupCoupon = null;
     if (couponCode) {

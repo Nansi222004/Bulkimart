@@ -34,10 +34,9 @@ function itemsText(items = []) {
 /**
  * The seller's order pop-up while the app is open (PushManager), laid out like the rider's "New delivery request".
  *
- * kind 'new': a new Quick Commerce order. Countdown to the accept deadline, the order total and payment, the items
- * and the delivery area, with Accept and Reject right here (Reject opens the order to give a reason). The ring
- * belongs to the order (services/orderAlert ringOrder): closing this keeps it ringing until the order is accepted
- * or rejected, cancelled, or the deadline passes (QA #51).
+ * kind 'new': a new seller order. Quick Commerce also has the acceptance countdown and order ring. The order total,
+ * payment, items and delivery area are shown, with Accept and Reject right here (Reject opens the order to give a
+ * reason).
  * kind 'delayed': an accepted Quick order is not packed in time; the phone has already rung and said so aloud.
  */
 export default function QuickOrderAlert({ alert, onView, onClose, onReject }) {
@@ -65,6 +64,7 @@ export default function QuickOrderAlert({ alert, onView, onClose, onReject }) {
 
   if (!alert) return null;
   const waiting = !delayed && (!order || order.status === 'placed');
+  const quick = alert?.orderType === 'grocery';
   const accept = async () => {
     if (!order) return;
     setBusy(true);
@@ -88,7 +88,7 @@ export default function QuickOrderAlert({ alert, onView, onClose, onReject }) {
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={[styles.badge, delayed && styles.badgeLate]}>{delayed ? '⏰ ORDER DELAYED' : 'NEW QUICK ORDER'}</Text>
+          <Text style={[styles.badge, delayed && styles.badgeLate]}>{delayed ? '⏰ ORDER DELAYED' : quick ? 'NEW QUICK ORDER' : 'NEW ORDER'}</Text>
             {seconds != null ? <Text style={[styles.timer, seconds <= 60 && styles.timerLow]}>{clock(seconds)}</Text> : null}
           </View>
 

@@ -82,8 +82,8 @@ const riderAnswered = (order, riderId) =>
 /**
  * On-duty riders the seller may send this order to: approved, covering the pickup, under the COD cash limit and
  * with capacity. A rider who already declined, let the offer expire, or accepted and then cancelled is left out
- * while anyone else can take it. But when the order is back with the seller (a rider cancelled, or nobody was
- * found) and only such riders are on duty, they are listed again and `reopen` is set: sending it again starts a
+ * while anyone else can take it. But when no fresh eligible riders remain and the unassigned order is back with
+ * the seller, answered riders are listed again and `reopen` is set: sending it again starts a
  * fresh round (sendToBulkimartRiders reopens their offers). Before this a lone rider who cancelled left the
  * seller at "0 eligible riders" with no way to reassign the order.
  */
@@ -99,7 +99,10 @@ async function manualRiderPool(order, seller) {
     if (!(await canTakeAnother(rider._id)).ok) continue;
     (riderAnswered(order, rider._id) ? answered : fresh).push(rider);
   }
-  if (fresh.length || !order.needsManualAssignment || !answered.length) return { riders: fresh, reopen: false };
+  if (fresh.length) return { riders: fresh, reopen: false };
+  const canReopenAnswered = order.needsManualAssignment
+    || (order.status === ORDER_STATUS.DISPATCHED && !order.deliveryId && !order.deliveryPartnerId);
+  if (!canReopenAnswered || !answered.length) return { riders: [], reopen: false };
   return { riders: answered, reopen: true };
 }
 
@@ -342,7 +345,7 @@ export const selectManualFulfillment = asyncHandler(async (req, res) => {
     return ok(res, { status: order.status, deliveryType: order.deliveryType, fulfillment: order.fulfillment }, 'Order already sent to Bulkimart delivery partners');
   }
   // Only an order back with the seller can start a fresh round for riders who already answered it.
-  const { reopen } = order.needsManualAssignment ? await manualRiderPool(order, seller) : { reopen: false };
+  const { reopen } = await manualRiderPool(order, seller);
   if (riderId) {
     const rider = await DeliveryPartner.findById(riderId).populate('userId', 'isActive roles');
     if (!rider || riderIneligibility(rider, rider.userId, { ...(order.toObject?.() || order), fulfillment: {} }, storePickup(seller))

@@ -29,6 +29,7 @@ import TrainingPlayerScreen from '../screens/profile/TrainingPlayerScreen';
 import ReferScreen from '../screens/refer/ReferScreen';
 import ReferralDetailScreen from '../screens/refer/ReferralDetailScreen';
 import GoToScreen from '../screens/duty/GoToScreen';
+import ActiveDeliveryScreen from '../screens/active/ActiveDeliveryScreen';
 import { colors } from '../theme';
 
 const Stack = createNativeStackNavigator();
@@ -60,13 +61,13 @@ function BellButton({ navigation }) {
 }
 
 function MainTabs() {
-  const { activeOrder, returnPickups } = useDuty();
+  const { returnPickups } = useDuty();
   const insets = useSafeAreaInsets();
   // The tab bar sits above the phone's gesture / navigation bar instead of under it.
   const bottom = Math.max(insets.bottom, 8);
   return (
     <Tab.Navigator screenOptions={({ navigation, route }) => ({
-      headerTitle: () => <BrandTitle title={route.name === 'Duty' && activeOrder ? 'Current delivery' : TAB_TITLES[route.name]} />,
+      headerTitle: () => <BrandTitle title={TAB_TITLES[route.name]} />,
       headerTitleAlign: 'left',
       headerRight: () => <BellButton navigation={navigation} />,
       headerStyle: styles.header,
@@ -77,7 +78,7 @@ function MainTabs() {
       tabBarItemStyle: styles.tabItem,
       tabBarHideOnKeyboard: true,
     })}>
-      <Tab.Screen name="Duty" component={DutyScreen} options={{ tabBarLabel: activeOrder ? 'Delivery' : 'Duty', tabBarIcon: icon('🛵') }} />
+      <Tab.Screen name="Duty" component={DutyScreen} options={{ tabBarIcon: icon('🛵') }} />
       <Tab.Screen name="Earnings" component={EarningsScreen} options={{ tabBarIcon: icon('💰') }} />
       <Tab.Screen name="History" component={HistoryScreen} options={{ tabBarIcon: icon('🕘') }} />
       <Tab.Screen name="Returns" component={ReturnPickupsScreen} options={{ tabBarIcon: icon('↩️'),
@@ -109,10 +110,10 @@ const styles = StyleSheet.create({
 // Offer pop-ups sit above every screen, as on the web portal (offers can arrive on any tab).
 function OfferHost() {
   const d = useDuty();
-  // An accepted order opens the Delivery tab: the offer can pop up over any screen (a parcel, Cash, Notifications…).
+  // An accepted order opens the Current delivery screen straight away: the offer can pop up over any screen.
   if (d.offer) {
     return <OrderOfferModal offer={d.offer} onDecline={d.declineOffer} onExpire={d.expireOffer}
-      onAccept={async (o) => { if (await d.acceptOffer(o)) navigateTo({ name: 'Main', params: { screen: 'Duty' } }); }} />;
+      onAccept={async (o) => { if (await d.acceptOffer(o)) navigateTo({ name: 'ActiveDelivery' }); }} />;
   }
   if (d.returnOffer) return <ReturnOfferModal offer={d.returnOffer} onAccept={d.acceptReturn} onDecline={d.declineReturn} onExpire={d.expireReturn} />;
   if (d.parcelOffer) {
@@ -140,6 +141,7 @@ function ApprovedStack() {
     <DutyProvider>
       <Stack.Navigator screenOptions={STACK_OPTIONS}>
         <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="ActiveDelivery" component={ActiveDeliveryScreen} options={{ title: 'Current delivery' }} />
         <Stack.Screen name="Cash" component={CashScreen} options={{ title: 'COD cash & earnings records' }} />
         <Stack.Screen name="Parcels" component={ParcelsScreen} options={{ title: 'Parcel deliveries' }} />
         <Stack.Screen name="GoTo" component={GoToScreen} options={{ title: 'Go To' }} />

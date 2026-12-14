@@ -13,9 +13,8 @@ import { applyCouponCode } from '../services/coupon.service.js';
 import Seller from '../models/Seller.js';
 import { checkCartSameDayEligibility } from '../services/sameDay.service.js';
 import { buildFulfilmentGroups } from '../services/fulfilmentGroups.service.js';
-import { distanceKm } from '../utils/geo.js';
 import { resolveCampaignPricesForProducts, campaignUnitPrice } from '../services/campaign.service.js';
-import { isWithinRadius } from '../services/radius.service.js';
+import { isWithinRadius, quickDeliveryDistanceKm } from '../services/radius.service.js';
 import { inventoryIdentityKey, resolveInventoryItem, isUnlimitedDigital } from '../services/inventory.service.js';
 import { calculateCodFee, resolveCodChargeSetting } from '../services/codCharge.service.js';
 import { codAvailabilityFor, effectiveDeliveryMethod } from '../services/deliveryMethod.service.js';
@@ -220,8 +219,8 @@ const shape = async (channel, items, warnings, user, code, delivery = {}) => {
   if (sameDayChosen) {
     cartDistanceKm = sameDayChosen.distanceKm;
   } else if (channel === CHANNEL.GROCERY && items.length > 0 && destination) {
-    const firstSeller = await Seller.findById(items[0].sellerId).select('storeDetails').lean();
-    cartDistanceKm = distanceKm(firstSeller?.storeDetails, destination);
+    const firstSeller = await Seller.findById(items[0].sellerId).select('businessName storeDetails serviceRadiusKm').lean();
+    cartDistanceKm = quickDeliveryDistanceKm(firstSeller, destination);
   }
 
   const base = priceOrder(items, user, null, null, cartDistanceKm);
