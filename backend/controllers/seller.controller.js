@@ -1014,7 +1014,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     const wasAccepted = order.vendorDecision?.status === 'accepted';
     const { cancelOrderAndRestore } = await import('./order.controller.js');
     const result = await cancelOrderAndRestore(order._id, {
-      reason: `Declined by the store: ${reason}`,
+      reason: `${wasAccepted ? 'Cancelled by the store' : 'Declined by the store'}: ${reason}`,
       allowedFrom: VENDOR_CANCELLABLE_STATUSES,
       cancelledBy: 'seller',
       vendorDecision: { status: 'rejected', sellerId: seller._id, reason, decidedAt: new Date() },
@@ -1033,7 +1033,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
       success: true,
       message: charge?.status === 'charged'
         ? `Order cancelled. A ₹${charge.amountPaise / 100} cancellation penalty was deducted from your earnings.`
-        : 'Order declined. Stock has been returned to your shelf.',
+        : wasAccepted ? 'Order cancelled. Stock has been returned to your shelf.' : 'Order declined. Stock has been returned to your shelf.',
       data: cancelled,
       ...(charge ? { cancellation: { status: charge.status, countNo: charge.countNo, amountPaise: charge.amountPaise } } : {}),
     });

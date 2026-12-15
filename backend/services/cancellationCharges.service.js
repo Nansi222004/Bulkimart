@@ -103,7 +103,9 @@ async function notifyRiderOfCancellation(record, policy) {
     ? `Cancellation ${record.countNo} today${ref}: ${inr(record.amountPaise)} will be taken from your next earnings. ${policy.riderFreeCancelsPerDay} cancellations a day are free.`
     : record.status === 'pending_review'
       ? `Cancellation${ref} (${record.reason}) is with our team for review and is not counted for now.`
-      : `Cancellation ${record.countNo} of ${policy.riderFreeCancelsPerDay} free today${ref}.${record.countNo >= policy.riderFreeCancelsPerDay && policy.riderChargesEnabled ? ` The next one costs ${inr(policy.riderCancelChargePaise)}.` : ''}`;
+      : record.countNo > policy.riderFreeCancelsPerDay
+        ? `Cancellation ${record.countNo} today${ref}. You are over the ${policy.riderFreeCancelsPerDay} free cancellations a day; no charge for now.`
+        : `Cancellation ${record.countNo} of ${policy.riderFreeCancelsPerDay} free today${ref}.${record.countNo >= policy.riderFreeCancelsPerDay && policy.riderChargesEnabled ? ` The next one costs ${inr(policy.riderCancelChargePaise)}.` : ''}`;
   await notifyRider(String(record.partnerId), {
     event: NOTIFICATION_EVENT.CANCELLATION_CHARGE, title: record.status === 'charged' ? 'Cancellation charge' : 'Delivery cancelled',
     message, metadata: { cancellationChargeId: String(record._id) }, route: '/delivery/earnings',

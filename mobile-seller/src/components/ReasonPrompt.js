@@ -9,7 +9,7 @@ import { colors, radius, spacing, type } from '../theme';
  * Modal that collects one or more required text fields (for example a rejection
  * reason, or courier + AWB). fields: [{ key, label, placeholder, multiline }]
  */
-export default function ReasonPrompt({ visible, title, message, fields, confirmLabel = 'Submit', busy, onCancel, onSubmit }) {
+export default function ReasonPrompt({ visible, title, message, fields, confirmLabel = 'Submit', confirmVariant, cancelLabel = 'Cancel', busy, onCancel, onSubmit }) {
   const [values, setValues] = useState({});
   const [error, setError] = useState('');
   useEffect(() => { if (visible) { setValues({}); setError(''); } }, [visible]);
@@ -34,8 +34,8 @@ export default function ReasonPrompt({ visible, title, message, fields, confirmL
           ))}
           {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
           <View style={styles.actions}>
-            <AppButton title="Cancel" variant="outline" onPress={onCancel} disabled={busy} style={styles.flex} />
-            <AppButton title={confirmLabel} onPress={submit} loading={busy} style={styles.flex} />
+            <AppButton title={cancelLabel} variant="outline" onPress={onCancel} disabled={busy} style={styles.flex} />
+            <AppButton title={confirmLabel} variant={confirmVariant} onPress={submit} loading={busy} style={styles.flex} />
           </View>
         </View>
       </KeyboardAvoidingView>

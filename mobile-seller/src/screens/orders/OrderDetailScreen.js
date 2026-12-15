@@ -313,6 +313,8 @@ export default function OrderDetailScreen({ route, navigation }) {
               ? [{ key: 'reason', label: 'What happened?', multiline: true }]
               : [{ key: 'reason', label: prompt?.action?.label === 'Reject' ? 'Reason for rejection' : 'Reason for cancellation', multiline: true }]}
         confirmLabel={prompt?.kind === 'self_otp' ? (order.paymentMethod === 'cod' ? 'Cash collected · Mark delivered' : 'Mark delivered') : prompt?.kind === 'dispatch' ? 'Mark dispatched' : prompt?.kind === 'ext_correct' ? 'Save correction' : prompt?.kind === 'ext_fail' ? 'Report failed delivery' : prompt?.action?.label || 'Submit'}
+        confirmVariant={prompt?.kind === 'reject' ? 'danger' : undefined}
+        cancelLabel={prompt?.kind === 'reject' ? 'Keep order' : 'Cancel'}
         onCancel={() => setPrompt(null)}
         onSubmit={submitPrompt}
       />

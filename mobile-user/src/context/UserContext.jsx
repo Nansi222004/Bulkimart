@@ -573,7 +573,8 @@ export function UserProvider({ children }) {
       // Priced without the delivery address (flat fee); fetch it again with the address so the cart
       // shows the charge the order will have (QA #61).
       if (payload.data?.channel === cartChannel) await refreshCart();
-      refreshCartSummary();
+      // Badges and any open basket screen (useUnifiedCart) reload on this event.
+      emit(EVENTS.CART_CHANGED);
       return { ok: true, data: payload.data, message: payload.message };
     } catch (err) {
       return { ok: false, message: err.message };

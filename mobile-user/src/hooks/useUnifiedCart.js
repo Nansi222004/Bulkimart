@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { boundedFetch, request } from '../api/client';
 import { local } from '../lib/storage';
+import { on, EVENTS } from '../lib/events';
 
 export const useUnifiedCart = (destination, couponCode, purchaseMode = 'retail') => {
   const [snapshot, setSnapshot] = useState(null);
@@ -41,6 +42,8 @@ export const useUnifiedCart = (destination, couponCode, purchaseMode = 'retail')
   }, [lat, lng, couponCode, purchaseMode, dataScope]);
 
   useEffect(() => { load(); return () => { generation.current++; controller.current?.abort(); }; }, [load]);
+  // Items added elsewhere (Reorder, product pages) while this screen is mounted: load the basket again.
+  useEffect(() => on(EVENTS.CART_CHANGED, () => { load(); }), [load]);
 
   /** Writes the mode to every line in the group; the server regroups and reprices. */
   const setGroupMode = useCallback(async (group, mode) => {
