@@ -46,9 +46,45 @@ const GROUPS = [
     ['sellerPenaltyEnabled', 'Charge sellers for extra cancellations', 'Off (default): sellers over the limit are warned and you are alerted, but nothing is deducted.']],
 ];
 
+// A real on/off switch (button role="switch"), with the state written next to it.
+function Switch({ on, onChange, label }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+      <span style={{ width: 40, height: 22, borderRadius: 999, background: on ? '#10b981' : '#cbd5e1', position: 'relative', transition: 'background .15s' }}>
+        <span style={{ position: 'absolute', top: 2, left: on ? 20 : 2, width: 18, height: 18, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 2px rgba(0,0,0,.25)', transition: 'left .15s' }} />
+      </span>
+      <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, color: on ? '#047857' : '#475569', background: on ? '#d1fae5' : '#f1f5f9' }}>{on ? 'ON' : 'OFF'}</span>
+    </button>
+  );
+}
+
+// One number: label, a boxed input with its unit inside (₹ before, km / days after), help under it.
+function NumberField({ label, unit, help, value, onChange }) {
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+      <span style={{ fontSize: 12.5, fontWeight: 800, color: '#0f172a' }}>{label}</span>
+      <span style={{ display: 'flex', alignItems: 'center', height: 38, maxWidth: 200, border: '1px solid #cbd5e1', borderRadius: 10, background: '#fff', overflow: 'hidden' }}>
+        {unit === '₹' ? <span style={{ padding: '0 10px', height: '100%', display: 'flex', alignItems: 'center', background: '#f8fafc', borderRight: '1px solid #e2e8f0', color: '#475569', fontWeight: 700 }}>₹</span> : null}
+        <input inputMode="numeric" value={value ?? ''} onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
+          style={{ flex: 1, minWidth: 0, height: '100%', border: 'none', outline: 'none', padding: '0 10px', fontSize: 14, fontWeight: 600, color: '#0f172a', background: 'transparent' }} />
+        {unit && unit !== '₹' ? <span style={{ padding: '0 10px', height: '100%', display: 'flex', alignItems: 'center', background: '#f8fafc', borderLeft: '1px solid #e2e8f0', color: '#475569', fontSize: 12.5 }}>{unit}</span> : null}
+      </span>
+      {help ? <span style={{ fontSize: 11.5, lineHeight: 1.45, color: '#64748b' }}>{help}</span> : null}
+    </label>
+  );
+}
+
+const GROUP_INFO = {
+  'Rider assignment': ['#0ea5e9', 'How far and to how many riders a new order is offered.'],
+  'Rider cancellations': ['#f59e0b', 'Free cancellations a day, then a charge from the rider\'s earnings.'],
+  'Seller cancellations': ['#ef4444', 'Cancelling an order after accepting it. Each one also sends you an urgent alert.'],
+};
+
 function Rules() {
   const { triggerToast } = useAdmin();
   const [form, setForm] = useState(null);
+  const [initial, setInitial] = useState(null);
   const [saved, setSaved] = useState(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -56,12 +92,14 @@ function Rules() {
       const { data } = await adminGet('/dispatch-policy');
       const values = data?.active || {};
       const next = Object.fromEntries(Object.entries(values || {}).map(([k, v]) => [k, isMoney(k) ? String(Number(v) / 100) : typeof v === 'number' ? String(v) : v]));
-      setForm(next); setSaved(data);
+      setForm(next); setInitial(next); setSaved(data);
     } catch (err) { triggerToast(err.message || 'Could not load the rules', { type: 'error' }); }
   }, [triggerToast]);
   useEffect(() => { load(); }, [load]);
-  if (!form) return <div style={card}>Loading rules…</div>;
+  if (!form) return <div style={{ ...card, color: '#64748b', fontSize: 13 }}>Loading rules…</div>;
 
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   const save = async () => {
     const body = {};
     for (const [key] of NUMBERS) body[key] = isMoney(key) ? Math.round(Number(form[key]) * 100) : Number(form[key]);
@@ -72,38 +110,50 @@ function Rules() {
     catch (err) { triggerToast(err.message || 'Could not save the rules', { type: 'error' }); }
     finally { setBusy(false); }
   };
-  const toggle = (key, label, help) => (
-    <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
-      <input type="checkbox" checked={Boolean(form[key])} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.checked }))} style={{ marginTop: 3 }} />
-      <span><strong>{label}</strong><br /><span style={{ fontSize: 12, color: '#64748b' }}>{help}</span></span>
-    </label>
-  );
+  const last = saved?.history?.[0];
+
   return (
-    <div style={{ ...card, display: 'grid', gap: 14 }}>
-      <div>
-        <h3 style={{ margin: 0 }}>Rules and on/off switches</h3>
-        <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>Sellers never pick riders: orders go to riders automatically. These numbers apply from the next order or cancellation.{saved?.history?.[0]?.createdAt ? ` Last changed ${when(saved.history[0].createdAt)}${saved.history[0].updatedBy?.name ? ` by ${saved.history[0].updatedBy.name}` : ''}.` : ''}</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {GROUPS.map(([title, keys, toggleArgs]) => {
+        const [color, sub] = GROUP_INFO[title] || ['#64748b', ''];
+        const [tKey, tLabel, tHelp] = toggleArgs || [];
+        const on = toggleArgs ? Boolean(form[tKey]) : false;
+        return (
+          <section key={title} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 18, boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 15, fontWeight: 900, color: '#0f172a' }}>{title}</div>
+                <div style={{ fontSize: 12, color: '#64748b' }}>{sub}</div>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '16px 24px', alignItems: 'start' }}>
+              {NUMBERS.filter(([key]) => keys.includes(key)).map(([key, label, unit, help]) => (
+                <NumberField key={key} label={label} unit={unit} help={help} value={form[key]} onChange={(v) => set(key, v)} />
+              ))}
+            </div>
+            {toggleArgs ? (
+              <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 12,
+                background: on ? '#ecfdf5' : '#f8fafc', border: `1px solid ${on ? '#a7f3d0' : '#e2e8f0'}` }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{tLabel}</div>
+                  <div style={{ fontSize: 11.5, color: '#64748b' }}>{on ? 'On: every cancellation past the free limit is charged the amount above.' : tHelp}</div>
+                </div>
+                <Switch on={on} label={tLabel} onChange={(v) => set(tKey, v)} />
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+      <div style={{ position: 'sticky', bottom: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 16px',
+        background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, boxShadow: '0 -4px 14px rgba(15,23,42,0.06)' }}>
+        <span style={{ flex: 1, minWidth: 200, fontSize: 12, color: dirty ? '#b45309' : '#64748b', fontWeight: dirty ? 700 : 400 }}>
+          {dirty ? 'You have unsaved changes.' : `Changes apply from the next order or cancellation.${last?.createdAt ? ` Last changed ${when(last.createdAt)}${last.updatedBy?.name ? ` by ${last.updatedBy.name}` : ''}.` : ''}`}
+        </span>
+        {dirty ? <button type="button" style={btn('ghost')} disabled={busy} onClick={() => setForm(initial)}>Undo changes</button> : null}
+        <button type="button" style={{ ...btn('primary'), opacity: dirty && !busy ? 1 : 0.5, cursor: dirty && !busy ? 'pointer' : 'default', padding: '9px 18px' }}
+          disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : 'Save rules'}</button>
       </div>
-      {GROUPS.map(([title, keys, toggleArgs]) => (
-        <div key={title} style={{ display: 'grid', gap: 10, borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
-          <h4 style={{ margin: 0 }}>{title}</h4>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
-            {NUMBERS.filter(([key]) => keys.includes(key)).map(([key, label, unit, help]) => (
-              <label key={key} style={{ display: 'grid', gap: 4 }}>
-                <span style={{ fontWeight: 700, fontSize: 13 }}>{label}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {unit === '₹' ? <span>₹</span> : null}
-                  <input style={input} inputMode="numeric" value={form[key] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value.replace(/[^0-9.]/g, '') }))} />
-                  {unit && unit !== '₹' ? <span style={{ fontSize: 13, color: '#64748b' }}>{unit}</span> : null}
-                </span>
-                {help ? <span style={{ fontSize: 12, color: '#64748b' }}>{help}</span> : null}
-              </label>
-            ))}
-          </div>
-          {toggleArgs ? toggle(...toggleArgs) : null}
-        </div>
-      ))}
-      <div><button type="button" style={btn('primary')} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save rules'}</button></div>
     </div>
   );
 }
@@ -249,10 +299,10 @@ export default function DispatchRulesTab({ view = 'rules' }) {
   const { setActiveTab } = useAdmin();
   if (view === 'rules') {
     return (
-      <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ padding: 24, fontFamily: "'Outfit', sans-serif", display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 1100 }}>
         <div>
-          <h2 style={{ margin: 0 }}>Assignment & cancellation rules</h2>
-          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>The only place to change these rules. The rider and seller cancellation lists are under Delivery Operations and Sellers.</p>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#0f172a' }}>Assignment & cancellation rules</h2>
+          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 12.5 }}>The only place to change these rules. The rider and seller cancellation lists are under Delivery Operations and Sellers.</p>
         </div>
         <Rules />
       </div>
@@ -260,11 +310,11 @@ export default function DispatchRulesTab({ view = 'rules' }) {
   }
   const seller = view === 'seller';
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ padding: 24, fontFamily: "'Outfit', sans-serif", display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <h2 style={{ margin: 0 }}>{seller ? 'Seller cancellations' : 'Rider cancellations'}</h2>
-          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>{seller
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#0f172a' }}>{seller ? 'Seller cancellations' : 'Rider cancellations'}</h2>
+          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 12.5 }}>{seller
             ? 'Stores that cancelled an order after accepting it. Each one also reaches you as an urgent alert.'
             : 'Riders who cancelled a trip. Accident, breakdown and emergency claims wait here for your decision.'}</p>
         </div>
