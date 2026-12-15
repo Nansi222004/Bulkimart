@@ -129,7 +129,9 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'delivery-suspended': return <DeliveryTab defaultStatusFilter="Suspended" />;
       case 'delivery-active-ops':return <DeliveryActiveOpsTab />;
       case 'delivery-assignment':return <DeliveryAssignmentTab />;
-      case 'cancellations':      return <DispatchRulesTab />;
+      case 'cancellations':      return <DispatchRulesTab view="rider" />;
+      case 'seller-cancellations': return <DispatchRulesTab view="seller" />;
+      case 'cancellation-rules': return <DispatchRulesTab view="rules" />;
       case 'delivery-tracking': return <DeliveryTrackingTab />;
       case 'delivery-history':  return <DeliveryHistoryTab />;
       case 'delivery-performance': return <DeliveryPerformanceTab />;

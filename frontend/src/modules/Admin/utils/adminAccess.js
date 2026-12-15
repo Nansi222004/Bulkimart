@@ -25,7 +25,7 @@ const MODULE_TABS = {
   orders: ['ecom-orders', 'qcom-orders', 'wholesale-orders', 'vendor-orders', 'vendor-order-history'],
   returns: ['returns'],
   delivery: ['delivery-partners', 'delivery-all', 'delivery-pending', 'delivery-active', 'delivery-suspended', 'delivery-dashboard', 'delivery-active-ops',
-    'delivery-assignment', 'cancellations', 'delivery-tracking', 'delivery-history', 'delivery-performance', 'delivery-zones'],
+    'delivery-assignment', 'cancellations', 'seller-cancellations', 'cancellation-rules', 'delivery-tracking', 'delivery-history', 'delivery-performance', 'delivery-zones'],
   finance: ['finance-center', 'finance-operations', 'app-settings', 'quick-third-party-settings', 'delivery-rates', 'vendor-sales', 'vendor-earnings', 'vendor-payouts',
     'payouts', 'delivery-earnings', 'rider-payouts', 'rider-wallets', 'referrals', 'shipment-exceptions', 'cod-charges'],
   marketing: ['coupons', 'storefront-studio', 'banners', 'campaigns', 'abandoned-carts', 'notifications'],

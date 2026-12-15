@@ -660,7 +660,7 @@ export const completeSelfDelivery = asyncHandler(async (req, res) => {
     if (!cash) import('../services/notification.service.js').then(({ notifyAllAdmins, NOTIFICATION_EVENT: EV }) => notifyAllAdmins({
       event: EV.SELLER_COD_COLLECTED, title: `Store cash for ${order.orderNo} needs recording`,
       message: `The store delivered order ${order.orderNo} itself and kept the cash, but it could not be recorded. Record it under Store cash.`,
-      metadata: { orderId: order._id }, route: '/admin/cancellations', dedupeKey: `seller-cod:${order._id}`,
+      metadata: { orderId: order._id }, route: '/admin/seller-cancellations', dedupeKey: `seller-cod:${order._id}`,
     })).catch(() => {});
   }
   const share = cash?.storeSharePaise;

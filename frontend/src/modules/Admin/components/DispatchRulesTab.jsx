@@ -37,6 +37,14 @@ const NUMBERS = [
   ['sellerPenaltyPaise', 'Seller: penalty after that', '₹', 'Deducted from the seller\'s payable earnings, only while switched on below.'],
 ];
 const isMoney = (key) => key.endsWith('Paise');
+// The rules page in three parts; each part's on/off switch sits with its numbers.
+const GROUPS = [
+  ['Rider assignment', ['maxRadiusKm', 'stepKm', 'batchSize']],
+  ['Rider cancellations', ['riderFreeCancelsPerDay', 'riderCancelChargePaise'],
+    ['riderChargesEnabled', 'Charge riders for extra cancellations', 'Off (default): rider cancellations are still counted and shown, but never charged.']],
+  ['Seller cancellations', ['sellerFreeCancels', 'sellerWindowDays', 'sellerPenaltyPaise'],
+    ['sellerPenaltyEnabled', 'Charge sellers for extra cancellations', 'Off (default): sellers over the limit are warned and you are alerted, but nothing is deducted.']],
+];
 
 function Rules() {
   const { triggerToast } = useAdmin();
@@ -73,24 +81,28 @@ function Rules() {
   return (
     <div style={{ ...card, display: 'grid', gap: 14 }}>
       <div>
-        <h3 style={{ margin: 0 }}>Rules</h3>
+        <h3 style={{ margin: 0 }}>Rules and on/off switches</h3>
         <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>Sellers never pick riders: orders go to riders automatically. These numbers apply from the next order or cancellation.{saved?.history?.[0]?.createdAt ? ` Last changed ${when(saved.history[0].createdAt)}${saved.history[0].updatedBy?.name ? ` by ${saved.history[0].updatedBy.name}` : ''}.` : ''}</p>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-        {NUMBERS.map(([key, label, unit, help]) => (
-          <label key={key} style={{ display: 'grid', gap: 4 }}>
-            <span style={{ fontWeight: 700, fontSize: 13 }}>{label}</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {unit === '₹' ? <span>₹</span> : null}
-              <input style={input} inputMode="numeric" value={form[key] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value.replace(/[^0-9.]/g, '') }))} />
-              {unit && unit !== '₹' ? <span style={{ fontSize: 13, color: '#64748b' }}>{unit}</span> : null}
-            </span>
-            {help ? <span style={{ fontSize: 12, color: '#64748b' }}>{help}</span> : null}
-          </label>
-        ))}
-      </div>
-      {toggle('riderChargesEnabled', 'Charge riders for extra cancellations', 'Off (default): rider cancellations are still counted and shown, but never charged.')}
-      {toggle('sellerPenaltyEnabled', 'Charge sellers for extra cancellations', 'Off (default): sellers over the limit are warned and you are alerted, but nothing is deducted.')}
+      {GROUPS.map(([title, keys, toggleArgs]) => (
+        <div key={title} style={{ display: 'grid', gap: 10, borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
+          <h4 style={{ margin: 0 }}>{title}</h4>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+            {NUMBERS.filter(([key]) => keys.includes(key)).map(([key, label, unit, help]) => (
+              <label key={key} style={{ display: 'grid', gap: 4 }}>
+                <span style={{ fontWeight: 700, fontSize: 13 }}>{label}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {unit === '₹' ? <span>₹</span> : null}
+                  <input style={input} inputMode="numeric" value={form[key] ?? ''} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value.replace(/[^0-9.]/g, '') }))} />
+                  {unit && unit !== '₹' ? <span style={{ fontSize: 13, color: '#64748b' }}>{unit}</span> : null}
+                </span>
+                {help ? <span style={{ fontSize: 12, color: '#64748b' }}>{help}</span> : null}
+              </label>
+            ))}
+          </div>
+          {toggleArgs ? toggle(...toggleArgs) : null}
+        </div>
+      ))}
       <div><button type="button" style={btn('primary')} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save rules'}</button></div>
     </div>
   );
@@ -123,9 +135,9 @@ function Decision({ row, onDone }) {
   );
 }
 
-function Cancellations() {
+function Cancellations({ initialParty = '' }) {
   const { triggerToast } = useAdmin();
-  const [party, setParty] = useState('');
+  const [party, setParty] = useState(initialParty);
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -229,16 +241,37 @@ function StoreCash() {
   );
 }
 
-export default function DispatchRulesTab() {
+// One component, three admin pages:
+//  - view 'rules'  (Settings › Cancellation Rules): every number and on/off switch, in one place.
+//  - view 'rider'  (Delivery Operations › Rider Cancellations): the list only, starting on riders.
+//  - view 'seller' (Sellers › Seller Cancellations): the list only, starting on sellers, plus store-collected cash.
+export default function DispatchRulesTab({ view = 'rules' }) {
+  const { setActiveTab } = useAdmin();
+  if (view === 'rules') {
+    return (
+      <div style={{ display: 'grid', gap: 16 }}>
+        <div>
+          <h2 style={{ margin: 0 }}>Assignment & cancellation rules</h2>
+          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>The only place to change these rules. The rider and seller cancellation lists are under Delivery Operations and Sellers.</p>
+        </div>
+        <Rules />
+      </div>
+    );
+  }
+  const seller = view === 'seller';
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <div>
-        <h2 style={{ margin: 0 }}>Assignment & cancellations</h2>
-        <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>Orders that no rider takes, and sellers cancelling accepted orders, also reach you as urgent alerts.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+          <h2 style={{ margin: 0 }}>{seller ? 'Seller cancellations' : 'Rider cancellations'}</h2>
+          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 13 }}>{seller
+            ? 'Stores that cancelled an order after accepting it. Each one also reaches you as an urgent alert.'
+            : 'Riders who cancelled a trip. Accident, breakdown and emergency claims wait here for your decision.'}</p>
+        </div>
+        <button type="button" style={btn('ghost')} onClick={() => setActiveTab('cancellation-rules')}>Change rules</button>
       </div>
-      <Cancellations />
-      <StoreCash />
-      <Rules />
+      <Cancellations key={view} initialParty={seller ? 'seller' : 'rider'} />
+      {seller ? <StoreCash /> : null}
     </div>
   );
 }

@@ -27,7 +27,7 @@ export function notifySellerCancelToAdmins(order, seller, { reason, count, windo
     title: `URGENT: ${storeOf(seller)} cancelled accepted order ${order.orderNo}`,
     message: `Reason: ${reason || 'not given'}. Cancellation ${count} in ${windowDays} days${penaltyPaise ? ` · ₹${penaltyPaise / 100} penalty charged` : ''}.${phone ? ` Seller phone ${phone}.` : ''}`,
     metadata: { orderId: order._id, sellerId: seller?._id, urgent: true },
-    route: '/admin/cancellations',
+    route: '/admin/seller-cancellations',
     dedupeKey: `seller-cancel:${order._id}`,
   }).catch((e) => console.error('[ADMIN ALERT] seller cancel failed:', e.message));
 }
