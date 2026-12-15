@@ -91,6 +91,9 @@ export const sellerBalances = async (sellerId, { session = null } = {}) => {
     courierObligations: { charged: chargedPaise / 100, paid: paidPaise / 100, outstanding: Math.max(0, chargedPaise - paidPaise) / 100 },
     adjustments: (byType.adjustment?.credits || 0) - (byType.adjustment?.debits || 0),
     fbbChargesDeducted: byType.fbb_fee_settlement?.debits || 0,
+    joiningFeeDeducted: byType.seller_joining_fee_instalment?.debits || 0,
+    // Penalties for cancelling accepted orders, net of any an admin reversed.
+    cancellationPenalties: (byType.seller_cancel_penalty?.debits || 0) - (byType.seller_cancel_penalty_refund?.credits || 0),
     reversals: byType.reversal?.debits || 0,
     ledgerEntryCount,
   };

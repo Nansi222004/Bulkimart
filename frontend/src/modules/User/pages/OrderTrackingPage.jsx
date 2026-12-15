@@ -697,7 +697,15 @@ export const OrderTrackingPage = () => {
           What the customer can actually use is the courier's name and the
           waybill number, which is exactly what the shop entered at hand-off.
         */}
-        {byCourier && courierInfo?.awb && (
+        {/* No rider was available, so the store is delivering it itself: the customer gives this code at the door. */}
+        {track?.selfDelivery && currentStatus === 'out_for_delivery' && (
+          <div style={{ padding: 16, borderRadius: 12, marginBottom: 12, textAlign: 'center', background: 'var(--primary-light)', border: '2px dashed var(--primary)' }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: 0.5 }}>The store is delivering your order</div>
+            {track.deliveryOtp && <div style={{ fontSize: 34, fontWeight: 900, letterSpacing: 10, color: 'var(--text-primary)', margin: '8px 0 4px' }}>{track.deliveryOtp}</div>}
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Share this code with the store's delivery person only once your order is in your hands</div>
+          </div>
+        )}
+        {byCourier && courierInfo?.awb && !track?.selfDelivery && (
           <div style={{
             padding: 16, borderRadius: 12, marginBottom: 12,
             background: 'var(--primary-light)', border: '1.5px solid var(--primary)',
@@ -859,7 +867,7 @@ export const OrderTrackingPage = () => {
                 const stepIndex = statusSequence.indexOf(step.status);
                 const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
                 // The rider's pickup is recorded as "picked_up"; it is the moment the order went out (QA #68).
-                const dbTimelineEntry = selectedOrder.timeline?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
+                const dbTimelineEntry = (track?.timeline || selectedOrder.timeline)?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
                 const timeText = dbTimelineEntry 
                   ? formatTime(dbTimelineEntry.timestamp)
                   : null;

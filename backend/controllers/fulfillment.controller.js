@@ -1,26 +1,23 @@
 import Order from '../models/Order.js';
-import mongoose from 'mongoose';
 import { storePickup, pickupLocationError } from '../services/storePickup.service.js';
 import { shiprocketEnvironment } from '../config/shiprocketEnvironment.js';
 import { orderPaymentReady as paymentIsReady } from '../services/orderPaymentEligibility.service.js';
 import Seller from '../models/Seller.js';
 import User from '../models/User.js';
-import DeliveryPartner from '../models/DeliveryPartner.js';
 import Delivery from '../models/Delivery.js';
 import Return from '../models/Return.js';
 import Product from '../models/Product.js';
-import { applyForwardTracking, logCourierEvent, safePayload, assertShiprocketCodAllowed, shiprocketCodBlocked, SHIPROCKET_COD_MESSAGE } from '../services/courierTracking.service.js';
+import { applyForwardTracking, logCourierEvent, safePayload, assertShiprocketCodAllowed, shiprocketCodBlocked, SHIPROCKET_COD_MESSAGE, stampDelivered } from '../services/courierTracking.service.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, httpError } from '../utils/response.js';
 import { CHANNEL, ORDER_STATUS, DELIVERY_METHOD } from '../constants/enums.js';
 import { orderDeliveryMethod, parseExternalShipmentInput, selfDeliveryFeeCreditEnabled } from '../services/deliveryMethod.service.js';
 import { sellerUpdateExternalShipment } from '../services/externalCourier.service.js';
 import crypto from 'crypto';
-import { riderIneligibility } from '../services/riderEligibility.service.js';
-import { notifyRider, notifyUser, NOTIFICATION_EVENT } from '../services/notification.service.js';
-import { canTakeAnother } from '../services/riderCapacity.service.js';
-import { riderCodCashBalances, riderCashAllowsOrder } from '../services/riderCashEligibility.service.js';
-import { RIDER_COD_CASH_LIMIT } from '../shared/deliveryCash.mjs';
+import { recordSellerCodCollection } from '../services/orderFinance.service.js';
+import { onlineRiderCount } from '../services/riderDispatch.service.js';
+import { getDispatchPolicy } from '../services/dispatchPolicy.service.js';
+import { notifyUser, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { pickupReadyForShipping, pickupStatus, pickupDefinition } from '../services/sellerPickupSync.service.js';
 import {
   getShiprocketCapabilities, verifyPickupLocation, checkServiceability, createShiprocketOrder,
@@ -76,34 +73,33 @@ const suggestedPackage = async (order) => {
     ? { length: d.length, breadth: d.breadth, height: d.height, source: 'listing' } : null;
 };
 
-const riderAnswered = (order, riderId) =>
-  Boolean(order.offerAttempts?.some(attempt => String(attempt.riderId) === String(riderId) && attempt.status !== 'OFFERED'));
+/**
+ * Riders are assigned automatically (riderDispatch.service.js, owner decision 2026-12-15): the seller sees how
+ * many riders could take the order and sends it; nobody is picked by name. `newRound`: the order is back with
+ * the seller (no rider took it, or the rider cancelled), so sending it again offers it to every rider afresh.
+ */
+async function riderPoolSummary(order, seller) {
+  const pickup = storePickup(seller);
+  if (!pickup) return { count: 0, newRound: false };
+  const count = await onlineRiderCount(order, pickup);
+  const live = (order.offerAttempts || []).some(a => a.status === 'OFFERED');
+  const newRound = Boolean(order.needsManualAssignment
+    || (order.status === ORDER_STATUS.DISPATCHED && !order.deliveryId && !order.deliveryPartnerId && !live && (order.offerAttempts || []).length));
+  return { count, newRound };
+}
 
 /**
- * On-duty riders the seller may send this order to: approved, covering the pickup, under the COD cash limit and
- * with capacity. A rider who already declined, let the offer expire, or accepted and then cancelled is left out
- * while anyone else can take it. But when no fresh eligible riders remain and the unassigned order is back with
- * the seller, answered riders are listed again and `reopen` is set: sending it again starts a
- * fresh round (sendToBulkimartRiders reopens their offers). Before this a lone rider who cancelled left the
- * seller at "0 eligible riders" with no way to reassign the order.
+ * A Quick order nobody can carry may be delivered by the seller (owner decision 2026-12-15): prepaid only (cash
+ * collected by a seller has no reconciliation path yet), ready for pickup, no rider on it, and either back with
+ * the seller after the rider search or with no rider online within reach.
  */
-async function manualRiderPool(order, seller) {
-  const pickup = storePickup(seller);
-  if (!pickup) return { riders: [], reopen: false };
-  const onlineRiders = await DeliveryPartner.find({ status: 'approved', isAvailable: true }).populate('userId', 'name phone isActive roles').lean();
-  const cashBalances = order.paymentMethod === 'cod' ? await riderCodCashBalances(onlineRiders.map(rider => rider._id)) : new Map();
-  const fresh = [], answered = [];
-  for (const rider of onlineRiders) {
-    if (riderIneligibility(rider, rider.userId, { ...(order.toObject?.() || order), fulfillment: {} }, pickup)) continue;
-    if (order.paymentMethod === 'cod' && (cashBalances.get(String(rider._id)) || 0) >= RIDER_COD_CASH_LIMIT * 100) continue;
-    if (!(await canTakeAnother(rider._id)).ok) continue;
-    (riderAnswered(order, rider._id) ? answered : fresh).push(rider);
-  }
-  if (fresh.length) return { riders: fresh, reopen: false };
-  const canReopenAnswered = order.needsManualAssignment
-    || (order.status === ORDER_STATUS.DISPATCHED && !order.deliveryId && !order.deliveryPartnerId);
-  if (!canReopenAnswered || !answered.length) return { riders: [], reopen: false };
-  return { riders: answered, reopen: true };
+export function selfDeliveryAllowed(order, onlineCount) {
+  if (order.type !== CHANNEL.GROCERY) return { available: false, reason: 'Only Quick Commerce orders can be delivered by the store when no rider is available.' };
+  // COD is allowed (owner decision 2026-12-15): the store collects the cash, recorded against the store, never a rider.
+  if (order.status !== ORDER_STATUS.DISPATCHED || order.deliveryType === 'external') return { available: false, reason: 'Mark the order ready for pickup first.' };
+  if (order.deliveryId || order.deliveryPartnerId) return { available: false, reason: 'A rider is already assigned.' };
+  if (!order.needsManualAssignment && onlineCount > 0) return { available: false, reason: 'Riders are online near you. Wait for one to accept; if none does, you can deliver it yourself.' };
+  return { available: true, reason: null };
 }
 
 export const getFulfillmentOptions = asyncHandler(async (req, res) => {
@@ -113,11 +109,8 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
   const pickupPinned = Boolean(storePickup(seller));
   const drop = order.shippingAddress || {};
   const packageWeightKg = totalWeightKg(order);
-  const pool = await manualRiderPool(order, seller);
-  const eligibleRiders = pool.riders.map(rider => ({ id: rider._id, name: rider.userId?.name || 'Delivery partner',
-    contact: rider.userId?.phone ? '••••••' + String(rider.userId.phone).slice(-4) : null, online: true,
-    availability: pool.reopen ? 'On duty · answered this order earlier' : 'On duty, capacity available' }));
-  const manualRiderCount = eligibleRiders.length;
+  const pool = await riderPoolSummary(order, seller);
+  const manualRiderCount = pool.count;
   const prepared = order.status === ORDER_STATUS.PREPARING && Boolean(order.fulfillment?.readyAt || order.fulfillment?.method || !order.fulfillment?.assignmentPolicy);
   const manualPrepared = order.deliveryType !== 'external' && (prepared || order.status === ORDER_STATUS.DISPATCHED && order.deliveryType !== 'shiprocket');
   const shipmentLocked = Boolean(order.shiprocket?.orderId || order.shiprocket?.shipmentId
@@ -184,13 +177,22 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
     pickup: { name: pickup.name, address: pickup.address, city: pickup.city, state: pickup.state, pincode: pickup.pincode, phone: pickup.phone, registeredLocation: seller.thirdPartyFulfillment?.shiprocketPickupLocation },
     destination: order.shippingAddress,
     manual: {
-      available: pickupPinned && accepted && manualPrepared && paymentVerified && manualRiderCount > 0 && !shipmentLocked && !order.deliveryId && !order.deliveryPartnerId,
+      // Sending works with nobody online too: the search keeps trying for about a minute and a half, then the
+      // order comes back to the seller (deliver it yourself or cancel) and admin is alerted.
+      available: pickupPinned && accepted && manualPrepared && paymentVerified && !shipmentLocked && !order.deliveryId && !order.deliveryPartnerId,
+      // How many riders could take it now. Riders are never listed or picked by the seller.
+      onlineRiderCount: manualRiderCount,
       eligibleRiderCount: manualRiderCount,
-      assignmentMode: 'rider_acceptance',
-      riders: eligibleRiders.slice(0, 30),
-      reason: !pickupPinned ? pickupLocationError(seller).message : stateReason || (shipmentLocked ? 'Courier setup is already in progress or requires reconciliation' : manualRiderCount ? null : 'No eligible on-duty riders have capacity and coverage for this pickup. Approval alone does not put a rider on duty. Refresh availability or contact support to check the rider duty, location and service pincodes.'),
+      maxRadiusKm: (await getDispatchPolicy()).maxRadiusKm,
+      assignmentMode: 'automatic',
+      riders: [],
+      newRound: pool.newRound,
+      notice: manualRiderCount ? null : 'No rider is online near your store right now. You can still send it: we keep looking, and if nobody takes it you can deliver it yourself or cancel it.',
+      reason: !pickupPinned ? pickupLocationError(seller).message : stateReason || (shipmentLocked ? 'Courier setup is already in progress or requires reconciliation' : null),
       pickupEditorPath: '/seller/profile',
     },
+    // Quick only: the store delivers it itself when no rider can (customer OTP at the door).
+    selfDelivery: selfDeliveryAllowed(order, manualRiderCount),
     shiprocket: {
       available: Boolean(order.delivery?.mode !== 'same_day' && shiprocketEligible && accepted && prepared && paymentVerified
         && !['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)),
@@ -269,19 +271,17 @@ export const buildShiprocketOrderPayload = (order, { pickupLocation, billingEmai
 };
 
 /**
- * Hands an accepted, prepared order to Bulkimart delivery partners: the rider (if one was picked) or everyone
- * nearby. Shared by the seller's "Choose delivery" and by Quick Commerce "Ready for pickup", which skips that
- * choice because a Quick order is always carried by a Bulkimart rider. Callers validate the order first.
+ * Hands an accepted, prepared order to Bulkimart delivery partners, offered automatically in fair batches
+ * (riderDispatch.service.js). Shared by the seller's "Choose delivery" and by Quick Commerce "Ready for pickup".
+ * `newRound`: the order came back with no rider, so every rider within reach may be offered it again.
+ * Callers validate the order first.
  */
-export async function sendToBulkimartRiders(order, seller, { riderId = null, actor = 'seller', note = null, reopen = false } = {}) {
+export async function sendToBulkimartRiders(order, seller, { actor = 'seller', note = null, newRound = false } = {}) {
   // Choosing manual delivery on a prepared parcel also sends it to riders, so
   // the seller does not need a separate "Offer to Bulkimart riders" step.
   const dispatchNow = order.status === ORDER_STATUS.PREPARING;
   const nextStatus = dispatchNow ? ORDER_STATUS.DISPATCHED : order.status;
   const now = new Date();
-  // reopen (manualRiderPool): the only riders left already answered this order, so re-sending starts a fresh
-  // round — their declines, expiries and cancelled acceptances go back to OFFERED and they can be offered it again.
-  const reopenAnswers = Boolean(reopen && order.offerAttempts?.some(attempt => attempt.status !== 'OFFERED'));
   const updated = await Order.findOneAndUpdate({
     _id: order._id, status: order.status, 'vendorDecision.status': 'accepted',
     __v: order.__v, 'fulfillment.method': order.fulfillment?.method || null,
@@ -292,12 +292,13 @@ export async function sendToBulkimartRiders(order, seller, { riderId = null, act
     ...(dispatchNow && !order.fulfillment?.readyAt ? { 'fulfillment.readyAt': now } : {}),
     deliveryType: 'internal', 'fulfillment.method': 'manual', 'fulfillment.selectedBy': actor,
     'fulfillment.selectedAt': now, 'fulfillment.chargeStatus': 'not_applicable',
-    'fulfillment.requestedRiderId': riderId || null, 'fulfillment.requestedRiderNotifiedAt': null, needsManualAssignment: false,
-    ...(reopenAnswers ? { 'offerAttempts.$[answered].status': 'OFFERED', 'offerAttempts.$[answered].offeredAt': now } : {}),
-  }, ...(reopenAnswers ? { $unset: { 'offerAttempts.$[answered].respondedAt': '', 'offerAttempts.$[answered].expiredAt': '' } } : {}), $push: { timeline: { status: nextStatus, timestamp: now, note: note || (dispatchNow
-    ? (riderId ? 'Seller chose Bulkimart delivery and sent the order to the selected delivery partner' : 'Seller chose Bulkimart delivery and sent the order to nearby delivery partners')
-    : (riderId ? 'Seller requested a delivery partner; awaiting rider acceptance' : 'Seller selected manual delivery; riders accept after the parcel is offered')) } }, $inc: { __v: 1 } },
-  { returnDocument: 'after', runValidators: true, ...(reopenAnswers ? { arrayFilters: [{ 'answered.status': { $ne: 'OFFERED' } }] } : {}) });
+    'fulfillment.requestedRiderId': null, 'fulfillment.requestedRiderNotifiedAt': null, needsManualAssignment: false,
+  }, $push: { timeline: { status: nextStatus, timestamp: now, note: note || (newRound
+    ? 'Sent to Bulkimart delivery partners again — every nearby rider may be offered it afresh'
+    : dispatchNow ? 'Seller chose Bulkimart delivery and sent the order to nearby delivery partners'
+      : 'Seller selected Bulkimart delivery; riders are offered it once the parcel is ready') } },
+  $inc: { __v: 1, ...(newRound ? { dispatchRound: 1 } : {}) } },
+  { returnDocument: 'after', runValidators: true });
   if (!updated) throw httpError(409, 'Order changed or a courier shipment is already being set up. Refresh before choosing delivery.');
   if (dispatchNow) {
     // Same customer update the separate dispatch step used to send.
@@ -309,18 +310,8 @@ export async function sendToBulkimartRiders(order, seller, { riderId = null, act
     }).catch(e => console.error('[NOTIFICATION] notifyUser (order status) failed:', e.message));
   }
   if (updated.status === ORDER_STATUS.DISPATCHED) {
-    // The broadcast pushes the requested rider an acceptable offer.
     const { broadcastNewOrderToRiders } = await import('./deliveryPartner.controller.js');
     broadcastNewOrderToRiders(updated._id).catch(console.error);
-  } else if (riderId) {
-    // Not offerable until dispatch, but the rider should know the job is theirs now.
-    notifyRider(riderId, {
-      event: NOTIFICATION_EVENT.RIDER_REQUESTED,
-      title: `New delivery assigned by ${seller.storeDetails?.name || seller.businessName || 'a store'}`,
-      message: `Order ${updated.orderNo} is assigned to you. You will be asked to accept it as soon as the parcel is ready for pickup.`,
-      metadata: { orderId: updated._id },
-      route: '/delivery/dashboard',
-    }).catch(e => console.error('[NOTIFICATION] notifyRider (requested) failed:', e.message));
   }
   return { updated, dispatchNow };
 }
@@ -330,32 +321,24 @@ export const selectManualFulfillment = asyncHandler(async (req, res) => {
   if (!storePickup(seller)) throw pickupLocationError(seller);
   // A parcel already handed to the seller's own courier cannot also be offered to riders.
   if (order.deliveryType === 'external' || order.fulfillment?.method === 'external_courier') throw httpError(409, 'This order was already handed to your courier. Refresh the order.');
-  const riderId = req.body?.riderId;
-  if (riderId && !mongoose.isValidObjectId(riderId)) throw httpError(400, 'Select a valid delivery partner');
+  // Owner decision 2026-12-15: riders are assigned automatically; nobody picks one by name (admin's manual
+  // assignment queue is the override when automatic assignment fails).
+  if (req.body?.riderId) throw httpError(400, 'Riders are assigned automatically. Send the order to riders without choosing one.');
   if (order.deliveryId || order.deliveryPartnerId) throw httpError(409, 'A delivery partner is already assigned. Refresh the order.');
   if (order.fulfillment?.assignmentPolicy && !order.fulfillment?.readyAt && !order.fulfillment?.method) throw httpError(409, 'Mark the parcel ready for pickup first');
   if (order.vendorDecision?.status !== 'accepted' || ![ORDER_STATUS.PREPARING, ORDER_STATUS.DISPATCHED].includes(order.status)) {
     throw httpError(409, 'Accept and prepare the order before selecting manual delivery');
   }
   if (!await paymentIsReady(order)) throw httpError(409, 'Payment is not verified');
-  // A repeated click (double tap, slow network retry) with the same choice is
-  // already done: no second timeline entry, no second rider alert.
-  if (order.status === ORDER_STATUS.DISPATCHED && order.fulfillment?.method === 'manual' && !order.needsManualAssignment
-      && String(order.fulfillment?.requestedRiderId || '') === String(riderId || '')) {
+  const { newRound } = await riderPoolSummary(order, seller);
+  // A repeated click (double tap, slow network retry) while the order is still with riders is already done:
+  // no second timeline entry, no second round.
+  if (order.status === ORDER_STATUS.DISPATCHED && order.fulfillment?.method === 'manual' && !newRound) {
     return ok(res, { status: order.status, deliveryType: order.deliveryType, fulfillment: order.fulfillment }, 'Order already sent to Bulkimart delivery partners');
   }
-  // Only an order back with the seller can start a fresh round for riders who already answered it.
-  const { reopen } = await manualRiderPool(order, seller);
-  if (riderId) {
-    const rider = await DeliveryPartner.findById(riderId).populate('userId', 'isActive roles');
-    if (!rider || riderIneligibility(rider, rider.userId, { ...(order.toObject?.() || order), fulfillment: {} }, storePickup(seller))
-        || !(await canTakeAnother(rider._id)).ok || !await riderCashAllowsOrder(rider._id, order)
-        || (riderAnswered(order, riderId) && !reopen)) {
-      throw httpError(409, 'This delivery partner is no longer eligible. Refresh availability and select another partner.');
-    }
-  }
-  const { updated, dispatchNow } = await sendToBulkimartRiders(order, seller, { riderId, actor: req.fulfillmentActor || 'seller', reopen });
-  return ok(res, { status: updated.status, deliveryType: updated.deliveryType, fulfillment: updated.fulfillment }, dispatchNow ? (riderId ? 'Order sent to the selected delivery partner. They will accept it in their app.' : 'Order sent to nearby Bulkimart delivery partners.') : 'Manual Bulkimart delivery selected');
+  const { updated, dispatchNow } = await sendToBulkimartRiders(order, seller, { actor: req.fulfillmentActor || 'seller', newRound });
+  return ok(res, { status: updated.status, deliveryType: updated.deliveryType, fulfillment: updated.fulfillment },
+    dispatchNow || newRound ? 'Order sent to Bulkimart delivery partners. The first rider to accept will collect it.' : 'Bulkimart delivery selected');
 });
 
 export const createShiprocketShipment = asyncHandler(async (req, res) => {
@@ -574,4 +557,116 @@ export const shiprocketWebhook = asyncHandler(async (req, res) => {
     environment: environment.mode, source: 'webhook', payload: safePayload(body) });
   // Always 200 for an authenticated event, so Shiprocket does not keep re-sending scans we deliberately ignored.
   return ok(res, { processed: result.applied, outcome: result.outcome }, result.applied ? 'Tracking update applied' : `Tracking event ${result.outcome}`);
+});
+
+/* ------------------------------------------------------------------ store self-delivery (Quick, no rider) ---- */
+
+const SELF_OTP_MAX_ATTEMPTS = 5;
+const SELF_COURIER_NAME = 'Store self delivery';
+
+/**
+ * No rider can carry a ready Quick order: the store delivers it itself (owner decision 2026-12-15). The order is
+ * recorded as delivered by the seller (no rider, no live tracking), the store keeps the delivery charge, and the
+ * customer gets a delivery OTP that the store must enter at the door. Any open rider offers are closed.
+ */
+export const startSelfDelivery = asyncHandler(async (req, res) => {
+  const { seller, order } = await sellerAndOrder(req);
+  if (order.externalShipment?.kind === 'seller_self') {
+    return ok(res, { status: order.status, externalShipment: order.externalShipment }, 'You are already delivering this order');
+  }
+  const pickup = storePickup(seller);
+  const rule = selfDeliveryAllowed(order, pickup ? await onlineRiderCount(order, pickup) : 0);
+  if (!rule.available) throw httpError(409, rule.reason);
+  if (!await paymentIsReady(order)) throw httpError(409, 'Payment is not verified');
+  const now = new Date();
+  const otp = crypto.randomInt(1000, 10000).toString();
+  const base = (process.env.APP_BASE_URL || process.env.FRONTEND_URL || 'https://bulkimart.in').replace(/\/+$/, '');
+  const updated = await Order.findOneAndUpdate({
+    _id: order._id, status: ORDER_STATUS.DISPATCHED, __v: order.__v, deliveryId: null, deliveryPartnerId: null,
+    externalShipment: null, deliveryType: { $nin: ['shiprocket', 'external'] },
+  }, {
+    $set: {
+      status: ORDER_STATUS.OUT_FOR_DELIVERY, deliveryType: 'external', needsManualAssignment: false,
+      'fulfillment.method': 'external_courier', 'fulfillment.selectedBy': 'seller', 'fulfillment.selectedAt': now,
+      'fulfillment.chargeStatus': 'not_applicable', 'fulfillment.requestedRiderId': null,
+      externalShipment: {
+        kind: 'seller_self', courierName: SELF_COURIER_NAME, awb: `SELF-${order.orderNo}`, trackingUrl: `${base}/orders/${order._id}`,
+        dispatchedAt: now, status: 'out_for_delivery', enteredBy: seller._id, deliveryFeePayee: 'seller',
+        otp, otpIssuedAt: now, otpAttempts: 0,
+        events: [{ status: 'out_for_delivery', at: now, by: 'seller', note: 'No rider available — the store is delivering it' }],
+      },
+      'offerAttempts.$[open].status': 'OFFER_EXPIRED', 'offerAttempts.$[open].expiredAt': now,
+    },
+    $push: { timeline: { status: ORDER_STATUS.OUT_FOR_DELIVERY, timestamp: now, note: 'No rider was available — the store is delivering this order itself' } },
+    $inc: { __v: 1 },
+  }, { arrayFilters: [{ 'open.status': 'OFFERED' }], returnDocument: 'after', runValidators: true });
+  if (!updated) throw httpError(409, 'The order changed (a rider may have accepted it). Refresh the order.');
+  import('../socket/rooms.js').then(({ emitToUser }) => {
+    emitToUser(updated.userId, 'order_status_updated', { orderId: updated._id, status: updated.status, timeline: updated.timeline });
+    emitToUser(updated.userId, 'otp_ready', { orderId: String(updated._id), otp });
+  }).catch(() => {});
+  notifyUser(updated.userId, {
+    event: NOTIFICATION_EVENT.OTP_READY, title: 'Your order is on its way from the store',
+    message: `${seller.storeDetails?.name || 'The store'} is delivering order ${updated.orderNo} itself. Your delivery OTP is ${otp}. Share it only when you have your order.`,
+    metadata: { orderId: updated._id, otp }, route: '/orders',
+  }).catch(e => console.error('[NOTIFICATION] notifyUser (self delivery otp) failed:', e.message));
+  return ok(res, { status: updated.status, externalShipment: updated.externalShipment },
+    'You are delivering this order. Ask the customer for the delivery OTP when you hand it over.');
+});
+
+/** The store hands the order over: delivered only with the customer's OTP (5 tries). */
+export const completeSelfDelivery = asyncHandler(async (req, res) => {
+  const { order: found } = await sellerAndOrder(req);
+  const order = await Order.findById(found._id).select('+externalShipment.otp');
+  if (order.externalShipment?.kind !== 'seller_self') throw httpError(409, 'This order is not being delivered by your store.');
+  if (order.status === ORDER_STATUS.DELIVERED) return ok(res, { status: order.status }, 'Already delivered');
+  if (order.status !== ORDER_STATUS.OUT_FOR_DELIVERY) throw httpError(409, `This order is ${order.status} — it cannot be delivered now.`);
+  const otp = String(req.body?.otp || '').trim();
+  if (!/^\d{4}$/.test(otp)) throw httpError(400, 'Enter the 4-digit delivery OTP the customer received.');
+  // Cash on delivery: the store must confirm it took the cash before the order can be completed.
+  const cod = order.paymentMethod === 'cod';
+  if (cod && req.body?.cashCollected !== true) throw httpError(400, 'Confirm you collected the cash from the customer.', { code: 'COD_CASH_CONFIRM_REQUIRED' });
+  const tries = Number(order.externalShipment.otpAttempts) || 0;
+  if (tries >= SELF_OTP_MAX_ATTEMPTS) throw httpError(429, 'Too many wrong codes. Contact support to complete this delivery.');
+  if (otp !== order.externalShipment.otp) {
+    await Order.updateOne({ _id: order._id }, { $inc: { 'externalShipment.otpAttempts': 1 } });
+    const left = SELF_OTP_MAX_ATTEMPTS - tries - 1;
+    throw httpError(400, left > 0 ? `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Wrong code. No tries left — contact support.');
+  }
+  const at = new Date();
+  order.status = ORDER_STATUS.DELIVERED;
+  order.externalShipment.status = 'delivered';
+  order.externalShipment.deliveredAt = at;
+  order.externalShipment.otpVerifiedAt = at;
+  order.externalShipment.events.push({ status: 'delivered', at, by: 'seller', note: 'Customer delivery OTP verified' });
+  order.timeline.push({ status: ORDER_STATUS.DELIVERED, timestamp: at, note: 'Delivered by the store · customer OTP verified' });
+  stampDelivered(order, at);
+  order.$where = { status: ORDER_STATUS.OUT_FOR_DELIVERY };
+  try { await order.save(); } catch (error) {
+    if (['DocumentNotFoundError', 'VersionError'].includes(error.name)) throw httpError(409, 'The order changed. Refresh it.');
+    throw error;
+  }
+  import('../socket/rooms.js').then(({ emitToUser }) => emitToUser(order.userId, 'order_status_updated', { orderId: order._id, status: order.status, timeline: order.timeline })).catch(() => {});
+  notifyUser(order.userId, {
+    event: NOTIFICATION_EVENT.ORDER_DELIVERED, title: 'Order delivered',
+    message: `Order ${order.orderNo} was delivered by the store.`, metadata: { orderId: order._id }, route: '/orders',
+  }).catch(e => console.error('[NOTIFICATION] notifyUser (self delivered) failed:', e.message));
+  // Store-kept COD: recorded against the store (never a rider). The store keeps the cash and Bulkimart's share comes
+  // out of its payouts (or it pays now). If recording fails the order's earnings wait; admins see it under Store cash.
+  let cash = null;
+  if (cod) {
+    cash = await recordSellerCodCollection({ orderId: order._id, sellerId: order.externalShipment.enteredBy })
+      .catch((e) => { console.error('[SELF DELIVERY] COD record failed:', e.message); return null; });
+    if (!cash) import('../services/notification.service.js').then(({ notifyAllAdmins, NOTIFICATION_EVENT: EV }) => notifyAllAdmins({
+      event: EV.SELLER_COD_COLLECTED, title: `Store cash for ${order.orderNo} needs recording`,
+      message: `The store delivered order ${order.orderNo} itself and kept the cash, but it could not be recorded. Record it under Store cash.`,
+      metadata: { orderId: order._id }, route: '/admin/cancellations', dedupeKey: `seller-cod:${order._id}`,
+    })).catch(() => {});
+  }
+  const share = cash?.storeSharePaise;
+  const rupee = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  return ok(res, { status: order.status, deliveredAt: at, cash: cash ? { collectedPaise: cash.collectedPaise, sharePaise: share } : null },
+    !cod ? 'Delivered. Thank you for delivering it yourself.'
+      : share > 0 ? `Delivered. Keep the cash. Bulkimart's share (${rupee(share)}) comes out of your next payout, or pay it now under Store cash.`
+        : 'Delivered. Keep the cash; your earnings for this order are settled from it.');
 });

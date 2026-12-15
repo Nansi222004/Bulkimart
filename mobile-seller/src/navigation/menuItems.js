@@ -32,6 +32,8 @@ export const MENU_SECTIONS = [
       { title: 'Store location', route: 'StoreLocation', icon: 'mapPin', hint: 'Pin your store with GPS' },
       { title: 'Pickup registration', route: 'PickupSync', icon: 'truck', hint: 'Shiprocket pickup location' },
       { title: 'KYC & payout details', route: 'KycDetails', icon: 'shield', hint: 'Bank, GST, PAN and documents' },
+      { title: 'My cancellations', route: 'CancellationHistory', icon: 'close', hint: 'Accepted orders you cancelled, warnings and penalties' },
+      { title: 'Store cash', route: 'StoreCash', icon: 'rupee', hint: 'COD you collected yourself and Bulkimart\'s share' },
       { title: 'Notifications', route: 'Notifications', icon: 'bell', hint: 'Order, return and payout updates' },
       { title: 'Refer & Earn', route: 'Refer', icon: 'rupee', hint: 'Invite sellers with your code and earn' },
       { title: 'Training videos', route: 'Training', icon: 'play', hint: 'Learn how to use the seller app' },

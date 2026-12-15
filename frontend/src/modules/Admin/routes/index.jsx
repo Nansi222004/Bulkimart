@@ -30,6 +30,7 @@ import UsersTab from '../components/UsersTab';
 import DeliveryTab from '../components/DeliveryTab';
 import DeliveryDashboardTab from '../components/DeliveryDashboardTab';
 import DeliveryAssignmentTab from '../components/DeliveryAssignmentTab';
+import DispatchRulesTab from '../components/DispatchRulesTab';
 import DeliveryActiveOpsTab from '../components/DeliveryActiveOpsTab';
 import DeliveryHistoryTab from '../components/DeliveryHistoryTab';
 import DeliveryPerformanceTab from '../components/DeliveryPerformanceTab';
@@ -128,6 +129,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'delivery-suspended': return <DeliveryTab defaultStatusFilter="Suspended" />;
       case 'delivery-active-ops':return <DeliveryActiveOpsTab />;
       case 'delivery-assignment':return <DeliveryAssignmentTab />;
+      case 'cancellations':      return <DispatchRulesTab />;
       case 'delivery-tracking': return <DeliveryTrackingTab />;
       case 'delivery-history':  return <DeliveryHistoryTab />;
       case 'delivery-performance': return <DeliveryPerformanceTab />;

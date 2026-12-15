@@ -8,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useDuty } from '../../context/DutyContext';
 import { RateCustomerSheet } from '../../components/RateCustomer';
 import * as deliveryApi from '../../services/delivery.api';
-import WalletCard from '../../components/WalletCard';
+import DepositCard from '../../components/DepositCard';
 import DutySetupSheet from '../../components/DutySetupSheet';
 import { readDutySetup } from '../../services/dutySetup';
 import { formatRupees } from '../../utils/money';
@@ -193,13 +193,14 @@ export default function DutyScreen({ navigation }) {
         </Card>
       </View>
 
-      <WalletCard navigation={navigation} compact />
+      {/* Shop COD + parcel debt in one place (it replaces the compact wallet "You owe Bulkimart" card here). */}
+      <DepositCard navigation={navigation} codBlocked={duty.codBlocked} />
 
       <Card title="Cash to hand over" onPress={() => navigation.navigate('Cash')} right={<Text style={[styles.badge, duty.codBlocked && styles.badgeBlocked]}>{duty.codBlocked ? 'BLOCKED' : 'ACTIVE'}</Text>}>
         <Text style={styles.cash}>{formatRupees(duty.codOutstanding)}</Text>
         <Text style={type.small}>COD cash you collected for Bulkimart. Limit {formatRupees(duty.codLimit)}.</Text>
         <View style={styles.bar}><View style={[styles.barFill, { width: `${cashPct}%` }, duty.codOutstanding >= 1500 && styles.barWarn, duty.codBlocked && styles.barBlocked]} /></View>
-        {duty.codBlocked ? <InlineNotice tone="error">Cash limit reached. Hand over the cash to receive more orders.</InlineNotice>
+        {duty.codBlocked ? <InlineNotice tone="error">Cash limit reached. Deposit to Bulkimart (UPI unblocks at once) to receive more orders.</InlineNotice>
           : duty.codOutstanding >= 1500 ? <InlineNotice tone="warning">Nearing your cash limit. Hand over the cash soon.</InlineNotice> : null}
         <Text style={styles.link}>Open COD records ›</Text>
       </Card>

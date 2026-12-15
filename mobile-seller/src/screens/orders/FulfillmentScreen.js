@@ -7,13 +7,14 @@ import AppButton from '../../components/AppButton';
 import AppInput from '../../components/AppInput';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import useApiResource from '../../hooks/useApiResource';
-import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOptions, selectManualFulfillment } from '../../services/fulfillment.api';
+import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOptions, selectManualFulfillment, startSelfDelivery } from '../../services/fulfillment.api';
 import { addressText, orderMoney } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
-import { showAlert } from '../../components/AppDialog';
+import { confirmDialog, showAlert } from '../../components/AppDialog';
 
 // Native port of the "Choose delivery method" panel in OrdersTab.jsx, opened by a server `setup` action.
-// Eligibility, riders and the courier quote all come from GET /fulfillment-options; the server re-checks on submit.
+// Eligibility, the rider count and the courier quote all come from GET /fulfillment-options; the server re-checks on submit.
+// Riders are assigned automatically (fewest orders today first, a few at a time): the seller sees only how many are online.
 const DIMENSIONS = ['length', 'breadth', 'height'];
 
 export default function FulfillmentScreen({ route, navigation }) {
@@ -21,7 +22,6 @@ export default function FulfillmentScreen({ route, navigation }) {
   const loader = useCallback(() => getFulfillmentOptions(orderId), [orderId]);
   const { data: options, error, loading, refreshing, refresh, reload } = useApiResource(loader, [loader]);
   const [choice, setChoice] = useState(null);
-  const [riderId, setRiderId] = useState(null);
   const [size, setSize] = useState({ length: '', breadth: '', height: '' });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -40,7 +40,8 @@ export default function FulfillmentScreen({ route, navigation }) {
 
   const manual = options.manual || {};
   const ship = options.shiprocket || {};
-  const onlineRiders = (manual.riders || []).filter((r) => r.online === true);
+  const online = Number(manual.onlineRiderCount ?? manual.eligibleRiderCount ?? 0);
+  const self = options.selfDelivery || {};
   const isQuick = channel === 'grocery';
   // Self Delivery: rider or the seller's own courier, never Bulkimart's Shiprocket.
   const selfDelivery = options.deliveryMethod === 'self_delivery';
@@ -57,8 +58,19 @@ export default function FulfillmentScreen({ route, navigation }) {
 
   const confirmManual = async () => {
     setBusy(true); setMessage('');
-    try { finish(await selectManualFulfillment(orderId, riderId)); }
+    try { finish(await selectManualFulfillment(orderId)); }
     catch (e) { setMessage(e.message || 'Could not select manual delivery'); }
+    finally { setBusy(false); }
+  };
+
+  // No rider took it (or none is online): the store delivers it, and the customer's OTP completes it.
+  const confirmSelfDelivery = async () => {
+    const yes = await confirmDialog({ title: 'Deliver it yourself?', confirmLabel: 'I will deliver it',
+      message: `Riders will stop getting this order. The customer gets a 4-digit delivery code: ask for it at the door and enter it to complete the delivery. You keep the delivery charge.${route.params.paymentMethod === 'cod' ? ' This is cash on delivery: you collect the cash and keep it. Bulkimart’s share comes out of your next payout (or pay it now under Store cash).' : ''}` });
+    if (!yes) return;
+    setBusy(true); setMessage('');
+    try { finish(await startSelfDelivery(orderId)); }
+    catch (e) { setMessage(e.message || 'Could not start self delivery'); refresh(); }
     finally { setBusy(false); }
   };
 
@@ -105,31 +117,26 @@ export default function FulfillmentScreen({ route, navigation }) {
         ))}
       </View> : null}
 
-      {picked === 'manual' ? (
-        <Card title="Active delivery partners" right={<AppButton small variant="ghost" title="Refresh" onPress={refresh} disabled={busy} />}>
-          <Text style={type.small}>{manual.eligibleRiderCount || 0} on-duty eligible riders for this order</Text>
-          {onlineRiders.map((rider, index) => {
-            const selected = rider.id && String(riderId) === String(rider.id);
-            return (
-              <Pressable key={rider.id || index} accessibilityRole="radio" accessibilityState={{ checked: !!selected }} disabled={busy || !rider.id}
-                onPress={() => setRiderId(selected ? null : rider.id)} style={[styles.rider, selected && styles.choiceActive]}>
-                <View style={styles.avatar}><Text style={styles.avatarText}>{rider.name?.charAt(0)?.toUpperCase() || 'R'}</Text></View>
-                <View style={styles.flex}>
-                  <Text style={type.label}>{rider.name}</Text>
-                  {rider.contact ? <Text style={type.small}>{rider.contact}</Text> : null}
-                  {rider.availability ? <Text style={type.small}>{rider.availability}</Text> : null}
-                </View>
-                <Text style={styles.riderState}>{selected ? '✓ Selected' : 'Active'}</Text>
-              </Pressable>
-            );
-          })}
-          {!onlineRiders.length && !(!manual.available && manual.reason) ? <InlineNotice tone="warning">No active delivery partners right now. Refresh to check for on-duty riders with capacity and coverage for this order.</InlineNotice> : null}
-          <Text style={type.small}>Select a delivery partner to send this order to them, or leave it open to all nearby riders. The order is sent as soon as you confirm, and the rider accepts it in their delivery app.</Text>
+      {picked === 'manual' ? (<>
+        <Card title="Bulkimart riders" right={<AppButton small variant="ghost" title="Refresh" onPress={refresh} disabled={busy} />}>
+          <View style={styles.countRow}>
+            <Text style={styles.count}>{online}</Text>
+            <Text style={[type.label, styles.flex]}>{online === 1 ? 'rider online near you' : 'riders online near you'}</Text>
+          </View>
+          <Text style={type.small}>Riders are chosen automatically: the order goes to a few nearby riders at a time, riders with fewer orders today first. The first to accept picks it up.</Text>
+          {manual.notice ? <InlineNotice tone="warning">{manual.notice}</InlineNotice> : null}
+          {manual.newRound ? <InlineNotice tone="warning">No rider has taken this order yet. Send it to riders again, deliver it yourself, or cancel it with a reason.</InlineNotice> : null}
           {!manual.available && manual.reason ? <InlineNotice tone="warning">{manual.reason}</InlineNotice> : null}
-          <AppButton title={riderId ? 'Confirm & send to rider' : 'Confirm & send to nearby riders'} loading={busy} disabled={!manual.available} onPress={confirmManual} />
+          <AppButton title={manual.newRound ? 'Send to riders again' : 'Send to riders'} loading={busy} disabled={!manual.available} onPress={confirmManual} />
           <AppButton small variant="ghost" title="Check store pickup location" onPress={() => navigation.navigate('PickupSync')} />
         </Card>
-      ) : null}
+        {self.available ? (
+          <Card title="Deliver it yourself">
+            <Text style={type.small}>No rider is available. Your store can deliver this order: the customer gets a delivery code, and you enter it at the door to complete the order. You keep the delivery charge.</Text>
+            <AppButton variant="outline" title="I will deliver it myself" loading={busy} onPress={confirmSelfDelivery} />
+          </Card>
+        ) : null}
+      </>) : null}
 
       {picked === 'external' && selfDelivery ? (
         <Card title="Your own courier">
@@ -175,10 +182,8 @@ const styles = StyleSheet.create({
   choice: { flex: 1, borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.lg, backgroundColor: colors.white, gap: 2 },
   choiceActive: { borderColor: colors.primaryDark, backgroundColor: colors.aquaLight },
   activeText: { color: colors.primaryDark },
-  rider: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.md },
-  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primaryDark, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: colors.white, fontWeight: '800' },
+  countRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  count: { fontSize: 32, fontWeight: '800', color: colors.primaryDark, minWidth: 44 },
   flex: { flex: 1 },
-  riderState: { fontSize: 12, fontWeight: '700', color: colors.success },
   dims: { flexDirection: 'row', gap: spacing.sm },
 });

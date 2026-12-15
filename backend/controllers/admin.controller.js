@@ -138,10 +138,14 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
       deliveredOrders: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0] } },
       revenuePaise: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, '$grossPaise', 0] } } } },
   ]);
+  const { sellerJoiningFeeForAdmin } = await import('../services/sellerJoiningFee.service.js');
+  const joiningFee = await sellerJoiningFeeForAdmin(seller._id);
 
   return ok(res, await maskPayloadForRequest(req, 'sellers', {
     _id: seller._id,
     status: seller.status,
+    // Null for sellers who joined before the joining fee, or while it is off.
+    joiningFee,
     onboardingStep: seller.onboardingStep,
     __v: seller.__v ?? 0,
     rejectionReason: seller.rejectionReason,
@@ -427,11 +431,18 @@ export const rejectSeller = asyncHandler(async (req, res) => {
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
 
+  const previousStatus = seller.status;
   seller.status = VENDOR_STATUS.REJECTED;
   seller.rejectionReason = reason;
   await seller.save();
 
-  return ok(res, { _id: seller._id, status: seller.status, rejectionReason: reason }, 'Seller rejected');
+  // Joining fee: paid online -> refunded automatically; not paid -> the seller chooses again when resubmitting.
+  const { onSellerApplicationRejected } = await import('../services/sellerJoiningFee.service.js');
+  const joiningFee = await onSellerApplicationRejected({ sellerId: seller._id, previousStatus, adminId: req.user._id, reason })
+    .catch((error) => { console.error('[SELLER_JOINING_FEE] refund on rejection failed:', error?.message || error); return { error: true }; });
+
+  return ok(res, { _id: seller._id, status: seller.status, rejectionReason: reason, joiningFee },
+    joiningFee?.refundCount ? 'Seller rejected. The joining fee is being refunded.' : 'Seller rejected');
 });
 
 // @desc    Suspend an approved seller and pull their products offline

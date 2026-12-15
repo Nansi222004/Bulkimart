@@ -47,6 +47,8 @@ import ChangeDeliveryMethodScreen from '../screens/products/ChangeDeliveryMethod
 import StockScreen from '../screens/inventory/StockScreen';
 import FbbScreen from '../screens/fbb/FbbScreen';
 import FulfillmentScreen from '../screens/orders/FulfillmentScreen';
+import CancellationHistoryScreen from '../screens/orders/CancellationHistoryScreen';
+import StoreCashScreen from '../screens/orders/StoreCashScreen';
 import TrackOrdersScreen from '../screens/orders/TrackOrdersScreen';
 import InvoicesScreen from '../screens/invoices/InvoicesScreen';
 import InvoiceDetailScreen from '../screens/invoices/InvoiceDetailScreen';
@@ -148,6 +150,8 @@ function ApprovedApp() {
       <Stack.Screen name="Stock" component={StockScreen} options={{ title: 'Stock' }} />
       <Stack.Screen name="Fbb" component={FbbScreen} options={{ title: 'Fulfilled by Bulkimart' }} />
       <Stack.Screen name="Fulfillment" component={FulfillmentScreen} options={{ title: 'Choose delivery method' }} />
+      <Stack.Screen name="CancellationHistory" component={CancellationHistoryScreen} options={{ title: 'My cancellations' }} />
+      <Stack.Screen name="StoreCash" component={StoreCashScreen} options={{ title: 'Store cash' }} />
       <Stack.Screen name="TrackOrders" component={TrackOrdersScreen} options={{ title: 'Track orders' }} />
       <Stack.Screen name="Invoices" component={InvoicesScreen} options={{ title: 'Invoices' }} />
       <Stack.Screen name="InvoiceDetail" component={InvoiceDetailScreen} options={{ title: 'Invoice' }} />

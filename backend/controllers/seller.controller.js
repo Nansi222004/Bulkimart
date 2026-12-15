@@ -2,6 +2,7 @@ import { itemGrossPaise } from '../services/productGst.service.js';
 import { sellerDashboardMetrics, SELLER_PENDING_STATUSES } from '../services/sellerDashboard.service.js';
 import { queueSellerPickupSync } from '../services/sellerPickupSync.service.js';
 import { stampDelivered, isShiprocketBooked } from '../services/courierTracking.service.js';
+import { recordSellerCancellation, sellerCancelStanding } from '../services/cancellationCharges.service.js';
 import { parseGstChoice, createGstRequest } from '../services/gstAssistance.service.js';
 import { financialTransaction } from '../services/financeSafety.service.js';
 import { storePickup, pickupLocationError, pickupCoordinates } from '../services/storePickup.service.js';
@@ -364,6 +365,10 @@ export const submitApplication = asyncHandler(async (req, res) => {
   if ((seller.salesChannels || []).includes(CHANNEL.ECOM) && !DELIVERY_METHODS.includes(seller.defaultDeliveryMethod)) {
     throw httpError(400, 'Choose your default delivery method (Easy Ship, Self Delivery or Fulfilled by Bulkimart) before submitting. If you are using the seller app, update it to the latest version.', { code: 'DEFAULT_DELIVERY_METHOD_REQUIRED' });
   }
+
+  // Joining fee (when switched on): paid online, or "pay from earnings" chosen.
+  const { assertSellerJoiningFeeReady } = await import('../services/sellerJoiningFee.service.js');
+  await assertSellerJoiningFeeReady(seller);
 
   seller.status = 'pending';
   await seller.save();
@@ -979,6 +984,10 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error(`Invalid status transition from ${currentStatus} to ${status}`);
   }
+  // A store self-delivery (no rider available) is delivered only with the customer's OTP (completeSelfDelivery).
+  if (status === ORDER_STATUS.DELIVERED && order.externalShipment?.kind === 'seller_self') {
+    throw httpError(409, 'Enter the customer\'s delivery OTP to mark this order delivered.', { code: 'SELF_DELIVERY_OTP_REQUIRED' });
+  }
   // A Shiprocket-booked shipment is delivered only on Shiprocket's confirmation (courierTracking.service.js),
   // which marks the order Delivered automatically. Couriers outside Shiprocket keep the seller's manual step.
   if (status === ORDER_STATUS.DELIVERED && isShiprocketBooked(order) && !order.shiprocket?.deliveredConfirmedAt) {
@@ -1001,6 +1010,8 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
       throw new Error('Please give a reason — the customer is shown this');
     }
 
+    // Cancelling an order the store had already accepted is counted (and may carry a penalty, admin is alerted).
+    const wasAccepted = order.vendorDecision?.status === 'accepted';
     const { cancelOrderAndRestore } = await import('./order.controller.js');
     const result = await cancelOrderAndRestore(order._id, {
       reason: `Declined by the store: ${reason}`,
@@ -1015,10 +1026,16 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     }
 
     const cancelled = await Order.findById(order._id);
+    const charge = wasAccepted
+      ? await recordSellerCancellation({ order: cancelled, seller, reason }).catch((e) => { console.error('[CANCEL CHARGE] seller:', e.message); return null; })
+      : null;
     return res.status(200).json({
       success: true,
-      message: 'Order declined. Stock has been returned to your shelf.',
+      message: charge?.status === 'charged'
+        ? `Order cancelled. A ₹${charge.amountPaise / 100} cancellation penalty was deducted from your earnings.`
+        : 'Order declined. Stock has been returned to your shelf.',
       data: cancelled,
+      ...(charge ? { cancellation: { status: charge.status, countNo: charge.countNo, amountPaise: charge.amountPaise } } : {}),
     });
   }
 
@@ -1359,3 +1376,12 @@ export const answerSellerFaq = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, message: 'Answer submitted' });
 });
 
+
+// @desc    Before cancelling an accepted order: how many cancellations are counted and whether a penalty applies
+// @route   GET /api/sellers/cancel-standing
+// @access  Private (Approved Sellers only)
+export const getSellerCancelStanding = asyncHandler(async (req, res) => {
+  const seller = req.seller || await Seller.findOne({ userId: req.user._id });
+  if (!seller) throw httpError(404, 'Seller profile not found');
+  res.status(200).json({ success: true, data: await sellerCancelStanding(seller._id) });
+});

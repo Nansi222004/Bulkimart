@@ -24,6 +24,12 @@ const values = {
   joiningFee: { type: Number, min: 0 },
   joiningFeePayNow: { type: Number, min: 0 },
   joiningFeeDeductionPercent: { type: Number, min: 0, max: 100 },
+  // New sellers' joining fee (₹), the same three choices as riders'. Off until switched on; sellers approved before
+  // that never pay it. The deduction is taken from order earnings when they are released after the return window.
+  sellerJoiningFeeEnabled: { type: Boolean },
+  sellerJoiningFee: { type: Number, min: 0 },
+  sellerJoiningFeePayNow: { type: Number, min: 0 },
+  sellerJoiningFeeDeductionPercent: { type: Number, min: 0, max: 100 },
   payoutSchedule: { type: String, enum: ['on_request', 'weekly'], default: 'on_request' },
   payoutWeekday: { type: Number, min: 0, max: 6, default: 1 },
   requireIndependentPayoutReviewer: { type: Boolean, default: true },

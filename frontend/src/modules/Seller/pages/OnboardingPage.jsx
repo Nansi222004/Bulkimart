@@ -9,6 +9,7 @@ import { sellerTypeLabelFromModes } from '../utils/onboardingDraft';
 import { normalizePhoneInput } from '../utils/sellerAuth';
 import RegistrationDeliveryMethod from '../components/RegistrationDeliveryMethod';
 import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
+import SellerJoiningFeeCard from '../components/SellerJoiningFeeCard';
 
 const DELIVERY_LABELS = { easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart (FBB)' };
 
@@ -88,6 +89,8 @@ export const OnboardingPage = ({ onSubmitted }) => {
     submitting,
     submitError,
     submitSellerApplication,
+    joiningFeeStep,
+    setJoiningFeeStep,
     submittedSeller,
     applicationId,
     applicationDate,
@@ -100,6 +103,12 @@ export const OnboardingPage = ({ onSubmitted }) => {
     userProfile,
     logoutSeller,
   } = useSeller();
+  // Joining fee (SellerJoiningFeeCard): once the details are saved, Submit waits until it is paid or "pay from earnings" is chosen.
+  const [joiningFee, setJoiningFee] = useState({ required: false });
+  const onJoiningFeeState = React.useCallback((next) => setJoiningFee(next), []);
+  const feeBlocksSubmit = Boolean(joiningFeeStep && joiningFee.required);
+  // Leaving the review step to edit something: the next Submit saves everything again.
+  useEffect(() => { if (onboardingStep !== 8 && joiningFeeStep) setJoiningFeeStep?.(false); }, [onboardingStep, joiningFeeStep, setJoiningFeeStep]);
   const [declarationAccepted, setDeclarationAccepted] = useState(false);
   const [attemptedSteps, setAttemptedSteps] = useState({});
   const [touchedBankFields, setTouchedBankFields] = useState({});
@@ -723,6 +732,8 @@ export const OnboardingPage = ({ onSubmitted }) => {
                 <button type="button" className="review-edit-btn" onClick={() => setOnboardingStep(step)}>{`Edit ${label.toLowerCase()}`}</button>
               </div>)}
             </div>}
+            <SellerJoiningFeeCard mode="register" onState={onJoiningFeeState} reloadKey={joiningFeeStep ? 'saved' : 'draft'} />
+
             {submitError && (
               <div style={{ padding: 10, borderRadius: 8, marginBottom: 12, fontSize: 11,
                             background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.4)' }}>
@@ -732,17 +743,17 @@ export const OnboardingPage = ({ onSubmitted }) => {
 
             <button
               className="primary-onboarding-btn"
-              disabled={submitting || !declarationAccepted || documentIssues.length > 0 || reviewIssues.length > 0}
+              disabled={submitting || !declarationAccepted || documentIssues.length > 0 || reviewIssues.length > 0 || feeBlocksSubmit}
               onClick={async () => {
-                if (reviewIssues.length > 0 || documentIssues.length > 0) return;
-                const res = await submitSellerApplication();
+                if (reviewIssues.length > 0 || documentIssues.length > 0 || feeBlocksSubmit) return;
+                const res = await submitSellerApplication({ submitOnly: joiningFeeStep });
                 if (res.ok) {
                   setOnboardingStep(9);
                   onSubmitted?.();
                 }
               }}
             >
-              {submitting ? 'Uploading documents…' : 'Submit for Verification'}
+              {submitting ? (joiningFeeStep ? 'Sending…' : 'Uploading documents…') : feeBlocksSubmit ? 'Choose how to pay the joining fee above' : joiningFeeStep ? 'Send application' : 'Submit for Verification'}
             </button>
           </>
         )}

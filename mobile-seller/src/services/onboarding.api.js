@@ -62,6 +62,14 @@ export function submitLegalStep({ pan, gst, panCard, tradeLicense }, onProgress)
 // POST /api/sellers/submit → status becomes 'pending'
 export const submitApplication = () => api.post('/api/sellers/submit', {});
 
+// ---------------------------------------------------------------- Joining fee (registration; "pay the rest" after approval)
+// GET → { registered, required, terms: { feePaise, payNowPaise, deductionPercent } | null, canChange, fee }
+export const getJoiningFee = () => api.get('/api/sellers/joining-fee').then((body) => body?.data || null);
+// POST { choice: 'pay_now' | 'from_earnings' }
+export const chooseJoiningFee = (choice) => api.post('/api/sellers/joining-fee/choice', { choice }).then((body) => body?.data || null);
+// POST → { fee, checkout } for Razorpay (the whole pay-now price, or what is left)
+export const startJoiningFeeCheckout = () => api.post('/api/sellers/joining-fee/checkout', {}, { timeout: 30000 }).then((body) => body?.data || null);
+
 // GET /api/sellers/gst-assistance/capabilities → data { fee?: { amountPaise } }
 export async function getGstAssistanceCapabilities() {
   const body = await api.get('/api/sellers/gst-assistance/capabilities');

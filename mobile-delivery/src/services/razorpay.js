@@ -4,7 +4,7 @@
 import RazorpayCheckout from 'react-native-razorpay';
 import { api } from './apiClient';
 
-const VERIFY_PATHS = ['/api/delivery/joining-fee/verify'];
+const VERIFY_PATHS = ['/api/delivery/joining-fee/verify', '/api/delivery/deposits/verify'];
 
 let opening = false;
 

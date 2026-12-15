@@ -8,6 +8,7 @@ import AppInput from '../../components/AppInput';
 import StatusPill from '../../components/StatusPill';
 import NavigateButtons from '../../components/NavigateButtons';
 import CodUpiQr from '../../components/CodUpiQr';
+import CancelReasonSheet from '../../components/CancelReasonSheet';
 import { InlineNotice } from '../../components/StateViews';
 import { useDuty } from '../../context/DutyContext';
 import { codDueRupees, formatRupees, validateCodCollection } from '../../utils/money';
@@ -36,6 +37,7 @@ export default function ActiveDeliveryView({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [working, setWorking] = useState('');
   const [codWarning, setCodWarning] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
   // COD at the door: 'cash' or 'upi' (one-time UPI QR). paidByUpi only becomes true from the server's answer.
   const [payMode, setPayMode] = useState('cash');
   const [paidByUpi, setPaidByUpi] = useState(false);
@@ -157,7 +159,8 @@ export default function ActiveDeliveryView({ navigation }) {
 
           {formError ? <InlineNotice tone="error">{formError}</InlineNotice> : null}
           <AppButton title="Cancel delivery" variant="danger" loading={working === 'cancel'}
-            onPress={() => confirm('Cancel this delivery?', 'Only possible before pickup. An account warning may apply.', 'Cancel delivery', () => act('cancel', duty.cancelActive), true)} />
+            onPress={() => setCancelOpen(true)} />
+          <CancelReasonSheet visible={cancelOpen} onClose={() => setCancelOpen(false)} onConfirm={(reason) => act('cancel', () => duty.cancelActive(reason))} />
         </>
       ) : (
         <>

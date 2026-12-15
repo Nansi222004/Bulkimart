@@ -114,8 +114,16 @@ export const getActiveDelivery = () => api.get('/api/delivery/orders/active').th
 export const acceptOffer = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/accept`);
 export const declineOffer = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/decline`);
 export const expireOffer = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/expire`);
-// POST /cancel — before pickup only; the server refuses afterwards.
-export const cancelDelivery = (orderId) => api.post(`/api/delivery/orders/${id(orderId)}/cancel`);
+// POST /cancel { reasonCode, reason } — before pickup only; the server refuses afterwards. A reason is required.
+// Response data.charge: { status: free|charged|pending_review, amountPaise, message }.
+export const cancelDelivery = (orderId, reason) => api.post(`/api/delivery/orders/${id(orderId)}/cancel`, reason || {});
+
+// GET /cancel-standing → { cancelledToday, freePerDay, freeLeftToday, chargesEnabled, chargePaise, nextCharged, nextChargePaise, outstandingPaise, reasons[{code,label,review}] }
+export async function getCancelStanding() {
+  const body = await api.get('/api/delivery/cancel-standing');
+  if (!body?.data) throw new Error(body?.message || 'Could not load your cancellations');
+  return body.data;
+}
 // PATCH /status { status: 'heading_to_store' | 'arrived_at_store' | 'picked_up' | 'in_transit' | 'arrived_at_customer' }
 export const updateStage = (orderId, status) => api.patch(`/api/delivery/orders/${id(orderId)}/status`, { status });
 // PUT /location { lat, lng, accuracy, source:'gps' } — live trip position for the customer's map
@@ -183,6 +191,24 @@ export const parcelAction = (booking, action, extra = {}) => api.post(`/api/deli
 export const getWallet = () => api.get('/api/delivery/wallet').then(data);
 // POST { amount (₹), method: 'upi'|'cash', reference, note? } — an admin approves it
 export const payWallet = (body) => api.post('/api/delivery/wallet/payments', body).then(data);
+
+// ---------------------------------------------------------------- Deposit to Bulkimart (approved)
+// GET -> { shopCodPaise, parcelDebtPaise, totalPaise, creditPaise, codLimitPaise, codBlocked, unblockPaise, pendingCashPaise,
+//          maxDepositPaise, onlineAvailable, pendingCash, deposits[] }. Shop-order COD is paid first, then parcel debt.
+export const getDeposits = () => api.get('/api/delivery/deposits').then(data);
+// POST { amount (₹), groupRef? } -> { deposit, checkout } for Razorpay (services/razorpay.js verifies it; counts at once)
+export const startOnlineDeposit = (amount, groupRef) => api.post('/api/delivery/deposits/online/checkout', { amount, ...(groupRef ? { groupRef } : {}) }, { timeout: 30000 }).then(data);
+// POST multipart { amount, location, receiverName, note?, groupRef?, receipt(photo) } — counts only after Bulkimart confirms it
+export const createCashDeposit = ({ amount, location, receiverName, note, groupRef, receipt }) => {
+  const fd = new FormData();
+  fd.append('amount', String(amount));
+  fd.append('location', location);
+  fd.append('receiverName', receiverName);
+  if (note) fd.append('note', note);
+  if (groupRef) fd.append('groupRef', groupRef);
+  fd.append('receipt', file(receipt));
+  return api.post('/api/delivery/deposits/cash', fd, multipart).then(data);
+};
 
 // ---------------------------------------------------------------- Joining fee (registration; "pay the rest" after approval)
 // GET -> { required, terms: { feePaise, payNowPaise, deductionPercent } | null, canChange, fee: { choice, status, totalPaise, remainingPaise, ... } | null }

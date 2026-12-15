@@ -28,6 +28,7 @@ export default function ReasonPrompt({ visible, title, message, fields, confirmL
           {message ? <Text style={type.small}>{message}</Text> : null}
           {fields.map((field, index) => (
             <AppInput key={field.key} label={field.label} placeholder={field.placeholder} multiline={field.multiline}
+              keyboardType={field.keyboardType} maxLength={field.maxLength}
               autoFocus={index === 0} editable={!busy} value={values[field.key] || ''}
               onChangeText={(text) => setValues((current) => ({ ...current, [field.key]: text }))} />
           ))}

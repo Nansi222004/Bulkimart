@@ -29,7 +29,10 @@ export function sellerOrderActions(order, paymentReady = true) {
   // A Shiprocket-booked shipment is marked delivered by Shiprocket's confirmation (courierTracking.service.js),
   // so sellers only get the button for couriers outside Shiprocket.
   const shiprocketBooked = order.deliveryType === 'shiprocket' && order.shiprocket?.orderId && order.shiprocket?.shipmentId;
-  if (transitions.includes('delivered') && !shiprocketBooked) actions.push({ to: 'delivered', label: 'Mark delivered' });
+  // The store delivering a Quick order itself completes it only with the customer's code (selfDeliver action).
+  const storeDelivering = order.externalShipment?.kind === 'seller_self';
+  if (storeDelivering && order.status === 'out_for_delivery') actions.push({ selfDeliver: true, label: 'Enter delivery code' });
+  else if (transitions.includes('delivered') && !shiprocketBooked) actions.push({ to: 'delivered', label: 'Mark delivered' });
   if (transitions.includes('cancelled') && !locked) actions.push({ to: 'cancelled', label: order.vendorDecision?.status === 'accepted' ? 'Cancel order' : 'Reject', reject: true });
   return actions;
 }

@@ -40,8 +40,11 @@ import {
   listDeliveryPayoutRequests, completeDeliveryPayoutRequest, rejectDeliveryPayoutRequest,
 } from '../controllers/admin.controller.js';
 import { getGoToSettingForAdmin, setGoToSettingForAdmin } from '../controllers/goTo.controller.js';
+import { getDispatchPolicyForAdmin, setDispatchPolicyForAdmin, listCancellationsForAdmin, decideCancellationForAdmin, listSellerCodForAdmin, recordSellerCodForAdminCtrl } from '../controllers/dispatchAdmin.controller.js';
 import { getWholesaleSettingForAdmin, setWholesaleSettingForAdmin } from '../controllers/wholesaleSetting.controller.js';
 import { listRidersOwingAdmin, listRiderCashPaymentsAdmin, riderWalletDetailAdmin, approveRiderCashPaymentAdmin, rejectRiderCashPaymentAdmin } from '../controllers/riderWallet.controller.js';
+import { listRiderDepositsAdminCtrl, confirmRiderDepositAdmin, rejectRiderDepositAdmin, applyRiderDepositCreditAdmin } from '../controllers/riderDeposit.controller.js';
+import { listSellerJoiningFeesAdminCtrl, getSellerJoiningFeeSettingsAdmin, saveSellerJoiningFeeSettingsAdmin, getSellerJoiningFeeAdmin, waiveSellerJoiningFeeAdmin } from '../controllers/sellerJoiningFee.controller.js';
 import { listJoiningFeesAdminCtrl, getJoiningFeeSettingsAdmin, saveJoiningFeeSettingsAdmin, waiveJoiningFeeAdmin } from '../controllers/riderJoiningFee.controller.js';
 import { getProgrammeAdmin, saveProgrammeAdmin, listReferralsAdminCtrl, getReferralAdmin, listRewardsAdminCtrl, overrideBlockAdmin, cancelReferralAdmin, approveRewardAdmin, rejectRewardAdmin, reverseRewardAdmin, refreshReferralsAdmin } from '../controllers/referral.controller.js';
 import { listAbandonedCartsAdmin, abandonedCartStatsAdmin, abandonedCartDetailAdmin, remindAbandonedCartsAdmin, getCartReminderSettingAdmin, setCartReminderSettingAdmin } from '../controllers/cartRecovery.controller.js';
@@ -251,6 +254,14 @@ router.post('/tip-setting', setTipSettingForAdmin);
 // ---- Rider Go To (destination) mode ----------------------------------------
 router.get('/go-to-setting', getGoToSettingForAdmin);
 router.post('/go-to-setting', setGoToSettingForAdmin);
+// ---- Rider assignment & cancellation rules, and the rider / seller cancellations list (2026-12-15) ----
+router.get('/dispatch-policy', getDispatchPolicyForAdmin);
+router.post('/dispatch-policy', setDispatchPolicyForAdmin);
+router.get('/cancellations', listCancellationsForAdmin);
+router.post('/cancellations/:id/decision', decideCancellationForAdmin);
+// Cash the store collected on a COD order it delivered itself: list, and confirm Bulkimart received it.
+router.get('/seller-cod', listSellerCodForAdmin);
+router.post('/seller-cod/:id/record', recordSellerCodForAdminCtrl);
 // ---- Abandoned carts: add-to-cart history and "your cart is waiting" reminders ----
 router.get('/abandoned-carts', listAbandonedCartsAdmin);
 router.get('/abandoned-carts/stats', abandonedCartStatsAdmin);
@@ -263,6 +274,12 @@ router.get('/rider-wallets/joining-fees', listJoiningFeesAdminCtrl);
 router.get('/rider-wallets/joining-fees/settings', getJoiningFeeSettingsAdmin);
 router.put('/rider-wallets/joining-fees/settings', saveJoiningFeeSettingsAdmin);
 router.post('/rider-wallets/joining-fees/:partnerId/waive', waiveJoiningFeeAdmin);
+// Seller joining fee (finance permission: /finance/...)
+router.get('/finance/seller-joining-fees', listSellerJoiningFeesAdminCtrl);
+router.get('/finance/seller-joining-fees/settings', getSellerJoiningFeeSettingsAdmin);
+router.put('/finance/seller-joining-fees/settings', saveSellerJoiningFeeSettingsAdmin);
+router.get('/finance/seller-joining-fees/:sellerId', getSellerJoiningFeeAdmin);
+router.post('/finance/seller-joining-fees/:sellerId/waive', waiveSellerJoiningFeeAdmin);
 // Referral & Earn (finance permission; services/referral.service.js)
 router.get('/referrals', listReferralsAdminCtrl);
 router.get('/referrals/rewards', listRewardsAdminCtrl);
@@ -279,6 +296,10 @@ router.get('/rider-wallets', listRidersOwingAdmin);
 router.get('/rider-wallets/payments', listRiderCashPaymentsAdmin);
 router.post('/rider-wallets/payments/:id/approve', approveRiderCashPaymentAdmin);
 router.post('/rider-wallets/payments/:id/reject', rejectRiderCashPaymentAdmin);
+router.get('/rider-wallets/deposits', listRiderDepositsAdminCtrl);
+router.post('/rider-wallets/deposits/:id/confirm', confirmRiderDepositAdmin);
+router.post('/rider-wallets/deposits/:id/reject', rejectRiderDepositAdmin);
+router.post('/rider-wallets/:partnerId/apply-deposit-credit', applyRiderDepositCreditAdmin);
 router.get('/rider-wallets/:partnerId', riderWalletDetailAdmin);
 
 // ---- Dynamic Helpline & SOS Emergency Setting ------------------------------

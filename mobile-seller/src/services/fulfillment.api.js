@@ -6,7 +6,7 @@ const isObjectId = (id) => /^[a-f\d]{24}$/i.test(String(id));
 const requireId = (id) => { if (!isObjectId(id)) throw new Error('Invalid order reference'); return encodeURIComponent(id); };
 
 // GET /api/sellers/orders/:id/fulfillment-options →
-// data { manual{available,reason,eligibleRiderCount,riders[{id,name,contact,availability,online}]},
+// data { manual{available,reason,notice,onlineRiderCount,assignmentMode:'automatic',newRound}, selfDelivery{available,reason},
 //        shiprocket{available,reason,quote{courierCharge},packageWeightKg,pickupLinked,verifiedPickup}, pickup }
 export async function getFulfillmentOptions(orderId) {
   const body = await api.get(`/api/sellers/orders/${requireId(orderId)}/fulfillment-options`);
@@ -14,9 +14,21 @@ export async function getFulfillmentOptions(orderId) {
   return body.data;
 }
 
-// POST /api/sellers/orders/:id/fulfillment/manual { riderId? }. No riderId leaves the offer open to eligible riders.
-export const selectManualFulfillment = (orderId, riderId) =>
-  api.post(`/api/sellers/orders/${requireId(orderId)}/fulfillment/manual`, riderId ? { riderId } : {});
+// POST /api/sellers/orders/:id/fulfillment/manual {}. Riders are assigned automatically; the seller cannot pick one.
+export const selectManualFulfillment = (orderId) =>
+  api.post(`/api/sellers/orders/${requireId(orderId)}/fulfillment/manual`, {});
+
+// Quick orders with no rider: the store delivers. start → the customer gets a 4-digit code; complete { otp } → delivered.
+export const startSelfDelivery = (orderId) => api.post(`/api/sellers/orders/${requireId(orderId)}/self-delivery/start`, {});
+// COD: cashCollected must be true (the store confirms it took the cash; it is recorded against the store, not a rider).
+export const completeSelfDelivery = (orderId, otp, cashCollected = false) =>
+  api.post(`/api/sellers/orders/${requireId(orderId)}/self-delivery/complete`, { otp, ...(cashCollected ? { cashCollected: true } : {}) });
+
+// GET /api/sellers/cancel-standing → { cancelledInWindow, windowDays, freeCancels, penaltyEnabled, penaltyPaise, nextOverLimit, nextPenaltyPaise, history[] }
+export async function getSellerCancelStanding() {
+  const body = await api.get('/api/sellers/cancel-standing');
+  return body?.data || null;
+}
 
 // POST /api/sellers/orders/:id/fulfillment/shiprocket { confirm:true, package:{length,breadth,height}, quotedCourierCharge }
 // Creates a REAL courier shipment. The server re-checks serviceability and the quote.
@@ -59,3 +71,12 @@ export const retryPickupSync = () => api.post('/api/sellers/pickup-sync/retry', 
 
 // Same body the web PickupSyncCard sends: { name, email, phone, address, city, state, pincode }
 export const savePickupDetails = (draft) => api.put('/api/sellers/profile', draft);
+
+// COD your store collected on orders it delivered itself. Bulkimart's share comes out of your payouts, or pay it now.
+// GET /api/sellers/store-cash → { orders, cashKept, bulkimartShare, paidOnline, owed, coveredByEarnings, canPayOnline, recent[] }
+export async function getStoreCash() {
+  const body = await api.get('/api/sellers/store-cash');
+  return body?.data || null;
+}
+// POST /api/sellers/store-cash/payments → { checkout } for Razorpay (the amount is what you owe now).
+export const startStoreCashPayment = () => api.post('/api/sellers/store-cash/payments', {}).then((body) => body?.data);

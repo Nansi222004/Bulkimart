@@ -3,6 +3,8 @@ import { useSeller } from '../context/SellerContext';
 import { sellerMoney as money } from '../utils/sellerFinanceRead';
 import SellerTaxStatement from './SellerTaxStatement';
 import SellerReportDownloads from './SellerReportDownloads';
+import SellerJoiningFeeCard from './SellerJoiningFeeCard';
+import SellerStoreCashCard from './SellerStoreCashCard';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const BUCKETS = { pending: 'Pending', held: 'On hold', eligible: 'Available', reserved: 'Payout requested', settled: 'Paid' };
@@ -65,6 +67,8 @@ export const EarningsTab = () => {
       </div>
     </section>
     {unpostedOrders > 0 && <div role="status" className="seller-earnings-coverage">{unpostedOrders} delivered {unpostedOrders === 1 ? 'order has' : 'orders have'} not been posted to your settlement balance. The amounts below show posted funds only; they do not include these orders. Bulkimart finance must verify the original commission and payment or COD records before posting them.</div>}
+    <SellerJoiningFeeCard mode="earnings" />
+    <SellerStoreCashCard />
     <h2 style={{ fontSize: 17 }}>Posted settlement balances</h2>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 12 }}>
       {main.map(([title, value, color, help]) => <div key={title} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>

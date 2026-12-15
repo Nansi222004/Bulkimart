@@ -16,7 +16,7 @@ import {
   acceptOrder,
   declineOrder,
   expireOrder,
-  cancelDelivery,
+  cancelDelivery, getCancelStanding,
   updateDeliveryStatus,
   generateDeliveryOtp,
   verifyDeliveryOtp,
@@ -49,6 +49,7 @@ import { uploadEvidence as uploadParcelEvidence } from '../controllers/parcelDel
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { rateCustomerByRider, customerRatingTags } from '../controllers/customerRating.controller.js';
 import { getMyJoiningFee, chooseMyJoiningFee, startMyJoiningFeeCheckout, verifyMyJoiningFeePayment } from '../controllers/riderJoiningFee.controller.js';
+import { getMyDeposits, startMyOnlineDeposit, verifyMyDepositPayment, createMyCashDeposit } from '../controllers/riderDeposit.controller.js';
 
 const router = express.Router();
 
@@ -91,6 +92,11 @@ router.delete('/go-to', requireApprovedPartner, stopMyGoTo);
 // Wallet: COD parcel cash owed to Bulkimart, earnings that clear it, and UPI / cash payments of it.
 router.get('/wallet', requireApprovedPartner, getMyWallet);
 router.post('/wallet/payments', requireApprovedPartner, payMyWallet);
+// Deposit to Bulkimart: shop-order COD cash first, then parcel debt (UPI online and/or cash with a receipt).
+router.get('/deposits', requireApprovedPartner, getMyDeposits);
+router.post('/deposits/online/checkout', requireApprovedPartner, startMyOnlineDeposit);
+router.post('/deposits/verify', requireApprovedPartner, verifyMyDepositPayment);
+router.post('/deposits/cash', requireApprovedPartner, uploadSingle('receipt'), createMyCashDeposit);
 router.put('/vehicle', requireApprovedPartner, uploadSingle('license'), changeVehicle);
 // QA #45: photo, emergency contact and language change at once; new bank details wait for an admin.
 router.put('/profile/details', requireApprovedPartner, uploadSingle('photo'), updateMyProfileDetails);
@@ -109,6 +115,7 @@ router.post('/orders/:id/accept', requireApprovedPartner, acceptOrder);
 router.post('/orders/:id/decline', requireApprovedPartner, declineOrder);
 router.post('/orders/:id/expire', requireApprovedPartner, expireOrder);
 router.post('/orders/:id/cancel', requireApprovedPartner, cancelDelivery);
+router.get('/cancel-standing', requireApprovedPartner, getCancelStanding);
 router.put('/orders/:id/location', requireApprovedPartner, updateDeliveryLocation);
 router.patch('/orders/:id/status', requireApprovedPartner, updateDeliveryStatus);
 router.post('/orders/:id/generate-otp', requireApprovedPartner, generateDeliveryOtp);

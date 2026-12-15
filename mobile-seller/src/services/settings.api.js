@@ -27,6 +27,12 @@ export async function reverseGeocode({ lat, lng, accuracy }) {
   return body?.data || null;
 }
 
+// GET /api/geo/forward?q → data { lat, lng, precision, matched, pincode }; 404 when the address is not found.
+export async function forwardGeocode(q) {
+  const body = await api.get('/api/geo/forward', { params: { q } });
+  return body?.data || null;
+}
+
 // PUT /api/sellers/profile multipart `logo` and/or `banner` (images; same uploader as KYC, 5 MB).
 export function uploadStoreBranding({ logo, banner }, onProgress) {
   const fd = new FormData();

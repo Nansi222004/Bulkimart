@@ -1,6 +1,7 @@
 import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useState } from 'react';
+import { SellerJoiningFeePanel } from './SellerJoiningFeesSection';
 import { useAdmin } from '../context/AdminContext';
 
 const STATUS_COLORS = {
@@ -461,6 +462,9 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                   </div>
                 </div>
               </div>
+
+              {/* JOINING FEE (only sellers who registered while it was switched on) */}
+              <SellerJoiningFeePanel seller={d} onChanged={onRefresh} />
 
               {/* REJECTION REASON IF PRESENT */}
               {d.rejectionReason && (

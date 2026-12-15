@@ -56,6 +56,12 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
   if (payment.fbbObligationSellerId) { const { settleFbbObligationPayment } = await import('../services/fbbCharges.service.js'); return settleFbbObligationPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Seller's FBB pickup subscription (its own collection account; never an order or an FBB charge payment).
   // New rider's joining fee (its own collection account; never an order payment or rider wallet money).
+  // New seller's joining fee (its own collection account; never an order payment, an FBB payment or seller earnings).
+  if (payment.sellerJoiningFeeId) { const { settleSellerJoiningFeePayment } = await import('../services/sellerJoiningFee.service.js'); return settleSellerJoiningFeePayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
+  // A store paying Bulkimart's share of COD it collected itself (credits the store's available balance).
+  if (payment.storeCashSellerId) { const { settleStoreCashPayment } = await import('../services/storeCash.service.js'); return settleStoreCashPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
+  // Rider's UPI deposit to Bulkimart (shop COD cash and parcel debt; never a customer order payment).
+  if (payment.riderDepositId) { const { settleRiderDepositPayment } = await import('../services/riderDeposit.service.js'); return settleRiderDepositPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   if (payment.riderJoiningFeeId) { const { settleJoiningFeePayment } = await import('../services/riderJoiningFee.service.js'); return settleJoiningFeePayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   if (payment.fbbSubscriptionId) { const { settleFbbSubscriptionPayment } = await import('../services/fbbSubscription.service.js'); return settleFbbSubscriptionPayment({ payment, state, gatewayOrderId, gatewayPaymentId, amountPaise, currency }); }
   // Exact Razorpay capture replay is a no-op; distinct successes still need

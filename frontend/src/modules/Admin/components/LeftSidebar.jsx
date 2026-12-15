@@ -144,7 +144,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
   const isDeliverySection = [
     'delivery-partners', 'delivery-tracking', 'rider-payouts', 'delivery-zones',
     'delivery-dashboard', 'delivery-all', 'delivery-pending', 'delivery-active', 'delivery-suspended',
-    'delivery-active-ops', 'delivery-assignment', 'delivery-history', 'delivery-performance', 'delivery-earnings', 'rider-wallets'
+    'delivery-active-ops', 'delivery-assignment', 'cancellations', 'delivery-history', 'delivery-performance', 'delivery-earnings', 'rider-wallets'
   ].includes(activeTab);
 
   let filteredNavGroups = navGroups;
@@ -238,6 +238,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
         links: [
           { id: 'delivery-active-ops', label: 'Active Deliveries', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg> },
           { id: 'delivery-assignment', label: 'Order Assignment', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg> },
+          { id: 'cancellations', label: 'Assignment & Cancellations', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> },
           { id: 'delivery-tracking', label: 'Delivery Tracking', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> },
           { id: 'delivery-zones', label: 'Delivery Hub Zones', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> }
         ]

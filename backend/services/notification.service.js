@@ -29,6 +29,12 @@ export const NOTIFICATION_EVENT = {
   OTP_READY: 'OTP_READY',
   DELIVERY_DELAYED: 'DELIVERY_DELAYED',
   NO_RIDER_FOUND: 'NO_RIDER_FOUND',
+  // Admin urgent alerts (adminAlerts.service.js): a ready order no rider took; a seller cancelled after accepting.
+  ORDER_STUCK_NO_RIDER: 'ORDER_STUCK_NO_RIDER',
+  SELLER_CANCELLED_AFTER_ACCEPT: 'SELLER_CANCELLED_AFTER_ACCEPT',
+  SELLER_COD_COLLECTED: 'SELLER_COD_COLLECTED',
+  // A rider or seller cancellation charge (cancellationCharges.service.js).
+  CANCELLATION_CHARGE: 'CANCELLATION_CHARGE',
   // An accepted Quick order is still not packed past its target time: rings and speaks in the seller app.
   QUICK_ORDER_DELAYED: 'QUICK_ORDER_DELAYED',
   RIDER_PING: 'RIDER_PING',
@@ -97,6 +103,10 @@ const EVENT_CATEGORY = {
   OTP_READY: 'delivery',
   DELIVERY_DELAYED: 'delivery',
   NO_RIDER_FOUND: 'delivery',
+  ORDER_STUCK_NO_RIDER: 'delivery',
+  SELLER_CANCELLED_AFTER_ACCEPT: 'order',
+  SELLER_COD_COLLECTED: 'order',
+  CANCELLATION_CHARGE: 'system',
   QUICK_ORDER_DELAYED: 'order',
   RIDER_PING: 'delivery',
   RIDER_REQUESTED: 'delivery',

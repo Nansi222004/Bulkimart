@@ -16,6 +16,7 @@ import TrainingPromptScreen, { TrainingGateContext, useTrainingGate } from '../s
 import DutyScreen from '../screens/duty/DutyScreen';
 import EarningsScreen from '../screens/earnings/EarningsScreen';
 import CashScreen from '../screens/earnings/CashScreen';
+import DepositScreen from '../screens/earnings/DepositScreen';
 import HistoryScreen from '../screens/history/HistoryScreen';
 import { ReturnDetailScreen, ReturnPickupsScreen } from '../screens/returns/ReturnPickupsScreens';
 import { ParcelDetailScreen, ParcelsScreen } from '../screens/parcels/ParcelScreens';
@@ -143,6 +144,7 @@ function ApprovedStack() {
         <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
         <Stack.Screen name="ActiveDelivery" component={ActiveDeliveryScreen} options={{ title: 'Current delivery' }} />
         <Stack.Screen name="Cash" component={CashScreen} options={{ title: 'COD cash & earnings records' }} />
+        <Stack.Screen name="Deposit" component={DepositScreen} options={{ title: 'Deposit to Bulkimart' }} />
         <Stack.Screen name="Parcels" component={ParcelsScreen} options={{ title: 'Parcel deliveries' }} />
         <Stack.Screen name="GoTo" component={GoToScreen} options={{ title: 'Go To' }} />
         <Stack.Screen name="ParcelDetail" component={ParcelDetailScreen} options={{ title: 'Parcel' }} />

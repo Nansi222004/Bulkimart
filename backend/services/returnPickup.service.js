@@ -584,7 +584,9 @@ export const markReturnDeliveredToSeller = async ({ returnId, sellerId }) => {
           account: 'rider_payable', type: 'delivery_earning', direction: 'credit', bucket: 'eligible', amount,
           description: 'Return pickup ' + ret.returnNumber, metadata: { source: 'return-pickup', returnId: String(ret._id) } }, { session });
         const { takeJoiningFeeInstalment } = await import('./riderJoiningFee.service.js');
-        await takeJoiningFeeInstalment({ partnerId: delivery.partnerId, earningPaise: Math.round(amount * 100), sourceKey: `RETURN_PICKUP:${delivery._id}`, description: `return pickup ${ret.returnNumber}`, session });
+        const fee = await takeJoiningFeeInstalment({ partnerId: delivery.partnerId, earningPaise: Math.round(amount * 100), sourceKey: `RETURN_PICKUP:${delivery._id}`, description: `return pickup ${ret.returnNumber}`, session });
+        const { takeRiderCancelCharges } = await import('./cancellationCharges.service.js');
+        await takeRiderCancelCharges({ partnerId: delivery.partnerId, earningPaise: Math.round(amount * 100) - (fee?.takenPaise || 0), sourceKey: `RETURN_PICKUP:${delivery._id}`, description: `return pickup ${ret.returnNumber}`, session });
       }
       await DeliveryPartner.updateOne({ _id: delivery.partnerId }, { $set: { isAvailable: true }, $inc: { totalDeliveries: 1, 'earnings.total': amount, 'earnings.pending': amount } }, { session });
       await delivery.save({ session });

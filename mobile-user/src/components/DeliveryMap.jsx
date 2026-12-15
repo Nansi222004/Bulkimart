@@ -44,6 +44,8 @@ export function decodePolyline(encoded) {
 
 // The road line, the same blue as the parcel map.
 const ROUTE_BLUE = '#2563eb';
+// The store-to-home part of the trip, before the rider has the order: lighter, so the rider's own way stands out.
+const TRIP_BLUE = '#93c5fd';
 const hasPoint = p => typeof p?.lat === 'number' && typeof p?.lng === 'number';
 const toLatLng = p => ({ latitude: p.lat, longitude: p.lng });
 
@@ -109,7 +111,7 @@ function Pulse() {
  * expand button that opens that full view of the same order.
  */
 export default function DeliveryMap(props) {
-  const { pickup, drop, rider, status, stage, etaMin, routePolyline, roadMin = null, height = 260, fullScreen = false } = props;
+  const { pickup, drop, rider, status, stage, etaMin, routePolyline, tripPolyline, roadMin = null, height = 260, fullScreen = false } = props;
   const map = useRef(null);
   const framedFor = useRef(undefined);
   const [ready, setReady] = useState(false);
@@ -123,6 +125,10 @@ export default function DeliveryMap(props) {
   // The rider drawn on the road (road behind them trimmed), or a dotted link to the road when GPS is off it.
   const onRoute = here ? snapToRoute(here, fullRoute) : null;
   const route = onRoute ? onRoute.line : fullRoute;
+  // Before pickup: the store-to-home road as well (the rest of the trip), so a line shows even when the rider is
+  // already at the store. With no road route at all, a dashed straight line to the next stop instead of nothing.
+  const tripRoute = rider && rider.leg !== 'to_customer' ? decodePolyline(tripPolyline) : [];
+  const straightLine = here && destination && route.length < 2 ? [toLatLng(here), toLatLng(destination)] : null;
   const routeError = here && !destination ? `No ${rider?.leg === 'to_customer' ? 'customer' : 'store'} coordinates on this order` : '';
   // Recomputed from the rider's live position on every fix, so it counts down as they get closer.
   // Falls back to the trip's stored estimate until the first fix arrives.
@@ -167,7 +173,9 @@ export default function DeliveryMap(props) {
       {home && <StopMarker point={home} label="Home" title={home.name || 'Your address'} color="#dc2626" />}
       {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor={ROUTE_BLUE} strokeWidth={2} lineDashPattern={[6, 6]} />}
       {here && <VehicleMarker point={onRoute?.point || here} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} vehicleType={rider?.vehicleType} title={rider?.name || 'Delivery partner'} zIndex={3} />}
+      {tripRoute.length > 1 && <Polyline coordinates={tripRoute} strokeColor={TRIP_BLUE} strokeWidth={4} lineCap="round" lineJoin="round" />}
       {route.length > 1 && <Polyline coordinates={route} strokeColor={ROUTE_BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
+      {straightLine && <Polyline coordinates={straightLine} strokeColor={ROUTE_BLUE} strokeWidth={3} lineDashPattern={[8, 6]} />}
     </MapView>
     {!ready && <View style={[StyleSheet.absoluteFill, styles.loading]}><Text style={{ fontSize: 12, fontWeight: '700', color: '#64748b' }}>Loading map…</Text></View>}
     {ready && routeError ? <View style={[styles.routeError, fullScreen ? { top: insets.top + 66 } : { right: 58 }]}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>⚠️ {routeError}</Text></View> : null}

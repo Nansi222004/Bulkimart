@@ -6,6 +6,7 @@ import Screen from '../../components/Screen';
 import Card from '../../components/Card';
 import AppButton from '../../components/AppButton';
 import KeyValueRow from '../../components/KeyValueRow';
+import JoiningFeeCard from '../../components/JoiningFeeCard';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import useApiResource from '../../hooks/useApiResource';
 import { loadSellerFinances } from '../../services/finance';
@@ -100,6 +101,7 @@ export default function EarningsScreen({ navigation }) {
         </InlineNotice>
       ) : null}
 
+      <JoiningFeeCard mode="earnings" reloadKey={data} />
       <Card title="Posted settlement balances">
         <KeyValueRow label="On hold (waiting for the return window to end)" value={money(balances.held)} valueColor="#d97706" />
         <KeyValueRow label="Available to withdraw" value={money(balances.eligible)} valueColor={colors.success} />

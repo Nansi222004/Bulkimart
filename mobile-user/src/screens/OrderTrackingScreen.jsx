@@ -21,12 +21,25 @@ import AuthPage from './AuthPage';
 import { Text, TextInput, money } from '../components/ui';
 import { ChevronLeft } from '../components/icons';
 import DeliveryMap from '../components/DeliveryMap';
+
 import DeliveryPartnerRating from '../components/DeliveryPartnerRating';
 import ExternalNotReceived from '../components/ExternalNotReceived';
 import OrderInvoices from '../components/OrderInvoices';
 import AttachmentUploader from '../components/AttachmentUploader';
 import SelectField from '../components/SelectField';
 import { ProductGstBreakdown } from '../components/cart/CartUI';
+
+/**
+ * The road the rider is on now. The server's rider route (rider -> next stop) when it has one; otherwise the trip's
+ * stored store-to-home road, but only once the rider has the order. Before pickup that road starts at the store,
+ * so a rider still on the way there (perhaps near the customer) snapped onto its far end and almost no line was
+ * drawn; the map now draws a dashed line straight to the store instead.
+ */
+const riderRoutePolyline = (track) => {
+  const leg = track?.rider?.leg === 'to_customer' ? 'customer' : 'store';
+  if (track?.riderRoute?.polyline && (!track.riderRoute.to || track.riderRoute.to === leg)) return track.riderRoute.polyline;
+  return leg === 'customer' ? track?.route?.polyline || null : null;
+};
 
 const RETURN_TIMELINE_STEPS = [
   { key: 'RETURN_REQUESTED', label: 'Return Requested', desc: 'Your return request was submitted.' },
@@ -337,7 +350,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
       </Card>
 
       {liveRider && ['confirmed', 'preparing', 'dispatched', 'out_for_delivery'].includes(currentStatus) && <View>
-        <DeliveryMap pickup={track?.pickup} drop={track?.drop} status={currentStatus} stage={track?.stage} etaMin={track?.route?.durationMin} routePolyline={track?.riderRoute?.polyline || track?.route?.polyline} roadMin={track?.riderRoute?.durationMin ?? null}
+        <DeliveryMap pickup={track?.pickup} drop={track?.drop} status={currentStatus} stage={track?.stage} etaMin={track?.route?.durationMin} routePolyline={riderRoutePolyline(track)} tripPolyline={track?.tripRoute?.polyline} roadMin={track?.riderRoute?.durationMin ?? null}
           rider={track?.rider ? { ...track.rider, location: riderLive || track.rider.location } : null} height={260} />
         {track?.deliveryOtp ? <View style={[styles.otpBox, { backgroundColor: theme.primaryLight, borderColor: primary }]}>
           <Text style={{ fontSize: 11, fontWeight: '800', color: primary, letterSpacing: 0.5, textAlign: 'center' }}>SHARE THIS CODE WITH YOUR DELIVERY PARTNER</Text>
@@ -346,7 +359,13 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
         </View> : null}
       </View>}
 
-      {byCourier && courierInfo?.awb ? <View style={[styles.courier, { backgroundColor: theme.primaryLight, borderColor: primary }]}>
+      {/* No rider was available, so the store is delivering it: the customer gives this code to the store's person. */}
+      {track?.selfDelivery && currentStatus === 'out_for_delivery' ? <View style={[styles.otpBox, { backgroundColor: theme.primaryLight, borderColor: primary }]}>
+        <Text style={{ fontSize: 11, fontWeight: '800', color: primary, letterSpacing: 0.5, textAlign: 'center' }}>THE STORE IS DELIVERING YOUR ORDER</Text>
+        {track.deliveryOtp ? <Text style={{ fontSize: 34, fontWeight: '900', letterSpacing: 10, marginTop: 8, marginBottom: 4, textAlign: 'center' }} selectable>{track.deliveryOtp}</Text> : null}
+        <Text style={{ fontSize: 11, color: '#94a3b8', fontWeight: '600', textAlign: 'center' }}>Share this code with the store's delivery person only once your order is in your hands</Text>
+      </View> : null}
+      {byCourier && courierInfo?.awb && !track?.selfDelivery ? <View style={[styles.courier, { backgroundColor: theme.primaryLight, borderColor: primary }]}>
         <Text style={{ fontSize: 11, fontWeight: '800', color: primary, letterSpacing: 0.5 }}>ON ITS WAY WITH {String(courierInfo.courier || '').toUpperCase()}</Text>
         <Text style={{ fontSize: 20, fontWeight: '900', letterSpacing: 1.5, marginTop: 6, marginBottom: 4 }} selectable>{courierInfo.awb}</Text>
         <Text style={{ fontSize: 11, color: '#94a3b8', fontWeight: '600' }}>Quote this tracking number to {courierInfo.courier}</Text>
@@ -383,7 +402,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
               const stepIndex = statusSequence.indexOf(step.status);
               const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
               // The rider's pickup is recorded as "picked_up"; it is the moment the order went out (QA #68).
-              const entry = selectedOrder.timeline?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
+              const entry = (track?.timeline || selectedOrder.timeline)?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
               return <Step key={step.status} done={isDone} label={step.label} desc={`${step.desc}${entry ? ` • ${formatTime(entry.timestamp)}` : ''}`} connector={idx < mainSteps.length - 1} connectorDone={isDone && idx < currentIndex} primary={primary} />;
             })}
           {!isCancelled && Object.values(returnsByItem).flat().map(ret => {

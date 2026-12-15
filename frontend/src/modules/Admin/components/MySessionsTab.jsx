@@ -5,6 +5,43 @@ import { adminPost, qs } from '../../../utils/adminApi';
 import { Badge, Btn, CardHead, Refused, Table, useLoad, when } from './accessUi';
 import './FbbTab.css';
 
+// Plain-English wording for the security log (event codes come from backend audit actions).
+const EVENTS = {
+  'auth.login': ['Signed in', 'is-good', 'You signed in to the admin panel.'],
+  'auth.login_failed': ['Sign-in failed', 'is-bad', 'Someone tried to sign in with a wrong password or code.'],
+  'auth.password_set': ['Password changed', 'is-info', 'The password for your account was set or changed.'],
+  'security.new_device_login': ['Signed in from a new device', 'is-warn', 'First sign-in from this browser or device. If this was not you, change your password.'],
+  'security.failed_login_alert': ['Several failed sign-ins', 'is-bad', 'Repeated wrong attempts on your account. If this was not you, change your password.'],
+  'security.session_idle_timeout': ['Signed out (inactive)', 'is-info', 'You were signed out automatically after a period of no activity.'],
+  'security.session_expired_lifetime': ['Signed out (session expired)', 'is-info', 'Sessions end automatically after the maximum allowed time. Sign in again to continue.'],
+  'security.own_session_revoked': ['Device signed out', 'is-info', 'You signed out one of your sessions.'],
+  'security.other_sessions_revoked': ['Other devices signed out', 'is-info', 'You signed out all your other sessions.'],
+  'security.config_updated': ['Security settings changed', 'is-warn', 'Admin security settings were updated.'],
+};
+const titleCase = (s) => String(s || '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase());
+const eventInfo = (action) => {
+  const known = EVENTS[action];
+  if (known) return { label: known[0], tone: known[1], help: known[2] };
+  return { label: titleCase(String(action || 'Activity').split('.').pop()), tone: 'is-info', help: '' };
+};
+// Result shown next to the event: "Allowed" / "Blocked" only where it means something.
+const outcomeText = (e) => {
+  if (['security.session_idle_timeout', 'security.session_expired_lifetime', 'security.own_session_revoked', 'security.other_sessions_revoked', 'auth.password_set', 'security.config_updated'].includes(e.action)) return 'Done';
+  if (e.outcome === 'success') return 'Allowed';
+  if (['denied', 'failed', 'rejected'].includes(e.outcome)) return 'Blocked';
+  return titleCase(e.outcome || '—');
+};
+// "Chrome on Android" from the browser's user-agent text.
+export const deviceName = (ua) => {
+  if (!ua) return 'Unknown device';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
+    : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /okhttp|ReactNative/i.test(ua) ? 'Bulkimart app' : 'Browser';
+  const os = /Android/.test(ua) ? 'Android phone' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Windows/.test(ua) ? 'Windows PC'
+    : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux PC' : 'device';
+  return `${browser} on ${os}`;
+};
+
+
 export default function MySessionsTab({ onLogout }) {
   const ui = useFeedback();
   const { triggerToast } = useAdmin();
@@ -102,9 +139,9 @@ export default function MySessionsTab({ onLogout }) {
           empty="No login history recorded yet."
           columns={[
             ['When', (e) => when(e.at)],
-            ['Event', (e) => <strong>{e.action}</strong>],
-            ['Outcome', (e) => <Badge tone={e.outcome === 'success' ? 'is-good' : 'is-bad'}>{e.outcome}{e.detail ? ` · ${e.detail}` : ''}</Badge>],
-            ['Device / IP', (e) => <>{e.userAgent ? e.userAgent.slice(0, 60) : '—'}<div className="fbb-sub">{e.ip || '—'}</div></>],
+            ['What happened', (e) => { const info = eventInfo(e.action); return <><strong>{info.label}</strong>{info.help ? <div className="fbb-sub">{info.help}</div> : null}</>; }],
+            ['Result', (e) => <Badge tone={eventInfo(e.action).tone}>{outcomeText(e)}</Badge>],
+            ['Device', (e) => <><span title={e.userAgent || ''}>{deviceName(e.userAgent)}</span><div className="fbb-sub">IP {e.ip || '—'}</div></>],
           ]}
         />
       </section>

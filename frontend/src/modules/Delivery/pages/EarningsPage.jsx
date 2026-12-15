@@ -267,9 +267,8 @@ export const EarningsPage = () => {
         <button 
           className="delivery-secondary-action-btn"
           onClick={() => setShowDeposit(true)}
-          disabled={debitWallet === 0}
         >
-          Settle COD Cash
+          Deposit to Bulkimart
         </button>
       </div>
 

@@ -756,12 +756,12 @@ const FBB_STAGE = { awaiting_acceptance: 'Waiting for acceptance', accepted: 'Ac
 function DeliveryChoice({ order, onDone }) {
   const { data, error, reload } = useLoad(`/fbb/orders/${order._id}/fulfillment-options`);
   const { busy, act, confirmAct, reasonAct } = useAct();
-  const [rider, setRider] = useState('');
   const [pkg, setPkg] = useState({ length: '', breadth: '', height: '' });
   useEffect(() => { const s = data?.shiprocket?.suggestedPackage; if (s) setPkg({ length: String(s.length), breadth: String(s.breadth), height: String(s.height) }); }, [data]);
   if (error) return <Refused error={error} />;
   if (!data) return <p className="fbb-muted">Checking delivery options…</p>;
-  const riders = (data.manual?.riders || []).filter((r) => r.online);
+  // Riders are offered the pickup automatically in fair batches; nobody is picked by name (2026-12-15).
+  const online = data.manual?.onlineRiderCount ?? data.manual?.eligibleRiderCount ?? 0;
   return (
     <div className="fbb-panel">
       <div className="fbb-panel-row">Pickup from: <strong>{[data.pickup?.name, data.pickup?.address, data.pickup?.city, data.pickup?.pincode].filter(Boolean).join(', ')}</strong></div>
@@ -769,9 +769,9 @@ function DeliveryChoice({ order, onDone }) {
         <div className="fbb-choice">
           <strong>🛵 Bulkimart rider</strong>
           {!data.manual?.available && <p className="fbb-muted">{data.manual?.reason}</p>}
-          {riders.length > 0 && <select value={rider} onChange={(e) => setRider(e.target.value)}><option value="">Any eligible rider (broadcast)</option>{riders.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}
+          <p className="fbb-muted">{online} rider{online === 1 ? '' : 's'} online near the warehouse. Riders are offered it automatically, a few at a time.</p>
           <Btn primary disabled={busy || !data.manual?.available}
-            onClick={() => confirmAct({ title: 'Send with a Bulkimart rider?', message: rider ? `${riders.find((x) => x.id === rider)?.name || 'The chosen rider'} picks the parcel up from the warehouse.` : 'Every eligible rider is offered this pickup from the warehouse.', confirmLabel: 'Send rider' }, () => adminPost(`/fbb/orders/${order._id}/fulfillment/manual`, rider ? { riderId: rider } : {}), onDone)}>Use rider</Btn>
+            onClick={() => confirmAct({ title: 'Send with a Bulkimart rider?', message: 'Riders near the warehouse are offered this pickup in turn; the first to accept collects it. If nobody does, it appears in Order Assignment for a manual assignment.', confirmLabel: 'Send to riders' }, () => adminPost(`/fbb/orders/${order._id}/fulfillment/manual`, {}), onDone)}>Send to riders</Btn>
         </div>
         <div className="fbb-choice">
           <strong>🚚 Shiprocket</strong>

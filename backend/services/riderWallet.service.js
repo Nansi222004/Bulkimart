@@ -69,7 +69,10 @@ export async function parcelEarningToWallet(b, session) {
     metadata: { parcelDeliveryId: String(b._id), paymentMethod: b.paymentMethod }, session,
   });
   // A rider paying the joining fee from earnings gives its share of this earning.
-  await takeJoiningFeeInstalment({ partnerId: b.partnerId, earningPaise: b.pricing.driverPaise, sourceKey: `PARCEL:${b._id}`, description: `parcel ${parcelRef(b)}`, session });
+  const fee = await takeJoiningFeeInstalment({ partnerId: b.partnerId, earningPaise: b.pricing.driverPaise, sourceKey: `PARCEL:${b._id}`, description: `parcel ${parcelRef(b)}`, session });
+  // Then any cancellation charges still owed, from what is left of this earning (cancellationCharges.service.js).
+  const { takeRiderCancelCharges } = await import('./cancellationCharges.service.js');
+  await takeRiderCancelCharges({ partnerId: b.partnerId, earningPaise: b.pricing.driverPaise - (fee?.takenPaise || 0), sourceKey: `PARCEL:${b._id}`, description: `parcel ${parcelRef(b)}`, session });
 }
 
 /** An admin confirmed the rider handed the cash back to the customer: the rider no longer owes it. */

@@ -13,6 +13,7 @@ const defaults = () => ({
   tcsRatePercent: 0, tdsRatePercent: 0, sellerMinPayout: 0, riderMinPayout: DELIVERY_MIN_PAYOUT_AMOUNT, riderParcelDebtLimit: 500,
   payoutSchedule: 'on_request', payoutWeekday: 1, requireIndependentPayoutReviewer: true, bankVerificationMethod: '',
   joiningFeeEnabled: false, joiningFee: 0, joiningFeePayNow: null, joiningFeeDeductionPercent: 20,
+  sellerJoiningFeeEnabled: false, sellerJoiningFee: 0, sellerJoiningFeePayNow: null, sellerJoiningFeeDeductionPercent: 20,
 });
 
 // Joining fee settings belong to their own admin card: a save that does not send them keeps what is saved.
@@ -30,6 +31,22 @@ const validateJoiningFee = (input) => {
   if (input.joiningFeeEnabled && !(fee >= 1)) throw httpError(400, 'Enter a joining fee of at least ₹1, or switch the fee off');
   if (input.joiningFeeEnabled && payNow !== null && payNow < 1) throw httpError(400, 'The pay-now price must be at least ₹1');
   return { joiningFeeEnabled: input.joiningFeeEnabled, joiningFee: fee, joiningFeePayNow: payNow, joiningFeeDeductionPercent: percent };
+};
+
+// Seller joining fee: its own admin card and fields, the same rules as the rider fee. A save that does not send them keeps them.
+export const SELLER_JOINING_FEE_FIELDS = ['sellerJoiningFeeEnabled', 'sellerJoiningFee', 'sellerJoiningFeePayNow', 'sellerJoiningFeeDeductionPercent'];
+const validateSellerJoiningFee = (input) => {
+  if (typeof input.sellerJoiningFeeEnabled !== 'boolean') throw httpError(400, 'Choose whether new sellers pay a joining fee');
+  const fee = amount(input.sellerJoiningFee ?? 0, 'Joining fee');
+  if (fee > 100000) throw httpError(400, 'Joining fee must be ₹1,00,000 or less');
+  const blank = input.sellerJoiningFeePayNow === undefined || input.sellerJoiningFeePayNow === null || input.sellerJoiningFeePayNow === '';
+  const payNow = blank ? null : amount(input.sellerJoiningFeePayNow, 'Pay-now price');
+  if (payNow !== null && payNow > fee) throw httpError(400, 'The pay-now price cannot be more than the joining fee');
+  const percent = Number(input.sellerJoiningFeeDeductionPercent);
+  if (!Number.isInteger(percent) || percent < 1 || percent > 100) throw httpError(400, 'Deduction from each order earning must be a whole number from 1 to 100 percent');
+  if (input.sellerJoiningFeeEnabled && !(fee >= 1)) throw httpError(400, 'Enter a joining fee of at least ₹1, or switch the fee off');
+  if (input.sellerJoiningFeeEnabled && payNow !== null && payNow < 1) throw httpError(400, 'The pay-now price must be at least ₹1');
+  return { sellerJoiningFeeEnabled: input.sellerJoiningFeeEnabled, sellerJoiningFee: fee, sellerJoiningFeePayNow: payNow, sellerJoiningFeeDeductionPercent: percent };
 };
 
 /** A complete CA confirmation (QA #31): name, 6-digit ICAI membership number, reference and a date not in the future. */
@@ -128,6 +145,25 @@ export const saveJoiningFeeSettings = async (input = {}, adminId) => {
   });
 };
 
+/** Admin's "Seller joining fee" card: saves only those settings, as a new policy revision (history kept). */
+export const saveSellerJoiningFeeSettings = async (input = {}, adminId) => {
+  const values = validateSellerJoiningFee({ ...input, sellerJoiningFeeEnabled: input.sellerJoiningFeeEnabled ?? null });
+  const note = String(input.note || '').trim() || (values.sellerJoiningFeeEnabled ? `Seller joining fee ₹${values.sellerJoiningFee}` : 'Seller joining fee switched off');
+  if (note.length > 500) throw httpError(400, 'Change reason must be 500 characters or fewer');
+  const { financialTransaction } = await import('./financeSafety.service.js');
+  return financialTransaction(async session => {
+    const current = await FinancePolicy.findById('current').session(session);
+    const revision = current?.revision || 0;
+    if (Number(input.revision ?? revision) !== revision) throw httpError(409, 'Settings changed; reload before saving');
+    const update = { $set: { ...values, revision: revision + 1, note, updatedBy: adminId } };
+    if (current) update.$push = { history: { $each: [{ revision, changedAt: current.updatedAt, changedBy: current.updatedBy, note: current.note,
+      values: Object.fromEntries(FINANCE_POLICY_FIELDS.map(key => [key, current[key]])) }], $slice: -50 } };
+    const result = await FinancePolicy.updateOne({ _id: 'current', revision }, update, { upsert: !current, session });
+    if (current && !result.matchedCount) throw httpError(409, 'Settings changed; reload before saving');
+    return getFinancePolicy({ session });
+  });
+};
+
 export const saveFinancePolicy = async (input, adminId) => {
   const { values, note } = validateFinancePolicy(input);
   const { financialTransaction } = await import('./financeSafety.service.js');
@@ -137,7 +173,7 @@ export const saveFinancePolicy = async (input, adminId) => {
     if (Number(input.revision ?? 0) !== revision) throw httpError(409, 'Finance policy changed; reload before saving');
     const previous = current ? Object.fromEntries(FINANCE_POLICY_FIELDS.map(key => [key, current[key]])) : null;
     if (values.riderParcelDebtLimit === undefined) values.riderParcelDebtLimit = current?.riderParcelDebtLimit ?? defaults().riderParcelDebtLimit;
-    for (const key of JOINING_FEE_FIELDS) if (values[key] === undefined && current?.[key] !== undefined) values[key] = current[key];
+    for (const key of [...JOINING_FEE_FIELDS, ...SELLER_JOINING_FEE_FIELDS]) if (values[key] === undefined && current?.[key] !== undefined) values[key] = current[key];
     const { withholdingConfirmation, ...rest } = values;
     // Rates switched off: the old confirmation is cleared (kept in history), so switching on again needs a new one.
     const update = { $set: { ...rest, ...(withholdingConfirmation ? { withholdingConfirmation } : {}), revision: revision + 1, note, updatedBy: adminId },

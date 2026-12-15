@@ -109,7 +109,7 @@ const fmt = (d) =>
 
 export const OrdersTab = ({ detailPage = false }) => {
   const ui = useFeedback();
-  const { orders, ordersLoading, ordersError, fetchSellerOrders, updateOrderStatus, getFulfillmentOptions, selectManualFulfillment, createShiprocketShipment, dispatchExternalCourier, updateExternalCourier, triggerToast, selectedTypes, activeMode, setActiveMode, selectedOrder: selected, openSellerOrder, closeSellerOrder, orderDetailId, orderDetailLoading, orderDetailError, orderListState, setOrderListState } = useSeller();
+  const { orders, ordersLoading, ordersError, fetchSellerOrders, updateOrderStatus, getFulfillmentOptions, selectManualFulfillment, startSelfDelivery, completeSelfDelivery, getSellerCancelStanding, createShiprocketShipment, dispatchExternalCourier, updateExternalCourier, triggerToast, selectedTypes, activeMode, setActiveMode, selectedOrder: selected, openSellerOrder, closeSellerOrder, orderDetailId, orderDetailLoading, orderDetailError, orderListState, setOrderListState } = useSeller();
   const [tab, setTab] = useState(orderListState?.tab || 'all');
   const [orderScope, setOrderScope] = useState(orderListState?.scope || 'active');
   const chooseMode = mode => { setOrderScope('active'); setActiveMode(mode); };
@@ -124,7 +124,6 @@ export const OrdersTab = ({ detailPage = false }) => {
   const [fulfillmentOptions, setFulfillmentOptions] = useState(null);
   const [fulfillmentError, setFulfillmentError] = useState('');
   const [deliveryChoice, setDeliveryChoice] = useState(null);
-  const [selectedRiderId, setSelectedRiderId] = useState(null);
   const [packageSize, setPackageSize] = useState({ length: '', breadth: '', height: '' });
 
   const [searchQuery, setSearchQuery] = useState(orderListState?.search || '');
@@ -135,7 +134,6 @@ export const OrdersTab = ({ detailPage = false }) => {
     const generation = ++fulfillmentScope.current;
     if (!preserveChoice) {
       setDeliveryChoice(null);
-      setSelectedRiderId(order.fulfillment?.requestedRiderId || null);
       setPackageSize({ length: '', breadth: '', height: '' });
     }
     setFulfilling(order); setFulfillmentOptions(null); setFulfillmentError('');
@@ -147,7 +145,6 @@ export const OrdersTab = ({ detailPage = false }) => {
       const suggested = result.data.shiprocket?.suggestedPackage;
       if (suggested) setPackageSize(current => (current.length || current.breadth || current.height ? current
         : { length: String(suggested.length), breadth: String(suggested.breadth), height: String(suggested.height) }));
-      setSelectedRiderId(current => result.data.manual?.riders?.some(rider => String(rider.id) === String(current) && rider.online) ? current : null);
     }
     else setFulfillmentError(result.message);
   };
@@ -171,8 +168,26 @@ export const OrdersTab = ({ detailPage = false }) => {
   };
 
   const onAction = async (order, action) => {
+    if (action.selfDeliver) {
+      const cod = order.paymentMethod === 'cod';
+      return ui.collect(cod ? `Cash on delivery: collect ₹${Number(order.pricing?.totalAmount || 0).toLocaleString('en-IN')} in cash first. Then enter the 4-digit delivery code the customer received. Marking it delivered confirms you collected the cash. You keep it; Bulkimart’s share comes out of your next payout (or pay it now under Earnings → Cash you collected).` : "Enter the 4-digit delivery code the customer received:", { title: 'Complete delivery', required: true, confirmLabel: cod ? 'Cash collected · Mark delivered' : 'Mark delivered', action: async (code) => {
+        const result = await completeSelfDelivery(order._id, String(code || '').trim(), cod);
+        triggerToast?.(result.message || (result.ok ? 'Order delivered' : 'Could not complete the delivery'));
+        return result.ok;
+      } });
+    }
     if (action.reject) {
-      return ui.collect(action.label === 'Reject' ? 'Reason for rejection (required):' : 'Reason for cancellation (required):', {title: "Provide a reason", required:true, action: async (reason) => {
+      // Cancelling an accepted order is counted (owner rules 2026-12-15); say where the store stands first.
+      let warning = '';
+      if (order.vendorDecision?.status === 'accepted' || action.label !== 'Reject') {
+        const s = await getSellerCancelStanding();
+        const rupees = (p) => `₹${Math.round(Number(p || 0) / 100)}`;
+        warning = !s ? 'Cancelling an accepted order is counted against your store. ' : !s.nextOverLimit
+          ? `This will be cancellation ${s.cancelledInWindow + 1} of ${s.freeCancels} allowed in ${s.windowDays} days (a warning, no charge). `
+          : s.nextPenaltyPaise > 0 ? `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. This one costs ${rupees(s.nextPenaltyPaise)} from your payable earnings. `
+            : `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. Penalties may apply. `;
+      }
+      return ui.collect(warning + (action.label === 'Reject' ? 'Reason for rejection (required):' : 'Reason for cancellation (required):'), {title: "Provide a reason", required:true, action: async (reason) => {
       return run(order, 'cancelled', { reason, version: order.version });
 
 }});}
@@ -726,7 +741,7 @@ export const OrdersTab = ({ detailPage = false }) => {
           <div>
             <div className="seller-delivery-heading"><div><span className="seller-order-eyebrow">Arrange fulfillment</span><h2>Choose delivery method</h2></div></div>
             <div className="seller-delivery-choices" role="group" aria-label="Delivery methods">
-              <button type="button" aria-pressed={deliveryChoice === 'manual'} aria-controls="seller-manual-delivery" disabled={Boolean(busyId)} onClick={() => setDeliveryChoice('manual')}><span className="seller-delivery-choice-icon" aria-hidden="true"><Bike size={24} /></span><span><strong>Manual Delivery</strong><small>View active delivery boys</small></span><span className="seller-delivery-choice-indicator" aria-hidden="true">{deliveryChoice === 'manual' ? '✓' : '→'}</span></button>
+              <button type="button" aria-pressed={deliveryChoice === 'manual'} aria-controls="seller-manual-delivery" disabled={Boolean(busyId)} onClick={() => setDeliveryChoice('manual')}><span className="seller-delivery-choice-icon" aria-hidden="true"><Bike size={24} /></span><span><strong>Manual Delivery</strong><small>Bulkimart riders, assigned automatically</small></span><span className="seller-delivery-choice-indicator" aria-hidden="true">{deliveryChoice === 'manual' ? '✓' : '→'}</span></button>
               {fulfillmentOptions.deliveryMethod === 'self_delivery'
                 ? <button type="button" aria-pressed={deliveryChoice === 'external'} aria-controls="seller-external-delivery" disabled={Boolean(busyId)} onClick={() => setDeliveryChoice('external')}><span className="seller-delivery-choice-icon" aria-hidden="true"><Package size={24} /></span><span><strong>Your own courier</strong><small>You book it; enter tracking</small></span><span className="seller-delivery-choice-indicator" aria-hidden="true">{deliveryChoice === 'external' ? '✓' : '→'}</span></button>
                 // Quick orders are always carried by a Bulkimart rider: no courier choice.
@@ -743,22 +758,34 @@ export const OrdersTab = ({ detailPage = false }) => {
               }} />
             )}
             {deliveryChoice === 'manual' && <div id="seller-manual-delivery" className="seller-delivery-panel" aria-label="Manual delivery">
-              <div className="seller-rider-heading"><div><h3>Active delivery boys</h3><p>{fulfillmentOptions.manual?.eligibleRiderCount || 0} on-duty eligible riders for this order</p></div><button type="button" className="order-action-btn-sm" onClick={() => loadAvailability(fulfilling, true)} disabled={Boolean(busyId)}>Refresh availability</button></div>
-              <div className="seller-rider-list" role="group" aria-label="Available delivery partners">{fulfillmentOptions.manual?.riders?.filter(rider => rider.online === true).map((rider, index) => <button type="button" className="seller-rider-card" key={rider.id || index} aria-pressed={Boolean(rider.id && String(selectedRiderId) === String(rider.id))} disabled={Boolean(busyId) || !rider.id} onClick={() => setSelectedRiderId(rider.id)}><span className="seller-rider-avatar" aria-hidden="true">{rider.name?.charAt(0)?.toUpperCase() || 'R'}</span><div><strong>{rider.name}</strong>{rider.contact && <span>{rider.contact}</span>}<small>{rider.availability}</small></div><span className="seller-rider-active">{rider.id && String(selectedRiderId) === String(rider.id) ? '✓ Selected' : 'Active'}</span></button>)}</div>
-              {!fulfillmentOptions.manual?.riders?.some(rider => rider.online === true) && <div className="seller-rider-empty"><strong>No active delivery boys available</strong><p>Refresh availability to check for on-duty riders with capacity and coverage for this pickup.</p></div>}
-              <p className="seller-delivery-help">Select a delivery partner to send this order to them, or leave it open to all nearby riders. The order is sent as soon as you confirm, and the rider accepts it in their delivery app.</p>
+              <div className="seller-rider-heading"><div><h3>Bulkimart riders</h3><p><strong style={{ fontSize: 22 }}>{fulfillmentOptions.manual?.onlineRiderCount ?? 0}</strong> {fulfillmentOptions.manual?.onlineRiderCount === 1 ? 'rider' : 'riders'} online near you</p></div><button type="button" className="order-action-btn-sm" onClick={() => loadAvailability(fulfilling, true)} disabled={Boolean(busyId)}>Refresh</button></div>
+              {fulfillmentOptions.manual?.notice && <div className="seller-rider-empty"><p>{fulfillmentOptions.manual.notice}</p></div>}
+              {fulfillmentOptions.manual?.newRound && <div className="seller-rider-empty"><strong>No rider has taken this order yet</strong><p>Send it to riders again, deliver it yourself, or cancel it with a reason.</p></div>}
+              <p className="seller-delivery-help">Riders are chosen automatically: the order goes to a few nearby riders at a time, riders with fewer orders today first. The first to accept picks it up.</p>
             <button className="primary-onboarding-btn" style={{ width: '100%', marginTop: 12 }}
               disabled={!fulfillmentOptions.manual?.available || busyId === fulfilling._id}
               onClick={async () => {
                 setBusyId(fulfilling._id);
-                const result = await selectManualFulfillment(fulfilling._id, selectedRiderId);
+                const result = await selectManualFulfillment(fulfilling._id);
                 setBusyId(null); triggerToast?.(result.message);
                 if (result.ok) { setFulfilling(null); await openSellerOrder(fulfilling._id); }
               }}>
-              {busyId === fulfilling._id ? 'Sending…' : selectedRiderId ? 'Confirm & send to rider' : 'Confirm & send to nearby riders'}
+              {busyId === fulfilling._id ? 'Sending…' : fulfillmentOptions.manual?.newRound ? 'Send to riders again' : 'Send to riders'}
             </button>
             {!fulfillmentOptions.manual?.available && <p style={{ fontSize: 11, color: '#b45309' }}>{fulfillmentOptions.manual?.reason}</p>}
               <a className="seller-delivery-profile-link" href="/seller/profile">Check or update the store pickup location</a>
+            </div>}
+            {deliveryChoice === 'manual' && fulfillmentOptions.selfDelivery?.available && <div className="seller-delivery-panel" aria-label="Deliver it yourself">
+              <h3>Deliver it yourself</h3>
+              <p className="seller-delivery-help">No rider is available. Your store can deliver this order: the customer gets a 4-digit code, and you enter it at the door to complete the order. You keep the delivery charge.</p>
+              <button type="button" className="order-action-btn-sm" style={{ width: '100%' }} disabled={busyId === fulfilling._id} onClick={async () => {
+                const yes = await ui.ask({ title: 'Deliver it yourself?', message: 'Riders will stop getting this order. Ask the customer for their delivery code at the door and enter it here to complete the order.', confirmLabel: 'I will deliver it' });
+                if (!yes) return;
+                setBusyId(fulfilling._id);
+                const result = await startSelfDelivery(fulfilling._id);
+                setBusyId(null); triggerToast?.(result.message);
+                if (result.ok) { setFulfilling(null); await openSellerOrder(fulfilling._id); }
+              }}>I will deliver it myself</button>
             </div>}
 
             {deliveryChoice === 'shiprocket' && fulfillmentOptions.deliveryMethod !== 'self_delivery' && fulfillmentOptions.channel !== 'grocery' && <div id="seller-shiprocket-delivery" className="seller-delivery-panel" aria-label="Shiprocket delivery">

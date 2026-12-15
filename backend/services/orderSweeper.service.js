@@ -85,6 +85,8 @@ export const startOrderSweeper = () => {
   timer = setInterval(() => {
     sweepAdvertisingLifecycle().catch(()=>console.warn('[ADVERTISING] Service lifecycle reconciliation will retry.'));
     sweepParcelsOnce().catch(() => console.warn('[PARCEL] Durable assignment sweep will retry.'));
+    // Shop orders whose rider batch lapsed while the server restarted: offered to the next batch (once a minute).
+    import('./riderDispatch.service.js').then((m) => m.sweepStalledDispatchesOnce()).catch((err) => console.error('[DISPATCH SWEEPER] failed:', err.message));
     sweepEligibleSellerOrders().catch(() => console.warn('[NOTIFICATION] Eligible order reconciliation will retry.'));
     sweepSellerPickupSync().catch(() => console.warn('[PICKUP SYNC] Worker unavailable; durable jobs retained.'));
     sweepCourierTrackingOnce().catch((err) => console.warn('[COURIER TRACKING] reconciliation will retry:', err.message));

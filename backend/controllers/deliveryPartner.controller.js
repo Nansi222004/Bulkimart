@@ -1,10 +1,14 @@
 import { customerRatingWindow, parcelFinishedAt } from '../services/customerRating.service.js';
 import { riderIneligibility, riderPickupPosition } from '../services/riderEligibility.service.js';
-import { activeGoTo, goToRouteFilter, goToArrivalCheck } from '../services/goTo.service.js';
+import { activeGoTo, goToArrivalCheck } from '../services/goTo.service.js';
 import { storePickup, requireOrderPickup, orderStoreId, pickupCoordinates } from '../services/storePickup.service.js';
 import { originSeller } from '../services/fulfilmentOrigin.service.js';
 import mongoose from 'mongoose';
 import { scheduleRetry } from '../services/retryScheduler.service.js';
+import { getDispatchPolicy } from '../services/dispatchPolicy.service.js';
+import { OFFER_WINDOW_MS, OFFER_GRACE_MS, dispatchRound, pickDispatchBatch } from '../services/riderDispatch.service.js';
+import { notifyStuckOrderToAdmins } from '../services/adminAlerts.service.js';
+import { validateRiderCancelReason, recordRiderCancellation, riderCancelStanding } from '../services/cancellationCharges.service.js';
 import crypto from 'node:crypto';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import User from '../models/User.js';
@@ -640,11 +644,22 @@ const pushOfferAttempt = (order, { riderId, status = OFFER_ATTEMPT_STATUS.OFFERE
  * rider who already declined or expired on this order from ever being
  * recorded as offered it again.
  */
-const recordOfferIfNew = (orderId, riderId) =>
-  Order.updateOne(
+const recordOfferIfNew = async (orderId, riderId, round = 0) => {
+  const now = new Date();
+  const pushed = await Order.updateOne(
     { _id: orderId, 'offerAttempts.riderId': { $ne: riderId } },
-    { $push: { offerAttempts: { riderId, status: OFFER_ATTEMPT_STATUS.OFFERED, offeredAt: new Date() } } }
+    { $push: { offerAttempts: { riderId, status: OFFER_ATTEMPT_STATUS.OFFERED, offeredAt: now, round } } }
   );
+  if (pushed.modifiedCount || !round) return pushed;
+  // Answered in an earlier round and offered again in this one (the seller sent a stuck order again): the same
+  // entry goes back to OFFERED, so accept / decline / expire keep finding exactly one entry for this rider.
+  return Order.updateOne({ _id: orderId }, {
+    $set: { 'offerAttempts.$[mine].status': OFFER_ATTEMPT_STATUS.OFFERED, 'offerAttempts.$[mine].offeredAt': now, 'offerAttempts.$[mine].round': round },
+    $unset: { 'offerAttempts.$[mine].respondedAt': '', 'offerAttempts.$[mine].expiredAt': '', 'offerAttempts.$[mine].reason': '' },
+  }, { arrayFilters: [{ 'mine.riderId': riderId, 'mine.status': { $ne: OFFER_ATTEMPT_STATUS.OFFERED },
+    // an older round, or none (older orders): one field per filter, as MongoDB requires
+    'mine.round': { $not: { $gte: round } } }] });
+};
 
 /**
  * Offer a dispatched order to nearby riders.
@@ -678,134 +693,38 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
     return;
   }
 
-  const { lng, lat } = storePosition;
-  const baseRadius = Number(process.env.PICKUP_RADIUS_METERS) || 5000;
-
-  // 5 km, then 10, then 15. Beyond that the trip stops being worth a rider's
-  // time and it becomes a problem for a person to solve, not a wider query.
+  /**
+   * Fair batches (riderDispatch.service.js): a few riders at a time, fewest orders today first, searching outward
+   * from the store up to the admin's furthest distance. `attempt` counts searches that found nobody at all;
+   * after MAX_ATTEMPTS of those (30 s apart, riders come on duty) the order goes back to the seller and admin.
+   */
+  const policy = await getDispatchPolicy();
   const MAX_ATTEMPTS = 3;
-  const radiusMeters = baseRadius * attempt;
+  const radiusMeters = policy.maxRadiusKm * 1000;
+  const round = dispatchRound(order);
 
-  // Find approved, online, available riders within 5km radius of the store
-  let riders = [];
-  try {
-    riders = await DeliveryPartner.find({
-      status: 'approved',
-      isAvailable: true,
-      'baseLocation.point': {
-        $near: {
-          $geometry: { type: 'Point', coordinates: [lng, lat] },
-          $maxDistance: radiusMeters
-        }
-      }
-    }).limit(50);
-  } catch (err) {
-    console.warn(`[RIDER BROADCAST] Geo search failed: ${err.message}. Trying fallback search...`);
+  // Offers nobody answered within the window are expired by the server (the app usually reports it first).
+  const cutoff = new Date(Date.now() - OFFER_WINDOW_MS - OFFER_GRACE_MS);
+  const isStale = (a) => a.status === OFFER_ATTEMPT_STATUS.OFFERED && new Date(a.offeredAt) < cutoff;
+  if ((order.offerAttempts || []).some(isStale)) {
+    const at = new Date();
+    await Order.updateOne({ _id: order._id }, {
+      $set: { 'offerAttempts.$[stale].status': OFFER_ATTEMPT_STATUS.OFFER_EXPIRED, 'offerAttempts.$[stale].expiredAt': at },
+    }, { arrayFilters: [{ 'stale.status': OFFER_ATTEMPT_STATUS.OFFERED, 'stale.offeredAt': { $lt: cutoff } }] });
+    for (const a of order.offerAttempts) if (isStale(a)) { a.status = OFFER_ATTEMPT_STATUS.OFFER_EXPIRED; a.expiredAt = at; }
   }
-
-  // Going on duty stores currentLocation, not baseLocation.point. Include riders
-  // currently near the pickup even when their home pin is missing or elsewhere.
-  const deltaLat = radiusMeters / 111000;
-  const deltaLng = deltaLat / Math.max(0.1, Math.cos(lat * Math.PI / 180));
-  const liveRiders = await DeliveryPartner.find({ status: 'approved', isAvailable: true,
-    'currentLocation.lat': { $gte: lat - deltaLat, $lte: lat + deltaLat },
-    'currentLocation.lng': { $gte: lng - deltaLng, $lte: lng + deltaLng },
-  }).limit(50);
-  // Go To riders whose route passes the shop, however far they are now (riderIneligibility applies the route rules).
-  const goToRiders = await DeliveryPartner.find({ status: 'approved', isAvailable: true, ...goToRouteFilter({ lat, lng }) }).limit(50);
-  riders = [...new Map([...riders, ...liveRiders, ...goToRiders].map(rider => [String(rider._id), rider])).values()]
-    .filter(rider => {
-      if (activeGoTo(rider)) return true;
-      const km = distanceKm(riderPickupPosition(rider), storePosition);
-      return km !== undefined && km <= radiusMeters / 1000;
-    });
-
-  /**
-   * A rider's own configured radius (if they've set one) is a further cap
-   * ON TOP OF the shared search radius above, never a substitute for it —
-   * the $near query already bounds candidates to `radiusMeters`; this only
-   * excludes a rider from THIS attempt when their own limit is smaller
-   * than that. A rider with no radius configured is unaffected, exactly
-   * as before this field existed.
-   */
-  const shopLoc = { lat, lng };
-  riders = riders.filter((r) => {
-    if (activeGoTo(r) || r.deliveryRadiusKm === undefined || r.deliveryRadiusKm === null) return true;
-    const riderLoc = riderPickupPosition(r);
-    const km = distanceKm(riderLoc, shopLoc);
-    return km === undefined || km <= r.deliveryRadiusKm;
-  });
-
-  /**
-   * The wide fallbacks below are for Quick only.
-   *
-   * When the geo search finds nobody, this widens to matching pincode zones and
-   * then to any approved online rider in the database, with no distance check at
-   * all. For Quick that is a reasonable net — better a distant rider than an
-   * order nobody collects.
-   *
-   * A Same-Day order was sold on a promise of twenty kilometres. Reaching past
-   * that to a rider in another city would keep the order moving and break the
-   * thing the customer actually paid for, quietly. So for internal e-commerce
-   * the geo search is the whole search: if it finds nobody, the order waits for
-   * a human rather than being handed to someone who cannot make the promise.
-   */
-  const promisedRadius = order.type === CHANNEL.ECOM;
-
-  // Older profiles can have valid coordinates without a GeoJSON point. Use a
-  // bounded numeric-coordinate search, then exact distance, rather than listing
-  // an eligible rider to the seller but silently never offering that rider work.
-  if (riders.length === 0 && promisedRadius) {
-    const deltaLat = radiusMeters / 111000;
-    const deltaLng = deltaLat / Math.max(0.1, Math.cos(lat * Math.PI / 180));
-    const legacy = await DeliveryPartner.find({ status: 'approved', isAvailable: true,
-      'baseLocation.point': { $exists: false },
-      'baseLocation.lat': { $gte: lat - deltaLat, $lte: lat + deltaLat },
-      'baseLocation.lng': { $gte: lng - deltaLng, $lte: lng + deltaLng },
-    }).limit(50);
-    riders = legacy.filter(rider => {
-      const km = distanceKm(riderPickupPosition(rider), storePosition);
-      return km !== undefined && km <= radiusMeters / 1000;
-    });
+  // A batch is still deciding: wait for it. Its timer (or its last answer) offers the next batch.
+  const live = (order.offerAttempts || []).filter((a) => a.status === OFFER_ATTEMPT_STATUS.OFFERED);
+  if (live.length) {
+    const firstOffered = Math.min(...live.map((a) => new Date(a.offeredAt).getTime()));
+    scheduleRetry(`rider-dispatch:${orderId}`, Math.max(1000, firstOffered + OFFER_WINDOW_MS + OFFER_GRACE_MS - Date.now()),
+      () => broadcastNewOrderToRiders(orderId), console.error);
+    return;
   }
-
-  if (riders.length === 0 && !promisedRadius) {
-    // Fallback 1: match by zones (pincode of seller or shipping destination)
-    const storePincode = seller.storeDetails?.pincode;
-    const destPincode = order.shippingAddress?.pincode;
-    const orConditions = [];
-    if (storePincode) orConditions.push({ zones: storePincode });
-    if (destPincode) orConditions.push({ zones: destPincode });
-
-    if (orConditions.length > 0) {
-      riders = await DeliveryPartner.find({
-        status: 'approved',
-        isAvailable: true,
-        $or: orConditions
-      }).limit(50);
-    }
-
-    if (riders.length === 0) {
-      // Fallback 2: grab any online approved rider in the database
-      riders = await DeliveryPartner.find({
-        status: 'approved',
-        isAvailable: true
-      }).limit(50);
-    }
-  }
-
-  // Apply the same account/coverage/capacity rules shown to sellers, including
-  // after Quick fallback queries. Never offer jobs to inactive user accounts.
-  const operational = [];
-  if (order.fulfillment?.requestedRiderId) riders = await DeliveryPartner.find({ _id: order.fulfillment.requestedRiderId, status: 'approved', isAvailable: true });
-  for (const rider of riders) {
-    const user = await User.findById(rider.userId).select('isActive roles');
-    if (!riderIneligibility(rider, user, order, seller.storeDetails) && (await canTakeAnother(rider._id)).ok && await riderCashAllowsOrder(rider._id, order)) operational.push(rider);
-  }
-  riders = operational.slice(0, 5);
+  let riders = await pickDispatchBatch(order, storePosition, { policy });
 
   if (riders.length === 0) {
-    console.log(`[RIDER BROADCAST] ${order.orderNo}: nobody within ${radiusMeters}m (attempt ${attempt}/${MAX_ATTEMPTS})`);
+    console.log(`[RIDER BROADCAST] ${order.orderNo}: no rider left to offer within ${policy.maxRadiusKm} km (attempt ${attempt}/${MAX_ATTEMPTS})`);
 
     if (attempt < MAX_ATTEMPTS) {
       // Widen and try again shortly — riders come on shift, and one may finish
@@ -822,13 +741,19 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
      * everyone involved is told, rather than left looking fine while nothing
      * happens.
      */
+    const offeredThisRound = (order.offerAttempts || []).filter((a) => (Number(a.round) || 0) === round).length;
     order.needsManualAssignment = true;
+    order.stuckAlertAt = new Date();
     order.timeline.push({
       status: order.status,
       timestamp: new Date(),
-      note: `No delivery partner found within ${radiusMeters / 1000} km after ${MAX_ATTEMPTS} attempts — needs manual assignment`,
+      note: offeredThisRound
+        ? `No delivery partner accepted (${offeredThisRound} offered within ${policy.maxRadiusKm} km) — back with the seller and admin`
+        : `No delivery partner found within ${policy.maxRadiusKm} km after ${MAX_ATTEMPTS} attempts — needs manual assignment`,
     });
     await order.save();
+    // Highly urgent for the team: call the seller, assign by hand, or help them deliver or cancel.
+    notifyStuckOrderToAdmins(order, seller, { offeredThisRound, maxKm: policy.maxRadiusKm });
 
     try {
       const { emitToSeller, emitToUser } = await import('../socket/rooms.js');
@@ -843,8 +768,8 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
       });
       notifySeller(String(seller._id), {
         event: NOTIFICATION_EVENT.NO_RIDER_FOUND,
-        title: 'No rider found nearby',
-        message: `Order ${order.orderNo} needs manual delivery assignment — no rider was found within ${radiusMeters / 1000} km.`,
+        title: 'No rider available for your order',
+        message: `No rider took order ${order.orderNo}. Send it to riders again, deliver it yourself, or cancel it with a reason. Our team has been alerted.`,
         metadata: { orderId: order._id },
         route: '/orders',
       }).catch((e) => console.error('[NOTIFICATION] notifySeller (no rider) failed:', e.message));
@@ -947,7 +872,7 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
     // time the seller's own status change re-triggered a broadcast. An
     // already-active OFFERED rider isn't missing anything either: their open
     // offer is kept alive by their own 10s poll, not by a repeated ping.
-    const { modifiedCount } = await recordOfferIfNew(order._id, r._id);
+    const { modifiedCount } = await recordOfferIfNew(order._id, r._id, round);
     const riderLoc = r?.currentLocation?.lat !== undefined ? r.currentLocation : r?.baseLocation;
     emitToRider(String(r._id), 'rider_ping', {
       ...payload,
@@ -992,6 +917,8 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
       }).catch((e) => console.error('[NOTIFICATION] notifyRider (ping) failed:', e.message));
     }
   }
+  // When this batch's window has passed (or sooner, when its last rider answers) the next batch is offered.
+  scheduleRetry(`rider-dispatch:${orderId}`, OFFER_WINDOW_MS + OFFER_GRACE_MS + 500, () => broadcastNewOrderToRiders(orderId), console.error);
 };
 
 // @desc    Rider declines an order they were offered
@@ -1086,6 +1013,8 @@ export const declineOrder = asyncHandler(async (req, res) => {
   }
 
   await releaseRequestedRider(order, partner, 'declined');
+  // The last rider of a batch to answer offers the order to the next batch now (a no-op while others decide).
+  broadcastNewOrderToRiders(order._id).catch(console.error);
   return ok(res, { status: OFFER_ATTEMPT_STATUS.DECLINED_BY_RIDER }, 'Offer declined');
 });
 
@@ -1148,6 +1077,7 @@ export const expireOrder = asyncHandler(async (req, res) => {
   }
 
   await releaseRequestedRider(order, partner, 'expired');
+  broadcastNewOrderToRiders(order._id).catch(console.error);
   return ok(res, { status: OFFER_ATTEMPT_STATUS.OFFER_EXPIRED }, 'Offer expired');
 });
 
@@ -1188,7 +1118,9 @@ export const acceptOrder = asyncHandler(async (req, res) => {
   if (COURIER_DELIVERY_TYPES.includes(candidate.deliveryType)) throw httpError(409, 'Courier orders cannot be accepted by Bulkimart riders');
   const { seller: pickupSeller, shop } = await requireOrderPickup(candidate);
   if (!pickupCoordinates(candidate.shippingAddress)) throw httpError(409, 'The customer delivery address needs a valid map pin before acceptance');
-  const ineligible = riderIneligibility(partner, req.user, candidate, shop || {}, { requireDuty: false });
+  // Coverage (own pincodes / radius) is the dispatcher's preference, not a bar: it may offer a rider outside it
+  // when nobody nearer is there (riderDispatch.service.js). The claim below requires an open offer instead.
+  const ineligible = riderIneligibility(partner, req.user, candidate, shop || {}, { requireDuty: false, ignoreCoverage: true });
   if (ineligible === 'licence_expired') throw httpError(403, 'Your driving licence has expired. Upload your renewed licence in Profile to take orders again.');
   if (ineligible) {
     throw httpError(409, 'Your account, service coverage or pickup radius is not eligible for this order');
@@ -1231,14 +1163,14 @@ export const acceptOrder = asyncHandler(async (req, res) => {
        * an order assigned to a rider whose own offer record read
        * OFFER_EXPIRED. Requiring it here, in the same atomic filter, means
        * the claim itself fails the instant that's true, rather than only the
-       * sub-update of it. Vacuously true for a rider with no attempt at all,
-       * so a "cold" accept — one that never went through offer/poll — is
-       * unaffected.
+       * sub-update of it.
+       *
+       * Fair batches (2026-12-15): the rider must hold an open offer. A "cold"
+       * accept by a rider the dispatcher never offered this order to is refused,
+       * so the batch order (fewest orders today first) cannot be jumped.
        */
       offerAttempts: {
-        $not: {
-          $elemMatch: { riderId: partner._id, status: { $ne: OFFER_ATTEMPT_STATUS.OFFERED } },
-        },
+        $elemMatch: { riderId: partner._id, status: OFFER_ATTEMPT_STATUS.OFFERED },
       },
     },
     {
@@ -1297,6 +1229,7 @@ export const acceptOrder = asyncHandler(async (req, res) => {
     if (mine && mine.status !== OFFER_ATTEMPT_STATUS.OFFERED) {
       throw httpError(409, `Your offer for this order is already ${mine.status} — it can no longer be accepted`);
     }
+    if (!mine && existing.status === 'dispatched') throw httpError(409, 'This order was not offered to you. Orders are offered to riders in turn.');
     throw httpError(400, `This order is ${existing.status} — it is not ready for pickup`);
   }
 
@@ -1494,9 +1427,10 @@ export const acceptOrder = asyncHandler(async (req, res) => {
 // reuses that convention rather than introducing one.
 export const cancelDelivery = asyncHandler(async (req, res) => {
   const partner = req.partner; // injected by requireApprovedPartner
-  const { reason } = req.body || {};
+  // A reason is required (2026-12-15): it decides whether this counts towards the day's free cancellations.
+  const { reasonCode, reason, review } = validateRiderCancelReason(req.body || {});
 
-  const order = await Order.findById(req.params.id).select('items deliveryPartnerId deliveryId status');
+  const order = await Order.findById(req.params.id).select('items deliveryPartnerId deliveryId status orderNo');
   if (!order) throw httpError(404, 'Order not found');
 
   /**
@@ -1587,7 +1521,12 @@ export const cancelDelivery = asyncHandler(async (req, res) => {
   await notifySellerAssignmentReleased(order);
   broadcastNewOrderToRiders(order._id).catch(console.error);
 
-  return ok(res, { status: 'rejected' }, 'Delivery cancelled — the order has been released for reassignment');
+  const charge = await recordRiderCancellation({ partnerId: partner._id, sourceKey: `RIDER:DELIVERY:${delivery._id}`, reasonCode, reason, review,
+    deliveryId: delivery._id, orderId: order._id, reference: order.orderNo }).catch((e) => { console.error('[CANCEL CHARGE] order:', e.message); return null; });
+  const message = charge?.status === 'charged' ? `Delivery cancelled. ₹${charge.amountPaise / 100} will be taken from your next earnings.`
+    : charge?.status === 'pending_review' ? 'Delivery cancelled. Your reason is with our team for review and is not counted for now.'
+      : 'Delivery cancelled — the order has been released for reassignment';
+  return ok(res, { status: 'rejected', charge: charge ? { status: charge.status, amountPaise: charge.amountPaise, countNo: charge.countNo } : null }, message);
 });
 
 // Arrival check (QA #67): how close the rider must be, and how old their last location may be.
@@ -2158,12 +2097,13 @@ export const getPendingDeliveryOrders = asyncHandler(async (req, res) => {
      * their attempt is still the active OFFERED, false the moment it
      * resolves to anything else.
      */
+    // Fair batches (riderDispatch.service.js): only orders this rider was actually offered, while that offer is
+    // still open. Before, every claimable order reached every polling rider, whatever the batch.
     offerAttempts: {
-      $not: {
-        $elemMatch: {
-          riderId: partner._id,
-          status: { $in: [OFFER_ATTEMPT_STATUS.DECLINED_BY_RIDER, OFFER_ATTEMPT_STATUS.OFFER_EXPIRED, OFFER_ATTEMPT_STATUS.ACCEPTED] },
-        },
+      $elemMatch: {
+        riderId: partner._id,
+        status: OFFER_ATTEMPT_STATUS.OFFERED,
+        offeredAt: { $gte: new Date(Date.now() - OFFER_WINDOW_MS - OFFER_GRACE_MS) },
       },
     },
   }).sort({ createdAt: 1 });
@@ -2176,16 +2116,13 @@ export const getPendingDeliveryOrders = asyncHandler(async (req, res) => {
     const seller = await originSeller(order, await Seller.findById(sellerId));
     if (!seller) continue;
 
-    // Every order returned here genuinely is being offered to this rider
-    // right now — this poll exists precisely so a rider who missed (or never
-    // received) the socket ping still sees it. Recorded the same way the
-    // ping itself is; the guard inside makes repeat polls of the same order
-    // no-ops.
+    // Every order returned here was offered to this rider by the dispatcher and the offer is still open: this
+    // poll is the net behind the socket ping for a rider who missed it. The dispatcher may have offered it
+    // outside the rider's own pincodes / radius when nobody nearer was there, so only the hard rules apply here.
     const shop = storePickup(seller);
     if (!shop) continue;
-    if (riderIneligibility(partner, req.user, order, shop)) continue;
+    if (riderIneligibility(partner, req.user, { ...order.toObject(), fulfillment: {} }, shop, { ignoreCoverage: true })) continue;
     if (!await riderCashAllowsOrder(partner._id, order)) continue;
-    await recordOfferIfNew(order._id, partner._id);
     const drop = { lat: order.shippingAddress.lat, lng: order.shippingAddress.lng };
     const legKm = distanceKm(shop, drop);
 
@@ -2724,3 +2661,8 @@ export const getMyPayouts = asyncHandler(async (req, res) => {
 
   return paginated(res, rows, { page, limit, total });
 });
+
+// @desc    Before cancelling: today's free cancellations left, whether the next one costs money, and the reasons
+// @route   GET /api/delivery/cancel-standing
+// @access  Private (Approved riders only)
+export const getCancelStanding = asyncHandler(async (req, res) => ok(res, await riderCancelStanding(req.partner._id)));

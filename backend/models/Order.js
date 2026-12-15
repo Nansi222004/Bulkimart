@@ -224,6 +224,8 @@ const offerAttemptSchema = new Schema({
   respondedAt: Date, // set when the rider accepts or declines
   expiredAt:   Date, // set when the offer times out unanswered
   reason:      String, // only ever set on a decline
+  // The order's dispatchRound when this rider was (last) offered it; absent on older orders = round 0.
+  round:       Number,
 });
 
 const orderSchema = new Schema(
@@ -572,6 +574,16 @@ const orderSchema = new Schema(
          * changes to that switch never re-route a fee already promised (orderFinance.service.js).
          */
         deliveryFeePayee: { type: String, enum: ['seller', 'platform'] },
+        /**
+         * 'seller_self': a Quick order the store delivered itself because no rider was available (2026-12-15).
+         * Delivered only with the customer's OTP; the store keeps the delivery charge (deliveryFeePayee 'seller').
+         * The code is never read by default, so it cannot reach the seller in any order listing.
+         */
+        kind: { type: String, enum: ['courier', 'seller_self'] },
+        otp: { type: String, select: false },
+        otpIssuedAt: Date,
+        otpAttempts: Number,
+        otpVerifiedAt: Date,
         // Tracking corrections after hand-off: what was replaced, by whom and why. The current values are above.
         corrections: [{ _id: false, at: Date, by: { type: String, enum: ['seller', 'admin'] }, reason: String,
           previous: { courierName: String, awb: String, trackingUrl: String, dispatchedAt: Date } }],
@@ -605,8 +617,14 @@ const orderSchema = new Schema(
     }],
 
     // Every rider this order was offered to, and how each one resolved.
-    // Empty on every order today — nothing writes to it yet.
     offerAttempts: [offerAttemptSchema],
+    /**
+     * Fair assignment round (riderDispatch.service.js). Each rider is offered the order once per round; when every
+     * rider within reach has answered, the order goes back to the seller, and sending it again starts a new round.
+     */
+    dispatchRound: { type: Number, default: 0 },
+    // When the order was last flagged as stuck with no rider (admin urgent alert sent once per flag).
+    stuckAlertAt: Date,
 
     // Status + Timeline
     status: {

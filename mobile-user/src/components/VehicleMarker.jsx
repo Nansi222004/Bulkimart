@@ -78,10 +78,10 @@ const topViewKey = ({ icon, vehicleType } = {}) => (TOP_VIEWS[icon] && icon) || 
 const GLIDE_MS = 4500, TELEPORT_KM = 2, JITTER_KM = 0.005;
 
 /**
- * `heading` is a hint (e.g. the first stretch of the route) used until the rider's own movement gives a direction.
- * With `onRoad` (the rider is drawn on the road line) the road's own direction always wins.
+ * The vehicle faces the way it actually moved between fixes (on the road line, that follows the road). `heading`
+ * (the road's direction at the rider, or the first stretch of the route) is used only until the rider has moved.
  */
-export default function VehicleMarker({ point, icon, vehicleType, heading: hint = null, onRoad = false, title = 'Your delivery partner', zIndex = 999 }) {
+export default function VehicleMarker({ point, icon, vehicleType, heading: hint = null, title = 'Your delivery partner', zIndex = 999 }) {
   const coordinate = useRef(new AnimatedRegion({ latitude: point.lat, longitude: point.lng, latitudeDelta: 0, longitudeDelta: 0 })).current;
   const last = useRef(point);
   const [moved, setMoved] = useState(null);
@@ -98,7 +98,7 @@ export default function VehicleMarker({ point, icon, vehicleType, heading: hint 
     last.current = point;
     coordinate.timing({ latitude: point.lat, longitude: point.lng, duration: km > TELEPORT_KM ? 0 : GLIDE_MS, easing: Easing.linear, useNativeDriver: false }).start();
   }, [point.lat, point.lng]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <MarkerAnimated key={key} coordinate={coordinate} title={title} anchor={{ x: 0.5, y: 0.5 }} flat rotation={(onRoad && hint !== null ? hint : moved ?? hint) ?? 0}
+  return <MarkerAnimated key={key} coordinate={coordinate} title={title} anchor={{ x: 0.5, y: 0.5 }} flat rotation={(moved ?? hint) ?? 0}
     zIndex={zIndex} tracksViewChanges={drawing}>
     <Svg width={48} height={48} viewBox="0 0 48 48">{TOP_VIEWS[key]}</Svg>
   </MarkerAnimated>;

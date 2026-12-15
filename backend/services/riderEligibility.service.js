@@ -29,7 +29,9 @@ export const licenceExpired = (rider, now = new Date()) => {
 
 // Order-specific operational checks shared by availability and actual offers.
 // Approval grants membership; it does not turn on the rider's duty switch.
-export function riderIneligibility(rider, user, order, pickup, { requireDuty = true } = {}) {
+// ignoreCoverage: skip the rider's own service pincodes and radius and the Same-Day pickup radius — used when
+// nobody nearer is there and the order may go to any rider within the dispatch cap (riderDispatch.service.js).
+export function riderIneligibility(rider, user, order, pickup, { requireDuty = true, ignoreCoverage = false } = {}) {
   if (order.fulfillment?.requestedRiderId && String(order.fulfillment.requestedRiderId) !== String(rider._id)) return 'another_rider_requested';
   if (rider.parcelReservation?.bookingId) return 'parcel_reserved';
   if (rider.status !== 'approved') return 'not_approved';
@@ -41,6 +43,7 @@ export function riderIneligibility(rider, user, order, pickup, { requireDuty = t
   // Go To mode: only orders along the rider's route, in their direction, replace the usual
   // zone and radius rules (the route rules bound the distance instead).
   if (activeGoTo(rider)) return goToIneligibility(rider, position(pickup), order.shippingAddress);
+  if (ignoreCoverage) return null;
   const zones = (rider.zones || []).map(String);
   if (zones.length && !zones.includes(String(pickup.pincode)) && !zones.includes(String(order.shippingAddress?.pincode))) return 'outside_coverage';
   const pickupDistance = distanceKm(riderPickupPosition(rider), position(pickup));

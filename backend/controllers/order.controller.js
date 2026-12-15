@@ -1157,7 +1157,7 @@ export const getOrderById = asyncHandler(async (req, res) => {
 // @route   GET /api/orders/:id/track
 // @access  Private
 export const trackOrder = asyncHandler(async (req, res) => {
-  const order = await Order.findById(req.params.id).lean();
+  const order = await Order.findById(req.params.id).select('+externalShipment.otp').lean();
   if (!order) throw httpError(404, 'Order not found');
   if (req.userType !== 'admin' && String(order.userId) !== String(req.user._id)) {
     throw httpError(403, 'This is not your order');
@@ -1201,16 +1201,32 @@ export const trackOrder = asyncHandler(async (req, res) => {
    * the line the vehicle follows and a road-based arrival time, the same as parcel tracking. Cached per trip,
    * so the 10-second tracking refresh does not become a Google call each time. Null when there is nothing to draw.
    */
+  /**
+   * One store point and one home point for everything below: the pins, the rider's road and the trip road.
+   * The trip's own pickup/drop (saved when the rider was assigned) come first, then the store profile (flat
+   * lat/lng, or its GeoJSON point) and the shipping address. The pins used to read only the store profile's
+   * flat lat/lng, so a store saved with just its GeoJSON point got no Store pin and no line, while the rider's
+   * road was being worked out from the trip's pickup.
+   */
+  const coords = (p) => (Number.isFinite(Number(p?.lat)) && Number.isFinite(Number(p?.lng)) && (Number(p.lat) || Number(p.lng)) ? { lat: Number(p.lat), lng: Number(p.lng) } : null);
+  const geoJson = (p) => (Array.isArray(p?.coordinates) && p.coordinates.length === 2 ? coords({ lat: p.coordinates[1], lng: p.coordinates[0] }) : null);
+  const storePoint = coords(delivery?.direction !== 'return_pickup' && delivery?.pickupLocation) || coords(shop) || geoJson(shop?.point);
+  const homePoint = coords(delivery?.direction !== 'return_pickup' && delivery?.dropLocation) || coords(order.shippingAddress);
+
+  const pickupLegs = ['assigned', 'accepted', 'heading_to_store'];
   const riderStop = delivery && rider && delivery.direction !== 'return_pickup'
-    ? (['assigned', 'accepted', 'heading_to_store'].includes(delivery.status) ? 'store'
+    ? (pickupLegs.includes(delivery.status) ? 'store'
       : ['picked_up', 'in_transit'].includes(delivery.status) ? 'customer' : null)
     : null;
   const riderRoute = riderStop ? await riderRouteTo({
     key: `order:${delivery._id}`, to: riderStop, origin: delivery.partnerLocation,
-    destination: riderStop === 'store'
-      ? (Number.isFinite(Number(delivery.pickupLocation?.lat)) ? delivery.pickupLocation : shop)
-      : (Number.isFinite(Number(delivery.dropLocation?.lat)) ? delivery.dropLocation : order.shippingAddress),
+    destination: riderStop === 'store' ? storePoint : homePoint,
   }) : null;
+  // Before pickup (and while the rider is at the store), the store-to-home road too, so the customer's map shows
+  // the whole trip and not only the rider's short way to the store. The store never moves: one cached Google call.
+  const tripRoute = delivery && rider && delivery.direction !== 'return_pickup' && [...pickupLegs, 'arrived_at_store'].includes(delivery.status)
+    ? await riderRouteTo({ key: `order-trip:${delivery._id}`, to: 'customer', origin: storePoint, destination: homePoint })
+    : null;
 
   return ok(res, {
     orderNo: order.orderNo,
@@ -1255,10 +1271,9 @@ export const trackOrder = asyncHandler(async (req, res) => {
       ? {
           name: shop.name || seller?.businessName,
           address: [shop.address, shop.city].filter(Boolean).join(', '),
-          // lat/lng are present only when the seller saved their location via GPS
-          // or the map picker. When absent the frontend geocodes the address text.
-          lat: shop.lat,
-          lng: shop.lng,
+          // The trip's pickup, else the store's saved location. When there is none the frontend geocodes the address.
+          lat: storePoint?.lat,
+          lng: storePoint?.lng,
         }
       : null,
 
@@ -1269,8 +1284,8 @@ export const trackOrder = asyncHandler(async (req, res) => {
       address: [order.shippingAddress?.line1, order.shippingAddress?.line2,
                 order.shippingAddress?.city, order.shippingAddress?.pincode]
                .filter(Boolean).join(', '),
-      lat: order.shippingAddress?.lat,
-      lng: order.shippingAddress?.lng,
+      lat: homePoint?.lat,
+      lng: homePoint?.lng,
     },
 
     // Null until somebody accepts — the map shows "assigning" in that gap.
@@ -1322,12 +1337,15 @@ export const trackOrder = asyncHandler(async (req, res) => {
      * literally could not be completed. Ownership is already checked at the top
      * of this handler, and the rider's own endpoints never return it.
      */
-    deliveryOtp: delivery?.otp || null,
+    // A store self-delivery (no rider) has its own code, shown to the customer until it is used.
+    deliveryOtp: delivery?.otp || (order.externalShipment?.kind === 'seller_self' && !order.externalShipment.otpVerifiedAt ? order.externalShipment.otp : null) || null,
+    selfDelivery: order.externalShipment?.kind === 'seller_self',
     otpIssuedAt: delivery?.otpIssuedAt || null,
 
     route: delivery?.route || null,
     // { to: 'store' | 'customer', polyline, durationMin, distanceKm } from the rider's live position, or null.
     riderRoute,
+    tripRoute,
   });
 });
 

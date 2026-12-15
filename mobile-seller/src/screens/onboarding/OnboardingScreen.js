@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -17,8 +17,9 @@ import { DELIVERY_LABELS, startOnboardingBody } from '../../utils/deliveryMethod
 import { describeFbbRates } from '../../services/fbb.api';
 import {
   getGstAssistanceCapabilities, getRegistrationDeliveryMethods, startOnboarding, submitAadhaarStep, submitApplication, submitBankStep,
-  submitBusinessStep, submitLegalStep,
+  submitBusinessStep, submitLegalStep, getJoiningFee,
 } from '../../services/onboarding.api';
+import JoiningFeeCard from '../../components/JoiningFeeCard';
 import { reverseGeocode } from '../../services/settings.api';
 import { LocationError, currentPosition } from '../../utils/location';
 import { sectionIssues, sellerBankErrors } from '../../utils/onboardingValidation';
@@ -48,7 +49,7 @@ const CHANNEL_CHOICES = [
 ];
 // Server calls, in order. Each section's edits only mark its own call for re-sending.
 const STAGES = ['start', 'step1', 'step2', 'step3', 'step4', 'submit'];
-const STAGE_LABEL = { start: 'Starting application', step1: 'Business details', step2: 'Aadhaar KYC', step3: 'Bank details', step4: 'Legal documents', submit: 'Submitting for review' };
+const STAGE_LABEL = { start: 'Starting application', step1: 'Business details', step2: 'Aadhaar KYC', step3: 'Bank details', step4: 'Legal documents', joiningFee: 'Checking the joining fee', submit: 'Submitting for review' };
 const SECTION_STAGE = { channels: 'start', identity: 'step2', business: 'step1', address: 'step1', bank: 'step3', documents: 'step4' };
 
 const sameChannels = (a, b) => a.length === b.length && a.every((c) => b.includes(c));
@@ -78,6 +79,12 @@ export default function OnboardingScreen() {
   const [running, setRunning] = useState(null);
   const [progress, setProgress] = useState(null);
   const [failure, setFailure] = useState(null);
+  // Joining fee (JoiningFeeCard): once the details are saved, the last step (submit) waits until it is paid or
+  // "pay from earnings" is chosen. The server refuses Submit until then as well.
+  const [feeStep, setFeeStep] = useState(false);
+  const [feeState, setFeeState] = useState({ required: false });
+  const onFeeState = useCallback((next) => setFeeState(next), []);
+  const feeBlocksSubmit = feeStep && Boolean(feeState.required);
   const lock = useRef(false);
 
   const registration = { channels, deliveryChoice, aadhaarNo, biz, address, bank, docs, panNumber, gst };
@@ -145,6 +152,18 @@ export default function OnboardingScreen() {
     try {
       for (const stage of STAGES) {
         if (done[stage]) continue;
+        if (stage === 'submit') {
+          // Details saved: a joining fee still to choose or pay stops here (the card below shows the choice).
+          setRunning('joiningFee');
+          let joiningFee = null;
+          try { joiningFee = await getJoiningFee(); }
+          catch (e) { setFailure({ stage: 'joiningFee', message: e.message || 'Request failed', status: e.status }); return; }
+          if (joiningFee?.required) {
+            setFeeStep(true);
+            ToastAndroid.show('Your details are saved. Choose how to pay the joining fee to send your application.', ToastAndroid.LONG);
+            return;
+          }
+        }
         setRunning(stage);
         try { await runStage(stage); }
         catch (e) {
@@ -384,6 +403,7 @@ export default function OnboardingScreen() {
       ) : null}
 
       {section.id === 'review' ? <ReferralCodeCard /> : null}
+      {section.id === 'review' ? <JoiningFeeCard mode="register" onState={onFeeState} reloadKey={feeStep ? 'saved' : 'draft'} /> : null}
       {section.id === 'review' ? (
         <Card title="Review & submit">
           <KeyValueRow label="Sales channels" value={channels.map((c) => (c === 'grocery' ? 'Quick Commerce' : 'Shop All')).join(' + ') || '—'} />
@@ -407,7 +427,10 @@ export default function OnboardingScreen() {
               {failure.status === 401 ? ' Your session expired; sign in again.' : ' Fix the problem if needed and tap Submit again. Steps already saved are not sent again.'}
             </InlineNotice>
           ) : null}
-          <AppButton title={failure ? 'Retry submission' : 'Submit application'} variant="accent" loading={!!running} disabled={!!running || allIssues.length > 0} onPress={submit} />
+          <AppButton
+            title={feeBlocksSubmit ? 'Choose how to pay the joining fee above' : failure ? 'Retry submission' : feeStep ? 'Send application' : 'Submit application'}
+            variant="accent" loading={!!running} disabled={!!running || allIssues.length > 0 || feeBlocksSubmit} onPress={submit}
+          />
           <Text style={type.small}>Your application is reviewed by Bulkimart. The seller panel opens once it is approved.</Text>
         </Card>
       ) : null}

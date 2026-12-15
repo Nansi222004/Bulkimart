@@ -509,12 +509,13 @@ export function DutyProvider({ children }) {
     }
   }), [guarded, activeOrder, refreshProfile, loadSummary, restoreActive, toast]);
 
-  const cancelActive = useCallback(() => guarded('cancel', async () => {
+  const cancelActive = useCallback((reason) => guarded('cancel', async () => {
     if (!activeOrder) return false;
     try {
-      const body = await deliveryApi.cancelDelivery(activeOrder.orderId);
+      const body = await deliveryApi.cancelDelivery(activeOrder.orderId, reason);
       setActiveOrder(null);
-      toast.show(body?.message || 'Delivery cancelled.');
+      // The server says whether this one was free, charged or sent for review.
+      toast.show(body?.message || 'Delivery cancelled.', body?.data?.charge?.status === 'charged' ? 'error' : undefined);
       refreshProfile();
       return true;
     } catch (e) {

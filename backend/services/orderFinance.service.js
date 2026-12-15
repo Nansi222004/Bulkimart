@@ -144,6 +144,7 @@ export const recordCodEvent = async ({ orderId, partnerId, actorId, action, inpu
   const result = await financialTransaction(async session => {
     const order = await lockOrder(orderId, session, admin && input.expectedRevision != null ? { ...input, actorId, action: `cod:${action}` } : undefined);
     if (order.paymentMethod !== 'cod') throw httpError(409, 'Order is not COD');
+    if (order.externalShipment?.kind === 'seller_self') throw httpError(409, 'The store delivered this order and kept its cash; Bulkimart\'s share comes out of the store\'s payouts. See Delivery → Assignment & Cancellations → Store cash.');
     if (!admin && String(order.deliveryPartnerId) !== String(partnerId)) throw httpError(404, 'COD assignment not found');
     const delivery = await Delivery.findOne({ _id: order.deliveryId, orderId: order._id, partnerId: order.deliveryPartnerId }).session(session);
     if (!delivery || delivery.direction === 'return_pickup' || delivery.status !== 'delivered' || !delivery.otpVerified || action === 'collect' && order.status !== 'delivered') throw httpError(409, 'Verified completed delivery is required');
@@ -266,6 +267,52 @@ export const recordCodGatewayCollection = async ({ orderId, qrId, gatewayPayment
     await markCodPaymentIfSettled(order, expectedPaise, session);
     return cash;
   });
+};
+
+/**
+ * Rider deposit (owner decisions 2026-12-15; services/riderDeposit.service.js): money the rider paid Bulkimart by UPI
+ * online (Razorpay-verified) or in cash (admin-confirmed) settles one whole shop COD order the rider still holds cash
+ * for. Same accounting as an admin verifying the handed-over cash: the rider's custody is recorded (if the collection
+ * was never reported) and then cleared by the receipt, the order's cash becomes 'verified', and the checkout payment
+ * turns paid once every sibling is settled. Only whole orders are settled, so no order is left in 'discrepancy'.
+ *
+ * Runs inside the deposit's transaction (session). Returns the paise applied, or 0 when this order cannot be settled
+ * from a deposit (disputed, a different amount reported, not this rider's, ...): those stay for the admin.
+ */
+// Orders already in a cash handover (remittance_reported) stay in that flow, so the same cash is never counted twice.
+export const DEPOSIT_SETTLEABLE_COD = ['expected', 'collected'];
+export const settleCodFromRiderDeposit = async ({ orderId, partnerId, depositId, actorId, session }) => {
+  requireFinanceOperation();
+  const order = await lockOrder(orderId, session);
+  if (order.paymentMethod !== 'cod' || String(order.deliveryPartnerId) !== String(partnerId)) return 0;
+  const delivery = await Delivery.findOne({ _id: order.deliveryId, orderId: order._id, partnerId: order.deliveryPartnerId }).session(session);
+  if (!delivery || delivery.direction === 'return_pickup' || delivery.status !== 'delivered' || !delivery.otpVerified || order.status !== 'delivered') return 0;
+  const expectedPaise = snapshotOf(order).expectedPaise;
+  const duePaise = codCashDuePaise(expectedPaise);
+  const cash = order.codFinance || { expectedPaise, status: 'expected', events: [] };
+  cash.events ||= [];
+  const reference = `DEPOSIT:${depositId}`;
+  if (cash.events.some(row => row.reference === reference)) return 0; // this deposit already settled it
+  if (!duePaise || !DEPOSIT_SETTLEABLE_COD.includes(cash.status || 'expected') || cash.writtenOffPaise || cash.verifiedPaise) return 0;
+  if ((cash.collectedPaise || 0) > 0 && cash.collectedPaise !== duePaise) return 0; // reported a different amount: admin
+  const now = new Date();
+  if (!(cash.collectedPaise > 0)) {
+    // The rider never reported collecting it; the delivery is verified, so the cash was in their hands.
+    cash.collectedPaise = duePaise; cash.collectedAt = now;
+    await cashLedger(order, 'credit', 'COLLECTED', actorId || null, session, duePaise);
+  }
+  const receiptKey = crypto.createHash('sha256').update(reference).digest('hex');
+  await cashLedger(order, 'debit', `RECEIPT:${receiptKey}`, actorId || null, session, duePaise, 'cod_custody', reference);
+  for (const sellerId of new Set(order.financialSnapshot.lines.map(line => line.sellerId))) await Seller.updateOne({ _id: sellerId }, { $inc: { financialLedgerVersion: 1 } }, { session });
+  await DeliveryPartner.updateOne({ _id: order.deliveryPartnerId }, { $inc: { __v: 1 } }, { session });
+  Object.assign(cash, { expectedPaise, verifiedPaise: duePaise, shortagePaise: 0, excessPaise: 0, status: order.financialPosting ? 'allocated' : 'verified',
+    deposit: { depositId: String(depositId), amountPaise: duePaise, at: now } });
+  cash.events.push({ action: 'deposit', reference, reason: 'Settled from the rider\'s deposit to Bulkimart', amountPaise: duePaise,
+    actorId: String(actorId || 'system'), at: now, deliveryId: String(delivery._id), partnerId: String(delivery.partnerId), result: cash.status });
+  cash.updatedAt = now;
+  await Order.updateOne({ _id: order._id }, { $set: { codFinance: cash } }, { session });
+  await markCodPaymentIfSettled(order, expectedPaise, session);
+  return duePaise;
 };
 
 const rupeeText = paise => `₹${(paise / 100).toFixed(2)}`;
@@ -423,6 +470,11 @@ export const releaseOrderFinance = async (orderId, actorId, review) => {
         type: 'adjustment', direction, bucket, amount: amountPaise / 100, description: `Return hold cleared ${order.orderNo}`,
         postedBy: actorId, postedByRole: actorId ? 'admin' : 'system', metadata: { source: 'order-finance-v2', originalEntryId: String(entry._id), itemId: entry.metadata.itemId },
       }, { session });
+      // Now available to the seller: a joining fee paid from earnings takes its share of this order earning here,
+      // after the return window, and only of the earning (never courier, FBB or Self Delivery charges).
+      const { takeSellerJoiningFeeInstalment } = await import('./sellerJoiningFee.service.js');
+      await takeSellerJoiningFeeInstalment({ sellerId: entry.sellerId, earningPaise: amountPaise, sourceKey: `ORDER_EARNING:${entry._id}`,
+        orderId: order._id, description: `order ${order.orderNo}`, session });
       releasedLines++;
     }
     if (heldLines && !releasedLines) throw httpError(409, 'Delivery evidence, return hold or financial reconciliation has not cleared');
@@ -431,6 +483,8 @@ export const releaseOrderFinance = async (orderId, actorId, review) => {
       await releaseSameDayIncentive(order, actorId, session);
       // Self Delivery (own courier): the delivery charge credited to the seller leaves the hold with the order.
       await releaseSameDayIncentive(order, actorId, session, 'self_delivery_fee', 'Self Delivery charge');
+      // Store-kept COD: the cash set against the store leaves the hold with the order.
+      await releaseStoreCash(order, actorId, session);
     }
     await Order.updateOne({ _id: order._id }, { $set: { financialPosting: status } }, { session });
     return { status, heldLines, releasedLines };
@@ -521,7 +575,11 @@ export const releaseDeliveryEarning = async (orderId, actorId, review) => {
     await Delivery.updateOne({ _id: earning.deliveryId }, { $set: { financialEarningStatus: 'eligible' } }, { session });
     // Now available to the rider: a joining fee paid from earnings takes its share here, not before the return window.
     const { takeJoiningFeeInstalment } = await import('./riderJoiningFee.service.js');
-    await takeJoiningFeeInstalment({ partnerId: earning.partnerId, earningPaise: Math.round(earning.amount * 100), sourceKey: `DELIVERY:${earning.deliveryId}`, description: `order ${order.orderNo}`, session });
+    const earningPaise = Math.round(earning.amount * 100);
+    const fee = await takeJoiningFeeInstalment({ partnerId: earning.partnerId, earningPaise, sourceKey: `DELIVERY:${earning.deliveryId}`, description: `order ${order.orderNo}`, session });
+    // Then any cancellation charges still owed, from what is left of this earning (cancellationCharges.service.js).
+    const { takeRiderCancelCharges } = await import('./cancellationCharges.service.js');
+    await takeRiderCancelCharges({ partnerId: earning.partnerId, earningPaise: earningPaise - (fee?.takenPaise || 0), sourceKey: `DELIVERY:${earning.deliveryId}`, description: `order ${order.orderNo}`, session });
     return { status: 'eligible' };
   });
 };
@@ -584,7 +642,7 @@ export const reverseRefundedReturn = async (returnId, actorId, review) => {
     await Order.updateOne({ _id: order._id }, { $set: { [`financialReturnQuantities.${line.itemId}`]: after, [`financialReturnQuantities.return_${ret._id}`]: true, ...(allReversed ? { financialPosting: 'reversed' } : {}) } }, { session });
     // Item refunds never include the delivery charge, so a fully refunded
     // order still owes the seller the incentive the customer paid for fulfilment.
-    if (allReversed) await releaseSameDayIncentive(order, actorId, session);
+    if (allReversed) { await releaseSameDayIncentive(order, actorId, session); await releaseStoreCash(order, actorId, session); }
     await markReconciled();
     return { reversedNetPaise: net, reconciliationRequired: Boolean(net > available && released) };
   });
@@ -790,4 +848,106 @@ export const courierCodReconciliationReport = async ({ page = 1, limit = 50, nee
       returns: orderReturns.map(row => ({ status: row.status, refundStatus: row.refundStatus, refundAmount: row.refundAmount })), action };
   });
   return { rows, total, page, limit };
+};
+
+/**
+ * COD collected by the store itself (owner decisions 2026-12-15): a Quick COD order no rider took, delivered by the
+ * seller with the customer's OTP. The cash is in the STORE's hands, never a rider's: it is recorded against the order
+ * with `holder: 'seller'` and no rider, so it never appears in rider COD debt or rider cash limits.
+ *
+ * No cash goes back to Bulkimart. The store keeps the cash and Bulkimart takes its share from the store's payouts:
+ *   - at delivery the cash is recorded as received in full and set against the store (seller_payable debit
+ *     'store_cash_held', held bucket, for the whole cash). The order's earnings then post and release as for any order,
+ *     so the store's balance for the order nets to minus Bulkimart's share (commission, taxes, COD fee);
+ *   - the debit leaves the hold with the order (releaseOrderFinance) or when the whole order is refunded;
+ *   - the share comes out of the store's next payouts, or the store can pay it now online (storeCash.service.js).
+ */
+const sellerSelfOrder = order => order.externalShipment?.kind === 'seller_self';
+const sellerOfOrder = order => String(order.externalShipment?.enteredBy || order.items?.[0]?.sellerId || order.financialSnapshot?.lines?.[0]?.sellerId);
+
+/** Bulkimart's share of the cash the store kept: the cash minus what the order earns the store. */
+export const storeCashSharePaise = (order, snapshot = snapshotOf(order), duePaise = codCashDuePaise(snapshot.expectedPaise)) => {
+  const store = sellerOfOrder(order);
+  const earnings = snapshot.lines.filter(line => String(line.sellerId) === store).reduce((sum, line) => sum + (line.netPaise || 0), 0);
+  const { deliveryPaise, incentivePaise } = deliverySplit(order, snapshot);
+  // The store that delivers is also paid the customer's delivery charge (postOrderFinance: Self Delivery fee).
+  const sellerGetsDelivery = order.deliveryType === 'external' && order.fulfillment?.method === 'external_courier' && order.externalShipment?.deliveryFeePayee === 'seller';
+  return duePaise - earnings - (incentivePaise || 0) - (sellerGetsDelivery ? deliveryPaise || 0 : 0);
+};
+
+export const recordSellerCodCollection = async ({ orderId, sellerId }) => {
+  requireFinanceOperation();
+  return financialTransaction(async session => {
+    const order = await lockOrder(orderId, session);
+    if (order.paymentMethod !== 'cod' || !sellerSelfOrder(order)) throw httpError(409, 'Only a COD order the store delivered itself');
+    if (order.status !== 'delivered' || !order.externalShipment?.otpVerifiedAt) throw httpError(409, 'The customer OTP must be verified first');
+    const snapshot = snapshotOf(order);
+    const expectedPaise = snapshot.expectedPaise;
+    const duePaise = codCashDuePaise(expectedPaise);
+    const cash = order.codFinance || { expectedPaise, status: 'expected', events: [] };
+    cash.events ||= [];
+    if (cash.method === 'seller_offset') return cash; // already recorded (replay)
+    if (cash.status !== 'expected') throw httpError(409, `This cash is already ${cash.status}`);
+    const store = String(sellerId || sellerOfOrder(order));
+    const sharePaise = storeCashSharePaise(order, snapshot, duePaise);
+    const now = new Date();
+    await Seller.updateOne({ _id: store }, { $inc: { financialLedgerVersion: 1 } }, { session });
+    // Custody: received by the store and set straight against its payouts, so nothing stays "in transit".
+    await cashLedger(order, 'credit', 'COLLECTED', null, session, duePaise);
+    await cashLedger(order, 'debit', 'STORE_OFFSET', null, session, duePaise, 'cod_custody', `STORE:${store}`);
+    await postLedgerEntry({ idempotencyKey: `STORE_COD:${order._id}:HELD`, sellerId: store, orderId: order._id, paymentId: order.paymentId,
+      account: 'seller_payable', type: 'store_cash_held', direction: 'debit', bucket: 'held', amount: duePaise / 100,
+      description: `Cash collected by your store for ${order.orderNo}`, postedByRole: 'system',
+      metadata: { source: 'order-finance-v2', snapshotId: snapshot.snapshotId, sharePaise } }, { session });
+    Object.assign(cash, { expectedPaise, holder: 'seller', sellerId: store, method: 'seller_offset', status: 'verified',
+      collectedPaise: duePaise, collectedAt: now, verifiedPaise: duePaise, shortagePaise: 0, excessPaise: 0, storeSharePaise: sharePaise });
+    cash.events.push({ action: 'collect_seller', reference: `SELF:${order._id}`, reason: 'Cash kept by the store (customer OTP verified); Bulkimart share taken from payouts',
+      amountPaise: duePaise, actorId: store, at: now, result: cash.status });
+    cash.updatedAt = now;
+    await Order.updateOne({ _id: order._id }, { $set: { codFinance: cash } }, { session });
+    await markCodPaymentIfSettled(order, expectedPaise, session);
+    return cash;
+  });
+};
+
+/** The store-cash debit leaves the hold with the order. Idempotent; a no-op for other orders. */
+export const releaseStoreCash = async (order, actorId, session) => {
+  const entry = await SellerLedgerEntry.findOne({ idempotencyKey: `STORE_COD:${order._id}:HELD` }).session(session);
+  if (!entry || await SellerLedgerEntry.exists({ idempotencyKey: `STORE_COD:${order._id}:RELEASE:eligible` }).session(session)) return false;
+  await Seller.updateOne({ _id: entry.sellerId }, { $inc: { financialLedgerVersion: 1 } }, { session });
+  for (const [bucket, direction] of [['held', 'credit'], ['eligible', 'debit']]) await postLedgerEntry({
+    idempotencyKey: `STORE_COD:${order._id}:RELEASE:${bucket}`, sellerId: entry.sellerId, orderId: order._id, account: 'seller_payable',
+    type: 'store_cash_held', direction, bucket, amount: entry.amount, description: `Cash kept by your store ${order.orderNo}`,
+    postedBy: actorId, postedByRole: actorId ? 'admin' : 'system', metadata: { source: 'order-finance-v2', originalEntryId: String(entry._id) },
+  }, { session });
+  return true;
+};
+
+/** Admin retry when recording at delivery failed (the order's earnings stay blocked until it is recorded). */
+export const recordSellerCodForAdmin = async ({ orderId }) => recordSellerCodCollection({ orderId });
+
+/** Store-kept COD, newest first: the cash, Bulkimart's share and whether it is recorded. */
+export const listSellerHeldCod = async ({ status = 'all', sellerId, page = 1, limit = 20 } = {}) => {
+  const filter = { paymentMethod: 'cod', 'externalShipment.kind': 'seller_self', status: 'delivered',
+    ...(sellerId ? { 'externalShipment.enteredBy': new mongoose.Types.ObjectId(String(sellerId)) } : {}),
+    ...(status === 'open' ? { 'codFinance.method': { $ne: 'seller_offset' } } : {}) };
+  const size = Math.min(100, Math.max(1, Number(limit) || 20));
+  const skip = (Math.max(1, Number(page) || 1) - 1) * size;
+  const [rows, total] = await Promise.all([
+    Order.find(filter).sort({ deliveredAt: -1 }).skip(skip).limit(size)
+      .select('orderNo deliveredAt financialPosting financialSnapshot.expectedPaise codFinance items.sellerId externalShipment.enteredBy')
+      .populate('items.sellerId', 'businessName storeDetails.name storeDetails.phone').lean(),
+    Order.countDocuments(filter),
+  ]);
+  return {
+    rows: rows.map(o => {
+      const store = o.items?.[0]?.sellerId || {};
+      const expectedPaise = o.financialSnapshot?.expectedPaise || 0;
+      const recorded = o.codFinance?.method === 'seller_offset';
+      return { _id: o._id, orderNo: o.orderNo, deliveredAt: o.deliveredAt, duePaise: codCashDuePaise(expectedPaise),
+        recorded, sharePaise: recorded ? o.codFinance.storeSharePaise ?? null : null, earnings: o.financialPosting || 'not_posted',
+        store: { id: store._id, name: store.storeDetails?.name || store.businessName || 'Store', phone: store.storeDetails?.phone || null } };
+    }),
+    total, page: Math.max(1, Number(page) || 1), limit: size,
+  };
 };

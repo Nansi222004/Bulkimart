@@ -31,6 +31,8 @@ app.use(errorHandler);
 const STORE = { name: 'Seller Shop', address: 'Shop street', city: 'Indore', pincode: '452001', lat: 22.70, lng: 75.85 };
 const makeOrder = (origin) => Order.create({
   userId: driver._id, type: 'ecommerce', paymentMethod: 'cod', deliveryType: 'internal', status: 'dispatched',
+  // Riders can only accept an order they were offered, so the fixture carries the dispatcher's offer.
+  offerAttempts: [{ riderId: partner._id, status: 'OFFERED', offeredAt: new Date() }], 
   ...(origin ? { origin, deliveryMethod: 'fbb' } : {}),
   items: [{ sellerId, productId: new mongoose.Types.ObjectId(), name: 'Synthetic product', qty: 1, price: 10 }],
   shippingAddress: { name: 'Fixture', line1: 'Customer lane', city: 'Indore', pincode: '452001', lat: 22.72, lng: 75.86 },

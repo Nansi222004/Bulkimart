@@ -149,6 +149,12 @@ export const ROUTE_RULES = [
   // A rider's new bank account (QA #45) and a checked licence expiry (QA #43) are verifications, not plain edits.
   { match: /^\/api\/admin\/delivery-partners\/[^/]+\/(bank-change|licence-expiry)$/, methods: ['PATCH'], module: 'delivery', action: 'approve' },
   { match: /^\/api\/admin\/(delivery-partners|delivery-zones|delivery-live|delivery-history|delivery-performance|delivery-assignments)(\/|$)/, module: 'delivery' },
+  // Rider / seller cancellation decisions move money (charges and their reversal): an approval, not a plain edit.
+  // Cash a store collected itself on a self-delivered COD order: finance confirms receipt.
+  { match: /^\/api\/admin\/seller-cod\/[^/]+\/record$/, methods: ['POST'], module: 'finance', action: 'approve' },
+  { match: /^\/api\/admin\/seller-cod(\/|$)/, module: 'finance', action: 'view' },
+  { match: /^\/api\/admin\/cancellations\/[^/]+\/decision$/, methods: ['POST'], module: 'delivery', action: 'approve' },
+  { match: /^\/api\/admin\/(dispatch-policy|cancellations)(\/|$)/, module: 'delivery' },
   { match: /^\/api\/admin\/parcel-delivery(\/|$)/, module: 'parcels' },
   { match: /^\/api\/admin\/(finance|financial-reconciliation|payment-recovery|payment-attempt-recovery|payment-refund-obligations|vendor-payouts|vendor-earnings|vendor-sales|seller-balances|seller-ledger|rider-payouts|rider-wallets|referrals|delivery-payouts|delivery-rates|delivery-charge|cod-charge)(\/|$)/, module: 'finance' },
   // The caller's own admin inbox (filtered to req.user in the controller): every signed-in admin, like /api/notifications.

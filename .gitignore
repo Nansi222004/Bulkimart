@@ -129,3 +129,6 @@ PASSWORDS-README.txt
 !/frontend/verification/admin-access-security-ui.test.mjs
 
 /mobile-seller/android/.gradle-audit/
+
+# Local Gradle download cache (never commit)
+.gradle-workspace/

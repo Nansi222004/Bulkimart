@@ -25,9 +25,23 @@ export const SELLER_LEDGER_TYPES = [
   // New rider's joining fee: collected by Bulkimart (account rider_joining_fee_collections, online or from earnings)
   // and its refund; the share taken from a trip earning is a joining_fee_instalment debit on rider_payable.
   'rider_joining_fee', 'rider_joining_fee_refund', 'joining_fee_instalment',
+  // New seller's joining fee: collected by Bulkimart (account seller_joining_fee_collections, online or from earnings)
+  // and its refund; the share taken from a released order earning is a seller_joining_fee_instalment debit on seller_payable.
+  'seller_joining_fee', 'seller_joining_fee_refund', 'seller_joining_fee_instalment',
+  // Rider deposit to Bulkimart (services/riderDeposit.service.js): money received (UPI online or confirmed cash) goes into the
+  // rider's deposit credit (account rider_deposit_credit) and leaves it as it is applied to shop COD orders or parcel debt.
+  'rider_deposit', 'rider_deposit_applied',
   // Referral & Earn (services/referral.service.js): a reward credited to a rider (rider_payable) or seller (seller_payable)
   // and its reversal, each mirrored on Bulkimart's referral_expense account (customer rewards go to the customer wallet).
   'referral_reward', 'referral_reward_reversal',
+  // Cancellation charges (services/cancellationCharges.service.js, owner decisions 2026-12-15). A rider's charge is
+  // taken from their trip earnings (rider_payable debit, mirrored on rider_cancel_charge_collections) and never
+  // touches COD debt or the joining fee; a seller's penalty is a seller_payable debit, mirrored on
+  // seller_cancel_penalty_collections. Each has its own refund type for an admin reversal.
+  'rider_cancel_charge', 'rider_cancel_charge_refund', 'seller_cancel_penalty', 'seller_cancel_penalty_refund',
+  // COD a store collected on a Quick order it delivered itself: the cash it kept (seller_payable debit, leaves the
+  // hold with the order) and its online payment of Bulkimart's share (seller_payable credit, eligible).
+  'store_cash_held', 'store_cash_payment',
 ];
 // Quick Shiprocket charges a seller prepays. They are a seller obligation with
 // its own payment, never part of the seller's earnings buckets.
@@ -40,7 +54,7 @@ const sellerLedgerEntrySchema = new Schema({
   sellerId: { type: Schema.Types.ObjectId, ref: 'Seller', index: true, immutable: true },
   partnerId: { type: Schema.Types.ObjectId, ref: 'DeliveryPartner', immutable: true },
   deliveryId: { type: Schema.Types.ObjectId, ref: 'Delivery', immutable: true },
-  account: { type: String, enum: ['service_collections', 'gst_assistance_collections', 'advertising_cash', 'advertising_liability', 'advertising_tax', 'advertising_revenue', 'seller_payable', 'rider_payable', 'commission_revenue', 'tax_liability', 'tcs_liability', 'tds_liability', 'platform_discount_expense', 'cod_shortage_expense', 'customer_delivery', 'customer_cod_fee', 'cod_custody', 'cod_excess_liability', 'merchandise_gross', 'legal_provider_payable', 'legal_collections', 'parcel_collections', 'parcel_cash_custody', 'parcel_driver_payable', 'parcel_revenue', 'seller_courier_obligation', 'courier_expense', 'seller_fbb_obligation', 'fbb_subscription_collections', 'rider_joining_fee_collections', 'referral_expense'], default: 'seller_payable', immutable: true },
+  account: { type: String, enum: ['service_collections', 'gst_assistance_collections', 'advertising_cash', 'advertising_liability', 'advertising_tax', 'advertising_revenue', 'seller_payable', 'rider_payable', 'commission_revenue', 'tax_liability', 'tcs_liability', 'tds_liability', 'platform_discount_expense', 'cod_shortage_expense', 'customer_delivery', 'customer_cod_fee', 'cod_custody', 'cod_excess_liability', 'merchandise_gross', 'legal_provider_payable', 'legal_collections', 'parcel_collections', 'parcel_cash_custody', 'parcel_driver_payable', 'parcel_revenue', 'seller_courier_obligation', 'courier_expense', 'seller_fbb_obligation', 'fbb_subscription_collections', 'rider_joining_fee_collections', 'seller_joining_fee_collections', 'rider_deposit_credit', 'referral_expense', 'rider_cancel_charge_collections', 'seller_cancel_penalty_collections'], default: 'seller_payable', immutable: true },
   advertisingCampaignId: { type: Schema.Types.ObjectId, ref: 'SellerPromotion', immutable: true },
   advertiserSellerId: { type: Schema.Types.ObjectId, ref: 'Seller', immutable: true },
   advertisingRevision: { type: Number, immutable: true },
@@ -100,6 +114,24 @@ sellerLedgerEntrySchema.pre('validate', function () {
   }
   if (this.type === 'joining_fee_instalment' && (this.account !== 'rider_payable' || !this.partnerId || this.bucket !== 'eligible' || this.direction !== 'debit')) {
     throw new Error('A joining fee instalment is a debit from the rider\'s available earnings');
+  }
+  // Seller joining fee: the same rules. Bulkimart's collection carries no seller balance (the seller is named in metadata
+  // only), and the share taken from an order earning is a seller_payable debit from the available (eligible) bucket.
+  if ((this.account === 'seller_joining_fee_collections' || ['seller_joining_fee', 'seller_joining_fee_refund'].includes(this.type))
+    && (this.account !== 'seller_joining_fee_collections' || this.bucket !== 'held' || !['seller_joining_fee', 'seller_joining_fee_refund'].includes(this.type) || !this.metadata?.sellerJoiningFeeId
+      || ['sellerId','partnerId','orderId','payoutId','deliveryId','deliveryPayoutId','parcelDeliveryId','serviceApplicationId','gstAssistanceRequestId','fbbSubscriptionId','providerId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k => this[k]))) {
+    throw new Error('Seller joining fee collections require the held collection account, a joining fee reference and no seller or rider balance');
+  }
+  if (this.type === 'seller_joining_fee_instalment' && (this.account !== 'seller_payable' || !this.sellerId || this.partnerId || this.bucket !== 'eligible' || this.direction !== 'debit' || !this.metadata?.sellerJoiningFeeId)) {
+    throw new Error('A seller joining fee instalment is a debit from the seller\'s available earnings');
+  }
+  // Rider deposit credit: the rider's money Bulkimart has received and not yet applied. Rider only, held, never negative
+  // in total; each entry names the deposit (credit) or the deposit run (applied) in metadata.
+  if ((this.account === 'rider_deposit_credit' || ['rider_deposit', 'rider_deposit_applied'].includes(this.type))
+    && (this.account !== 'rider_deposit_credit' || !this.partnerId || this.bucket !== 'held' || !['rider_deposit', 'rider_deposit_applied'].includes(this.type) || !this.metadata?.riderDepositId
+      || (this.type === 'rider_deposit' && this.direction !== 'credit') || (this.type === 'rider_deposit_applied' && this.direction !== 'debit')
+      || ['sellerId','orderId','payoutId','deliveryId','deliveryPayoutId','parcelDeliveryId','serviceApplicationId','gstAssistanceRequestId','fbbSubscriptionId','providerId','advertisingCampaignId','advertiserSellerId','snapshotId'].some(k => this[k]))) {
+    throw new Error('Rider deposit credit entries require a rider, the held bucket and a deposit reference');
   }
   // Referral rewards: a credit to the referrer's available earnings (reversal: a debit), and Bulkimart's cost on
   // referral_expense (held, no seller or rider balance; the reward is named in metadata).

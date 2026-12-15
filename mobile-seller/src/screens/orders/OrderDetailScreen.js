@@ -11,7 +11,7 @@ import ReasonPrompt from '../../components/ReasonPrompt';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import OrderFinanceSection from './OrderFinanceSection';
 import { getSellerOrder, updateOrderStatus } from '../../services/seller.api';
-import { updateExternalCourier } from '../../services/fulfillment.api';
+import { completeSelfDelivery, getSellerCancelStanding, updateExternalCourier } from '../../services/fulfillment.api';
 import { ORDER_LABEL, actionsFor, byCourier, sellerPricingRows, sellerTimeline } from '../../utils/orderAmounts';
 import { addressText, detailMoney, fullDate, statusText } from '../../utils/format';
 import { spacing, type } from '../../theme';
@@ -25,6 +25,16 @@ const FBB_STAGE = { awaiting_acceptance: 'Waiting for Bulkimart to accept', acce
 const POLL_MS = 15000; // Same interval the web uses while an order detail is open.
 
 const notify = (message) => ToastAndroid.show(message, ToastAndroid.LONG);
+const rupees = (paise) => `₹${Math.round(Number(paise || 0) / 100)}`;
+// Before cancelling an accepted order: where the seller stands (GET /cancel-standing). Only accepted orders count.
+const cancelWarning = (s) => {
+  if (!s) return 'Cancelling an accepted order is counted against your store. Our team is alerted.';
+  const next = s.cancelledInWindow + 1;
+  if (!s.nextOverLimit) return `This will be cancellation ${next} of ${s.freeCancels} allowed in ${s.windowDays} days (a warning, no charge). Our team is alerted and may call you.`;
+  return s.nextPenaltyPaise > 0
+    ? `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. This one costs ${rupees(s.nextPenaltyPaise)}, taken from your payable earnings.`
+    : `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. Our team is alerted; penalties may apply.`;
+};
 const httpsLink = (url) => { try { return new URL(url).protocol === 'https:' ? url : null; } catch { return null; } };
 
 export default function OrderDetailScreen({ route, navigation }) {
@@ -84,9 +94,14 @@ export default function OrderDetailScreen({ route, navigation }) {
   };
 
   const onAction = (action) => {
-    if (action.reject) { setPrompt({ kind: 'reject', action }); return; }
+    if (action.selfDeliver) { setPrompt({ kind: 'self_otp', action }); return; }
+    if (action.reject) {
+      if (order.vendorDecision?.status !== 'accepted') { setPrompt({ kind: 'reject', action }); return; }
+      getSellerCancelStanding().catch(() => null).then((standing) => { if (alive.current) setPrompt({ kind: 'reject', action, warning: cancelWarning(standing) }); });
+      return;
+    }
     if (action.setup) {
-      navigation.navigate('Fulfillment', { orderId: order._id, orderNo: order.orderNo, channel: order.channel });
+      navigation.navigate('Fulfillment', { orderId: order._id, orderNo: order.orderNo, channel: order.channel, paymentMethod: order.paymentMethod });
       return;
     }
     if (byCourier(order) && action.to === 'dispatched' && !(order.shiprocket?.awb && order.shiprocket?.courier)) {
@@ -108,6 +123,14 @@ export default function OrderDetailScreen({ route, navigation }) {
   };
 
   const submitPrompt = async (values) => {
+    if (prompt.kind === 'self_otp') {
+      if (!/^\d{4}$/.test(values.otp)) { notify('Enter the 4-digit code the customer received.'); return; }
+      setBusy(true);
+      try { const body = await completeSelfDelivery(order._id, values.otp, order.paymentMethod === 'cod'); notify(body?.message || 'Order delivered'); await load(true); if (alive.current) setPrompt(null); }
+      catch (e) { notify(e.message || 'Could not complete the delivery'); if (e.status === 409) await load(true); }
+      finally { if (alive.current) setBusy(false); }
+      return;
+    }
     if (prompt.kind === 'ext_fail' || prompt.kind === 'ext_correct') {
       const ok = await runExternal(prompt.kind === 'ext_fail' ? { action: 'delivery_failed', reason: values.reason } : { action: 'correct_tracking', ...values });
       if (ok && alive.current) setPrompt(null);
@@ -201,12 +224,19 @@ export default function OrderDetailScreen({ route, navigation }) {
             <KeyValueRow label="Assigned" value={fullDate(delivery.assignedAt)} />
             {delivery.completedAt ? <KeyValueRow label="Completed" value={`${fullDate(delivery.completedAt)} · OTP verified: ${delivery.otpVerified ? 'Yes' : 'No'}`} /> : null}
           </>
+        ) : order.externalShipment?.kind === 'seller_self' ? (
+          <>
+            <Text style={type.small}>{order.status === 'delivered' ? 'Your store delivered this order (customer code verified).' : 'Your store is delivering this order. Ask the customer for their 4-digit delivery code at the door.'}</Text>
+            {order.paymentMethod === 'cod' && order.status === 'delivered' ? (
+              <InlineNotice tone="info">You kept the cash for this order. Bulkimart's share (commission, taxes and COD fee) comes out of your next payout. See Menu → Store cash, where you can also pay it now.</InlineNotice>
+            ) : null}
+          </>
         ) : (
-          <Text style={type.small}>{order.fulfillment?.method === 'manual' ? 'Sent to Bulkimart delivery partners. Waiting for a rider to accept.' : 'Manual delivery not assigned.'}</Text>
+          <Text style={type.small}>{order.fulfillment?.method === 'manual' ? 'Sent to Bulkimart riders. Waiting for a rider to accept.' : 'Manual delivery not assigned.'}</Text>
         )}
       </Card>
 
-      {order.externalShipment ? (
+      {order.externalShipment && order.externalShipment.kind !== 'seller_self' ? (
         <Card title="Your courier">
           <KeyValueRow label="Courier" value={order.externalShipment.courierName} />
           <KeyValueRow label="Tracking ID" value={order.externalShipment.awb} />
@@ -270,17 +300,19 @@ export default function OrderDetailScreen({ route, navigation }) {
       <ReasonPrompt
         visible={!!prompt}
         busy={busy}
-        title={prompt?.kind === 'dispatch' ? 'Hand to courier' : prompt?.kind === 'ext_correct' ? 'Correct tracking' : prompt?.kind === 'ext_fail' ? 'Failed delivery' : 'Provide a reason'}
-        message={prompt?.kind === 'dispatch' ? 'Enter the courier name and tracking number. The customer sees these on their tracking screen.'
+        title={prompt?.kind === 'self_otp' ? 'Complete delivery' : prompt?.kind === 'dispatch' ? 'Hand to courier' : prompt?.kind === 'ext_correct' ? 'Correct tracking' : prompt?.kind === 'ext_fail' ? 'Failed delivery' : 'Provide a reason'}
+        message={prompt?.kind === 'self_otp' ? (order.paymentMethod === 'cod'
+          ? `Cash on delivery: collect ${detailMoney(order.pricing?.totalAmount)} in cash first. Then ask for the 4-digit delivery code in the customer's app. Marking it delivered confirms you collected the cash.`
+          : 'Ask the customer for the 4-digit delivery code shown in their app and enter it here.') : prompt?.warning ? prompt.warning : prompt?.kind === 'dispatch' ? 'Enter the courier name and tracking number. The customer sees these on their tracking screen.'
           : prompt?.kind === 'ext_correct' ? 'Enter the correct details. The previous ones are kept in the order history.' : undefined}
-        fields={prompt?.kind === 'dispatch'
+        fields={prompt?.kind === 'self_otp' ? [{ key: 'otp', label: 'Delivery code', keyboardType: 'number-pad', maxLength: 4 }] : prompt?.kind === 'dispatch'
           ? [{ key: 'courier', label: 'Courier name' }, { key: 'awb', label: 'Tracking (AWB) number' }]
           : prompt?.kind === 'ext_correct'
             ? [{ key: 'courierName', label: 'Courier company' }, { key: 'awb', label: 'Tracking ID / AWB' }, { key: 'trackingUrl', label: 'Tracking link (https://…)' }, { key: 'reason', label: 'Why are you correcting it?', multiline: true }]
             : prompt?.kind === 'ext_fail'
               ? [{ key: 'reason', label: 'What happened?', multiline: true }]
               : [{ key: 'reason', label: prompt?.action?.label === 'Reject' ? 'Reason for rejection' : 'Reason for cancellation', multiline: true }]}
-        confirmLabel={prompt?.kind === 'dispatch' ? 'Mark dispatched' : prompt?.kind === 'ext_correct' ? 'Save correction' : prompt?.kind === 'ext_fail' ? 'Report failed delivery' : prompt?.action?.label || 'Submit'}
+        confirmLabel={prompt?.kind === 'self_otp' ? (order.paymentMethod === 'cod' ? 'Cash collected · Mark delivered' : 'Mark delivered') : prompt?.kind === 'dispatch' ? 'Mark dispatched' : prompt?.kind === 'ext_correct' ? 'Save correction' : prompt?.kind === 'ext_fail' ? 'Report failed delivery' : prompt?.action?.label || 'Submit'}
         onCancel={() => setPrompt(null)}
         onSubmit={submitPrompt}
       />

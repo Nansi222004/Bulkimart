@@ -13,7 +13,7 @@ import {
   updateStoreProfile,
   getDashboard,
   getSellerOrders,
-  updateOrderStatus,
+  updateOrderStatus, getSellerCancelStanding,
   updateSalesChannels,
   requestWholesaleChannel,
   getSellerFaqs,
@@ -31,9 +31,10 @@ import {
 import { listSellerReturns, getSellerReturn, sellerDecideReturnCtrl, assignRiderForReturn, sellerConfirmReturnReceived, selectReturnPickup, refreshReturnCourier, cancelReturnPickup, getReturnPickupOptions } from '../controllers/return.controller.js';
 import {
   getFulfillmentOptions, selectManualFulfillment, createShiprocketShipment,
-  dispatchExternalCourier, updateExternalCourier,
+  dispatchExternalCourier, updateExternalCourier, startSelfDelivery, completeSelfDelivery,
 } from '../controllers/fulfillment.controller.js';
 import { protect, requireSellerSession } from '../middlewares/auth.middleware.js';
+import { getMySellerJoiningFee, chooseMySellerJoiningFee, startMySellerJoiningFeeCheckout, verifyMySellerJoiningFeePayment } from '../controllers/sellerJoiningFee.controller.js';
 import { requireApprovedSeller } from '../middlewares/vendor.middleware.js';
 import { listCampaignsForSeller, getCampaignForSeller, acceptCampaignParticipation, rejectCampaignParticipation, withdrawCampaignParticipation } from '../controllers/campaign.controller.js';
 import { getSellerOrderInvoice, createSellerInvoicePrintLink, getSellerOrderCreditNotes } from '../controllers/taxInvoice.controller.js';
@@ -45,6 +46,7 @@ import * as sellerBrands from '../controllers/sellerBrand.controller.js';
 import * as fbbPickup from '../controllers/sellerFbbPickup.controller.js';
 import { bulkUpdateOrderStatus, getPicklist, createPicklistPrintLink, getShippingLabels } from '../controllers/sellerBulkOrders.controller.js';
 import Seller from '../models/Seller.js';
+import { getMyStoreCash, startMyStoreCashPayment, verifyMyStoreCashPayment } from '../controllers/storeCash.controller.js';
 
 const router = express.Router();
 router.delete('/account', protect, requireSellerSession, deleteMySellerAccount);
@@ -110,6 +112,11 @@ router.put('/step/4', uploadFields([
 ]), submitStep4);
 
 router.post('/submit', submitApplication);
+// Joining fee (when switched on): chosen and paid during registration; "pay the rest" stays open after approval.
+router.get('/joining-fee', getMySellerJoiningFee);
+router.post('/joining-fee/choice', chooseMySellerJoiningFee);
+router.post('/joining-fee/checkout', startMySellerJoiningFeeCheckout);
+router.post('/joining-fee/verify', verifyMySellerJoiningFeePayment);
 router.get('/me', getMySellerProfile);
 router.get('/pickup-sync', getPickupStatus);
 router.post('/pickup-sync/retry', retryPickupSync);
@@ -139,12 +146,19 @@ router.patch('/campaigns/:id/accept', requireApprovedSeller, acceptCampaignParti
 router.patch('/campaigns/:id/reject', requireApprovedSeller, rejectCampaignParticipation);
 router.patch('/campaigns/:id/withdraw', requireApprovedSeller, withdrawCampaignParticipation);
 router.patch('/orders/:id/status', requireApprovedSeller, updateOrderStatus);
+router.get('/cancel-standing', requireApprovedSeller, getSellerCancelStanding);
+// COD the store collected itself: Bulkimart's share comes out of payouts, or the store pays it now (Razorpay).
+router.get('/store-cash', requireApprovedSeller, getMyStoreCash);
+router.post('/store-cash/payments', requireApprovedSeller, startMyStoreCashPayment);
+router.post('/store-cash/payments/verify', requireApprovedSeller, verifyMyStoreCashPayment);
 router.get('/orders/:id/fulfillment-options', requireApprovedSeller, getFulfillmentOptions);
 router.post('/orders/:id/fulfillment/manual', requireApprovedSeller, selectManualFulfillment);
 router.post('/orders/:id/fulfillment/shiprocket', requireApprovedSeller, createShiprocketShipment);
 // Self Delivery: the seller's own courier (tracking required) and the area they deliver to.
 router.post('/orders/:id/fulfillment/external', requireApprovedSeller, dispatchExternalCourier);
 router.patch('/orders/:id/fulfillment/external', requireApprovedSeller, updateExternalCourier);
+router.post('/orders/:id/self-delivery/start', requireApprovedSeller, startSelfDelivery);
+router.post('/orders/:id/self-delivery/complete', requireApprovedSeller, completeSelfDelivery);
 router.get('/self-delivery-area', requireApprovedSeller, getSelfDeliveryArea);
 router.put('/self-delivery-area', requireApprovedSeller, updateSelfDeliveryArea);
 // The store's default delivery method (new products only); the seller decides, no admin approval.

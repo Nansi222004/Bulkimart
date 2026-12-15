@@ -77,6 +77,8 @@ export const SellerProvider = ({ children }) => {
   const [initialDraft] = useState(() => readSellerDraft(getBrowserStorage(), draftKey));
   const [initialSessionDraft] = useState(() => readSellerSessionDraft(draftKey));
   const submitSellerApplicationLock = React.useRef(false);
+  // True once the registration details are saved and only the joining fee (then Submit) is left.
+  const [joiningFeeStep, setJoiningFeeStep] = useState(false);
 
   // GLOBAL STATES
   const [isOnboarded, setIsOnboarded] = useState(false);
@@ -944,6 +946,32 @@ export const SellerProvider = ({ children }) => {
     }
   }, [fetchSellerOrders]);
 
+  // Quick orders with no rider: the store delivers. start → the customer gets a code; complete { otp } → delivered.
+  const selfDeliveryCall = useCallback(async (orderId, step, payload = {}) => {
+    try {
+      const res = await fetch(apiUrl(`/api/sellers/orders/${orderId}/self-delivery/${step}`), {
+        method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, message: body.message || 'Could not update the delivery' };
+      await fetchSellerOrders();
+      const fresh = await fetchSellerOrder(orderId);
+      if (fresh.ok) setSelectedOrder(current => String(current?._id) === String(orderId) ? fresh.data : current);
+      return { ok: true, message: body.message };
+    } catch (err) { return { ok: false, message: err.message }; }
+  }, [fetchSellerOrders]);
+  const startSelfDelivery = useCallback((orderId) => selfDeliveryCall(orderId, 'start'), [selfDeliveryCall]);
+  // COD: the store confirms it took the cash (recorded against the store, never a rider).
+  const completeSelfDelivery = useCallback((orderId, otp, cashCollected = false) => selfDeliveryCall(orderId, 'complete', { otp, ...(cashCollected ? { cashCollected: true } : {}) }), [selfDeliveryCall]);
+  // Where the store stands before cancelling an accepted order (null if it could not be read).
+  const getSellerCancelStanding = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl('/api/sellers/cancel-standing'), { headers: authHeader() });
+      const body = await res.json().catch(() => ({}));
+      return res.ok ? body.data || null : null;
+    } catch { return null; }
+  }, []);
+
   const getFulfillmentOptions = useCallback(async (orderId) => {
     try {
       const res = await fetch(apiUrl(`/api/sellers/orders/${orderId}/fulfillment-options`), { headers: authHeader() });
@@ -952,10 +980,11 @@ export const SellerProvider = ({ children }) => {
     } catch (err) { return { ok: false, message: err.message }; }
   }, []);
 
-  const selectManualFulfillment = useCallback(async (orderId, riderId) => {
+  // Riders are assigned automatically (owner decision 2026-12-15): the seller only sends the order to riders.
+  const selectManualFulfillment = useCallback(async (orderId) => {
     try {
       const res = await fetch(apiUrl(`/api/sellers/orders/${orderId}/fulfillment/manual`), {
-        method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' }, body: JSON.stringify(riderId ? { riderId } : {}),
+        method: 'POST', headers: { ...authHeader(), 'Content-Type': 'application/json' }, body: JSON.stringify({}),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, message: body.message || 'Could not select manual delivery' };
@@ -1315,7 +1344,11 @@ export const SellerProvider = ({ children }) => {
    * Runs the real onboarding chain: start → step 1..4 → submit.
    * Documents are uploaded to Cloudinary by the server during steps 2-4.
    */
-  const submitSellerApplication = async () => {
+  /**
+   * Joining fee (when switched on): the details are saved first, then the seller chooses "Pay now" or "Pay from
+   * earnings" (SellerJoiningFeeCard) and sends the application with { submitOnly: true }, which skips re-uploading.
+   */
+  const submitSellerApplication = async ({ submitOnly = false } = {}) => {
     if (submitSellerApplicationLock.current) return { ok: false };
     submitSellerApplicationLock.current = true;
     setSubmitting(true);
@@ -1353,6 +1386,7 @@ export const SellerProvider = ({ children }) => {
     };
 
     try {
+      if (!submitOnly) {
       const salesChannels = selectedModesToChannels(selectedTypes);
       const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile: profile, selectedTypes, deliveryChoice };
       for (const step of [3, 4, 5, 6, 7]) {
@@ -1423,7 +1457,17 @@ export const SellerProvider = ({ children }) => {
       if (uploadedDocs.businessCert) f4.append('trade_license', uploadedDocs.businessCert);
       await call('/api/sellers/step/4', { method: 'PUT', headers: AUTH, body: f4 }, 'Legal documents');
 
+      // Details saved. A joining fee still to choose or pay stops here; the review page shows the choice.
+      const joiningFee = await call('/api/sellers/joining-fee', { headers: AUTH }, 'Joining fee');
+      if (joiningFee?.data?.required) {
+        setJoiningFeeStep(true);
+        triggerToast('Your details are saved. Choose how to pay the joining fee to send your application.');
+        return { ok: false, joiningFee: true };
+      }
+      }
+
       const done = await call('/api/sellers/submit', { method: 'POST', headers: JSON_H }, 'Submit');
+      setJoiningFeeStep(false);
 
       clearSellerDraft(getBrowserStorage(), draftKey);
       setSubmittedSeller(done.seller);
@@ -1820,6 +1864,8 @@ export const SellerProvider = ({ children }) => {
         submitError,
         submittedSeller,
         submitSellerApplication,
+        joiningFeeStep,
+        setJoiningFeeStep,
         setUploadedDocs,
         handleDocUpload,
         handleDocDelete,
@@ -1874,6 +1920,9 @@ export const SellerProvider = ({ children }) => {
         updateOrderStatus,
         getFulfillmentOptions,
         selectManualFulfillment,
+        startSelfDelivery,
+        completeSelfDelivery,
+        getSellerCancelStanding,
         createShiprocketShipment,
         dispatchExternalCourier,
         updateExternalCourier,

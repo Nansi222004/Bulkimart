@@ -175,9 +175,8 @@ export const DeliveryDashboardPage = () => {
           <button 
             className="delivery-settle-btn"
             onClick={() => setShowDeposit(true)}
-            disabled={debitWallet === 0}
           >
-            Deposit Cash
+            Deposit to Bulkimart
           </button>
         </div>
 
@@ -196,7 +195,7 @@ export const DeliveryDashboardPage = () => {
         {/* COD warnings messages */}
         {isWalletBlocked && (
           <div className="delivery-alert-box blocked">
-            ⚠️ <strong>Blocked:</strong> Your cash limit has been reached. Deposit the collected cash to receive more orders.
+            ⚠️ <strong>Blocked:</strong> Your cash limit has been reached. Deposit to Bulkimart (UPI unblocks at once) to receive more orders.
           </div>
         )}
         {!isWalletBlocked && isWalletWarning && (

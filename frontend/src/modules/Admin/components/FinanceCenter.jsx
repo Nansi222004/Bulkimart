@@ -6,13 +6,14 @@ import SellerLedgerAdminTab from './SellerLedgerAdminTab';
 import FinanceOverview from './FinanceOverview';
 import CourierCostsPanel from './CourierCostsPanel';
 import FinancePolicySettings from './FinancePolicySettings';
+import SellerJoiningFeesSection from './SellerJoiningFeesSection';
 import { TaxReportPanel, AccountingExportPanel } from './FinanceReports';
 import './FinanceCenter.css';
 
 export const financeAreas = {
   overview: { label: 'Overview', description: 'What needs your attention and where the money stands.', views: [['overview', 'Overview']] },
   orders: { label: 'Orders & COD', description: 'Each order’s money breakdown. Earnings move on their own; only orders that need you are flagged.', views: [['orders', 'All orders'], ['cod', 'COD cash']] },
-  payouts: { label: 'Payouts', description: 'What Bulkimart owes sellers and riders, and the payout requests to pay.', views: [['seller-payouts', 'Seller payouts'], ['earnings', 'Seller balances'], ['payouts', 'Rider payouts'], ['rider-earnings', 'Rider balances']] },
+  payouts: { label: 'Payouts', description: 'What Bulkimart owes sellers and riders, and the payout requests to pay.', views: [['seller-payouts', 'Seller payouts'], ['earnings', 'Seller balances'], ['seller-joining-fees', 'Seller joining fees'], ['payouts', 'Rider payouts'], ['rider-earnings', 'Rider balances']] },
   settings: { label: 'Settings', description: 'Rates and rules. Every change is saved as a new version with your reason; past orders keep their old rates.', views: [['commissions', 'Commission'], ['rates', 'Rider pay'], ['charges', 'Customer delivery charge'], ['policies', 'Payouts & tax']] },
   reports: { label: 'Reports', description: 'The full ledger, automatic checks, tax and accounting exports, and orders placed before the finance system started.', views: [['ledger', 'Ledger & checks'], ['courier-costs', 'Courier costs'], ['tax', 'Tax reports'],['accounting', 'Accounting export'], ['historical', 'Old orders']] },
 };
@@ -52,6 +53,7 @@ export default function FinanceCenter({ legacyTab }) {
   else if (view === 'charges') content = <CustomerDeliveryChargeCard />;
   else if (view === 'earnings' || view === 'seller-payouts') content = <SellerLedgerAdminTab view={view === 'earnings' ? 'earnings' : 'payouts'} />;
   else if (view === 'policies') content = <FinancePolicySettings />;
+  else if (view === 'seller-joining-fees') content = <SellerJoiningFeesSection />;
   else content = <FinanceWorkflowTab initialTab={view === 'rider-earnings' ? 'ledger' : view} hideNavigation account={view === 'rider-earnings' ? 'rider_payable' : ''} />;
   const sections = financeAreas[area].views;
   return <main className="finance-center finance-workflow">

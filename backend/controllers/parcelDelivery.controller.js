@@ -22,6 +22,7 @@ import { createParcelUpiQr, refreshParcelUpiQr, settleOrCloseParcelQrBeforeCash 
 import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
 import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskAddressValue } from '../services/masking.service.js';
 import { parcelCustomerDues, payParcelDues, decideParcelCharge, decideParcelFraud, startParcelFraudWatch, notifyParcelFraud, riderCancellationsOverview, decideRiderStrike, parcelChargesSummary } from '../services/parcelCharges.service.js';
+import { recordRiderCancellation } from '../services/cancellationCharges.service.js';
 
 const maskParcelDtoForAdmin = async (req, dtoOrList) => {
   if (req.parcelMode !== 'admin' && req.userType !== 'admin') return dtoOrList;
@@ -202,6 +203,13 @@ export async function driverAction(req,res) {
   const cancel=b.$locals?.riderCancel;
   if(cancel) {
     await notifyRiderCancel(cancel);
+    // Daily free cancellations and the charge after them (cancellationCharges.service.js), across parcels and shop orders.
+    // An excused reason is not counted; one needing review waits for admin.
+    if(cancel.status!=='excused') {
+      const charge=await recordRiderCancellation({ partnerId:req.parcelPartner._id, sourceKey:`RIDER:PARCEL:${b._id}:${(b.assignment?.history||[]).length}`,
+        reasonCode:cancel.reason, reason:cancel.reason, review:cancel.status==='pending_review', parcelDeliveryId:b._id, reference:b.reference }).catch(e=>{ console.error('[CANCEL CHARGE] parcel:',e.message); return null; });
+      if(charge) cancel.charge={ status:charge.status, amountPaise:charge.amountPaise, countNo:charge.countNo };
+    }
     // Straight back to the nearest other riders (the 30 s sweep retries if this fails).
     try { await assignParcel(b._id); } catch { /* durable sweep */ }
     return ok(res,{...parcelDTO(b,'driver',req.parcelPartner._id),riderCancel:cancel},cancel.status==='counted'?'Ride cancelled. This counts as a cancellation on your account.':'Ride cancelled.');
