@@ -8,7 +8,9 @@ import { productionParcel, requireParcel, failParcel, parcelPermission } from '.
 import * as c from '../controllers/parcelDelivery.controller.js';
 const privacy=(_req,res,next)=>{res.set('Cache-Control','private, no-store');next();};
 const mutation=(req,_res,next)=>{if(req.method!=='GET' && productionParcel()) failParcel('Production parcel mutations are release-blocked',503);next();};
-const body=(req,_res,next)=>{if(req.method==='POST' && (!req.body || Array.isArray(req.body) || typeof req.body!=='object')) failParcel('Object request body required');next();};
+// A POST with no body at all (the rider app's "UPI QR" button sends none) is an empty object, not an error;
+// a body that is present but not a JSON object is still refused.
+const body=(req,_res,next)=>{if(req.method==='POST'){const empty=req.body===undefined && !req.headers['content-length'] && !req.headers['transfer-encoding'];if(empty) req.body={};else if(!req.body || Array.isArray(req.body) || typeof req.body!=='object') failParcel('Object request body required');}next();};
 const mode=value=>(req,_res,next)=>{req.parcelMode=value;next();};
 const permission=key=>(req,_res,next)=>{parcelPermission(req,key);next();};
 const feature=key=>(_req,_res,next)=>{requireParcel(key);next();};

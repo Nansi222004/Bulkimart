@@ -384,7 +384,11 @@ export function UserProvider({ children }) {
       try {
         const parcelReturn = sessionStore.getItem('bulkimart:parcel-return');
         sessionStore.removeItem('bulkimart:parcel-return');
-        if (/^\/parcel-delivery(?:\/(?:book|history|track\/[a-f0-9]{24}))?\/?$/i.test(parcelReturn || '')) destination = `/parcel-delivery?view=${encodeURIComponent(parcelReturn.replace(/^\/parcel-delivery\/?/, ''))}`;
+        if (/^\/parcel-delivery(?:\/(?:book|history|track\/[a-f0-9]{24}))?\/?$/i.test(parcelReturn || '')) {
+          const rest = parcelReturn.replace(/^\/parcel-delivery\/?/, '').replace(/\/$/, '');
+          const tracked = rest.match(/^track\/([a-f0-9]{24})$/i);
+          destination = tracked ? `/parcel-delivery?view=track&id=${tracked[1]}` : `/parcel-delivery?view=${(rest || 'book').toLowerCase()}`;
+        }
       } catch { /* optional */ }
       let productReturn = null;
       try {

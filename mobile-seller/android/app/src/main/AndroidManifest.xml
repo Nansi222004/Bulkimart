@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The in-app Quick order alert vibrates; without this Android kills the app. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- New Quick order: open the order pop-up over other apps / over the lock screen (alert/QuickOrderLauncher.kt). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 

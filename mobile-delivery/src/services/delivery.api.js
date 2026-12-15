@@ -243,7 +243,7 @@ export const getCodQr = (orderId) => api.get(`/api/delivery/orders/${id(orderId)
 
 // ---------------------------------------------------------------- Cash parcels paid by UPI QR (pickup or delivery)
 // Same shapes as the COD QR above; 503 = online payment unavailable, collect cash.
-export const createParcelQr = (bookingId) => api.post(`/api/delivery/parcels/bookings/${id(bookingId)}/upi-qr`);
+export const createParcelQr = (bookingId) => api.post(`/api/delivery/parcels/bookings/${id(bookingId)}/upi-qr`, {});
 export const getParcelQr = (bookingId) => api.get(`/api/delivery/parcels/bookings/${id(bookingId)}/upi-qr`);
 
 // QA #45 (approved): PUT /api/delivery/profile/details multipart — emergencyContact (JSON or null), preferredLanguage,

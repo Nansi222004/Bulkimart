@@ -13,7 +13,7 @@ import { financialTransaction } from '../services/financeSafety.service.js';
 import { parcelCashReturnedToWallet } from '../services/riderWallet.service.js';
 import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
 import { quoteParcel, bookParcel, parcelDTO, parcelCustomerCancel, boostParcel, parcelDriverAction, parcelVersion, parcelEvent, releaseParcelRider, touchParcel, postParcel, ownedParcel } from '../services/parcelWorkflow.service.js';
-import { parcelRiderRoute } from '../services/parcelRiderRoute.service.js';
+import { parcelRiderRoute, riderRouteTo } from '../services/parcelRiderRoute.service.js';
 import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibility } from '../services/parcelAssignment.service.js';
 import { parcelOfferFilter } from '../services/parcelOffers.js';
 import { initiateParcelPayment, verifyParcelPayment, approveParcelRefund, executeParcelRefund, refundParcelToWallet, autoRefundParcelToWallet } from '../services/parcelPayment.service.js';
@@ -59,6 +59,7 @@ async function driverSummaries(ids) {
   return partners.map(p=>({_id:p._id,name:names.get(String(p.userId))||'Delivery partner '+String(p._id).slice(-4).toUpperCase(),zones:p.zones,vehicleType:p.vehicleType}));
 }
 // The assigned rider as the customer sees them. Phone and vehicle number only while the delivery is under way.
+const TRIP_LINE_STATES=['searching_for_driver','needs_admin_assignment','driver_assigned','driver_arriving','arrived_at_pickup','picked_up','in_transit','arrived_at_dropoff'];
 const RIDER_CONTACT_STATES=['driver_assigned','driver_arriving','arrived_at_pickup','picked_up','in_transit','arrived_at_dropoff'];
 async function customerPartnerView(b) {
   const active=RIDER_CONTACT_STATES.includes(b.status);
@@ -151,6 +152,11 @@ export async function detail(req,res) {
   const b=await Parcel.findOne(filter); if(!b) failParcel('Booking not found',404);
   const dto=dtoFor(req,b);
   if(req.parcelMode==='customer') { dto.partner=await customerPartnerView(b); dto.customerRating=b.customerRating?.rating ? { rating:b.customerRating.rating, ratedAt:b.customerRating.ratedAt } : null; }
+  // No live rider line (no rider yet, or no recent GPS): show the pickup-to-drop road so the map is never bare.
+  if(req.parcelMode==='customer' && !dto.partner?.route?.polyline && TRIP_LINE_STATES.includes(b.status)) {
+    const trip=await riderRouteTo({ key:`${b._id}:trip`, to:'trip', origin:b.details?.pickup, destination:b.details?.dropoff });
+    if(trip?.polyline) dto.route={ ...(dto.route||{}), polyline:trip.polyline };
+  }
   if(req.parcelMode==='admin') dto.drivers=await driverSummaries([b.partnerId,...(b.assignment.attempts||[]).map(a=>a.partnerId)]);
   if(req.parcelMode==='admin' && canReadFinance(req)) {
     dto.ledger=await Ledger.find({parcelDeliveryId:b._id}).sort({createdAt:1}).lean();

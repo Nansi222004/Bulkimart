@@ -83,6 +83,40 @@ export async function takeLaunchOrderId() {
   try { return (await Native?.takeLaunchOrderId?.()) || null; } catch { return null; }
 }
 
+/**
+ * The new Quick order that opened the app by itself or from its notification (read once), or null:
+ * { orderId, popup, ringUntil (epoch ms string), title, body, orderType }. Older builds only had takeLaunchOrderId.
+ */
+export async function takeLaunchOrder() {
+  try {
+    if (Native?.takeLaunchOrder) return (await Native.takeLaunchOrder()) || null;
+    const orderId = await takeLaunchOrderId();
+    return orderId ? { orderId, popup: false } : null;
+  } catch { return null; }
+}
+
+/**
+ * The app is open for a ringing Quick order: ring with the app's own player (keeps going when the notification shade
+ * is pulled down, unlike a notification's sound) and clear the closed-app notification, which would ring as well.
+ */
+export function takeOverOrderRing(orderId, until) {
+  ringOrder(orderId, until);
+  try { Native?.stopOrder(String(orderId || '')); } catch { /* no closed-app alert */ }
+}
+
+/** { overlay, fullScreen }: whether a new Quick order can open the pop-up over other apps / the lock screen. */
+export async function popupPermissions() {
+  try { return (await Native?.popupPermissions?.()) || { overlay: true, fullScreen: true }; } catch { return { overlay: true, fullScreen: true }; }
+}
+
+export function openOverlaySettings() {
+  try { Native?.openOverlaySettings?.(); } catch { /* settings unavailable */ }
+}
+
+export function openFullScreenSettings() {
+  try { Native?.openFullScreenSettings?.(); } catch { /* settings unavailable */ }
+}
+
 /** Android's settings page for the "Quick Commerce orders" channel (sound / volume with the app closed). */
 export function openOfferSoundSettings() {
   try { Native?.openChannelSettings(); } catch { /* settings unavailable */ }

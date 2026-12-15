@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import { useFocusEffect } from '@react-navigation/native';
 import Screen from '../../components/Screen';
+import OrderPopupSetup from '../../components/OrderPopupSetup';
 import SalesChart from '../../components/SalesChart';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import useApiResource from '../../hooks/useApiResource';
@@ -58,6 +59,8 @@ export default function DashboardScreen({ navigation }) {
         <Text style={type.small}>Figures across all your storefronts</Text>
       </View>
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
+      {/* Phone settings for the new order pop-up while the app is closed (shown only while one is off). */}
+      <OrderPopupSetup variant="banner" />
 
       {/* Quick orders accepted but not packed in time: the same orders the phone rings and speaks about. */}
       {delayed.length ? (

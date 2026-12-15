@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import com.bulkimart.seller.R
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -74,6 +75,58 @@ class OrderAlertModule(private val reactContext: ReactApplicationContext) : Reac
     val id = intent?.getStringExtra(QuickOrderMessagingService.EXTRA_ORDER_ID)
     intent?.removeExtra(QuickOrderMessagingService.EXTRA_ORDER_ID)
     promise.resolve(id)
+  }
+
+  /**
+   * The new Quick order that opened the app (QuickOrderLauncher / its notification), read once, or null:
+   * { orderId, popup, ringUntil, title, body, orderType }.
+   */
+  @ReactMethod
+  fun takeLaunchOrder(promise: Promise) {
+    val intent = reactContext.currentActivity?.intent
+    val id = intent?.getStringExtra(QuickOrderMessagingService.EXTRA_ORDER_ID)
+    if (intent == null || id.isNullOrBlank()) { promise.resolve(null); return }
+    val map = Arguments.createMap().apply {
+      putString("orderId", id)
+      putBoolean("popup", intent.getBooleanExtra(QuickOrderLauncher.EXTRA_POPUP, false))
+      putString("ringUntil", intent.getStringExtra(QuickOrderLauncher.EXTRA_RING_UNTIL) ?: "")
+      putString("title", intent.getStringExtra(QuickOrderLauncher.EXTRA_TITLE) ?: "")
+      putString("body", intent.getStringExtra(QuickOrderLauncher.EXTRA_BODY) ?: "")
+      putString("orderType", intent.getStringExtra(QuickOrderLauncher.EXTRA_ORDER_TYPE) ?: "grocery")
+    }
+    listOf(QuickOrderMessagingService.EXTRA_ORDER_ID, QuickOrderLauncher.EXTRA_POPUP, QuickOrderLauncher.EXTRA_RING_UNTIL,
+      QuickOrderLauncher.EXTRA_TITLE, QuickOrderLauncher.EXTRA_BODY, QuickOrderLauncher.EXTRA_ORDER_TYPE).forEach { intent.removeExtra(it) }
+    promise.resolve(map)
+  }
+
+  /** What the closed-app order pop-up needs: { overlay, fullScreen } (true = allowed). */
+  @ReactMethod
+  fun popupPermissions(promise: Promise) {
+    promise.resolve(Arguments.createMap().apply {
+      putBoolean("overlay", QuickOrderLauncher.canOverlay(reactContext))
+      putBoolean("fullScreen", QuickOrderLauncher.canFullScreen(reactContext))
+    })
+  }
+
+  /** Android's "Display over other apps" page for this app. */
+  @ReactMethod
+  fun openOverlaySettings() {
+    openSettings(QuickOrderLauncher.overlaySettings(reactContext))
+  }
+
+  /** Android 14+: "Full screen notifications" for this app (older Android: the app's settings page). */
+  @ReactMethod
+  fun openFullScreenSettings() {
+    openSettings(QuickOrderLauncher.fullScreenSettings(reactContext))
+  }
+
+  private fun openSettings(intent: Intent) {
+    try {
+      reactContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+      reactContext.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${reactContext.packageName}"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
   }
 
   /** Opens Android's settings page for the Quick Commerce orders channel (sound / volume with the app closed). */

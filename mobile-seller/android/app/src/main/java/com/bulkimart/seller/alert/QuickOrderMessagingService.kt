@@ -22,6 +22,9 @@ import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService
  *  - the seller accepts, rejects, or the order is cancelled → backend sends 'quick_order_ring_stop' (below);
  *  - the seller accepts in the app → OrderAlertModule.stopOrder;
  *  - the 5-minute deadline passes → setTimeoutAfter.
+ * With the app minimised the app is also brought to the front (QuickOrderLauncher), and a locked phone opens it
+ * through the notification's full-screen intent; the pop-up's own ring then replaces this notification's sound,
+ * which Android would silence when the notification shade is pulled down.
  * While the app is open the in-app pop-up rings instead (PushManager / orderAlert.js), so this only forwards the
  * message to JavaScript as before. Every other message is handled exactly as before by React Native Firebase.
  */
@@ -57,9 +60,8 @@ class QuickOrderMessagingService : ReactNativeFirebaseMessagingService() {
       val remaining = until?.let { it - System.currentTimeMillis() }
       if (remaining != null && remaining <= 0) return // deadline already passed: nothing to ring for
       OrderAlertModule.ensureChannel(context)
-      val open = Intent(context, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        .putExtra(EXTRA_ORDER_ID, orderId)
+      // Tapping (or a locked phone's full-screen intent) opens the order pop-up, which then rings in the app.
+      val open = QuickOrderLauncher.intent(context, data)
       val tap = PendingIntent.getActivity(context, orderId.hashCode(), open,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
       val builder = NotificationCompat.Builder(context, OrderAlertModule.CHANNEL_ID)
@@ -74,11 +76,15 @@ class QuickOrderMessagingService : ReactNativeFirebaseMessagingService() {
         .setAutoCancel(false)
         .setOngoing(false)
         .setOnlyAlertOnce(false)
+      if (QuickOrderLauncher.canFullScreen(context)) builder.setFullScreenIntent(tap, true)
       if (remaining != null) builder.setTimeoutAfter(remaining)
       val notification = builder.build().apply { flags = flags or Notification.FLAG_INSISTENT }
       try {
         context.getSystemService(NotificationManager::class.java)?.notify(tag(orderId), NOTIFICATION_ID, notification)
       } catch (_: SecurityException) { /* notification permission revoked */ }
+      // Unlocked phone with "Display over other apps": open the pop-up now. Its in-app ring takes over from this
+      // notification, so pulling the notification shade down no longer silences the order.
+      QuickOrderLauncher.open(context, data)
     }
 
     /** "Order … is delayed": rings once on the Quick orders channel (not insistent) and opens the order on tap. */

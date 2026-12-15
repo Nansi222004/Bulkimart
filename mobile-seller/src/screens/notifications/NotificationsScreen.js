@@ -3,6 +3,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, ToastAndroid, View } f
 import { Text } from '../../components/AppText';
 import AppButton from '../../components/AppButton';
 import SwitchRow from '../../components/SwitchRow';
+import OrderPopupSetup from '../../components/OrderPopupSetup';
 import { EmptyView, ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from '../../services/notifications.api';
 import { deregisterPush, enablePush, isPushEnabled } from '../../services/push';
@@ -58,6 +59,7 @@ function QuickOrderRingToggle() {
         value={!!on} disabled={on === null} onValueChange={(v) => { setOn(v); setRingingEnabled(v); }} />
       <AppButton small title="Order sound with app closed" variant="outline" onPress={openOfferSoundSettings} />
       <Text style={type.small}>Opens Android's settings for "Quick Commerce orders" (sound, volume, pop-up). Also set Battery → No restrictions for Bulkimart Seller so orders reach you when the app is closed.</Text>
+      <OrderPopupSetup />
     </View>
   );
 }

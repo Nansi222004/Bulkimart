@@ -26,7 +26,9 @@ export function appHrefFromWebPath(input) {
   }
   if (path === '/support' || /^\/support\/tickets\/[a-f\d]{24}$/i.test(path)) return '/support';
   if (path === '/privacy-policy') return path;
-  if ((m = path.match(/^\/parcel-delivery\/(book|history|track\/[a-f\d]{24})$/i))) return `/parcel-delivery?view=${encodeURIComponent(m[1])}`;
+  // The parcel screen reads view=track plus a separate id; "view=track/<id>" opened as "Invalid parcel link".
+  if ((m = path.match(/^\/parcel-delivery\/track\/([a-f\d]{24})$/i))) return `/parcel-delivery?view=track&id=${m[1]}`;
+  if ((m = path.match(/^\/parcel-delivery\/(book|history)$/i))) return `/parcel-delivery?view=${m[1].toLowerCase()}`;
   if (path === '/profile') return '/account';
   const first = path.split('/').filter(Boolean)[0];
   if (['categories', 'orders', 'ebooks', 'account', 'cart', 'checkout', 'wishlist', 'search', 'wholesale', 'services', 'legal-services', 'parcel-delivery'].includes(first)) return `/${first}`;

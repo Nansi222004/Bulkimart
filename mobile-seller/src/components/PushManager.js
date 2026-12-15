@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { navigateTo } from '../navigation/navigationRef';
 import { isQuickOrderDelayPush, isQuickOrderPush, isQuickOrderRingStop, isSellerNewOrderPush, notificationTarget } from '../utils/notificationRouting';
 import { getInitialNotification, onForegroundMessage, onNotificationOpened, onTokenRefresh, syncPushIfEnabled } from '../services/push';
-import { announceDelay, ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrderId } from '../services/orderAlert';
+import { announceDelay, ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrder, takeOverOrderRing } from '../services/orderAlert';
 import { showBanner } from './AppDialog';
 import QuickOrderAlert from './QuickOrderAlert';
 
@@ -11,8 +11,9 @@ import QuickOrderAlert from './QuickOrderAlert';
  * Mounted only inside the approved seller stack, so every target screen exists.
  * - Registers this device for push on sign-in (unless the seller turned it off); follows token refreshes.
  * - Notification tapped (background / app closed) → open the matching screen and stop the tray ringtone.
- * - Quick order alert tapped (app closed; native QuickOrderMessagingService) → open that order. Its ring goes on
- *   until the order is accepted / rejected (OrderDetailScreen), cancelled or past its deadline (QA #51).
+ * - New Quick order with the app minimised or closed (native QuickOrderMessagingService / QuickOrderLauncher): the
+ *   app opens by itself (or the seller taps the alert) → the order pop-up, ringing in the app until the order is
+ *   accepted / rejected, cancelled or past its deadline (QA #51). Past the deadline it just opens the order.
  * - Foreground message:
  *   - new seller order → the order pop-up (Accept / Reject right there); Quick Commerce also rings;
  *   - accepted Quick order not packed in time → short ring, "Order … is delayed" said aloud + a pop-up;
@@ -26,8 +27,21 @@ export default function PushManager() {
   useEffect(() => {
     let active = true;
     syncPushIfEnabled().catch(() => {});
-    const openLaunchOrder = () => takeLaunchOrderId().then((orderId) => {
-      if (active && orderId) setTimeout(() => navigateTo({ screen: 'OrderDetail', params: { id: orderId } }), 300);
+    // Opened for a new Quick order (by itself, over the lock screen, or by tapping its notification): while it can
+    // still be accepted, show the order pop-up and ring in the app; afterwards just open the order.
+    const openLaunchOrder = () => takeLaunchOrder().then((launch) => {
+      const orderId = launch?.orderId ? String(launch.orderId) : '';
+      if (!active || !orderId) return;
+      const until = Number(launch.ringUntil);
+      if (Number.isFinite(until) && until > Date.now()) {
+        takeOverOrderRing(orderId, until);
+        setQuickOrder({
+          kind: 'new', orderType: launch.orderType || 'grocery', target: { screen: 'OrderDetail', params: { id: orderId } },
+          orderId, ringUntil: String(until), title: launch.title || undefined, body: launch.body || '', key: `launch-${orderId}-${Date.now()}`,
+        });
+        return;
+      }
+      setTimeout(() => navigateTo({ screen: 'OrderDetail', params: { id: orderId } }), 300);
     });
     openLaunchOrder();
     const appState = AppState.addEventListener('change', (state) => { if (state === 'active') openLaunchOrder(); });
