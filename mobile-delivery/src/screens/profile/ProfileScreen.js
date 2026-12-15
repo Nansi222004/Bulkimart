@@ -42,6 +42,13 @@ const licenceDaysLeft = (p) => {
  * approval (vehicle: Change vehicle; bank: BankChangeCard, checked by an admin — QA #45). KYC documents are never displayed;
  * the app only says whether each one is on file. Bank numbers show the last four digits only.
  */
+// A saved base location in words. Older records may hold raw coordinates as the address: never show those.
+const COORDS = /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/;
+const readableBase = (base) => {
+  const text = [base.address, base.landmark].filter((p) => p && !COORDS.test(p)).join(', ');
+  return text || (base.source === 'gps' ? 'Current location (pinned on the map)' : 'Location saved');
+};
+
 export default function ProfileScreen({ navigation }) {
   const { profile, refreshProfile, signOut } = useAuth();
   const duty = useDuty();
@@ -104,7 +111,7 @@ export default function ProfileScreen({ navigation }) {
     try { a = (await deliveryApi.reverseGeocode(fix.point.lat, fix.point.lng, fix.point.accuracy)) || {}; } catch { /* coordinates alone are accepted */ }
     try {
       await deliveryApi.saveBaseLocation({ lat: fix.point.lat, lng: fix.point.lng, accuracy: fix.point.accuracy, source: 'gps',
-        address: a.address || `${fix.point.lat.toFixed(5)}, ${fix.point.lng.toFixed(5)}`, city: a.city || '', state: a.state || '', pincode: a.pincode || '' });
+        address: a.address || '', city: a.city || '', state: a.state || '', pincode: a.pincode || '' });
       await refreshProfile();
       toast.show('Base location updated.', 'success');
     } catch (e) { toast.show(e.message || 'Could not save location.', 'error'); }
@@ -174,9 +181,9 @@ export default function ProfileScreen({ navigation }) {
       </Card>
 
       <Card title="Base location">
-        {base.address || base.city ? (
+        {base.address || base.city || base.lat != null ? (
           <>
-            <Text style={type.body}>{[base.address, base.landmark].filter(Boolean).join(', ')}</Text>
+            <Text style={type.body}>{readableBase(base)}</Text>
             <Text style={type.small}>{[base.city, base.state, base.pincode].filter(Boolean).join(', ')}{base.source === 'gps' ? ' · from GPS' : ''}</Text>
           </>
         ) : <Text style={type.small}>No base location set yet.</Text>}

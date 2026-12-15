@@ -666,7 +666,7 @@ export const DeliveryOnboardingPage = () => {
                 <span>Base location:</span>
                 <strong>
                   {onboardingForm.location?.lat !== undefined
-                    ? `GPS · ${Number(onboardingForm.location.lat).toFixed(4)}, ${Number(onboardingForm.location.lng).toFixed(4)}`
+                    ? ([onboardingForm.location.address, onboardingForm.location.city, onboardingForm.location.pincode].filter(Boolean).join(', ') || 'Current location pinned') + ' 📍'
                     : onboardingForm.location?.pincode
                       ? `${onboardingForm.location.city || 'Address'} · ${onboardingForm.location.pincode}`
                       : '—'}

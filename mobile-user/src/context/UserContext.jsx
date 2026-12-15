@@ -13,7 +13,7 @@ import { fetchProductDetail } from '../lib/productDetail';
 import { socket, connectSocket, disconnectSocket } from '../lib/socket';
 import { initPushNotifications, deregisterPushToken, setPushRecipient, getPushDeviceId } from '../lib/push';
 import { rememberCommittedCheckout, committedCheckouts, deferCommittedCheckout } from '../lib/committedCheckout';
-import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint } from '../lib/locationState';
+import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint, CURRENT_LOCATION } from '../lib/locationState';
 import { deviceAddressLabel, looksLikeCoordinates } from '../lib/gps';
 import { productHref } from '../lib/productRoute';
 import { normalizeProduct } from '../hooks/useProducts';
@@ -806,7 +806,7 @@ export function UserProvider({ children }) {
     if (!isSignedIn()) {
       // Guests: name the place with the phone's own geocoder (the server lookup needs sign-in); coordinates only
       // if the phone cannot resolve it.
-      const label = (await deviceAddressLabel(coords)) || `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
+      const label = (await deviceAddressLabel(coords)) || CURRENT_LOCATION;
       setLocation(label);
       saveBrowsingLocation(label, coords, source);
       return { ok: true, label, resolved: {} };
@@ -847,7 +847,7 @@ export function UserProvider({ children }) {
       const displayAddress = resolved.placeName || resolved.address;
       const label = displayAddress
         ? [displayAddress, resolved.city, resolved.state, resolved.pincode].filter(Boolean).join(', ')
-        : [resolved.city, resolved.state, resolved.pincode].filter(Boolean).join(', ') || `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
+        : [resolved.city, resolved.state, resolved.pincode].filter(Boolean).join(', ') || CURRENT_LOCATION;
       setLocation(label);
       local.setItem('userLocation', label);
       return { ok: true, label, resolved };
@@ -891,7 +891,7 @@ export function UserProvider({ children }) {
     const primary = addr.placeName || addr.line1 || addr.city || '';
     const secondary = [addr.city, addr.state, addr.pincode].filter(Boolean).join(', ');
     if (primary && secondary && primary !== addr.city) return `${primary}, ${secondary}`;
-    return secondary || `${addr.lat?.toFixed(4) || 0}, ${addr.lng?.toFixed(4) || 0}`;
+    return secondary || addr.label || CURRENT_LOCATION;
   };
   useEffect(() => {
     const active = getSelectedAddress();

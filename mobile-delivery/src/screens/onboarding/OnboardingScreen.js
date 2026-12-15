@@ -110,7 +110,7 @@ export default function OnboardingScreen({ navigation }) {
     let addr = {};
     try { addr = (await deliveryApi.reverseGeocode(fix.point.lat, fix.point.lng, fix.point.accuracy)) || {}; } catch { /* lat/lng alone is accepted */ }
     setArea((a) => ({ ...a, location: { lat: fix.point.lat, lng: fix.point.lng, accuracy: fix.point.accuracy, source: 'gps',
-      address: addr.address || `${fix.point.lat.toFixed(5)}, ${fix.point.lng.toFixed(5)}`, city: addr.city || '', state: addr.state || '', pincode: addr.pincode || '' } }));
+      address: addr.address || '', city: addr.city || '', state: addr.state || '', pincode: addr.pincode || '' } }));
     setLocating(false);
   };
 
@@ -186,6 +186,9 @@ export default function OnboardingScreen({ navigation }) {
             <AppInput label="Delivery radius (km, optional)" value={area.radius} onChangeText={(t) => setArea((a) => ({ ...a, radius: t.replace(/[^\d.]/g, '') }))} keyboardType="decimal-pad" />
             <Text style={type.label}>Base location *</Text>
             <AppButton title="Use my current location" variant="outline" loading={locating} onPress={useGps} />
+            {area.location?.source === 'gps' ? (
+              <Text style={type.small}>{area.location.address || area.location.city ? `📍 Current location saved: ${[area.location.address, area.location.city, area.location.pincode].filter(Boolean).join(', ')}` : '📍 Current location saved. We could not find the street name — add it below if you like.'}</Text>
+            ) : null}
             <Text style={type.small}>Or type or correct it (typing replaces the GPS point):</Text>
             <AppInput label="Address" value={area.location?.address || ''} onChangeText={(t) => setLoc('address', t)} />
             <AppInput label="City" value={area.location?.city || ''} onChangeText={(t) => setLoc('city', t)} />

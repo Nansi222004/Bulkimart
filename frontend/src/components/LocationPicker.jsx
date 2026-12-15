@@ -182,8 +182,8 @@ export const LocationPicker = ({
           </div>
           {!hideCoords && (
             <div className="nh-loc-coords-sub">
-              GPS: {Number(value.lat).toFixed(5)}, {Number(value.lng).toFixed(5)}
-              {value.accuracy !== undefined && ` (±${value.accuracy}m)`}
+              📍 Current location pinned
+              {value.accuracy !== undefined && ` · accurate to about ${Math.round(value.accuracy)} m`}
             </div>
           )}
         </div>

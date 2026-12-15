@@ -1,6 +1,6 @@
 import { rememberCommittedCheckout, committedCheckouts, deferCommittedCheckout } from '../../../utils/committedCheckout';
 import { readProductRoute, wholesaleDetailProduct } from '../utils/productRoute';
-import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint, revokeBrowsingGps } from '../../../utils/locationState';
+import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint, revokeBrowsingGps, CURRENT_LOCATION } from '../../../utils/locationState';
 import { boundedFetch, portalRequest } from '../../../utils/portalRequests';
 import React, { createContext, useState, useContext, useCallback, useEffect, useRef } from 'react';
 import { apiUrl } from '../../../utils/api';
@@ -1452,7 +1452,7 @@ export const UserProvider = ({ children }) => {
      * checkout/profile, which already go through the full flow below.
      */
     if (!isSignedIn()) {
-      const label = `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
+      const label = CURRENT_LOCATION;
       setLocation(label);
       saveBrowsingLocation(label, coords, source);
       return { ok: true, label, resolved: {} };
@@ -1508,7 +1508,7 @@ export const UserProvider = ({ children }) => {
       const label = displayAddress
         ? [displayAddress, resolved.city, resolved.state, resolved.pincode].filter(Boolean).join(', ')
         : [resolved.city, resolved.state, resolved.pincode].filter(Boolean).join(', ')
-        || `${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`;
+        || CURRENT_LOCATION;
       setLocation(label);
       localStorage.setItem('userLocation', label);
 
@@ -1612,7 +1612,7 @@ export const UserProvider = ({ children }) => {
     if (primary && secondary && primary !== addr.city) {
       return `${primary}, ${secondary}`;
     }
-    return secondary || `${addr.lat?.toFixed(4) || 0}, ${addr.lng?.toFixed(4) || 0}`;
+    return secondary || addr.label || CURRENT_LOCATION;
   };
 
   useEffect(() => {

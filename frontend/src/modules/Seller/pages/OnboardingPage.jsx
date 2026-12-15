@@ -679,7 +679,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
               {reviewRow('State', addressForm?.state)}
               {reviewRow('Pincode', addressForm?.pincode)}
               {reviewRow('Pickup Contact Email', bizForm.pickupEmail || userProfile?.email)}
-              {addressForm?.lat != null && addressForm?.lng != null && reviewRow('Store Map Pin', `${addressForm.lat}, ${addressForm.lng}`)}
+              {addressForm?.lat != null && addressForm?.lng != null && reviewRow('Store Map Pin', 'Pinned from your current location ✓')}
             </div>
 
             {/* Bank credentials Summary */}

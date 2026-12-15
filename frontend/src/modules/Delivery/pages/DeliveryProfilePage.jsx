@@ -7,6 +7,9 @@ import RiderVehicleEditor from '../components/RiderVehicleEditor';
 import { riderRatingSummary } from '../utils/riderRating';
 import { apiUrl } from '../../../utils/api';
 
+// Older records may hold raw coordinates as the address: never show those as an address.
+const COORDS_TEXT = /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/;
+
 export const DeliveryProfilePage = () => {
   const ui = useFeedback();
   const { onboardingForm, logoutDelivery, triggerToast, earningsData, riderName, riderProfile,
@@ -70,7 +73,7 @@ export const DeliveryProfilePage = () => {
         const result = await saveRiderLocation({
           lat, lng, accuracy,
           source: 'gps',
-          address: address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+          address: address || '',
           city, state, pincode,
         });
 
@@ -169,9 +172,9 @@ export const DeliveryProfilePage = () => {
       <div className="delivery-card delivery-profile-details-card">
         <h4 className="profile-section-title">📍 BASE LOCATION</h4>
         <div className="profile-data-list">
-          {riderProfile?.baseLocation?.address || riderProfile?.baseLocation?.city ? (
+          {riderProfile?.baseLocation?.address || riderProfile?.baseLocation?.city || riderProfile?.baseLocation?.lat ? (
             <>
-              {riderProfile.baseLocation.address && (
+              {riderProfile.baseLocation.address && !COORDS_TEXT.test(riderProfile.baseLocation.address) && (
                 <div className="profile-data-row">
                   <span>Address</span>
                   <strong style={{ textAlign: 'right', maxWidth: '60%', lineHeight: 1.4 }}>
@@ -200,10 +203,9 @@ export const DeliveryProfilePage = () => {
               )}
               {riderProfile.baseLocation.lat && (
                 <div className="profile-data-row">
-                  <span>GPS Coordinates</span>
-                  <strong style={{ fontSize: 11, color: '#16a34a' }}>
-                    {riderProfile.baseLocation.lat.toFixed(4)}, {riderProfile.baseLocation.lng.toFixed(4)}
-                    {riderProfile.baseLocation.source === 'gps' ? ' 📡' : ' ✎'}
+                  <span>Map pin</span>
+                  <strong style={{ fontSize: 12, color: '#16a34a' }}>
+                    {riderProfile.baseLocation.source === 'gps' ? 'Pinned from your current location 📍' : 'Pinned from the typed address'}
                   </strong>
                 </div>
               )}
