@@ -169,11 +169,8 @@ function ApplicantStack({ status }) {
   return (
     <Stack.Navigator screenOptions={STACK_OPTIONS}>
       {status === 'incomplete'
-        ? <>
-          <Stack.Screen name="TrainingPrompt" component={TrainingPromptScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ title: route.params?.video?.title || 'Training video' })} />
-        </>
+        // Training is not shown while registering: it comes after approval (ApprovedStack).
+        ? <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ headerShown: false }} />
         : <Stack.Screen name="Status" component={ApplicationStatusScreen} options={{ headerShown: false }} />}
       {status === 'rejected' ? <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ title: 'Update application' }} /> : null}
       <Stack.Screen name="Support" component={SupportScreen} options={{ title: 'Help & support' }} />

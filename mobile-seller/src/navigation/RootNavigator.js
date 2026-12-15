@@ -96,9 +96,8 @@ export default function RootNavigator() {
   if (gate === 'onboarding') {
     return (
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="TrainingPrompt" component={TrainingPromptScreen} />
+        {/* Training is not shown while registering: it comes after approval (ApprovedApp). */}
         <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-        <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ headerShown: true, title: route.params?.video?.title || 'Training video' })} />
       </Stack.Navigator>
     );
   }

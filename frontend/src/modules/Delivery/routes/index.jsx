@@ -114,7 +114,6 @@ const DeliveryRoutesContent = () => {
         <div className="delivery-main-viewport delivery-onboarding-viewport">
           <DeliveryOnboardingPage />
         </div>
-        {riderProfile?.status === 'incomplete' ? <OnboardingTrainingPrompt audience="delivery" token={localStorage.getItem('deliveryToken')} /> : null}
       </div>
     );
   }
@@ -170,6 +169,8 @@ const DeliveryRoutesContent = () => {
         {renderActiveView()}
       </div>
       <PullToRefresh scrollRef={mainScroll} disabled={Boolean(activeOrder)} />
+      {/* Compulsory training: shown to approved riders (not while registering) until watched or skipped for the day. */}
+      <OnboardingTrainingPrompt audience="delivery" token={localStorage.getItem('deliveryToken')} />
 
       {/*
         QUICK COMMERCE ONLY — rendered here, above every tab/subpath (not

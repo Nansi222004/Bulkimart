@@ -1,28 +1,41 @@
 import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../utils/api';
 
-/** A first-run training prompt for seller and delivery onboarding. */
+/**
+ * Training prompt for approved sellers and riders who still owe compulsory training (not shown while registering).
+ * Appears only when the server's training status says so (showGate); "Skip for now" hides it for a day.
+ */
 export default function OnboardingTrainingPrompt({ audience, token }) {
   const [videos, setVideos] = useState(null);
-  const [error, setError] = useState('');
+  const error = '';
   const [open, setOpen] = useState(true);
   const [playing, setPlaying] = useState(null);
 
   useEffect(() => {
     let active = true;
-    fetch(apiUrl(`/api/training/${audience}`), { headers: { Authorization: `Bearer ${token}` } })
-      .then(async (response) => {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok || !body.success) throw new Error(body.message || 'Training videos could not be loaded.');
-        if (active) setVideos(Array.isArray(body.data) ? body.data : []);
+    const get = async (path) => {
+      const response = await fetch(apiUrl(path), { headers: { Authorization: `Bearer ${token}` } });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.success) throw new Error(body.message || 'Training videos could not be loaded.');
+      return body.data;
+    };
+    get(`/api/training/${audience}/status`)
+      .then(async (status) => {
+        if (!status?.showGate) { if (active) setVideos([]); return; }
+        const list = await get(`/api/training/${audience}`);
+        if (active) setVideos(Array.isArray(list) ? list : []);
       })
-      .catch((e) => { if (active) { setError(e.message); setVideos([]); } });
+      // Never block anyone on a failed load.
+      .catch(() => { if (active) setVideos([]); });
     return () => { active = false; };
   }, [audience, token]);
 
   if (videos?.length === 0 && !error) return null;
-  if (!open) return <button type="button" onClick={() => setOpen(true)} style={styles.reopen}>🎓 Training videos</button>;
-  const close = () => { setPlaying(null); setOpen(false); };
+  if (!open) return null;
+  const close = () => {
+    setPlaying(null); setOpen(false);
+    fetch(apiUrl(`/api/training/${audience}/skip`), { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+  };
   const youtubeEmbed = playing?.youtubeId ? `https://www.youtube.com/embed/${playing.youtubeId}?autoplay=1&rel=0` : null;
 
   return (
@@ -30,7 +43,7 @@ export default function OnboardingTrainingPrompt({ audience, token }) {
       <section role="dialog" aria-modal="true" aria-labelledby="onboarding-training-title" style={styles.dialog}>
         <div style={styles.topline}>WELCOME TO BULKIMART</div>
         <h2 id="onboarding-training-title" style={styles.title}>Start with your training</h2>
-        <p style={styles.copy}>Please review the training videos before you start. You can skip for now and reopen this prompt while completing your registration.</p>
+        <p style={styles.copy}>Please watch the training videos before you start. If you skip for now, we will remind you tomorrow.</p>
         {videos === null ? <p style={styles.muted}>Loading training videos…</p> : error ? <p role="alert" style={styles.error}>{error}</p> : null}
         {playing ? (
           <div style={styles.player}>

@@ -12,7 +12,7 @@ const BEFORE_APP = 'selling on BulkiMart';
 
 /**
  * Compulsory training for new accounts. Admin marks videos "Compulsory" (backend training.controller.js).
- * Shown before registration and, until finished, when an approved account opens the app (TrainingGate).
+ * Shown (until finished) when an approved account opens the app (TrainingGate); not while registering.
  * A video counts once it has played to the end (TrainingPlayerScreen). "Skip for now" hides this for a day.
  * When there is nothing to watch (finished, skipped, no compulsory videos, or an older account)
  * it moves straight on. A network failure never locks anyone out: "Skip for now" always works.

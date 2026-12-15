@@ -191,14 +191,15 @@ const SellerRoutesContent = () => {
 
     // Signed in but registration not started or unfinished.
     if (state.status === 'none' || state.status === 'incomplete') {
-      return <>
-        <OnboardingPage onSubmitted={loadStatus} />
-        {state.status === 'incomplete' ? <OnboardingTrainingPrompt audience="seller" token={localStorage.getItem('sellerToken')} /> : null}
-      </>;
+      return <OnboardingPage onSubmitted={loadStatus} />;
     }
 
+    // Compulsory training is shown once approved (not while registering), until watched or skipped for the day.
     if (state.status === 'approved') {
-      return <DashboardPage />;
+      return <>
+        <DashboardPage />
+        <OnboardingTrainingPrompt audience="seller" token={localStorage.getItem('sellerToken')} />
+      </>;
     }
 
     // pending | under_review | rejected | suspended
