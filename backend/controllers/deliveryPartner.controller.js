@@ -897,7 +897,10 @@ export const broadcastNewOrderToRiders = async (orderId, attempt = 1) => {
     if (announce) {
       notifyRider(String(r._id), {
         event: requested ? NOTIFICATION_EVENT.RIDER_REQUESTED : NOTIFICATION_EVENT.RIDER_PING,
-        dedupeKey: `rider-offer:${order._id}:${r._id}`,
+        // One notification per rider per ROUND: when the seller sends a stuck order again (new round), a rider who
+        // was offered it before must be rung again. With the round missing from the key the unique dedupe index
+        // silently dropped every re-offer — no notification, no push, no pop-up. Round 0 keeps the old key.
+        dedupeKey: round ? `rider-offer:${order._id}:${r._id}:r${round}` : `rider-offer:${order._id}:${r._id}`,
         title: requested ? `${payload.merchantName || 'A store'} assigned order ${order.orderNo} to you — accept now`
           : payload.payout?.tip > 0 ? `New order offer — ₹${payload.payout.tip} tip` : 'New order offer',
         /**
