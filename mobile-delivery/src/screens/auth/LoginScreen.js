@@ -8,7 +8,7 @@ import OtpCodeInput from '../../components/OtpCodeInput';
 import PhoneNumberField from '../../components/PhoneNumberField';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
-import { getInviteCode, INVITE_CODE_HINT } from '../../utils/inviteCode';
+import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../../utils/inviteCode';
 import { sendLoginOtp } from '../../services/delivery.api';
 import { isValidPhone } from '../../utils/riderDocuments';
 import { describeOtpError, isDeadOtpError, usePhoneNumberHint, useSmsOtpListener } from '../../utils/otpAutofill';
@@ -32,9 +32,13 @@ export default function LoginScreen() {
   const [referralCode, setReferralCode] = useState('');
   // Installed from a friend's Refer & Earn link: their code is filled in (utils/inviteCode).
   const [inviteCode, setInviteCode] = useState(null);
+  // First open after installing from an invite link: start on Register, unless the rider already picked a tab or
+  // asked for an OTP.
+  const touched = useRef(false);
   useEffect(() => {
     let live = true;
     getInviteCode().then((code) => { if (live && code) { setInviteCode(code); setReferralCode((prev) => prev || code); } });
+    shouldOpenRegister().then((open) => { if (live && open && !touched.current) setMode('register'); }).catch(() => {});
     return () => { live = false; };
   }, []);
   const [otp, setOtp] = useState('');
@@ -82,6 +86,7 @@ export default function LoginScreen() {
     try {
       const body = await sendLoginOtp(phone, mode);
       setOtpLength(Number(body?.otpLength) || DEFAULT_OTP_LENGTH);
+      touched.current = true;
       setOtpSent(true); setOtp(''); setAutofilled(false);
       setResendAt(Date.now() + (Number(body?.resendAfter) || DEFAULT_RESEND_SECONDS) * 1000);
       // The server returns a code only in its mock OTP mode. Shown in debug (staging) builds only.
@@ -128,7 +133,7 @@ export default function LoginScreen() {
       {!otpSent ? (
         <View style={styles.tabs} accessibilityRole="tablist">
           {['login', 'register'].map((m) => (
-            <Pressable key={m} accessibilityRole="tab" accessibilityState={{ selected: mode === m }} onPress={() => { if (!busy) { setMode(m); setMessage(null); } }}
+            <Pressable key={m} accessibilityRole="tab" accessibilityState={{ selected: mode === m }} onPress={() => { if (!busy) { touched.current = true; setMode(m); setMessage(null); } }}
               style={[styles.tab, mode === m && styles.tabActive]}>
               <Text style={[styles.tabText, mode === m && styles.tabTextActive]}>{m === 'login' ? 'Sign in' : 'Register'}</Text>
             </Pressable>

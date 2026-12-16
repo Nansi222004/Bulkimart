@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
@@ -120,7 +120,10 @@ export default function OnboardingScreen({ navigation }) {
     [key]: value, source: 'manual',
   } }));
 
+  // A referral code left in the box (not yet "Add code") is added first: the server refuses codes after Submit.
+  const referralRef = useRef(null);
   const submit = () => run(async () => {
+    await referralRef.current?.applyPending();
     await deliveryApi.submitApplication();
     toast.show('Application submitted for verification', 'success');
     await refreshProfile();
@@ -213,7 +216,7 @@ export default function OnboardingScreen({ navigation }) {
 
       {step === 4 ? (
         <>
-          <ReferralCodeCard />
+          <ReferralCodeCard ref={referralRef} />
           <JoiningFeeCard mode="register" onState={onFeeState} />
           <Card title="Submit for verification">
             <Text style={type.body}>Bulkimart will check your documents. You can take deliveries once your account is approved.</Text>

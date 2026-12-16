@@ -8,7 +8,7 @@ import OtpCodeInput from '../../components/OtpCodeInput';
 import PhoneNumberField from '../../components/PhoneNumberField';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
-import { getInviteCode, INVITE_CODE_HINT } from '../../utils/inviteCode';
+import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../../utils/inviteCode';
 import { sendSellerOtp } from '../../services/auth.api';
 import { isValidIndianMobile, normalizePhoneInput } from '../../utils/phone';
 import { describeOtpError, isDeadOtpError, usePhoneNumberHint, useSmsOtpListener } from '../../utils/otpAutofill';
@@ -27,11 +27,15 @@ export default function LoginScreen() {
   const [referralCode, setReferralCode] = useState('');
   // Installed from a friend's Refer & Earn link: their code is filled in (utils/inviteCode).
   const [inviteCode, setInviteCode] = useState(null);
+  // First open after installing from an invite link: start on Register, unless the seller already picked a tab or
+  // asked for an OTP.
+  const touched = useRef(false);
   useEffect(() => {
     let live = true;
     getInviteCode().then((code) => { if (live && code) { setInviteCode(code); setReferralCode((prev) => prev || code); } });
+    shouldOpenRegister().then((open) => { if (live && open && !touched.current) { setMode('register'); setIntent('register'); } }).catch(() => {});
     return () => { live = false; };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per screen; setIntent only writes a ref
   const [otp, setOtp] = useState('');
   const [otpLength, setOtpLength] = useState(DEFAULT_OTP_LENGTH);
   const [otpSent, setOtpSent] = useState(false);
@@ -72,6 +76,7 @@ export default function LoginScreen() {
   };
 
   const switchMode = (next) => {
+    touched.current = true;
     setMode(next); setIntent(next); setError(''); setNoSellerFound(false);
     resetOtpStep();
   };
@@ -87,6 +92,7 @@ export default function LoginScreen() {
       const body = await sendSellerOtp(digits, mode);
       const length = Number(body?.otpLength) || DEFAULT_OTP_LENGTH;
       setOtpLength(length);
+      touched.current = true;
       setOtpSent(true); setOtp(''); setAutofilled(false);
       setResendAt(Date.now() + (Number(body?.resendAfter) || DEFAULT_RESEND_SECONDS) * 1000);
       // Mock OTP mode on the server returns the code for testing (same as the web panel).

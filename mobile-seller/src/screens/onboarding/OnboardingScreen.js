@@ -49,7 +49,7 @@ const CHANNEL_CHOICES = [
 ];
 // Server calls, in order. Each section's edits only mark its own call for re-sending.
 const STAGES = ['start', 'step1', 'step2', 'step3', 'step4', 'submit'];
-const STAGE_LABEL = { start: 'Starting application', step1: 'Business details', step2: 'Aadhaar KYC', step3: 'Bank details', step4: 'Legal documents', joiningFee: 'Checking the joining fee', submit: 'Submitting for review' };
+const STAGE_LABEL = { start: 'Starting application', step1: 'Business details', step2: 'Aadhaar KYC', step3: 'Bank details', step4: 'Legal documents', joiningFee: 'Checking the joining fee', referral: 'Adding the referral code', submit: 'Submitting for review' };
 const SECTION_STAGE = { channels: 'start', identity: 'step2', business: 'step1', address: 'step1', bank: 'step3', documents: 'step4' };
 
 const sameChannels = (a, b) => a.length === b.length && a.every((c) => b.includes(c));
@@ -86,6 +86,7 @@ export default function OnboardingScreen() {
   const onFeeState = useCallback((next) => setFeeState(next), []);
   const feeBlocksSubmit = feeStep && Boolean(feeState.required);
   const lock = useRef(false);
+  const referralRef = useRef(null); // ReferralCodeCard: adds a code still in its box before Submit
 
   const registration = { channels, deliveryChoice, aadhaarNo, biz, address, bank, docs, panNumber, gst };
   const section = SECTIONS[index];
@@ -150,6 +151,11 @@ export default function OnboardingScreen() {
     if (allIssues.length) { showAlert('Complete your application', allIssues.slice(0, 6).join('\n')); return; }
     lock.current = true; setFailure(null);
     try {
+      // A referral code left in the box (not yet "Add code") is added before anything is saved: the server stops
+      // taking codes once the legal documents step is in (onboardingStep 5), long before the final Submit.
+      setRunning('referral');
+      try { await referralRef.current?.applyPending(); }
+      catch (e) { setFailure({ stage: 'referral', message: `${(e.reason || e.message || 'Request failed').replace(/[.\s]+$/, '')}. Correct the code or clear the box.`, status: e.status }); return; }
       for (const stage of STAGES) {
         if (done[stage]) continue;
         if (stage === 'submit') {
@@ -402,7 +408,7 @@ export default function OnboardingScreen() {
         </Card>
       ) : null}
 
-      {section.id === 'review' ? <ReferralCodeCard /> : null}
+      {section.id === 'review' ? <ReferralCodeCard ref={referralRef} /> : null}
       {section.id === 'review' ? <JoiningFeeCard mode="register" onState={onFeeState} reloadKey={feeStep ? 'saved' : 'draft'} /> : null}
       {section.id === 'review' ? (
         <Card title="Review & submit">

@@ -31,10 +31,11 @@ export function getInviteCode() {
       const saved = await AsyncStorage.getItem(KEY).catch(() => null);
       if (saved !== null) return saved || null;
       if (!Native?.getReferrer) return null;
+      let timer;
       const referrer = await Promise.race([
         Native.getReferrer().catch(() => null),
-        new Promise((resolve) => setTimeout(() => resolve(undefined), TIMEOUT_MS)),
-      ]);
+        new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), TIMEOUT_MS); }),
+      ]).finally(() => clearTimeout(timer));
       if (referrer === undefined) { pending = null; return null; }
       const code = parseInviteCode(referrer);
       await AsyncStorage.setItem(KEY, code || '').catch(() => {});
@@ -46,3 +47,17 @@ export function getInviteCode() {
 
 /** Hint under the referral field when it holds the code from the invite link. */
 export const INVITE_CODE_HINT = 'Added from your invite link. You can change it.';
+
+const REGISTER_KEY = 'bulkimart.inviteRegisterShown';
+/**
+ * True once per install, and only when it came from a friend's invite link: the sign-in screen then opens on
+ * Register (where the code is filled in) instead of Login. Later visits open on Login as usual.
+ */
+export async function shouldOpenRegister() {
+  const code = await getInviteCode();
+  if (!code) return false;
+  const shown = await AsyncStorage.getItem(REGISTER_KEY).catch(() => null);
+  if (shown) return false;
+  await AsyncStorage.setItem(REGISTER_KEY, '1').catch(() => {});
+  return true;
+}

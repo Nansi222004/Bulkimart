@@ -14,7 +14,7 @@ import { Text, TextInput } from '../components/ui';
 import { ArrowRight } from '../components/icons';
 import RegistrationTerms from '../components/RegistrationTerms';
 import { feedback } from '../lib/feedback';
-import { getInviteCode, INVITE_CODE_HINT } from '../utils/inviteCode';
+import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../utils/inviteCode';
 
 const logo = require('../../assets/images/Bulkimart-logo-transparent.png');
 
@@ -49,9 +49,13 @@ export default function AuthPage() {
   const [referralCode, setReferralCode] = useState('');
   // Installed from a friend's Refer & Earn link: their code is filled in (utils/inviteCode).
   const [inviteCode, setInviteCode] = useState(null);
+  // First open after installing from an invite link: start on Register (where the code is), unless the customer
+  // already picked a tab or asked for an OTP.
+  const tabTouched = useRef(false);
   useEffect(() => {
     let live = true;
     getInviteCode().then(code => { if (live && code) { setInviteCode(code); setReferralCode(prev => prev || code); } });
+    shouldOpenRegister().then(open => { if (live && open && !tabTouched.current) setIsLogin(false); }).catch(() => {});
     return () => { live = false; };
   }, []);
   const sms = useSmsOtpListener(useCallback(code => {
@@ -98,6 +102,7 @@ export default function AuthPage() {
       if (result.success) {
         const wait = Number(result.resendAfter) || 30;
         setOtpLength(Number(result.otpLength) || 6);
+        tabTouched.current = true;
         setStep('otp'); setEnteredOtp(''); setAutofilled(false); setResendDeadline(Date.now() + wait * 1000); setResendSeconds(wait);
         setSuccessMessage('OTP sent successfully to your mobile number.');
       } else {
@@ -130,7 +135,7 @@ export default function AuthPage() {
   };
 
   const backToPhone = () => { if (isLoading) return; sms.stop(); setStep('phone'); setEnteredOtp(''); setAutofilled(false); setResendDeadline(0); setResendSeconds(0); setErrors({}); setSuccessMessage(''); };
-  const switchTab = login => { setIsLogin(login); setErrors({}); setPhone(''); setName(''); setEmail(''); setAgreeTerms(false); };
+  const switchTab = login => { tabTouched.current = true; setIsLogin(login); setErrors({}); setPhone(''); setName(''); setEmail(''); setAgreeTerms(false); };
   const submitColors = theme.action ? [theme.action, theme.action] : ['#08b9e8', '#078ccb'];
 
   return <LinearGradient colors={[theme.highlight || '#FFF0B3', '#ffffff', '#fff3e5']} locations={[0, 0.52, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1 }}>
