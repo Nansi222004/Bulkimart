@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminGet, adminPost, adminPut, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
 
@@ -10,6 +10,7 @@ import { useAdmin } from '../context/AdminContext';
  * releases blocked referrals and reverses rewards, each with a reason kept in the history.
  */
 const PROGRAMMES = [['customer', 'Customers'], ['seller', 'Sellers'], ['rider', 'Riders']];
+const PROGRAMME_HINT = { customer: 'Customers invite customers', seller: 'Sellers invite sellers', rider: 'Riders invite riders' };
 const rupees = (paise) => '₹' + ((Number(paise) || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' };
@@ -40,58 +41,226 @@ function ReasonAction({ text, confirmText, danger, min = 5, onConfirm }) {
 }
 
 // ---------------------------------------------------------------------------------------------- settings
-function SchemeEditor({ scheme, vehicleTypes, onChange, onRemove }) {
-  const set = (patch) => onChange({ ...scheme, ...patch });
-  const setStep = (i, patch) => set({ milestones: scheme.milestones.map((m, j) => (j === i ? { ...m, ...patch } : m)) });
-  const upTo = scheme.milestones.reduce((n, m) => n + (Number(m.reward) || 0), 0);
-  return <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, background: scheme.active === false ? '#f8fafc' : '#fff' }}>
-    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-      <label style={label}>Scheme name (shown to riders)<input value={scheme.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} style={{ ...input, width: 220 }} placeholder="2 Wheeler Friend" /></label>
-      <label style={{ ...label, flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={scheme.active !== false} onChange={(e) => set({ active: e.target.checked })} /> Active</label>
-      <span style={{ fontSize: 13, fontWeight: 700, color: '#047857' }}>Earn up to ₹{upTo.toLocaleString('en-IN')}</span>
-      <button type="button" style={{ ...btn('danger'), marginLeft: 'auto' }} onClick={onRemove}>Remove scheme</button>
-    </div>
-    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
-      <strong style={{ fontSize: 12 }}>Vehicles of the new rider:</strong>
-      {vehicleTypes.map((v) => <label key={v.value} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-        <input type="checkbox" checked={scheme.vehicleTypes.includes(v.value)}
-          onChange={(e) => set({ vehicleTypes: e.target.checked ? [...scheme.vehicleTypes, v.value] : scheme.vehicleTypes.filter((x) => x !== v.value) })} /> {v.label}
-      </label>)}
-    </div>
-    <table style={{ borderCollapse: 'collapse', fontSize: 13 }}>
-      <thead><tr style={{ textAlign: 'left', color: '#475569', fontSize: 12 }}><th style={{ padding: 4 }}>Step</th><th style={{ padding: 4 }}>Deliveries</th><th style={{ padding: 4 }}>Within days of approval</th><th style={{ padding: 4 }}>Referrer earns (₹)</th><th /></tr></thead>
-      <tbody>{scheme.milestones.map((m, i) => <tr key={i}>
-        <td style={{ padding: 4 }}>{i + 1}</td>
-        <td style={{ padding: 4 }}><input type="number" min="1" value={m.deliveries} onChange={(e) => setStep(i, { deliveries: e.target.value })} style={{ ...input, width: 90 }} /></td>
-        <td style={{ padding: 4 }}><input type="number" min="1" max="365" value={m.days} onChange={(e) => setStep(i, { days: e.target.value })} style={{ ...input, width: 90 }} /></td>
-        <td style={{ padding: 4 }}><input type="number" min="0" value={m.reward} onChange={(e) => setStep(i, { reward: e.target.value })} style={{ ...input, width: 110 }} /></td>
-        <td style={{ padding: 4 }}><button type="button" style={btn()} onClick={() => set({ milestones: scheme.milestones.filter((_, j) => j !== i) })}>✕</button></td>
-      </tr>)}</tbody>
-    </table>
-    <div><button type="button" style={btn()} disabled={scheme.milestones.length >= 10} onClick={() => set({ milestones: [...scheme.milestones, { deliveries: '', days: '', reward: '' }] })}>+ Add step</button></div>
+const help = { margin: 0, fontSize: 12, color: '#64748b', fontWeight: 400 };
+const errText = { fontSize: 12, color: '#b91c1c', fontWeight: 600 };
+const howBox = { background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#0c4a6e', lineHeight: 1.5 };
+const wholeOk = (v, min, max) => /^\d+$/.test(String(v ?? '').trim()) && Number(v) >= min && Number(v) <= max;
+const amountOk = (v) => String(v ?? '').trim() !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;
+const inr = (v) => '₹' + (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const nameKey = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+const plural = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
+const deliveriesText = (n) => `${n} ${Number(n) === 1 ? 'delivery' : 'deliveries'}`;
+
+/**
+ * The same checks the server makes on Save (services/referral.service.js updateProgramme), shown while editing.
+ * Returns { schemes: [{ name, vehicles, steps: [msg|null] }], page: [msg], uncovered: [vehicle label] }.
+ */
+export function checkRiderSchemes(form) {
+  const labelOf = Object.fromEntries((form.vehicleTypes || []).map((v) => [v.value, v.label]));
+  const names = new Map(); const takenBy = new Map();
+  const result = { schemes: [], page: [], uncovered: [] };
+  form.schemes.forEach((s, i) => {
+    const out = { name: null, vehicles: null, steps: [] };
+    const title = s.name?.trim() || `Scheme ${i + 1}`;
+    if ((s.name || '').trim().length < 2) out.name = 'Enter a name riders will see (at least 2 letters).';
+    else if (names.has(nameKey(s.name))) out.name = `Another scheme is already called "${names.get(nameKey(s.name))}". Use a different name.`;
+    else names.set(nameKey(s.name), s.name.trim());
+    if (!s.vehicleTypes.length) out.vehicles = 'Tick at least one vehicle.';
+    if (s.active !== false) for (const v of s.vehicleTypes) {
+      if (takenBy.has(v)) out.vehicles = `${labelOf[v] || v} is already in "${takenBy.get(v)}". A vehicle can be in one active scheme only.`;
+      else takenBy.set(v, title);
+    }
+    let lastDeliveries = 0; let lastDays = 0;
+    s.milestones.forEach((m, j) => {
+      let msg = null;
+      if (!wholeOk(m.deliveries, 1, 100000)) msg = 'Enter the total deliveries (a whole number, 1 or more).';
+      else if (!wholeOk(m.days, 1, 365)) msg = 'Enter the days (a whole number from 1 to 365).';
+      else if (!amountOk(m.reward)) msg = 'Enter what the referrer gets (₹0 or more).';
+      else if (j > 0 && Number(m.deliveries) <= lastDeliveries) msg = `Total deliveries must be more than step ${j} (${lastDeliveries}).`;
+      else if (j > 0 && Number(m.days) < lastDays) msg = `Days cannot be fewer than step ${j} (${lastDays}).`;
+      if (wholeOk(m.deliveries, 1, 100000)) lastDeliveries = Number(m.deliveries);
+      if (wholeOk(m.days, 1, 365)) lastDays = Number(m.days);
+      out.steps.push(msg);
+    });
+    if (!s.milestones.length) out.steps.push('Add at least one step.');
+    result.schemes.push(out);
+  });
+  if (form.schemes.length > 10) result.page.push('At most 10 schemes.');
+  const paying = form.schemes.some((s) => s.active !== false && s.milestones.some((m) => Number(m.reward) > 0));
+  if (form.status !== 'off' && !paying) result.page.push('Add an active scheme with at least one reward above ₹0, or switch the programme Off.');
+  result.uncovered = (form.vehicleTypes || []).filter((v) => !takenBy.has(v.value)).map((v) => v.label);
+  return result;
+}
+
+/** Inline "are you sure" (no browser dialogs). */
+function ConfirmButton({ text, question, yes, onYes, disabled, title }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button type="button" style={btn('danger')} disabled={disabled} title={title} onClick={() => setAsking(true)}>{text}</button>;
+  return <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5 }}>
+    {question}
+    <button type="button" style={btn('danger')} onClick={() => { setAsking(false); onYes(); }}>{yes}</button>
+    <button type="button" style={btn()} onClick={() => setAsking(false)}>No</button>
+  </span>;
+}
+
+/** How the scheme looks in the rider app's Refer screen (mobile-delivery ReferScreen). */
+function RiderPreview({ scheme, labelOf }) {
+  const steps = scheme.milestones.filter((m) => wholeOk(m.deliveries, 1, 100000) && wholeOk(m.days, 1, 365) && amountOk(m.reward));
+  const upTo = steps.reduce((n, m) => n + (Number(m.reward) || 0), 0);
+  return <div style={{ border: '1px dashed #cbd5e1', borderRadius: 10, padding: '10px 12px', background: '#f8fafc', fontSize: 12.5 }}>
+    <div style={{ fontSize: 11, fontWeight: 800, color: '#64748b', letterSpacing: 0.4, marginBottom: 6 }}>WHAT RIDERS SEE IN THE APP</div>
+    {scheme.active === false ? <div style={{ color: '#92400e' }}>Not shown: this scheme is switched off.</div> : <>
+      <div style={{ fontWeight: 800, fontSize: 14 }}>{scheme.name?.trim() || 'Scheme name'}</div>
+      <div>Earn up to <strong>{inr(upTo)}</strong> per rider</div>
+      <div style={{ color: '#64748b' }}>{scheme.vehicleTypes.map((v) => labelOf[v] || v).join(', ') || 'No vehicles ticked'}</div>
+      <div style={{ marginTop: 6, fontWeight: 700 }}>Your friend’s targets</div>
+      {steps.length ? steps.map((m, i) => <div key={i}>You earn {inr(m.reward)} when they complete {m.deliveries} deliveries within {plural(m.days, 'day')} of approval</div>)
+        : <div style={{ color: '#64748b' }}>Fill in the steps to see them here.</div>}
+    </>}
   </div>;
 }
 
-function ProgrammeSettings({ programme, onSaved }) {
+export function SchemeEditor({ index, scheme, vehicleTypes, takenBy, check, onChange, onRemove }) {
+  const set = (patch) => onChange({ ...scheme, ...patch });
+  const setStep = (i, patch) => set({ milestones: scheme.milestones.map((m, j) => (j === i ? { ...m, ...patch } : m)) });
+  const labelOf = Object.fromEntries(vehicleTypes.map((v) => [v.value, v.label]));
+  const upTo = scheme.milestones.reduce((n, m) => n + (Number(m.reward) || 0), 0);
+  const off = scheme.active === false;
+  return <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, background: off ? '#f8fafc' : '#fff' }}>
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <label style={label}>Scheme {index + 1} name (shown to riders)
+        <input value={scheme.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} style={{ ...input, width: 240 }} placeholder="e.g. Bike & Bicycle riders" />
+        {check.name ? <span style={errText}>{check.name}</span> : null}
+      </label>
+      <label style={{ ...label, flexDirection: 'row', alignItems: 'center' }} title="Switched-off schemes are kept but pay nothing for new referrals">
+        <input type="checkbox" checked={!off} onChange={(e) => set({ active: e.target.checked })} /> Active
+      </label>
+      <span style={{ fontSize: 13, fontWeight: 700, color: off ? '#64748b' : '#047857' }}>Referrer can earn up to {inr(upTo)} per new rider</span>
+      <span style={{ marginLeft: 'auto' }}>
+        <ConfirmButton text="Remove scheme" question="Remove this scheme?" yes="Remove" onYes={onRemove} />
+      </span>
+    </div>
+
+    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13, alignItems: 'center' }}>
+      <strong style={{ fontSize: 12 }}>For new riders with:</strong>
+      {vehicleTypes.map((v) => {
+        const ticked = scheme.vehicleTypes.includes(v.value);
+        const other = takenBy(v.value, index);
+        const blocked = !ticked && !off && other;
+        return <label key={v.value} title={blocked ? `Already in "${other}"` : undefined}
+          style={{ display: 'inline-flex', gap: 4, alignItems: 'center', color: blocked ? '#94a3b8' : undefined }}>
+          <input type="checkbox" checked={ticked} disabled={Boolean(blocked)}
+            onChange={(e) => set({ vehicleTypes: e.target.checked ? [...scheme.vehicleTypes, v.value] : scheme.vehicleTypes.filter((x) => x !== v.value) })} />
+          {v.label}{blocked ? <span style={{ fontSize: 11 }}> (in “{other}”)</span> : null}
+        </label>;
+      })}
+    </div>
+    {check.vehicles ? <span style={errText}>{check.vehicles}</span> : null}
+
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ borderCollapse: 'collapse', fontSize: 13, minWidth: 620 }}>
+        <thead><tr style={{ textAlign: 'left', color: '#475569', fontSize: 12 }}>
+          <th style={{ padding: 4 }}>Step</th>
+          <th style={{ padding: 4 }} title="Counted from the day the new rider is approved; not extra deliveries on top of the step before">Total deliveries</th>
+          <th style={{ padding: 4 }}>Within (days after approval)</th>
+          <th style={{ padding: 4 }}>Referrer gets (₹)</th>
+          <th />
+        </tr></thead>
+        <tbody>{scheme.milestones.map((m, i) => {
+          const msg = check.steps[i];
+          const ready = !msg && wholeOk(m.deliveries, 1, 100000) && wholeOk(m.days, 1, 365) && amountOk(m.reward);
+          return <React.Fragment key={i}>
+            <tr>
+              <td style={{ padding: 4, fontWeight: 700 }}>{i + 1}</td>
+              <td style={{ padding: 4 }}><input type="number" min="1" value={m.deliveries} onChange={(e) => setStep(i, { deliveries: e.target.value })} style={{ ...input, width: 100 }} /></td>
+              <td style={{ padding: 4 }}><input type="number" min="1" max="365" value={m.days} onChange={(e) => setStep(i, { days: e.target.value })} style={{ ...input, width: 100 }} /></td>
+              <td style={{ padding: 4 }}><input type="number" min="0" value={m.reward} onChange={(e) => setStep(i, { reward: e.target.value })} style={{ ...input, width: 110 }} /></td>
+              <td style={{ padding: 4 }}>
+                <button type="button" style={btn()} disabled={scheme.milestones.length <= 1} title={scheme.milestones.length <= 1 ? 'A scheme needs at least one step' : 'Remove this step'}
+                  onClick={() => set({ milestones: scheme.milestones.filter((_, j) => j !== i) })}>Remove step</button>
+              </td>
+            </tr>
+            <tr><td />
+              <td colSpan={4} style={{ padding: '0 4px 6px' }}>
+                {msg ? <span style={errText}>{msg}</span>
+                  : ready ? <span style={help}>Referrer gets {inr(m.reward)} when the new rider has done {deliveriesText(m.deliveries)} in total within {plural(m.days, 'day')} of approval.</span> : null}
+              </td>
+            </tr>
+          </React.Fragment>;
+        })}</tbody>
+      </table>
+    </div>
+    <div><button type="button" style={btn()} disabled={scheme.milestones.length >= 10}
+      onClick={() => set({ milestones: [...scheme.milestones, { deliveries: '', days: '', reward: '' }] })}>+ Add step</button></div>
+    <RiderPreview scheme={scheme} labelOf={labelOf} />
+  </div>;
+}
+
+/** Everything the Save request sends, so "unsaved changes" compares like with like. */
+const editable = (f, note = '') => JSON.stringify({
+  status: f.status, expiryDays: String(f.expiryDays ?? ''), signupReward: String(f.signupReward ?? ''), firstOrderReward: String(f.firstOrderReward ?? ''),
+  firstOrderMin: String(f.firstOrderMin ?? ''), approvalReward: String(f.approvalReward ?? ''), monthlyRewardLimit: String(f.monthlyRewardLimit ?? ''),
+  monthlyAmountLimit: String(f.monthlyAmountLimit ?? ''), requireAdminApproval: Boolean(f.requireAdminApproval), termsNote: f.termsNote || '',
+  schemes: (f.schemes || []).map((s) => ({ name: s.name, active: s.active !== false, vehicleTypes: [...s.vehicleTypes].sort(),
+    milestones: s.milestones.map((m) => [String(m.deliveries), String(m.days), String(m.reward)]) })), note,
+});
+
+const HOW_IT_WORKS = {
+  customer: <>A customer shares their code. A friend enters it when they <strong>sign up</strong>. The referrer can be paid at two moments: when the friend signs up,
+    and when the friend’s <strong>first order is completed</strong> (delivered, past its return window, not returned). Either amount can be ₹0.</>,
+  seller: <>A seller shares their code. A friend enters it when registering a <strong>store</strong>. The referrer can be paid when the store is registered,
+    and again when an admin <strong>approves</strong> it. Either amount can be ₹0.</>,
+  rider: <>A rider shares their code. A friend enters it when registering as a delivery partner. A <strong>scheme</strong> decides what the referrer earns,
+    based on the <strong>new rider’s vehicle</strong>. Each scheme has <strong>steps</strong>; every step pays <strong>separately</strong> when the new rider reaches
+    that many deliveries <strong>in total</strong>, counted from the day they are approved. Example: step 1 — 10 deliveries within 7 days → ₹100; step 2 — 50 deliveries
+    within 30 days → ₹200. A rider who reaches both earns the referrer ₹300 (“up to ₹300”). A step that is not reached in time is skipped; later steps still count.</>,
+};
+
+export function ProgrammeSettings({ programme, onSaved, onDirtyChange }) {
   const { triggerToast } = useAdmin();
   const [form, setForm] = useState(null);
+  const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const load = useCallback(() => adminGet(`/referrals/programmes/${programme}`).then((r) => setForm(r.data))
+  const load = useCallback(() => adminGet(`/referrals/programmes/${programme}`).then((r) => { setForm(r.data); setSaved(editable(r.data)); })
     .catch((e) => triggerToast(e.message || 'Could not load settings', { type: 'error' })), [programme]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setForm(null); load(); }, [load]);
+  useEffect(() => { setForm(null); setNote(''); load(); }, [load]);
+  const dirty = Boolean(form) && (editable(form) !== saved || note.trim() !== '');
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const riderCheck = useMemo(() => (form && programme === 'rider' ? checkRiderSchemes(form) : null), [form, programme]);
   if (!form) return <div style={{ ...card, color: '#64748b', fontSize: 13 }}>Loading settings…</div>;
+
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  const pageErrors = [];
+  if (!wholeOk(form.expiryDays, 1, 730)) pageErrors.push('Enter the number of days (1 to 730).');
+  if (programme === 'customer' && form.status !== 'off' && !(Number(form.signupReward) > 0 || Number(form.firstOrderReward) > 0)) pageErrors.push('Set at least one reward above ₹0, or switch the programme Off.');
+  if (programme === 'seller' && form.status !== 'off' && !(Number(form.signupReward) > 0 || Number(form.approvalReward) > 0)) pageErrors.push('Set at least one reward above ₹0, or switch the programme Off.');
+  if (riderCheck) {
+    pageErrors.push(...riderCheck.page);
+    riderCheck.schemes.forEach((c, i) => {
+      if (c.name || c.vehicles || c.steps.some(Boolean)) pageErrors.push(`Scheme ${i + 1}${form.schemes[i]?.name?.trim() ? ` (“${form.schemes[i].name.trim()}”)` : ''} has a problem — see above.`);
+    });
+  }
+  // Who else holds a vehicle (active schemes only), for greying out its checkbox in the other schemes.
+  const takenBy = (vehicle, exceptIndex) => {
+    const i = form.schemes.findIndex((s, j) => j !== exceptIndex && s.active !== false && s.vehicleTypes.includes(vehicle));
+    return i < 0 ? null : (form.schemes[i].name?.trim() || `Scheme ${i + 1}`);
+  };
+
   const save = async () => {
     setBusy(true);
     try {
       const { data } = await adminPut(`/referrals/programmes/${programme}`, { ...form, note });
-      setForm(data); setNote(''); triggerToast('Referral settings saved'); onSaved?.();
+      setForm(data); setSaved(editable(data)); setNote(''); triggerToast('Referral settings saved'); onSaved?.();
     } catch (err) { triggerToast(err.message || 'Could not save', { type: 'error' }); }
     finally { setBusy(false); }
   };
-  const money = (k, text, hint) => <label style={label}>{text}<input type="number" min="0" step="1" value={form[k]} onChange={set(k)} style={{ ...input, width: 150 }} />{hint ? <span style={{ fontWeight: 400, color: '#64748b' }}>{hint}</span> : null}</label>;
-  return <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 14 }}>
+  const discard = () => { setNote(''); load(); };
+  const money = (k, text, hint) => <label style={label}>{text}<input type="number" min="0" step="1" value={form[k]} onChange={set(k)} style={{ ...input, width: 150 }} />{hint ? <span style={help}>{hint}</span> : null}</label>;
+
+  return <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 0 }}>
+    <div style={howBox}><strong>How it works.</strong> {HOW_IT_WORKS[programme]}</div>
+
     <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
       <strong>Programme</strong>
       {[['on', 'On'], ['paused', 'Paused'], ['off', 'Off']].map(([v, t]) => <label key={v} style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 13, fontWeight: 700 }}>
@@ -99,46 +268,63 @@ function ProgrammeSettings({ programme, onSaved }) {
       </label>)}
       <span style={{ fontSize: 12, color: '#64748b' }}>Version {form.version || 0}{form.updatedAt ? ` · saved ${when(form.updatedAt)}` : ''}</span>
     </div>
-    <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
+    <p style={help}>
       On: codes are accepted and rewards paid. Paused: no new referrals; rewards reached meanwhile wait and are paid when you switch back on.
-      Off: no new referrals and nothing more is earned. Each referral keeps the steps it started with; changes apply to new referrals.
+      Off: no new referrals and nothing more is earned. Changes apply to new referrals only — each referral keeps the steps it started with.
     </p>
 
     {programme === 'customer' && <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
       {money('signupReward', 'Friend signs up (₹)', 'Phone verified. Easiest to fake — keep low or ₹0.')}
       {money('firstOrderReward', 'Friend’s first order completed (₹)', 'Delivered and past its return window, not returned.')}
-      {money('firstOrderMin', 'Minimum first order (₹)')}
+      {money('firstOrderMin', 'Minimum first order (₹)', 'Smaller first orders earn nothing.')}
     </div>}
     {programme === 'seller' && <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
       {money('signupReward', 'Friend registers a store (₹)', 'Easiest to fake — keep low or ₹0.')}
       {money('approvalReward', 'Store approved by admin (₹)')}
     </div>}
-    {programme !== 'rider' && <label style={label}>Days the friend has to reach the steps<input type="number" min="1" max="730" value={form.expiryDays} onChange={set('expiryDays')} style={{ ...input, width: 120 }} /></label>}
+    {programme !== 'rider' && <label style={label}>Days the friend has to reach the steps
+      <input type="number" min="1" max="730" value={form.expiryDays} onChange={set('expiryDays')} style={{ ...input, width: 120 }} />
+      <span style={help}>Counted from the day the friend used the code. Steps reached later earn nothing.</span></label>}
 
     {programme === 'rider' && <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <label style={label}>Days the friend has to get approved<input type="number" min="1" max="730" value={form.expiryDays} onChange={set('expiryDays')} style={{ ...input, width: 120 }} /></label>
-      <strong style={{ fontSize: 13 }}>Schemes (by the new rider’s vehicle)</strong>
-      {form.schemes.map((s, i) => <SchemeEditor key={i} scheme={s} vehicleTypes={form.vehicleTypes}
+      <label style={label}>Time allowed for the friend to get approved (days after using the code)
+        <input type="number" min="1" max="730" value={form.expiryDays} onChange={set('expiryDays')} style={{ ...input, width: 120 }} />
+        <span style={help}>If the new rider is approved later than this, the referrer earns nothing. The step deadlines below start only after approval.</span></label>
+      <strong style={{ fontSize: 13 }}>Schemes — what the referrer earns, by the new rider’s vehicle</strong>
+      {form.schemes.map((s, i) => <SchemeEditor key={i} index={i} scheme={s} vehicleTypes={form.vehicleTypes} takenBy={takenBy}
+        check={riderCheck.schemes[i]}
         onChange={(next) => setForm((f) => ({ ...f, schemes: f.schemes.map((x, j) => (j === i ? next : x)) }))}
         onRemove={() => setForm((f) => ({ ...f, schemes: f.schemes.filter((_, j) => j !== i) }))} />)}
+      {riderCheck.uncovered.length ? <div style={{ padding: '8px 10px', borderRadius: 8, background: '#fffbeb', color: '#92400e', fontSize: 12.5 }}>
+        <strong>Not covered by any active scheme:</strong> {riderCheck.uncovered.join(', ')}. Referring a rider with these vehicles earns nothing.
+      </div> : null}
       <div><button type="button" style={btn()} disabled={form.schemes.length >= 10}
         onClick={() => setForm((f) => ({ ...f, schemes: [...f.schemes, { name: '', vehicleTypes: [], active: true, milestones: [{ deliveries: '', days: '', reward: '' }] }] }))}>+ Add scheme</button></div>
     </div>}
 
     <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
       <label style={label}>Rewards per referrer per month (0 = no limit)<input type="number" min="0" value={form.monthlyRewardLimit} onChange={set('monthlyRewardLimit')} style={{ ...input, width: 120 }} /></label>
-      {money('monthlyAmountLimit', 'Amount per referrer per month (₹, 0 = no limit)')}
+      {money('monthlyAmountLimit', 'Amount per referrer per month (₹, 0 = no limit)', 'Rewards over a limit wait for an admin.')}
       <label style={{ ...label, flexDirection: 'row', alignItems: 'center' }}><input type="checkbox" checked={form.requireAdminApproval} onChange={set('requireAdminApproval')} /> An admin approves every reward</label>
     </div>
     <label style={label}>Terms shown on the Refer screen (optional)<textarea value={form.termsNote} maxLength={1000} rows={2} onChange={set('termsNote')} style={{ ...input, fontFamily: 'inherit' }} /></label>
-    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-      <input placeholder="Note for the history (optional)" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} style={{ ...input, width: 280 }} />
-      <button type="button" style={btn('primary')} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
-    </div>
     {form.history?.length ? <details><summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700 }}>Change history</summary>
       <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12, color: '#475569' }}>
         {form.history.map((h) => <li key={h.version}>v{h.version} · {when(h.at)} · {h.status}{h.note ? ` · ${h.note}` : ''}</li>)}
       </ul></details> : null}
+
+    {/* Save bar: stays at the bottom of the screen while the settings are on it. */}
+    <div style={{ position: 'sticky', bottom: 0, margin: '0 -16px', padding: '10px 16px', background: dirty ? '#fffbeb' : '#fff',
+      borderTop: `1px solid ${dirty ? '#fcd34d' : '#e2e8f0'}`, borderRadius: '0 0 14px 14px', display: 'flex', flexDirection: 'column', gap: 6, zIndex: 2 }}>
+      {pageErrors.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{pageErrors.map((e) => <li key={e} style={errText}>{e}</li>)}</ul> : null}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 12.5, fontWeight: 700, color: dirty ? '#92400e' : '#047857' }}>{dirty ? 'You have unsaved changes' : 'All changes saved'}</span>
+        <input placeholder="Note for the history (optional)" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} style={{ ...input, width: 260, marginLeft: 'auto' }} />
+        {dirty ? <button type="button" style={btn()} disabled={busy} onClick={discard}>Discard changes</button> : null}
+        <button type="button" style={btn('primary')} disabled={busy || !dirty || pageErrors.length > 0}
+          title={pageErrors.length ? 'Fix the problems listed above first' : undefined} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
+      </div>
+    </div>
   </div>;
 }
 
@@ -224,6 +410,13 @@ export default function ReferralsTab() {
   const [data, setData] = useState(null);
   const [waiting, setWaiting] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [switchTo, setSwitchTo] = useState(null); // programme waiting for "discard unsaved changes?"
+  const choose = (p) => {
+    if (p === programme) return;
+    if (dirty) { setSwitchTo(p); return; }
+    setProgramme(p); setPage(1);
+  };
   const load = useCallback(async () => {
     try {
       const [list, rewards] = await Promise.all([
@@ -246,12 +439,26 @@ export default function ReferralsTab() {
       <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>🎁 Referral & Earn</h2>
       <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>Customers, sellers and riders share their code; the new person enters it when signing up. Rewards go into the referrer’s Bulkimart wallet (customers), rider wallet or seller earnings when each step is reached. Same phone, own code, or the same bank / UPI / PAN / GSTIN as the referrer blocks a referral for review.</p>
     </div>
-    <div style={{ display: 'flex', gap: 8 }}>
-      {PROGRAMMES.map(([p, t]) => <button key={p} type="button" onClick={() => { setProgramme(p); setPage(1); }}
-        style={{ ...btn(), ...(programme === p ? { background: '#0284c7', color: '#fff', border: '1px solid #0284c7' } : {}) }}>{t}</button>)}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <strong style={{ fontSize: 13 }}>Which referral programme do you want to see?</strong>
+      <div role="tablist" aria-label="Referral programme" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {PROGRAMMES.map(([p, t]) => {
+          const on = programme === p;
+          return <button key={p} type="button" role="tab" aria-selected={on} onClick={() => choose(p)}
+            style={{ ...btn(), padding: '9px 16px', textAlign: 'left', minWidth: 170, ...(on ? { background: '#0284c7', color: '#fff', border: '1px solid #0284c7' } : {}) }}>
+            <div style={{ fontSize: 14 }}>{t}</div>
+            <div style={{ fontSize: 11.5, fontWeight: 500, opacity: 0.85 }}>{PROGRAMME_HINT[p]}</div>
+          </button>;
+        })}
+      </div>
+      {switchTo ? <div role="alert" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 10px', borderRadius: 8, background: '#fffbeb', border: '1px solid #fcd34d', fontSize: 13 }}>
+        You have unsaved changes for <strong>{PROGRAMMES.find(([p]) => p === programme)?.[1]}</strong>. Switching now will lose them.
+        <button type="button" style={btn()} onClick={() => setSwitchTo(null)}>Stay and save</button>
+        <button type="button" style={btn('danger')} onClick={() => { setDirty(false); setProgramme(switchTo); setSwitchTo(null); setPage(1); }}>Discard and switch</button>
+      </div> : null}
     </div>
 
-    <ProgrammeSettings programme={programme} onSaved={load} />
+    <ProgrammeSettings programme={programme} onSaved={load} onDirtyChange={setDirty} />
 
     {data ? <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
       {[['Paid to referrers', rupees(data.totals.creditedPaise)], ['Waiting', `${rupees(data.totals.waitingPaise)} (${data.totals.waitingCount})`], ['Reversed', rupees(data.totals.reversedPaise)],
@@ -286,7 +493,7 @@ export default function ReferralsTab() {
               <td style={{ padding: 10, fontWeight: 700 }}>{rupees(r.creditedPaise)}</td>
               <td style={{ padding: 10 }}>{r.waitingPaise ? rupees(r.waitingPaise) : '—'}</td>
               <td style={{ padding: 10 }}><Badge map={REFERRAL_STATUS} value={r.status} /></td>
-              <td style={{ padding: 10 }}><button type="button" style={btn()} onClick={() => setViewing(String(r._id))}>Open</button></td>
+              <td style={{ padding: 10 }}><button type="button" style={btn()} onClick={() => (dirty ? triggerToast('Save or discard your settings changes first', { type: 'error' }) : setViewing(String(r._id)))}>Open</button></td>
             </tr>)}
           </tbody>
         </table>

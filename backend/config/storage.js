@@ -13,8 +13,9 @@ const inside = (root, candidate) => {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 };
 
-// server: store on MEDIA_ROOT. cloudinary: legacy provider. disabled: refuse new
-// uploads for that category (pause) while every stored file stays readable.
+// server: store on MEDIA_ROOT (the default: Bulkimart does not use Cloudinary for new uploads).
+// cloudinary: legacy provider, only when MEDIA_PROVIDER_DEFAULT / MEDIA_PROVIDERS names it on purpose.
+// disabled: refuse new uploads for that category (pause) while every stored file stays readable.
 export const PROVIDERS = ['server', 'cloudinary', 'disabled'];
 
 const parseProviders = (raw) => {
@@ -35,7 +36,7 @@ const parseProviders = (raw) => {
 
 export const getStorageConfig = (env = process.env) => {
   const root = String(env.MEDIA_ROOT || '').trim();
-  const defaultProvider = String(env.MEDIA_PROVIDER_DEFAULT || 'cloudinary').trim();
+  const defaultProvider = String(env.MEDIA_PROVIDER_DEFAULT || 'server').trim();
   if (!PROVIDERS.includes(defaultProvider)) throw configError('MEDIA_PROVIDER_DEFAULT must be "server", "cloudinary" or "disabled".');
   const ttl = Number(env.MEDIA_SIGNED_URL_TTL_SECONDS || 900);
   const minFree = Number(env.MEDIA_MIN_FREE_BYTES || 2 * 1024 ** 3);
@@ -84,9 +85,12 @@ export const assertServerStorageConfig = (config = getStorageConfig()) => {
 /** Startup check: only enforced when at least one category is switched to server storage. */
 export const validateStorageStartupConfig = (env = process.env) => {
   const config = getStorageConfig(env);
-  // Once anything has been stored on the server (or the KYC lock is on) the
-  // storage config must stay valid so existing server files remain readable.
-  if (serverStorageRequested(config) || config.legacyReadMap || config.kycLocked || config.root) {
+  // Server storage is the default, but the full startup check runs only once the .env sets it up (MEDIA_ROOT or an
+  // explicit provider), so a server without media settings still starts; its uploads then fail with
+  // "storage not configured" instead of going anywhere else. Once set up (or the KYC lock is on) the config must
+  // stay valid so existing server files remain readable.
+  const explicitServer = String(env.MEDIA_PROVIDER_DEFAULT || '').trim() === 'server' || Object.values(config.providers).includes('server');
+  if (explicitServer || config.legacyReadMap || config.kycLocked || config.root) {
     assertServerStorageConfig(config);
     // The e-book and service-document stores otherwise fall back to backend/private-data
     // (inside the repository) whenever NODE_ENV is not "production".

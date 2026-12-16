@@ -27,6 +27,11 @@ export const MEDIA_CATEGORIES = Object.freeze({
   'seller.bank':       { visibility: 'private-kyc', dir: 'seller-bank',        accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 3000, output: 'jpeg' },
   'delivery.kyc':      { visibility: 'private-kyc', dir: 'delivery-documents', accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 3000, output: 'jpeg' },
   'delivery.bank':     { visibility: 'private-kyc', dir: 'delivery-bank',      accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 3000, output: 'jpeg' },
+  // Rider's own profile photo (shown in the rider app only), parcel evidence (parking receipt, photo behind a
+  // cancellation) and cash-deposit receipts: signed links inside authorised responses, never public.
+  'delivery.photo':    { visibility: 'private',     dir: 'rider-photos',       accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 1024, output: 'webp' },
+  'delivery.evidence': { visibility: 'private',     dir: 'parcel-evidence',    accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 2560, output: 'webp' },
+  'delivery.deposit':  { visibility: 'private',     dir: 'rider-deposits',     accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 2560, output: 'webp' },
   'admin.banner':      { visibility: 'public',      dir: 'banners',            accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 3000, output: 'webp' },
   'admin.storefront':  { visibility: 'public',      dir: 'storefront',         accept: [...IMAGES, 'mp4'],        maxBytes: 15 * MB, maxSide: 3000, output: 'webp' },
   'admin.category':    { visibility: 'public',      dir: 'categories',         accept: [...IMAGES, 'svg'],        maxBytes: 5 * MB, maxSide: 1024, output: 'webp' },
@@ -56,6 +61,9 @@ const FOLDER_PREFIXES = [
   ['delivery-kyc', 'delivery.kyc'],
   ['driver-', 'delivery.kyc'],
   ['delivery-bank', 'delivery.bank'],
+  ['delivery-photo', 'delivery.photo'],
+  ['parcel-evidence', 'delivery.evidence'],
+  ['rider-deposits', 'delivery.deposit'],
   ['banners', 'admin.banner'],
   ['storefront', 'admin.storefront'],
   ['category-icons', 'admin.category'],

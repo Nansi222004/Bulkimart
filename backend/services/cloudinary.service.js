@@ -118,12 +118,16 @@ export const uploadsPausedError = () => Object.assign(
 );
 
 /**
- * The media category to store on our own server, or null to keep using
- * Cloudinary. A category set to "disabled" refuses the upload (paused).
+ * The media category to store on our own server, or null when the .env explicitly routes it to Cloudinary.
+ * A category set to "disabled" refuses the upload (paused). A folder with no category in mediaPolicy is a
+ * programming error: it is refused rather than silently sent to Cloudinary.
  */
 const serverCategoryFor = (folder) => {
   const category = categoryForFolder(folder);
-  const provider = category ? providerFor(category) : 'cloudinary';
+  if (!category) {
+    throw Object.assign(new Error('This upload is not set up for storage yet. Please contact support.'), { status: 500, code: 'MEDIA_CATEGORY_UNKNOWN', folder });
+  }
+  const provider = providerFor(category);
   if (provider === 'disabled') throw uploadsPausedError();
   return provider === 'server' ? category : null;
 };
