@@ -10,7 +10,7 @@ import { saveWholesaleTransition } from '../services/wholesaleLifecycle.service.
 import { parseStoreProfile } from '../services/sellerProfile.service.js';
 import { notifyAllAdmins, notifyUser, stopSellerQuickRing, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { sellerDelayedQuickOrders } from '../services/quickOrderDelay.service.js';
-import { sellerOrderActions, shipmentLocked } from '../services/sellerOrderActions.service.js';
+import { sellerOrderActions, shipmentLocked, unclaimedRiderDispatch } from '../services/sellerOrderActions.service.js';
 import { sellerOrderAmounts } from '../services/sellerOrderAmounts.service.js';
 import { eligiblePaymentStages, orderPaymentReady, sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
 import Delivery from '../models/Delivery.js';
@@ -918,7 +918,13 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     if (sent) return res.json({ success: true, data: sent, message: 'Ready for pickup. Sent to nearby Bulkimart delivery partners.' });
     return res.json({ success: true, data: updated, message: 'Ready for pickup. Choose delivery.' });
   }
-  if (status === 'cancelled' && (shipmentLocked(order) || order.deliveryId || order.deliveryPartnerId)) throw httpError(409, 'Delivery assignment or shipment exists. Contact support to cancel safely.');
+  // A trip the rider gave back (status 'rejected') no longer holds the order, same as the seller order list.
+  const releasedTrip = status === 'cancelled' && order.deliveryId && !order.deliveryPartnerId
+    && (await Delivery.findById(order.deliveryId).select('status orderId').lean())?.status === 'rejected';
+  const heldDeliveryId = releasedTrip ? null : order.deliveryId;
+  // Sent to riders but none has taken it: the seller may still cancel (the "No rider has taken this order" screen).
+  const unclaimedDispatch = status === 'cancelled' && unclaimedRiderDispatch({ ...order.toObject(), deliveryId: heldDeliveryId });
+  if (status === 'cancelled' && (shipmentLocked(order) || heldDeliveryId || order.deliveryPartnerId)) throw httpError(409, 'Delivery assignment or shipment exists. Contact support to cancel safely.');
   if (status === 'preparing' && order.vendorDecision?.status !== 'accepted') throw httpError(409, 'Accept this order first');
   const currentStatus = order.status;
   // Include the state and courier lock in save's atomic predicate, so a stale
@@ -980,7 +986,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   }
 
   const allowedTransitions = vendorTransitions(order.deliveryType)[currentStatus] || [];
-  if (!allowedTransitions.includes(status)) {
+  if (!allowedTransitions.includes(status) && !unclaimedDispatch) {
     res.status(400);
     throw new Error(`Invalid status transition from ${currentStatus} to ${status}`);
   }
@@ -1015,7 +1021,8 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     const { cancelOrderAndRestore } = await import('./order.controller.js');
     const result = await cancelOrderAndRestore(order._id, {
       reason: `${wasAccepted ? 'Cancelled by the store' : 'Declined by the store'}: ${reason}`,
-      allowedFrom: VENDOR_CANCELLABLE_STATUSES,
+      allowedFrom: unclaimedDispatch ? [...VENDOR_CANCELLABLE_STATUSES, ORDER_STATUS.DISPATCHED] : VENDOR_CANCELLABLE_STATUSES,
+      riderUnclaimed: unclaimedDispatch,
       cancelledBy: 'seller',
       vendorDecision: { status: 'rejected', sellerId: seller._id, reason, decidedAt: new Date() },
     });

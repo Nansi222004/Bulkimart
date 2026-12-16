@@ -787,6 +787,15 @@ export const OrdersTab = ({ detailPage = false }) => {
                 if (result.ok) { setFulfilling(null); await openSellerOrder(fulfilling._id); }
               }}>I will deliver it myself</button>
             </div>}
+            {deliveryChoice === 'manual' && fulfillmentOptions.manual?.newRound && actionsFor(fulfilling).some(a => a.reject) && <div className="seller-delivery-panel" aria-label="Cancel this order">
+              <h3>Cancel this order</h3>
+              <p className="seller-delivery-help">Can’t send it again or deliver it yourself? Cancel it with a reason. The customer is told why and refunded if they paid online, and the stock goes back to your shelf.</p>
+              <button type="button" className="order-action-btn-sm reject" style={{ width: '100%' }} disabled={busyId === fulfilling._id} onClick={async () => {
+                const id = fulfilling._id;
+                await onAction(fulfilling, actionsFor(fulfilling).find(a => a.reject));
+                await openSellerOrder(id);
+              }}>Cancel order</button>
+            </div>}
 
             {deliveryChoice === 'shiprocket' && fulfillmentOptions.deliveryMethod !== 'self_delivery' && fulfillmentOptions.channel !== 'grocery' && <div id="seller-shiprocket-delivery" className="seller-delivery-panel" aria-label="Shiprocket delivery">
               <h3>Shiprocket shipment</h3>

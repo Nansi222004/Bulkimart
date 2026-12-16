@@ -3,6 +3,15 @@ import { vendorTransitions, COURIER_DELIVERY_TYPES } from '../constants/enums.js
 export const shipmentLocked = order => Boolean(order.shiprocket?.orderId || order.shiprocket?.shipmentId
   || ['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status));
 
+/**
+ * Sent to Bulkimart riders but no rider holds it yet (still searching, or nobody took it / the rider gave it
+ * back): the store may still cancel it with a reason. `deliveryId` must already be cleared for a trip the rider
+ * released (see the seller order list). Once a rider accepts, the claim sets deliveryPartnerId and this is false.
+ */
+export const unclaimedRiderDispatch = order => order.status === 'dispatched'
+  && !COURIER_DELIVERY_TYPES.includes(order.deliveryType) && !order.externalShipment
+  && !order.deliveryPartnerId && !order.deliveryId && !shipmentLocked(order);
+
 export function sellerOrderActions(order, paymentReady = true) {
   // Fulfilled by Bulkimart: view only for the seller.
   if (order.fulfillmentOwner === 'bulkimart') return [];
@@ -34,6 +43,7 @@ export function sellerOrderActions(order, paymentReady = true) {
   if (storeDelivering && order.status === 'out_for_delivery') actions.push({ selfDeliver: true, label: 'Enter delivery code' });
   else if (transitions.includes('delivered') && !shiprocketBooked) actions.push({ to: 'delivered', label: 'Mark delivered' });
   if (transitions.includes('cancelled') && !locked) actions.push({ to: 'cancelled', label: order.vendorDecision?.status === 'accepted' ? 'Cancel order' : 'Reject', reject: true });
+  else if (unclaimedRiderDispatch(order)) actions.push({ to: 'cancelled', label: 'Cancel order', reject: true });
   return actions;
 }
 

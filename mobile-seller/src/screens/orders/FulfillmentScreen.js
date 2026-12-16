@@ -7,7 +7,10 @@ import AppButton from '../../components/AppButton';
 import AppInput from '../../components/AppInput';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import useApiResource from '../../hooks/useApiResource';
-import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOptions, selectManualFulfillment, startSelfDelivery } from '../../services/fulfillment.api';
+import ReasonPrompt from '../../components/ReasonPrompt';
+import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOptions, getSellerCancelStanding, selectManualFulfillment, startSelfDelivery } from '../../services/fulfillment.api';
+import { getSellerOrder, updateOrderStatus } from '../../services/seller.api';
+import { actionsFor, cancelWarning } from '../../utils/orderAmounts';
 import { addressText, orderMoney } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
 import { confirmDialog, showAlert } from '../../components/AppDialog';
@@ -26,6 +29,7 @@ export default function FulfillmentScreen({ route, navigation }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [courier, setCourier] = useState({ courierName: '', awb: '', trackingUrl: '', dispatchDate: new Date().toISOString().slice(0, 10) });
+  const [cancelPrompt, setCancelPrompt] = useState(null); // { version, warning }
 
   React.useEffect(() => { navigation.setOptions({ title: orderNo ? `Delivery · ${orderNo}` : 'Choose delivery method' }); }, [navigation, orderNo]);
   // Start from the package size saved on the listing (single-item orders only); the seller can still change it.
@@ -71,6 +75,26 @@ export default function FulfillmentScreen({ route, navigation }) {
     setBusy(true); setMessage('');
     try { finish(await startSelfDelivery(orderId)); }
     catch (e) { setMessage(e.message || 'Could not start self delivery'); refresh(); }
+    finally { setBusy(false); }
+  };
+
+  // No rider took it: the store may cancel it with a reason (counted like any accepted-order cancellation).
+  // The server decides whether it still can (a rider may have just accepted), using the order's latest version.
+  const startCancel = async () => {
+    setBusy(true); setMessage('');
+    try {
+      const fresh = (await getSellerOrder(orderId))?.data;
+      if (!actionsFor(fresh).some((a) => a.reject)) { setMessage('This order can no longer be cancelled here (a rider may have accepted it). Go back to the order to see its status.'); refresh(); return; }
+      const standing = await getSellerCancelStanding().catch(() => null);
+      setCancelPrompt({ version: fresh.version, warning: cancelWarning(standing) });
+    } catch (e) { setMessage(e.message || 'Could not check this order. Please retry.'); }
+    finally { setBusy(false); }
+  };
+
+  const submitCancel = async ({ reason }) => {
+    setBusy(true);
+    try { const body = await updateOrderStatus(orderId, 'cancelled', { version: cancelPrompt.version, reason }); setCancelPrompt(null); finish(body); }
+    catch (e) { setCancelPrompt(null); setMessage(e.message || 'Could not cancel this order'); refresh(); }
     finally { setBusy(false); }
   };
 
@@ -136,6 +160,12 @@ export default function FulfillmentScreen({ route, navigation }) {
             <AppButton variant="outline" title="I will deliver it myself" loading={busy} onPress={confirmSelfDelivery} />
           </Card>
         ) : null}
+        {manual.newRound ? (
+          <Card title="Cancel this order">
+            <Text style={type.small}>Can’t send it again or deliver it yourself? Cancel it with a reason. The customer is told why and refunded if they paid online, and the stock goes back to your shelf.</Text>
+            <AppButton variant="danger" title="Cancel order" loading={busy} onPress={startCancel} />
+          </Card>
+        ) : null}
       </>) : null}
 
       {picked === 'external' && selfDelivery ? (
@@ -173,6 +203,11 @@ export default function FulfillmentScreen({ route, navigation }) {
       ) : null}
 
       {message ? <InlineNotice tone="error">{message}</InlineNotice> : null}
+
+      <ReasonPrompt visible={!!cancelPrompt} busy={busy} title="Cancel this order?" message={cancelPrompt?.warning}
+        fields={[{ key: 'reason', label: 'Reason for cancellation', multiline: true }]}
+        confirmLabel="Cancel order" confirmVariant="danger" cancelLabel="Keep order"
+        onCancel={() => setCancelPrompt(null)} onSubmit={submitCancel} />
     </Screen>
   );
 }

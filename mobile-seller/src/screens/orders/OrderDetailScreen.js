@@ -12,7 +12,7 @@ import { ErrorView, InlineNotice, LoadingView } from '../../components/StateView
 import OrderFinanceSection from './OrderFinanceSection';
 import { getSellerOrder, updateOrderStatus } from '../../services/seller.api';
 import { completeSelfDelivery, getSellerCancelStanding, updateExternalCourier } from '../../services/fulfillment.api';
-import { ORDER_LABEL, actionsFor, byCourier, sellerPricingRows, sellerTimeline } from '../../utils/orderAmounts';
+import { ORDER_LABEL, actionsFor, byCourier, cancelWarning, sellerPricingRows, sellerTimeline } from '../../utils/orderAmounts';
 import { addressText, detailMoney, fullDate, statusText } from '../../utils/format';
 import { spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
@@ -25,16 +25,6 @@ const FBB_STAGE = { awaiting_acceptance: 'Waiting for Bulkimart to accept', acce
 const POLL_MS = 15000; // Same interval the web uses while an order detail is open.
 
 const notify = (message) => ToastAndroid.show(message, ToastAndroid.LONG);
-const rupees = (paise) => `₹${Math.round(Number(paise || 0) / 100)}`;
-// Before cancelling an accepted order: where the seller stands (GET /cancel-standing). Only accepted orders count.
-const cancelWarning = (s) => {
-  if (!s) return 'Cancelling an accepted order is counted against your store. Our team is alerted.';
-  const next = s.cancelledInWindow + 1;
-  if (!s.nextOverLimit) return `This will be cancellation ${next} of ${s.freeCancels} allowed in ${s.windowDays} days (a warning, no charge). Our team is alerted and may call you.`;
-  return s.nextPenaltyPaise > 0
-    ? `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. This one costs ${rupees(s.nextPenaltyPaise)}, taken from your payable earnings.`
-    : `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. Our team is alerted; penalties may apply.`;
-};
 const httpsLink = (url) => { try { return new URL(url).protocol === 'https:' ? url : null; } catch { return null; } };
 
 export default function OrderDetailScreen({ route, navigation }) {

@@ -66,6 +66,7 @@ import {
   CHANNELS,
   DELIVERY_MODE,
   DELIVERY_MODES,
+  COURIER_DELIVERY_TYPES,
 } from '../constants/enums.js';
 import { checkCartSameDayEligibility } from '../services/sameDay.service.js';
 import { buildFulfilmentGroups } from '../services/fulfilmentGroups.service.js';
@@ -210,15 +211,26 @@ const claimCourierExceptionCancellation = async (order, reason, token, session) 
   if (result.modifiedCount !== 1) throw httpError(409, 'This order has already changed and cannot be cancelled again');
 };
 
-const claimCancellation = async (order, reason, session, extraSet = {}) => {
+const claimCancellation = async (order, reason, session, extraSet = {}, { riderUnclaimed = false } = {}) => {
+  // riderUnclaimed (seller only): also a rider order sent to riders that no rider has accepted. The same
+  // filter the rider's claim races against (status dispatched, no deliveryPartnerId), so exactly one wins.
+  const statusMatch = riderUnclaimed
+    ? { $or: [{ status: { $in: CANCELLABLE_STATUSES } }, { status: ORDER_STATUS.DISPATCHED, deliveryPartnerId: null, deliveryType: { $nin: COURIER_DELIVERY_TYPES }, externalShipment: null }] }
+    : { status: { $in: CANCELLABLE_STATUSES } };
   const result = await Order.updateOne(
-    { _id: order._id, status: { $in: CANCELLABLE_STATUSES },
+    { _id: order._id, ...statusMatch,
       'shiprocket.orderId': { $exists: false },
       'shiprocket.status': { $nin: ['creating', 'assigning', 'reconciliation_required'] } },
-    { $set: { status: ORDER_STATUS.CANCELLED, cancelReason: reason, ...extraSet }, $push: { timeline: { status: ORDER_STATUS.CANCELLED, timestamp: new Date(), note: reason } } },
+    { $set: { status: ORDER_STATUS.CANCELLED, cancelReason: reason, ...extraSet, ...(riderUnclaimed ? { needsManualAssignment: false } : {}) }, $push: { timeline: { status: ORDER_STATUS.CANCELLED, timestamp: new Date(), note: reason } } },
     { session }
   );
-  if (result.modifiedCount !== 1) throw httpError(409, 'This order has already changed and cannot be cancelled again');
+  if (result.modifiedCount !== 1) throw httpError(409, riderUnclaimed ? 'This order changed (a rider may have just accepted it). Refresh the order.' : 'This order has already changed and cannot be cancelled again');
+  // Riders still holding an offer for it: the offer closes (they can no longer accept a cancelled order anyway).
+  if (riderUnclaimed) {
+    await Order.updateOne({ _id: order._id, offerAttempts: { $elemMatch: { status: 'OFFERED' } } },
+      { $set: { 'offerAttempts.$[open].status': 'OFFER_EXPIRED', 'offerAttempts.$[open].expiredAt': new Date() } },
+      { arrayFilters: [{ 'open.status': 'OFFERED' }], session });
+  }
 };
 
 /** Tells the customer the checkout's COD fee now sits on another of their orders (codFeeTransfer.service.js). */
@@ -1524,7 +1536,7 @@ export const reportNotReceived = asyncHandler(async (req, res) => {
   return ok(res, { status: order.status, dispute: order.externalShipment?.dispute }, 'Thanks — we will check with the seller and update you.');
 });
 
-export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, cancelledBy, vendorDecision, suppressNotification = false, courierException = null, externalCourier = null }) => {
+export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, cancelledBy, vendorDecision, suppressNotification = false, courierException = null, externalCourier = null, riderUnclaimed = false }) => {
   const order = await Order.findById(orderId);
   if (!order) return { ok: false, reason: 'Order not found' };
 
@@ -1542,7 +1554,7 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
     await session.withTransaction(async () => {
       if (courierException) await claimCourierExceptionCancellation(order, reason, courierException.token, session);
       else if (externalCourier) await claimExternalCourierCancellation(order, reason, externalCourier, session);
-      else await claimCancellation(order, reason, session, vendorDecision ? { vendorDecision } : {});
+      else await claimCancellation(order, reason, session, vendorDecision ? { vendorDecision } : {}, { riderUnclaimed });
       order.cancelReason = reason;
       // Put every unit back (for a courier exception, only when the admin confirmed the parcel is back).
       const handedOver = Boolean(order.fbb?.handedOverAt);
@@ -1631,7 +1643,8 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
     });
   } catch (err) {
     console.error('Failed to cancel order:', err);
-    return { ok: false, reason: 'Could not cancel this order' };
+    // A lost race (e.g. a rider accepted first) says what happened instead of a generic failure.
+    return { ok: false, reason: riderUnclaimed && err?.status === 409 ? err.message : 'Could not cancel this order' };
   } finally {
     await session.endSession();
   }

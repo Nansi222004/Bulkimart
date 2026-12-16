@@ -33,6 +33,17 @@ export const sellerTimeline = (timeline) => (timeline || []).filter((event) =>
 // Actions come from the authorized order API. Missing data shows no buttons (fail closed).
 export const actionsFor = (order) => (Array.isArray(order?.permittedActions) ? order.permittedActions : []);
 
+const rupees = (paise) => `₹${Math.round(Number(paise || 0) / 100)}`;
+// Before cancelling an accepted order: where the seller stands (GET /cancel-standing). Only accepted orders count.
+export const cancelWarning = (s) => {
+  if (!s) return 'Cancelling an accepted order is counted against your store. Our team is alerted.';
+  const next = s.cancelledInWindow + 1;
+  if (!s.nextOverLimit) return `This will be cancellation ${next} of ${s.freeCancels} allowed in ${s.windowDays} days (a warning, no charge). Our team is alerted and may call you.`;
+  return s.nextPenaltyPaise > 0
+    ? `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. This one costs ${rupees(s.nextPenaltyPaise)}, taken from your payable earnings.`
+    : `You have already cancelled ${s.cancelledInWindow} accepted orders in ${s.windowDays} days. Our team is alerted; penalties may apply.`;
+};
+
 export const byCourier = (order) =>
   order.deliveryType ? order.deliveryType === 'shiprocket' : order.channel === 'ecommerce';
 
