@@ -478,28 +478,47 @@ export const UserProvider = ({ children }) => {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState('');
+  const [ordersMeta, setOrdersMeta] = useState({ page: 1, limit: 50, total: 0, totalPages: 1, hasMore: false });
   const orderRead = useRef(0);
   const orderController = useRef(null);
   useEffect(() => () => { orderRead.current++; orderController.current?.abort(); }, []);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async ({ page = 1, append = false, limit = 50 } = {}) => {
     const request = ++orderRead.current;
     orderController.current?.abort();
-    if (!isSignedIn()) { setOrders([]); setSelectedOrder(null); setOrdersLoading(false); return; }
+    if (!isSignedIn()) {
+      setOrders([]);
+      setOrdersMeta({ page: 1, limit: 50, total: 0, totalPages: 1, hasMore: false });
+      setSelectedOrder(null);
+      setOrdersLoading(false);
+      return;
+    }
     const controller = new AbortController();
     orderController.current = controller;
     const session = captureUserSession();
     const current = () => request === orderRead.current && isCurrentUserSession(session);
     setOrdersLoading(true); setOrdersError('');
     try {
-      const res = await boundedFetch(apiUrl('/api/orders?limit=50'), { signal: controller.signal, cache: 'no-store', headers: { Authorization: `Bearer ${session.token}` } });
+      const targetPage = Math.max(1, Number(page) || 1);
+      const targetLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+      const res = await boundedFetch(apiUrl(`/api/orders?page=${targetPage}&limit=${targetLimit}`), { signal: controller.signal, cache: 'no-store', headers: { Authorization: `Bearer ${session.token}` } });
       const body = await res.json().catch(() => ({}));
       if (!current()) return;
       if (!res.ok || body.success === false || !Array.isArray(body.data)) throw new Error(body.message || 'Could not refresh your orders. Please retry.');
-      setOrders(body.data);
+      const incoming = body.data;
+      setOrders((prev) => {
+        if (!append || targetPage <= 1) return incoming;
+        const seen = new Set(prev.map((o) => String(o._id)));
+        return [...prev, ...incoming.filter((o) => !seen.has(String(o._id)))];
+      });
+      const total = Number(body.meta?.total ?? incoming.length);
+      const pageNum = Number(body.meta?.page ?? targetPage);
+      const pageSize = Number(body.meta?.limit ?? targetLimit);
+      const totalPages = Math.max(1, Number(body.meta?.totalPages ?? body.meta?.pages ?? Math.ceil(total / pageSize)));
+      setOrdersMeta({ page: pageNum, limit: pageSize, total, totalPages, hasMore: pageNum < totalPages });
       setSelectedOrder(previous => {
         if (!previous) return previous;
-        const fresh = body.data.find(order => String(order._id) === String(previous._id));
+        const fresh = incoming.find(order => String(order._id) === String(previous._id));
         return fresh ? { ...previous, ...fresh } : previous;
       });
     } catch (err) {
@@ -508,6 +527,10 @@ export const UserProvider = ({ children }) => {
       if (current()) setOrdersLoading(false);
     }
   }, [restoredSession?.verified, currentUser?._id, currentUser?.id]);
+  const loadMoreOrders = useCallback(() => {
+    if (ordersLoading || !ordersMeta.hasMore) return Promise.resolve();
+    return fetchOrders({ page: (ordersMeta.page || 1) + 1, append: true, limit: ordersMeta.limit || 50 });
+  }, [fetchOrders, ordersLoading, ordersMeta.hasMore, ordersMeta.page, ordersMeta.limit]);
 
   /**
    * Order tracking is an overlay, so it lives in the URL as `/orders/:id`
@@ -706,7 +729,7 @@ export const UserProvider = ({ children }) => {
       if (!response.ok) {
         throw new Error(data.message || 'Failed to send OTP');
       }
-      return { success: true, otp: data.otp };
+      return { success: true, otp: data.otp, otpLength: data.otpLength, resendAfter: data.resendAfter };
     } catch (err) {
       console.error(err);
       return { success: false, message: err.message };
@@ -2026,6 +2049,8 @@ export const UserProvider = ({ children }) => {
         initiateOnlinePayment,
         cancelOrder, abandonCheckoutPayment,
         fetchOrders,
+        loadMoreOrders,
+        ordersMeta,
         ordersLoading,
         ordersError,
         cartChannel,

@@ -188,8 +188,9 @@ export const adminResolveExternalShipment = async ({ orderId, adminId, action, r
 };
 
 /** Admin list: seller-arranged deliveries that failed or were reported as not received. */
-export const listExternalShipmentIssues = async ({ page = 1, limit = 20 } = {}) => {
+export const listExternalShipmentIssues = async ({ page = 1, limit = 20, allowedOrderIds } = {}) => {
   const filter = { deliveryType: 'external', $or: [{ 'externalShipment.dispute.status': 'open' }, { 'externalShipment.status': 'delivery_failed', status: { $in: ACTIVE } }] };
+  if (Array.isArray(allowedOrderIds)) filter._id = { $in: allowedOrderIds };
   const [rows, total] = await Promise.all([
     Order.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit)
       .select('orderNo status userId paymentMethod pricing.totalAmount items.name items.qty items.sellerId externalShipment deliveredAt financialPosting createdAt').lean(),

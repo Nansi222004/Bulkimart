@@ -649,7 +649,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
         <View style={{ paddingTop: 34 }}><Dot kind={kind} /></View>
         <View style={{ flex: 1 }}><ParcelLocationPicker key={kind + (mapOpen ? ':map' : '')} showMap={mapOpen} pinKind={kind} label={kind === 'pickup' ? 'Where is your pickup?' : 'Where is your drop?'} value={state[kind]} initialQuery="" onChange={v => chooseLocation(kind, v)} /></View>
       </View>
-      <View style={styles.searchLinks}>{linkText(mapOpen ? 'Hide map' : 'Select on map', () => setMapOpen(o => !o), LocateFixed)}{linkText('Saved addresses', () => {}, Heart)}</View>
+      <View style={styles.searchLinks}>{linkText(mapOpen ? 'Hide map' : 'Select on map', () => setMapOpen(o => !o), LocateFixed)}<View style={[styles.link, { opacity: 0.9 }]}><Heart size={16} color={MUTED} /><Text style={{ color: INK, fontWeight: '700', fontSize: 13 }}>Saved addresses</Text></View></View>
       <View style={styles.addressList} accessibilityLabel="Saved addresses">
         {addresses.length === 0 ? <Text style={{ padding: 16, color: MUTED, fontSize: 13 }}>No saved addresses yet. You can save one on the next screen.</Text>
           : addresses.map((a, i) => <Pressable key={a._id} accessibilityRole="button" onPress={() => chooseLocation(kind, { ...savedParcelAddress(a), ...(kind === 'pickup' && !a.name && !a.phone ? { name: state.pickup.name, phone: state.pickup.phone } : {}) })} style={[styles.addressRow, i > 0 && { borderTopWidth: 1, borderTopColor: LINE }]}>

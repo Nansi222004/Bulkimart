@@ -165,8 +165,15 @@ export default function LegalServices({ view, id: routeId, embedded = false, buy
   const submit = () => run(async () => {
     if (!getToken()) throw new Error('Sign in from Account before submitting a private request.');
     const chosen = Object.values(files).filter(Boolean);
-    if (serializedAnswerBytes(answers) > SERVICE_ANSWER_BYTES || chosen.length > SERVICE_FILE_COUNT || chosen.some(f => f?.size > SERVICE_FILE_BYTES)) throw new Error('Answers or private files exceed the allowed limits.');
-    const data = new FormData(); data.append('answers', JSON.stringify(answers)); data.append('formVersion', String(detail.formVersion)); data.append('serviceVersion', String(detail.version));
+    const normalizedAnswers = { ...answers };
+    for (const f of detail.fields || []) {
+      if (f.type === 'number' && typeof normalizedAnswers[f.id] === 'string' && normalizedAnswers[f.id].trim() !== '') {
+        const parsed = Number(normalizedAnswers[f.id]);
+        if (Number.isFinite(parsed)) normalizedAnswers[f.id] = parsed;
+      }
+    }
+    if (serializedAnswerBytes(normalizedAnswers) > SERVICE_ANSWER_BYTES || chosen.length > SERVICE_FILE_COUNT || chosen.some(f => f?.size > SERVICE_FILE_BYTES)) throw new Error('Answers or private files exceed the allowed limits.');
+    const data = new FormData(); data.append('answers', JSON.stringify(normalizedAnswers)); data.append('formVersion', String(detail.formVersion)); data.append('serviceVersion', String(detail.version));
     Object.entries(files).forEach(([fieldId, f]) => { if (f) data.append(fieldId, { uri: f.uri, name: f.name, type: f.type }); });
     // A non-sensitive retry key only; answers and documents are never stored.
     const storageKey = `legal-submission:${detail._id}`, pendingKey = session.getItem(storageKey) || key.current; session.setItem(storageKey, pendingKey);

@@ -100,13 +100,20 @@ const SearchPage = () => {
     }
   }, [pendingVoiceQuery]);
 
+  const [searchRetry, setSearchRetry] = useState(0);
+
   // Default (no query yet) content — loaded once per storefront.
   useEffect(() => {
     let cancelled = false;
     setDefaultsLoading(true);
-    fetch(apiUrl(`/api/products/featured?type=${searchType}`)).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((featuredRes) => {
+    fetch(apiUrl(`/api/products/featured?type=${searchType}`)).then(async (r) => {
+      if (!r.ok) throw new Error('Could not load featured products.');
+      return r.json();
+    }).then((featuredRes) => {
       if (cancelled) return;
       setFeatured(Array.isArray(featuredRes) ? featuredRes : []);
+    }).catch(() => {
+      if (!cancelled) setFeatured([]);
     }).finally(() => { if (!cancelled) setDefaultsLoading(false); });
     return () => { cancelled = true; };
   }, [searchType]);
@@ -130,18 +137,22 @@ const SearchPage = () => {
   useEffect(() => {
     if (imageMode) return;
     const q = term.trim();
-    if (q.length < 2) { setResults([]); setLoading(false); return; }
+    if (q.length < 2) { setResults([]); setSearchError(''); setLoading(false); return; }
     setLoading(true);
+    setSearchError('');
     const controller = new AbortController();
     const handle = setTimeout(() => {
       fetch(apiUrl(`/api/products/search?q=${encodeURIComponent(q)}&type=${searchType}${attrQuery}`), { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : []))
+        .then(async (r) => {
+          if (!r.ok) throw new Error('Search could not be completed. Please try again.');
+          return r.json();
+        })
         .then((rows) => { if (!controller.signal.aborted) { const list = Array.isArray(rows) ? rows : []; setResults(list); learnCategory(list); } })
-        .catch((err) => { if (!controller.signal.aborted && err.name !== 'AbortError') setResults([]); })
+        .catch((err) => { if (!controller.signal.aborted && err.name !== 'AbortError') { setResults([]); setSearchError(err.message || 'Search failed. Check your connection and retry.'); } })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 300);
     return () => { clearTimeout(handle); controller.abort(); };
-  }, [term, searchType, imageMode, attrsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [term, searchType, imageMode, attrsKey, searchRetry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rememberSearch = (label, image) => {
     const next = [{ label, image }, ...recent.filter((r) => r.label.toLowerCase() !== label.toLowerCase())].slice(0, MAX_RECENT);
@@ -211,13 +222,13 @@ const SearchPage = () => {
 
       <div className="search-page-body">
         {imageMode && <div className="image-search-summary">{imagePreview && <img src={imagePreview} alt="Image used for product search" />}<span>Similar product photos</span><button type="button" onClick={() => useTextSearch('')}>Remove image</button></div>}
-        {searchError && <p className="image-search-error" role="alert">{searchError} {imageFile && <button disabled={loading} type="button" onClick={() => { void runImageSearch(imageFile, imageMeta.page).catch(() => {}); }}>Retry image search</button>}</p>}
+        {searchError && <p className="image-search-error" role="alert">{searchError} {imageFile ? <button disabled={loading} type="button" onClick={() => { void runImageSearch(imageFile, imageMeta.page).catch(() => {}); }}>Retry image search</button> : <button disabled={loading} type="button" onClick={() => setSearchRetry(n => n + 1)}>Retry search</button>}</p>}
         {!imageMode && filterCategory && term.trim().length >= 2 ? <CategoryFilterBar categoryId={filterCategory} value={attrs} onChange={setAttrs} /> : null}
         {showingResults ? (
           loading ? (
             <p className="search-page-empty">Searching…</p>
           ) : results.length === 0 ? (
-            <p className="search-page-empty">{searchError ? 'Image search could not finish. Please try again.' : imageMode ? 'No similar product photos found. Try a clearer photo or search by name.' : `No results for "${term}"`}</p>
+            <p className="search-page-empty">{searchError ? (imageMode ? 'Image search could not finish. Please try again.' : 'Search could not complete. Please retry.') : imageMode ? 'No similar product photos found. Try a clearer photo or search by name.' : `No results for "${term}"`}</p>
           ) : (
             <><div className="search-page-results-grid">
               {results.map((p) => (

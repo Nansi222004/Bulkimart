@@ -72,7 +72,7 @@ export const listSellers = asyncHandler(async (req, res) => {
 
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
-    baseFilter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }, { 'storeDetails.city': rx }];
+    baseFilter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }, { 'storeDetails.city': rx }, { gstin: rx }];
   }
 
   const { filter } = await buildScopedMongoFilter(req, 'sellers', baseFilter);
@@ -108,6 +108,9 @@ export const listSellers = asyncHandler(async (req, res) => {
       submittedAt: s.updatedAt,
       approvedAt: s.approvedAt,
       rejectionReason: s.rejectionReason,
+      gstin: s.gstin || null,
+      fssai: s.fssai || null,
+      bankStatus: (s.bankDetails?.accountNo && s.bankDetails?.ifsc) ? 'Submitted' : 'Missing',
     };
   }));
 
@@ -688,6 +691,7 @@ export const listUsers = asyncHandler(async (req, res) => {
       baseFilter.$and = [
         { roles: { $elemMatch: { $eq: 'buyer' } } },
         { roles: { $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } } },
+        { customerRegistered: { $ne: false } },
       ];
     } else {
       baseFilter.roles = role;
@@ -737,6 +741,12 @@ export const listUsers = asyncHandler(async (req, res) => {
  */
 export const getConsumerLocations = asyncHandler(async (req, res) => {
   const rows = await User.aggregate([
+    {
+      $match: {
+        roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
+        customerRegistered: { $ne: false },
+      },
+    },
     { $unwind: '$addresses' },
     {
       $match: {
@@ -1657,7 +1667,10 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
     Order.countDocuments({}),
     Order.countDocuments({ type: CHANNEL.ECOM }),
     Order.countDocuments({ type: CHANNEL.GROCERY }),
-    User.countDocuments({ roles: 'buyer' }),
+    User.countDocuments({
+      roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
+      customerRegistered: { $ne: false },
+    }),
     Seller.countDocuments({ status: VENDOR_STATUS.APPROVED }),
     Order.find({}).sort({ createdAt: -1 }).limit(10).select('orderNo type pricing.totalAmount status createdAt').lean(),
     Product.find({ stock: { $lt: 10 }, isDeleted: false, fulfillmentType: { $ne: 'digital' } }).sort({ stock: 1 }).limit(10)
@@ -1711,17 +1724,21 @@ export const getConsumerStats = asyncHandler(async (req, res) => {
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const customerFilter = {
+    roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
+    customerRegistered: { $ne: false },
+  };
 
   const [total, blocked, newLast7Days, newLast30Days, recentBuyerIds] = await Promise.all([
-    User.countDocuments({ roles: 'buyer' }),
-    User.countDocuments({ roles: 'buyer', isActive: false }),
-    User.countDocuments({ roles: 'buyer', createdAt: { $gte: sevenDaysAgo } }),
-    User.countDocuments({ roles: 'buyer', createdAt: { $gte: thirtyDaysAgo } }),
+    User.countDocuments(customerFilter),
+    User.countDocuments({ ...customerFilter, isActive: false }),
+    User.countDocuments({ ...customerFilter, createdAt: { $gte: sevenDaysAgo } }),
+    User.countDocuments({ ...customerFilter, createdAt: { $gte: thirtyDaysAgo } }),
     Order.distinct('userId', { createdAt: { $gte: thirtyDaysAgo } }),
   ]);
   const [active, inactive] = await Promise.all([
-    User.countDocuments({ roles: 'buyer', isActive: true, _id: { $in: recentBuyerIds } }),
-    User.countDocuments({ roles: 'buyer', isActive: true, _id: { $nin: recentBuyerIds } }),
+    User.countDocuments({ ...customerFilter, isActive: true, _id: { $in: recentBuyerIds } }),
+    User.countDocuments({ ...customerFilter, isActive: true, _id: { $nin: recentBuyerIds } }),
   ]);
 
   return ok(res, { total, active, inactive, blocked, newLast7Days, newLast30Days });
@@ -3007,7 +3024,8 @@ export const listDeliveryPayoutRequests = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
 
   const baseFilter = {};
-  if (status && DELIVERY_PAYOUT_STATUS[status.toUpperCase()]) baseFilter.status = status;
+  const mappedStatus = typeof status === 'string' && DELIVERY_PAYOUT_STATUS[status.toUpperCase()];
+  if (mappedStatus) baseFilter.status = mappedStatus;
 
   const { filter } = await buildScopedMongoFilter(req, 'finance', baseFilter);
 
@@ -3178,9 +3196,12 @@ export const getVendorSalesAdmin = asyncHandler(async (req, res) => {
       { $project: { orderNo: 1, status: 1, paymentMethod: 1, createdAt: 1, financialPosting: 1, 'items.sellerId': 1, 'items.price': 1, 'items.qty': 1, 'items.productTax': 1, 'financialSnapshot.state': 1, 'financialSnapshot.lines': 1 } }]),
     Order.aggregate([...base, { $group: { _id: null, orders: { $sum: 1 }, delivered: { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.DELIVERED] }, 1, 0] } }, unconfigured: { $sum: { $cond: [{ $eq: ['$financialSnapshot.state', 'configured'] }, 0, 1] } } } }]),
     Order.aggregate([...base, { $match: { 'financialSnapshot.state': 'configured' } }, { $unwind: '$financialSnapshot.lines' },
+      ...(allowedSellerSet ? [{ $match: { 'financialSnapshot.lines.sellerId': { $in: [...sellersScope.allowedIds, ...allowedSellerSet] } } }] : []),
       { $group: { _id: null, commission: { $sum: { $add: [{ $ifNull: ['$financialSnapshot.lines.commissionPaise', 0] }, { $ifNull: ['$financialSnapshot.lines.taxPaise', 0] }] } },
         tcs: { $sum: { $ifNull: ['$financialSnapshot.lines.tcsPaise', 0] } }, tds: { $sum: { $ifNull: ['$financialSnapshot.lines.tdsPaise', 0] } }, net: { $sum: { $ifNull: ['$financialSnapshot.lines.netPaise', 0] } } } }]),
-    Order.aggregate([...base, { $unwind: '$items' }, { $group: { _id: null, gross: { $sum: itemGrossExpression('$items') } } }]),
+    Order.aggregate([...base, { $unwind: '$items' },
+      ...(allowedSellerSet ? [{ $match: { 'items.sellerId': { $in: sellersScope.allowedIds } } }] : []),
+      { $group: { _id: null, gross: { $sum: itemGrossExpression('$items') } } }]),
   ]);
 
   const orderIds = orders.map((o) => o._id);

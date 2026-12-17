@@ -80,10 +80,12 @@ export function personalizeReminder(template, user, items = []) {
  * One row per customer with items left in a cart untouched for `inactiveHours`.
  * Values use the price shown when each item was added (display only).
  */
-function abandonedPipeline({ inactiveHours = 1, channel, minValue, reminded, q } = {}) {
+function abandonedPipeline({ inactiveHours = 1, channel, minValue, reminded, q, allowedUserIds } = {}) {
   const cutoff = new Date(Date.now() - Math.max(0, Number(inactiveHours) || 0) * 3600 * 1000);
+  const initialMatch = { 'items.0': { $exists: true }, updatedAt: { $lte: cutoff }, ...(channel ? { channel: String(channel) } : {}) };
+  if (Array.isArray(allowedUserIds)) initialMatch.userId = { $in: allowedUserIds.map(oid).filter(Boolean) };
   const stages = [
-    { $match: { 'items.0': { $exists: true }, updatedAt: { $lte: cutoff }, ...(channel ? { channel: String(channel) } : {}) } },
+    { $match: initialMatch },
     { $project: {
       userId: 1, channel: 1, updatedAt: 1,
       lines: { $size: '$items' },
@@ -185,11 +187,13 @@ export async function abandonedCartDetail(userId) {
 }
 
 /** Headline numbers: carts waiting now, and how reminders did in the last `days`. */
-export async function cartRecoveryStats({ inactiveHours = 1, days = 30 } = {}) {
+export async function cartRecoveryStats({ inactiveHours = 1, days = 30, allowedUserIds } = {}) {
   const since = new Date(Date.now() - days * 24 * 3600 * 1000);
-  const [waiting] = await Cart.aggregate([...abandonedPipeline({ inactiveHours }), { $group: { _id: null, customers: { $sum: 1 }, value: { $sum: '$value' } } }]);
+  const reminderMatch = { sentAt: { $gte: since } };
+  if (Array.isArray(allowedUserIds)) reminderMatch.userId = { $in: allowedUserIds.map(oid).filter(Boolean) };
+  const [waiting] = await Cart.aggregate([...abandonedPipeline({ inactiveHours, allowedUserIds }), { $group: { _id: null, customers: { $sum: 1 }, value: { $sum: '$value' } } }]);
   const [sent] = await CartReminder.aggregate([
-    { $match: { sentAt: { $gte: since } } },
+    { $match: reminderMatch },
     { $lookup: { from: Order.collection.name, let: { u: '$userId', s: '$sentAt' }, as: 'order', pipeline: [
       { $match: { $expr: { $and: [{ $eq: ['$userId', '$$u'] }, { $gte: ['$createdAt', '$$s'] }, { $lte: ['$createdAt', { $add: ['$$s', RECOVERY_DAYS * 24 * 3600 * 1000] }] }] } } },
       { $sort: { createdAt: 1 } }, { $limit: 1 }, { $project: { amount: '$pricing.totalAmount' } },

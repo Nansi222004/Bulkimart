@@ -49,10 +49,10 @@ export const abandonCheckoutPayment = asyncHandler(async (req, res) => {
             deliveryMethod: item.deliveryMethod, warehouseId: row.origin?.warehouseId, reference: { referenceType: 'order', referenceId: row._id } });
           const deliveryMode = item.fulfillmentType !== 'digital' ? row.delivery?.mode : undefined;
           const existing = cart.items.find(line => String(line.productId) === String(item.productId) && String(line.variantId || '') === String(item.variantId || '') && (line.deliveryMode || '') === (deliveryMode || ''));
-          if (existing) existing.qty = item.fulfillmentType === 'digital' ? 1 : existing.qty + item.qty;
+          if (existing) existing.qty = item.fulfillmentType === 'digital' ? 1 : (channel === 'wholesale' ? existing.qty + item.qty : Math.min(20, existing.qty + item.qty));
           else cart.items.push({ productId: item.productId, variantId: item.variantId, sku: item.sku,
             variantName: item.variantName, variantAttributes: item.variantAttributes, name: item.name, image: item.image,
-            price: Math.round(((item.price || 0) - (item.returnExtraCharge || 0)) * 100) / 100, qty: item.qty, unit: item.unitSnapshot,
+            price: Math.round(((item.price || 0) - (item.returnExtraCharge || 0)) * 100) / 100, qty: item.fulfillmentType === 'digital' ? 1 : (channel === 'wholesale' ? item.qty : Math.min(20, item.qty)), unit: item.unitSnapshot,
             ...(item.returnOption ? { returnOption: item.returnOption } : {}), sellerId: item.sellerId, shgStoreId: item.shgStoreId,
             type: item.type || row.type, fulfillmentType: item.fulfillmentType, deliveryMode, additionalMessage: item.additionalMessage });
         }

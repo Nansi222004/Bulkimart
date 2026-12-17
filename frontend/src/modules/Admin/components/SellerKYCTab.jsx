@@ -4,15 +4,25 @@ import { adminGet, qs } from '../../../utils/adminApi';
 import { SellerDetailModal } from './SellerDetailModal';
 
 export const SellerKYCTab = () => {
-  const { triggerToast, sellerDetail, sellerDetailLoading, fetchSellerDetail, setSellerDetail } = useAdmin();
+  const { sellerDetail, sellerDetailLoading, fetchSellerDetail, setSellerDetail } = useAdmin();
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [kycLogs, setKycLogs] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const fetchLogs = async () => {
+  const fetchLogs = React.useCallback(async (targetPage = page, targetSearch = searchQuery) => {
     setLoading(true);
+    setError('');
     try {
-      const { data } = await adminGet('/sellers' + qs({ status: 'pending', limit: 100 }));
+      const q = targetSearch.trim();
+      const { data, meta } = await adminGet('/sellers' + qs({
+        status: 'pending',
+        page: targetPage,
+        limit: 20,
+        ...(q ? { search: q } : {}),
+      }));
       setKycLogs((data || []).map(s => ({
         id: s._id,
         name: s.businessName || s.storeName || 'Vendor',
@@ -20,24 +30,28 @@ export const SellerKYCTab = () => {
         type: s.vendorType || 'General Vendor',
         gstin: s.gstin || '—',
         fssai: s.fssai || '—',
-        bankStatus: 'Submitted',
+        bankStatus: s.bankStatus || 'Missing',
         status: 'Pending',
       })));
-    } catch {
+      const total = Number(meta?.total ?? (data || []).length);
+      const limit = Number(meta?.limit ?? 20);
+      const totalPages = Math.max(1, Number(meta?.totalPages ?? meta?.pages ?? Math.ceil(total / limit)));
+      setPagination({ page: Number(meta?.page ?? targetPage), limit, total, totalPages });
+    } catch (err) {
+      setError(err?.message || 'Could not load pending KYC applications.');
       setKycLogs([]);
+      setPagination({ page: 1, limit: 20, total: 0, totalPages: 1 });
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, searchQuery]);
 
   React.useEffect(() => {
-    fetchLogs();
-  }, []);
+    const t = setTimeout(() => { fetchLogs(page, searchQuery); }, searchQuery ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [page, searchQuery, fetchLogs]);
 
-  const filteredLogs = kycLogs.filter(log =>
-    log.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    log.gstin.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredLogs = kycLogs;
 
   return (
     <>
@@ -51,13 +65,18 @@ export const SellerKYCTab = () => {
             className="admin-search-input"
             placeholder="Search by vendor name or GSTIN..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
           />
         </div>
       </div>
 
       <div className="admin-list-container">
-        {filteredLogs.length === 0 ? (
+        {error ? (
+          <div role="alert" style={{ textAlign: 'center', padding: '40px 16px', color: '#b91c1c', width: '100%' }}>
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>{error}</div>
+            <button type="button" className="admin-btn-sm details" onClick={fetchLogs}>Retry</button>
+          </div>
+        ) : filteredLogs.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--admin-text-muted)', width: '100%' }}>
             {loading ? 'Loading pending sellers…' : 'No sellers pending KYC review.'}
           </div>
@@ -97,13 +116,25 @@ export const SellerKYCTab = () => {
         ))}
       </div>
 
+      {pagination.totalPages > 1 && (
+        <nav aria-label="Pending KYC pages" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, padding: '8px 4px' }}>
+          <span style={{ fontSize: 12, color: 'var(--admin-text-muted)' }}>
+            Page {pagination.page} of {pagination.totalPages} ({pagination.total} pending)
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="admin-btn-sm details" disabled={loading || pagination.page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+            <button type="button" className="admin-btn-sm details" disabled={loading || pagination.page >= pagination.totalPages} onClick={() => setPage(p => p + 1)}>Next →</button>
+          </div>
+        </nav>
+      )}
+
       {/* DOCUMENT AUDITING SHEET */}
       {(sellerDetailLoading || sellerDetail) && (
         <SellerDetailModal
           seller={sellerDetail}
           loading={sellerDetailLoading}
           onClose={() => setSellerDetail(null)}
-          onRefresh={fetchLogs}
+          onRefresh={() => fetchLogs(page, searchQuery)}
         />
       )}
     </>

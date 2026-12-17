@@ -281,12 +281,25 @@ export const getBroadcastStats = async (broadcastId) => {
  * LIST / CANCEL / DELETE
  * ========================================================================== */
 
-export const listBroadcasts = async ({ page = 1, limit = 20, status, audience, channel, search }) => {
+export const listBroadcasts = async ({ page = 1, limit = 20, status, audience, channel, search, scopeCtx }) => {
   const filter = {};
   if (status) filter.status = status;
   if (audience) filter.targetAudience = audience;
   if (channel) filter.channels = channel;
   if (search) filter.title = new RegExp(escapeRegex(search), 'i');
+
+  if (scopeCtx && scopeCtx.scope !== 'all') {
+    if (scopeCtx.scope === 'none') return { rows: [], total: 0 };
+    if (scopeCtx.scope === 'created_by') {
+      const or = [{ createdBy: scopeCtx.adminId }];
+      if (scopeCtx.allowedIds?.length) or.push({ _id: { $in: scopeCtx.allowedIds } });
+      filter.$or = or;
+    } else if (scopeCtx.allowedIds?.length) {
+      filter._id = { $in: scopeCtx.allowedIds };
+    } else {
+      return { rows: [], total: 0 };
+    }
+  }
 
   const skip = (page - 1) * limit;
   const [rows, total] = await Promise.all([

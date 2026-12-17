@@ -44,13 +44,8 @@ export const listBroadcastsAdmin = asyncHandler(async (req, res) => {
   const { status, audience, channel, search } = req.query;
   const scopeCtx = await getRecordScopeContext(req, 'marketing');
   if (scopeCtx.scope === 'none') return paginated(res, [], { page, limit, total: 0 });
-  const { rows, total } = await listBroadcasts({ page, limit, status, audience, channel, search });
-  if (scopeCtx.scope === 'all') return paginated(res, rows, { page, limit, total });
-  const filtered = rows.filter((b) =>
-    scopeCtx.allowedIds.some((id) => String(id) === String(b._id))
-    || (scopeCtx.scope === 'created_by' && String(b.createdBy?._id || b.createdBy || '') === String(scopeCtx.adminId))
-  );
-  return paginated(res, filtered, { page, limit, total: filtered.length });
+  const { rows, total } = await listBroadcasts({ page, limit, status, audience, channel, search, scopeCtx });
+  return paginated(res, rows, { page, limit, total });
 });
 
 // @desc    One broadcast, in detail
@@ -113,12 +108,7 @@ export const exportBroadcastsCsvAdmin = asyncHandler(async (req, res) => {
     res.setHeader('Content-Disposition', 'attachment; filename="broadcasts.csv"');
     return res.status(200).send('Broadcast ID,Title,Audience,Channels,Status,Created At,Scheduled At,Sent At,Recipient Count,Delivered Count,Failed Count,Read Count,Open Rate');
   }
-  const { rows: rawRows } = await listBroadcasts({ page: 1, limit: 1000, status, audience, channel, search });
-  const rows = scopeCtx.scope === 'all'
-    ? rawRows
-    : rawRows.filter((b) =>
-      scopeCtx.allowedIds.some((id) => String(id) === String(b._id))
-      || (scopeCtx.scope === 'created_by' && String(b.createdBy?._id || b.createdBy || '') === String(scopeCtx.adminId)));
+  const { rows } = await listBroadcasts({ page: 1, limit: 1000, status, audience, channel, search, scopeCtx });
 
   const header = ['Broadcast ID', 'Title', 'Audience', 'Channels', 'Status', 'Created At', 'Scheduled At', 'Sent At', 'Recipient Count', 'Delivered Count', 'Failed Count', 'Read Count', 'Open Rate'];
   const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;

@@ -13,13 +13,11 @@ export const getShipmentExceptions = asyncHandler(async (req, res) => {
   const status = ['open', 'resolved', 'all'].includes(req.query.status) ? req.query.status : 'open';
   const { page, limit } = getPagination(req.query, 20, 50);
   const scope = await getRecordScopeContext(req, 'orders');
-  if (scope.scope === 'none') return ok(res, { rows: [], total: 0, page, limit });
-  const data = await listShipmentExceptions({ status, page, limit });
-  if (scope.scope !== 'all') {
-    const allowed = new Set((scope.allowedIds || []).map(String));
-    const filtered = (data.rows || []).filter((r) => allowed.has(String(r._id)));
-    return ok(res, { ...data, rows: await maskPayloadForRequest(req, 'orders', filtered), total: filtered.length });
-  }
+  if (scope.scope === 'none' || (scope.scope !== 'all' && !scope.allowedIds?.length)) return ok(res, { rows: [], total: 0, page, limit });
+  const data = await listShipmentExceptions({
+    status, page, limit,
+    allowedOrderIds: scope.scope === 'all' ? undefined : scope.allowedIds,
+  });
   return ok(res, { ...data, rows: await maskPayloadForRequest(req, 'orders', data.rows || []) });
 });
 
@@ -46,13 +44,11 @@ export const getExternalShipmentIssues = asyncHandler(async (req, res) => {
   const { listExternalShipmentIssues } = await import('../services/externalCourier.service.js');
   const page = Math.max(1, Number(req.query.page) || 1), limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
   const scope = await getRecordScopeContext(req, 'orders');
-  if (scope.scope === 'none') return ok(res, { rows: [], total: 0, page, limit });
-  const data = await listExternalShipmentIssues({ page, limit });
-  if (scope.scope !== 'all') {
-    const allowed = new Set((scope.allowedIds || []).map(String));
-    const filtered = (data.rows || []).filter((r) => allowed.has(String(r._id)));
-    return ok(res, { ...data, rows: await maskPayloadForRequest(req, 'orders', filtered), total: filtered.length });
-  }
+  if (scope.scope === 'none' || (scope.scope !== 'all' && !scope.allowedIds?.length)) return ok(res, { rows: [], total: 0, page, limit });
+  const data = await listExternalShipmentIssues({
+    page, limit,
+    allowedOrderIds: scope.scope === 'all' ? undefined : scope.allowedIds,
+  });
   return ok(res, { ...data, rows: await maskPayloadForRequest(req, 'orders', data.rows || []) });
 });
 export const resolveExternalShipmentAdmin = asyncHandler(async (req, res) => {

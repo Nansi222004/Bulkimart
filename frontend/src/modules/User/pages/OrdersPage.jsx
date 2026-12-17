@@ -42,7 +42,7 @@ const STATUS_CLASS = {
 };
 
 const OrdersPage = () => {
-  const { setActiveNav, orders, ordersLoading, ordersError, setSelectedOrder, fetchOrders, requestPushPermission, addToCart } = useUser();
+  const { setActiveNav, orders, ordersMeta, ordersLoading, ordersError, setSelectedOrder, fetchOrders, loadMoreOrders, requestPushPermission, addToCart } = useUser();
   const ui = useFeedback();
   const [searchQuery, setSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -116,6 +116,7 @@ const OrdersPage = () => {
     (statusFilter === 'all' || o.raw.status === statusFilter) &&
     (channelFilter === 'all' || o.channel === channelFilter) &&
     (!q || o.productName.toLowerCase().includes(q) ||
+    (o.raw?.items || []).some((i) => (i.name || '').toLowerCase().includes(q)) ||
     o.status.toLowerCase().includes(q) ||
     (o.orderNo || '').toLowerCase().includes(q))
   );
@@ -352,7 +353,14 @@ const OrdersPage = () => {
         {ordersLoading && (
           <div className="empty-filter-view">Loading your orders…</div>
         )}
-        {ordersError && <div className="empty-filter-view" role="alert">{ordersError} <button type="button" onClick={fetchOrders}>Retry</button></div>}
+        {ordersError && <div className="empty-filter-view" role="alert">{ordersError} <button type="button" onClick={() => fetchOrders()}>Retry</button></div>}
+        {!ordersLoading && !ordersError && ordersMeta?.hasMore && (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '14px 16px' }}>
+            <button type="button" className="cart-secondary-btn" onClick={loadMoreOrders}>
+              Load older orders ({orders.length} of {ordersMeta.total})
+            </button>
+          </div>
+        )}
         {!ordersLoading && !ordersError && filteredOrders.length === 0 && (
           <div className="empty-filter-view">
             {searchQuery

@@ -372,10 +372,11 @@ export async function resolveShipmentException({ orderId, adminId, decision, res
 }
 
 /** Admin list of shipment exceptions (open first). */
-export async function listShipmentExceptions({ status = 'open', page = 1, limit = 20 } = {}) {
+export async function listShipmentExceptions({ status = 'open', page = 1, limit = 20, allowedOrderIds } = {}) {
   const filter = status === 'all' ? { 'shiprocket.exception.status': { $exists: true } }
     : status === 'resolved' ? { 'shiprocket.exception.status': 'resolved' }
       : { 'shiprocket.exception.status': { $in: ['open', 'resolving'] } };
+  if (Array.isArray(allowedOrderIds)) filter._id = { $in: allowedOrderIds };
   const [rows, total] = await Promise.all([
     Order.find(filter).sort({ 'shiprocket.exception.updatedAt': -1 }).skip((page - 1) * limit).limit(limit)
       .select('orderNo status userId paymentMethod pricing.totalAmount items.name items.qty items.sellerId exchange shiprocket.awb shiprocket.courier shiprocket.trackingStatus shiprocket.exception createdAt')

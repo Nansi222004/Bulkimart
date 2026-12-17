@@ -337,7 +337,7 @@ const ProfilePage = () => {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [langSelection, setLangSelection] = useState('English');
 
-  const { data: realWalletData, transactions: realWalletTxns, loading: loadingRealWallet,
+  const { data: realWalletData, transactions: realWalletTxns, txPage: realWalletPage, setTxPage: setRealWalletPage, txMeta: realWalletMeta, loading: loadingRealWallet,
     error: realWalletError, refresh: loadRealWalletDetails } = useCustomerWallet({
     active: activeSection === 'real-wallet', userId: currentUser?._id || currentUser?.id, onBalance: setWalletBalance,
   });
@@ -979,6 +979,17 @@ const ProfilePage = () => {
                     </div>
                   );
                 })}
+                {realWalletMeta.totalPages > 1 && (
+                  <nav aria-label="Wallet transaction pages" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                    <span style={{ fontSize: 12, color: '#64748b' }}>Page {realWalletMeta.page} of {realWalletMeta.totalPages} ({realWalletMeta.total} entries)</span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" disabled={loadingRealWallet || realWalletPage <= 1} onClick={() => setRealWalletPage(p => Math.max(1, p - 1))}
+                        style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 700, cursor: realWalletPage <= 1 ? 'not-allowed' : 'pointer' }}>← Previous</button>
+                      <button type="button" disabled={loadingRealWallet || realWalletPage >= realWalletMeta.totalPages} onClick={() => setRealWalletPage(p => p + 1)}
+                        style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', fontSize: 12, fontWeight: 700, cursor: realWalletPage >= realWalletMeta.totalPages ? 'not-allowed' : 'pointer' }}>Next →</button>
+                    </div>
+                  </nav>
+                )}
               </div>
             )}
           </div>

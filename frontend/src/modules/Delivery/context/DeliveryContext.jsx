@@ -1143,7 +1143,13 @@ export const DeliveryProvider = ({ children }) => {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, message: body.message || 'Could not send OTP' };
       // In mock mode the server returns the code so it can be used while testing.
-      return { ok: true, otp: body.otp, message: body.otp ? `OTP sent. Test code: ${body.otp}` : 'OTP sent to your mobile.' };
+      return {
+        ok: true,
+        otp: body.otp,
+        otpLength: Number(body.otpLength) || 4,
+        resendAfter: Number(body.resendAfter) || 30,
+        message: body.otp ? `OTP sent. Test code: ${body.otp}` : 'OTP sent to your mobile.',
+      };
     } catch (err) {
       return { ok: false, message: err.message || 'Network error — is the server running?' };
     }

@@ -57,7 +57,8 @@ export default function WriteReviewScreen() {
     if (!productId) return undefined;
     let cancelled = false;
     setLoading(true);
-    request(`/api/products/${productId}`, { auth: false }).then(({ body }) => {
+    request(`/api/products/${productId}`, { auth: false }).then(({ ok, body }) => {
+      if (!ok) throw new Error(body?.message || 'Could not load product details');
       if (!cancelled) { setProduct(body.product || body); setLoading(false); }
     }).catch(err => { if (!cancelled) { setError(err.message || 'Could not load product details'); setLoading(false); } });
     return () => { cancelled = true; };

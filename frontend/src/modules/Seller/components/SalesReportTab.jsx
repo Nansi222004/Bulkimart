@@ -7,7 +7,7 @@ const money = (n) =>
   (Number.isFinite(Number(n)) ? rupees(Number(n || 0)) : '—');
 
 export const SalesReportTab = () => {
-  const { orders, ordersLoading, sellerKpis, channelKpis, activeChannel, selectedTypes, activeMode, setActiveMode, orderListState } = useSeller();
+  const { orders, ordersLoading, ordersPagination, sellerKpis, channelKpis, activeChannel, selectedTypes, activeMode, setActiveMode, orderListState } = useSeller();
   const allStorefronts = orderListState?.scope === 'all';
   // A hybrid seller picks a storefront with the toggle; the summary cards must follow it
   // instead of always showing the all-storefront total.
@@ -214,7 +214,10 @@ export const SalesReportTab = () => {
       ) : (
         <>
           {/* KPI Summary Cards */}
-          <p style={{ fontSize: 12, color: '#64748b' }}>Summary and lists cover {allStorefronts ? 'all storefronts' : activeMode === 'quick' ? 'Quick Commerce' : 'Shop All'}.</p>
+          <p style={{ fontSize: 12, color: '#64748b' }}>
+            Summary and lists cover {allStorefronts ? 'all storefronts' : activeMode === 'quick' ? 'Quick Commerce' : 'Shop All'}
+            {(ordersPagination?.pages || 1) > 1 ? ` (top products & daily chart reflect the currently loaded ${orders.length} of ${ordersPagination.total} orders)` : ''}.
+          </p>
           <div className="sales-kpi-grid">
             {[
               { label: 'Gross Revenue', value: money(summary?.totalRevenue), color: '#10b981', bg: '#dcfce7', icon: '💰' },

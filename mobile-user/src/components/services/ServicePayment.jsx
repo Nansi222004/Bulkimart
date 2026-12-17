@@ -98,7 +98,20 @@ export function DynamicFields({ fields = [], answers = {}, setAnswers, files = {
       keyboardType={f.type === 'number' ? 'decimal-pad' : f.type === 'phone' ? 'phone-pad' : f.type === 'email' ? 'email-address' : 'default'}
       autoCapitalize={f.type === 'email' ? 'none' : 'sentences'} placeholder={f.type === 'date' ? 'YYYY-MM-DD' : undefined} placeholderTextColor="#94a3b8"
       maxLength={f.type === 'date' ? 10 : f.maxLength ?? SERVICE_TEXT_CHARS}
-      onChangeText={t => set(f.type === 'number' ? (t === '' ? '' : Number.isFinite(Number(t)) ? Number(t) : t) : t)}
+      onChangeText={t => {
+        if (f.type !== 'number') { set(t); return; }
+        let cleaned = t.replace(/[^0-9.-]/g, '');
+        const neg = cleaned.startsWith('-') ? '-' : '';
+        cleaned = cleaned.replace(/-/g, '');
+        const dot = cleaned.indexOf('.');
+        if (dot !== -1) cleaned = cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replace(/\./g, '');
+        set(neg + cleaned);
+      }}
+      onBlur={f.type === 'number' ? () => {
+        if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+          set(Number(value));
+        }
+      } : undefined}
       style={[styles.input, f.type === 'textarea' && { minHeight: 100, textAlignVertical: 'top' }, errors[f.id] && { borderColor: '#dc2626' }]} />;
     return <View key={f.id} style={{ gap: 10, marginVertical: 10 }}>
       {f.type !== 'checkbox' && <Text style={{ fontWeight: '600' }}>{label}</Text>}

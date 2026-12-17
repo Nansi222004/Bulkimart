@@ -20,7 +20,7 @@ const settlementStatus = (order) => {
 };
 
 export const EarningsTab = () => {
-  const { financeSummary, ledgerEntries, financeLoading, financeError, fetchSellerFinances, setActiveTab } = useSeller();
+  const { financeSummary, ledgerEntries, ledgerPagination, financeLoading, financeError, fetchSellerFinances, setActiveTab } = useSeller();
   const balances = financeSummary?.balances || {};
   const sales = financeSummary?.deliveredSales;
   const policy = financeSummary?.payoutPolicy;
@@ -101,7 +101,15 @@ export const EarningsTab = () => {
     <SellerReportDownloads />
     <SellerTaxStatement />
     <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, overflow: 'hidden', marginBottom: 20 }}>
-      <div style={{ padding: 16, fontWeight: 800 }}>Statement <small style={{ fontWeight: 400 }}>(latest 50 entries)</small></div><div style={{ overflowX: 'auto' }}>
+      <div style={{ padding: 16, fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <span>Statement {ledgerPagination?.total > 0 && <small style={{ fontWeight: 400 }}>(Page {ledgerPagination.page} of {ledgerPagination.pages} · {ledgerPagination.total} entries)</small>}</span>
+        {(ledgerPagination?.pages || 1) > 1 && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="order-action-btn-sm" disabled={financeLoading || ledgerPagination.page <= 1} onClick={() => fetchSellerFinances(Math.max(1, ledgerPagination.page - 1))}>← Previous</button>
+            <button type="button" className="order-action-btn-sm" disabled={financeLoading || ledgerPagination.page >= ledgerPagination.pages} onClick={() => fetchSellerFinances(ledgerPagination.page + 1)}>Next →</button>
+          </div>
+        )}
+      </div><div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><thead><tr style={{ background: '#f8fafc', textAlign: 'left' }}>
         {['Date', 'Reference', 'Description', 'Status', 'Money in', 'Money out'].map((h) => <th key={h} style={{ padding: 12 }}>{h}</th>)}
       </tr></thead><tbody>{ledgerEntries.length ? ledgerEntries.map((entry) => <tr key={entry._id} style={{ borderTop: '1px solid #f1f5f9' }}>

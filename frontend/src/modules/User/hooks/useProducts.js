@@ -6,7 +6,7 @@ const catalogRequests = new Map();
 /** Forget the short-lived shared catalog responses, so the next read goes to the server (pull-down refresh). */
 export const clearCatalogCache = () => catalogRequests.clear();
 // Share identical public catalog requests across merchandising sections.
-export async function readCatalog(url, fresh = false) {
+export async function readCatalogPage(url, fresh = false) {
   const existing = catalogRequests.get(url);
   if (existing && (!fresh || !existing.done) && (!existing.done || existing.until > Date.now())) return existing.promise;
   const entry = { done: false, until: 0 };
@@ -15,12 +15,23 @@ export async function readCatalog(url, fresh = false) {
     if (!res.ok) throw new Error(body.message || `Products unavailable (${res.status})`);
     const rows = body.products || body.data;
     if (!Array.isArray(rows)) throw new Error('Products returned an invalid response');
+    const items = rows.map(normalizeProduct);
     entry.done = true; entry.until = Date.now() + 15000;
-    return rows.map(normalizeProduct);
+    return {
+      products: items,
+      total: Number(body.total ?? body.meta?.total ?? items.length),
+      page: Number(body.page ?? body.meta?.page ?? 1),
+      limit: Number(body.limit ?? body.meta?.limit ?? items.length),
+    };
   }).catch(error => { if (catalogRequests.get(url) === entry) catalogRequests.delete(url); throw error; });
   catalogRequests.set(url, entry);
   if (catalogRequests.size > 50) catalogRequests.delete(catalogRequests.keys().next().value);
   return entry.promise;
+}
+
+export async function readCatalog(url, fresh = false) {
+  const { products } = await readCatalogPage(url, fresh);
+  return products;
 }
 
 /**
@@ -110,17 +121,18 @@ export const normalizeProduct = (p) => {
  *   limit     - how many to fetch (default 12)
  *   featured  - only featured products
  */
-export const useProducts = ({ type, category, limit = 12, featured, maxPrice, lat, lng, attrs, enabled = true } = {}) => {
+export const useProducts = ({ type, category, page = 1, limit = 12, featured, maxPrice, lat, lng, attrs, enabled = true } = {}) => {
   // Category filters chosen by the customer: { size: ['m'], ram: ['8'] }. Compared as text so a new
   // object with the same choices does not refetch.
   const attrsKey = JSON.stringify(attrs || {});
   const [products, setProducts] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
-    if (!enabled) { setProducts([]); setLoading(false); return; }
+    if (!enabled) { setProducts([]); setTotal(0); setLoading(false); return; }
     let cancelled = false;
 
     (async () => {
@@ -134,25 +146,27 @@ export const useProducts = ({ type, category, limit = 12, featured, maxPrice, la
         if (maxPrice !== undefined) qs.set('maxPrice', String(maxPrice));
         if (lat !== undefined && lat !== null) qs.set('lat', String(lat));
         if (lng !== undefined && lng !== null) qs.set('lng', String(lng));
+        if (page > 1) qs.set('page', String(page));
         qs.set('limit', String(limit));
         for (const [code, values] of Object.entries(JSON.parse(attrsKey))) if (values?.length) qs.set(`attr.${code}`, values.join(','));
 
-        const rows = await readCatalog(apiUrl(`/api/products?${qs.toString()}`), retryToken > 0);
+        const res = await readCatalogPage(apiUrl(`/api/products?${qs.toString()}`), retryToken > 0);
         if (cancelled) return;
-        setProducts(rows);
+        setProducts(res.products);
+        setTotal(res.total);
       } catch (err) {
-        if (!cancelled) { setError(err.message); setProducts([]); }
+        if (!cancelled) { setError(err.message); setProducts([]); setTotal(0); }
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
 
     return () => { cancelled = true; };
-  }, [type, category, limit, featured, maxPrice, lat, lng, retryToken, enabled, attrsKey]);
+  }, [type, category, page, limit, featured, maxPrice, lat, lng, retryToken, enabled, attrsKey]);
 
   const retry = () => setRetryToken((value) => value + 1);
 
-  return { products, loading, error, retry };
+  return { products, total, page, limit, loading, error, retry };
 };
 
 export default useProducts;

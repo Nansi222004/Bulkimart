@@ -100,10 +100,8 @@ router.use("/courier-events", shiprocketRoutes);
 router.use('/digital', digitalCommerceRoutes);
 router.use('/helpline', helplineRoutes);
 
-// Placeholder stub lists for Day 2 modules
 router.use("/notifications", notificationRoutes);
 router.use("/tickets", ticketRoutes);
 router.use("/support-chat", supportChatRoutes);
-router.use("/analytics", (req, res) => res.json({ message: "Analytics API placeholder (Day 2)" }));
 
 export default router;

@@ -67,7 +67,8 @@ export function UserProvider({ children }) {
   // The root state wraps the app Stack in a single `__root` route, so walk down to the Stack's own
   // routes (checking only the top level never matched, and every tab tap stacked a new copy of a page).
   const stackHas = href => {
-    const name = href === '/' ? 'index' : href.replace(/^\//, '');
+    const clean = String(href || '').split(/[?#]/)[0];
+    const name = clean === '/' ? 'index' : clean.replace(/^\//, '');
     let state = rootState;
     while (state?.routes?.length === 1 && state.routes[0].state) state = state.routes[0].state;
     return Boolean(state?.routes?.some(route => route.name === name));
@@ -224,28 +225,47 @@ export function UserProvider({ children }) {
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState('');
+  const [ordersMeta, setOrdersMeta] = useState({ page: 1, limit: 50, total: 0, totalPages: 1, hasMore: false });
   const orderRead = useRef(0);
   const orderController = useRef(null);
   useEffect(() => () => { orderRead.current++; orderController.current?.abort(); }, []);
   const [selectedOrder, setSelectedOrderState] = useState(null);
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async ({ page = 1, append = false, limit = 50 } = {}) => {
     const request = ++orderRead.current;
     orderController.current?.abort();
-    if (!isSignedIn()) { setOrders([]); setSelectedOrderState(null); setOrdersLoading(false); return; }
+    if (!isSignedIn()) {
+      setOrders([]);
+      setOrdersMeta({ page: 1, limit: 50, total: 0, totalPages: 1, hasMore: false });
+      setSelectedOrderState(null);
+      setOrdersLoading(false);
+      return;
+    }
     const controller = new AbortController();
     orderController.current = controller;
     const snapshot = captureUserSession();
     const current = () => request === orderRead.current && isCurrentUserSession(snapshot);
     setOrdersLoading(true); setOrdersError('');
     try {
-      const res = await boundedFetch('/api/orders?limit=50', { signal: controller.signal, headers: { Authorization: `Bearer ${snapshot.token}` } });
+      const targetPage = Math.max(1, Number(page) || 1);
+      const targetLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+      const res = await boundedFetch(`/api/orders?page=${targetPage}&limit=${targetLimit}`, { signal: controller.signal, headers: { Authorization: `Bearer ${snapshot.token}` } });
       const body = await res.json().catch(() => ({}));
       if (!current()) return;
       if (!res.ok || body.success === false || !Array.isArray(body.data)) throw new Error(body.message || 'Could not refresh your orders. Please retry.');
-      setOrders(body.data);
+      const incoming = body.data;
+      setOrders(prev => {
+        if (!append || targetPage <= 1) return incoming;
+        const seen = new Set(prev.map(o => String(o._id)));
+        return [...prev, ...incoming.filter(o => !seen.has(String(o._id)))];
+      });
+      const total = Number(body.meta?.total ?? incoming.length);
+      const pageNum = Number(body.meta?.page ?? targetPage);
+      const pageSize = Number(body.meta?.limit ?? targetLimit);
+      const totalPages = Math.max(1, Number(body.meta?.totalPages ?? body.meta?.pages ?? Math.ceil(total / pageSize)));
+      setOrdersMeta({ page: pageNum, limit: pageSize, total, totalPages, hasMore: pageNum < totalPages });
       setSelectedOrderState(previous => {
         if (!previous) return previous;
-        const fresh = body.data.find(order => String(order._id) === String(previous._id));
+        const fresh = incoming.find(order => String(order._id) === String(previous._id));
         return fresh ? { ...previous, ...fresh } : previous;
       });
     } catch (err) {
@@ -255,6 +275,10 @@ export function UserProvider({ children }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey]);
+  const loadMoreOrders = useCallback(() => {
+    if (ordersLoading || !ordersMeta.hasMore) return Promise.resolve();
+    return fetchOrders({ page: (ordersMeta.page || 1) + 1, append: true, limit: ordersMeta.limit || 50 });
+  }, [fetchOrders, ordersLoading, ordersMeta.hasMore, ordersMeta.page, ordersMeta.limit]);
 
   /** Order tracking is the /order/:id route; closing returns to wherever it was opened from. */
   const selectOrder = useCallback(order => {
@@ -1124,7 +1148,7 @@ export function UserProvider({ children }) {
     orders, setOrders, selectedOrder, setSelectedOrder: selectOrder, setSelectedOrderState,
     selectedCampaignId, setSelectedCampaignId, activeRider, returnPickupOtp,
     placeOrder, placeUnifiedOrder, checkCheckoutStatus, initiateOnlinePayment, cancelOrder, abandonCheckoutPayment,
-    fetchOrders, ordersLoading, ordersError,
+    fetchOrders, loadMoreOrders, ordersMeta, ordersLoading, ordersError,
     wishlist, toggleWishlist, isWishlisted, getWishlistItems, wishlistLoading, refreshWishlist, addToWishlist, removeFromWishlist,
     requestPushPermission, authHeaders,
   };

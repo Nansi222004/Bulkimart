@@ -7,7 +7,7 @@ import {
   updateReturnPickupLocation, updateReturnPickupStage, returnPickupPayout,
 } from '../services/returnPickup.service.js';
 import { RETURN_PICKUP_STATUS, OFFER_ATTEMPT_STATUS } from '../constants/enums.js';
-import { distanceKm } from '../utils/geo.js';
+import { distanceKm, parseLocation } from '../utils/geo.js';
 import { originSeller } from '../services/fulfilmentOrigin.service.js';
 
 /**
@@ -112,9 +112,9 @@ export const verifyReturnPickupOtpCtrl = asyncHandler(async (req, res) => {
 // @route   PUT /api/delivery/return-pickups/:id/location
 // @access  Private (approved partner)
 export const updateReturnPickupLocationCtrl = asyncHandler(async (req, res) => {
-  const { lat, lng } = req.body;
-  if (lat === undefined || lng === undefined) throw httpError(400, 'lat and lng are required');
-  const result = await updateReturnPickupLocation({ returnId: req.params.id, partnerId: req.partner._id, lat: Number(lat), lng: Number(lng) });
+  const parsed = parseLocation(req.body, { requireCoords: true });
+  if (!parsed.ok) throw httpError(400, parsed.message);
+  const result = await updateReturnPickupLocation({ returnId: req.params.id, partnerId: req.partner._id, lat: parsed.location.lat, lng: parsed.location.lng });
   return ok(res, result, 'Location updated');
 });
 

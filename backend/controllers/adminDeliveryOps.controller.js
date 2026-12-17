@@ -73,12 +73,21 @@ export const getLiveDispatch = asyncHandler(async (req, res) => {
   const deliveryScope = await getRecordScopeContext(req, 'delivery');
   const orderScope = await getRecordScopeContext(req, 'orders');
   const tripMatch = { status: { $in: ACTIVE_TRIP_STATUSES } };
+  const finishedScope = {};
   if (deliveryScope.scope !== 'all') {
     const scopeOr = [{ partnerId: { $in: deliveryScope.allowedIds } }];
-    if (orderScope.scope === 'all') { /* still restricted to deliveryScope */ }
-    else if (orderScope.allowedIds?.length) scopeOr.push({ orderId: { $in: orderScope.allowedIds } });
+    if (orderScope.scope !== 'all' && orderScope.allowedIds?.length) {
+      scopeOr.push({ orderId: { $in: orderScope.allowedIds } });
+    }
     tripMatch.$or = scopeOr;
+    finishedScope.$or = scopeOr;
+  } else if (orderScope.scope !== 'all') {
+    const orderFilter = { $or: [{ orderId: { $in: orderScope.allowedIds } }, { orderId: null }] };
+    Object.assign(tripMatch, orderFilter);
+    Object.assign(finishedScope, orderFilter);
   }
+  const onlineFilter = { status: 'approved', isAvailable: true, ...(deliveryScope.scope !== 'all' ? { _id: { $in: deliveryScope.allowedIds } } : {}) };
+  const dispatchedFilter = { deliveryType: 'internal', status: 'dispatched', ...(orderScope.scope !== 'all' ? { _id: { $in: orderScope.allowedIds } } : {}) };
   const [trips, finishedToday, online, dispatched] = await Promise.all([
     Delivery.find(tripMatch)
       .select('orderId subscriptionId returnId direction partnerId status pickupLocation dropLocation route startTime partnerLocation createdAt')
@@ -91,15 +100,20 @@ export const getLiveDispatch = asyncHandler(async (req, res) => {
       {
         $match: {
           status: { $in: FINISHED_STATUSES },
-          // updatedAt only stands in when endTime was never written: a trip finished yesterday and touched today
-          // (rating, payout, admin edit) is not a delivery today.
-          $or: [{ endTime: { $gte: todayStart } }, { endTime: null, updatedAt: { $gte: todayStart } }],
+          // Both the staff scope and the date rule use $or, so they sit inside $and: spread side by side,
+          // the date rule's $or would silently replace the scope's.
+          $and: [
+            finishedScope,
+            // updatedAt only stands in when endTime was never written: a trip finished yesterday and touched today
+            // (rating, payout, admin edit) is not a delivery today.
+            { $or: [{ endTime: { $gte: todayStart } }, { endTime: null, updatedAt: { $gte: todayStart } }] },
+          ],
         },
       },
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
-    DeliveryPartner.find({ status: 'approved', isAvailable: true }).select('_id').lean(),
-    Order.find({ deliveryType: 'internal', status: 'dispatched' }).select('paymentMethod paymentId needsManualAssignment').lean(),
+    DeliveryPartner.find(onlineFilter).select('_id').lean(),
+    Order.find(dispatchedFilter).select('paymentMethod paymentId needsManualAssignment').lean(),
   ]);
 
   const rows = trips.map((trip) => {

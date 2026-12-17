@@ -4,7 +4,9 @@ import { httpError, ok } from '../utils/response.js';
 import { queueSellerPickupSync, pickupStatus } from '../services/sellerPickupSync.service.js';
 
 const ownedSeller = async req => {
-  if (req.userType !== 'user' || !req.user.roles?.includes('seller')) throw httpError(403, 'Seller membership is required');
+  if (req.userType !== 'user' || !req.user.roles?.includes('seller') || (req.tokenRole !== undefined && req.tokenRole !== 'seller')) {
+    throw httpError(403, 'Seller membership is required');
+  }
   const seller = await Seller.findOne({ userId: req.user._id });
   if (!seller) throw httpError(404, 'Seller profile not found');
   if (['suspended', 'rejected'].includes(seller.status)) throw httpError(403, 'Seller account is not eligible for pickup synchronization');

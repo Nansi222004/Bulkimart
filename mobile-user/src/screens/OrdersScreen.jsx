@@ -45,7 +45,7 @@ function usePermissionUndecided() {
 
 export default function OrdersScreen() {
   const theme = useAppTheme();
-  const { setActiveNav, orders, ordersLoading, ordersError, setSelectedOrder, fetchOrders, requestPushPermission } = useUser();
+  const { setActiveNav, orders, ordersMeta, ordersLoading, ordersError, setSelectedOrder, fetchOrders, loadMoreOrders, requestPushPermission } = useUser();
   const [searchQuery, setSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -72,7 +72,10 @@ export default function OrdersScreen() {
   const q = searchQuery.trim().toLowerCase();
   const filtered = rows.filter(o => (statusFilter === 'all' || o.raw.status === statusFilter)
     && (channelFilter === 'all' || o.channel === channelFilter)
-    && (!q || o.productName.toLowerCase().includes(q) || o.status.toLowerCase().includes(q) || (o.orderNo || '').toLowerCase().includes(q)));
+    && (!q || o.productName.toLowerCase().includes(q)
+      || (o.raw?.items || []).some(i => (i.name || '').toLowerCase().includes(q))
+      || o.status.toLowerCase().includes(q)
+      || (o.orderNo || '').toLowerCase().includes(q)));
   const onRefresh = async () => { setRefreshing(true); try { await fetchOrders(); } finally { setRefreshing(false); } };
 
   const header = <View>
@@ -116,7 +119,14 @@ export default function OrdersScreen() {
       ListFooterComponent={<>
         {filtered.length > 0 && <View style={{ height: 8, backgroundColor: '#f1f5f9' }} />}
         {ordersLoading && <Text style={styles.empty}>Loading your orders…</Text>}
-        {ordersError ? <Text style={styles.empty} accessibilityRole="alert">{ordersError} <Text onPress={fetchOrders} style={{ textDecorationLine: 'underline', fontWeight: '700' }}>Retry</Text></Text> : null}
+        {ordersError ? <Text style={styles.empty} accessibilityRole="alert">{ordersError} <Text onPress={() => fetchOrders()} style={{ textDecorationLine: 'underline', fontWeight: '700' }}>Retry</Text></Text> : null}
+        {!ordersLoading && !ordersError && ordersMeta?.hasMore && (
+          <View style={{ padding: 16, alignItems: 'center' }}>
+            <Pressable onPress={loadMoreOrders} accessibilityRole="button" style={[styles.detailsBtn, { borderColor: theme.border }]}>
+              <Text style={{ color: theme.action, fontSize: 13, fontWeight: '700' }}>Load older orders ({orders.length} of {ordersMeta.total})</Text>
+            </Pressable>
+          </View>
+        )}
         {!ordersLoading && !ordersError && filtered.length === 0 && <Text style={styles.empty}>{searchQuery ? `No orders match "${searchQuery}".` : statusFilter !== 'all' || channelFilter !== 'all' ? 'No orders match these filters.' : 'You have not placed any orders yet.'}</Text>}
       </>}
       renderItem={({ item: order }) => <Pressable onPress={() => setSelectedOrder(order.raw)} style={styles.card} accessibilityRole="button" accessibilityLabel={`${order.status}, ${order.productName}`}>

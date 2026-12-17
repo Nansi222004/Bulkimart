@@ -109,10 +109,11 @@ const fmt = (d) =>
 
 export const OrdersTab = ({ detailPage = false }) => {
   const ui = useFeedback();
-  const { orders, ordersLoading, ordersError, fetchSellerOrders, updateOrderStatus, getFulfillmentOptions, selectManualFulfillment, startSelfDelivery, completeSelfDelivery, getSellerCancelStanding, createShiprocketShipment, dispatchExternalCourier, updateExternalCourier, triggerToast, selectedTypes, activeMode, setActiveMode, selectedOrder: selected, openSellerOrder, closeSellerOrder, orderDetailId, orderDetailLoading, orderDetailError, orderListState, setOrderListState } = useSeller();
+  const { orders, ordersLoading, ordersError, ordersPagination, fetchSellerOrders, updateOrderStatus, getFulfillmentOptions, selectManualFulfillment, startSelfDelivery, completeSelfDelivery, getSellerCancelStanding, createShiprocketShipment, dispatchExternalCourier, updateExternalCourier, triggerToast, selectedTypes, activeMode, setActiveMode, selectedOrder: selected, openSellerOrder, closeSellerOrder, orderDetailId, orderDetailLoading, orderDetailError, orderListState, setOrderListState } = useSeller();
   const [tab, setTab] = useState(orderListState?.tab || 'all');
+  const [page, setPage] = useState(1);
   const [orderScope, setOrderScope] = useState(orderListState?.scope || 'active');
-  const chooseMode = mode => { setOrderScope('active'); setActiveMode(mode); };
+  const chooseMode = mode => { setOrderScope('active'); setActiveMode(mode); setPage(1); };
   // Which order is mid-request, so its buttons can be disabled rather than
   // letting an impatient double-tap fire the same transition twice.
   const [busyId, setBusyId] = useState(null);
@@ -152,7 +153,12 @@ export const OrdersTab = ({ detailPage = false }) => {
   useEffect(() => { if (!detailPage) setOrderListState?.({ tab, search: searchQuery, scope: orderScope }); }, [tab, searchQuery, orderScope, detailPage]);
   // Always load every status: the summary cards count this list, and the tabs
   // filter it locally. Fetching only pending orders zeroed the other cards.
-  useEffect(() => { if (!detailPage) fetchSellerOrders?.('all'); }, [detailPage, fetchSellerOrders]);
+  useEffect(() => { if (!detailPage) fetchSellerOrders?.('all', page); }, [detailPage, page, fetchSellerOrders]);
+  // Follow the page that actually loaded (a reload elsewhere, e.g. after an order action), so Next/Previous
+  // move from what is on screen. Skipped on errors, which report page 1 without loading it.
+  useEffect(() => {
+    if (!ordersLoading && !ordersError && ordersPagination?.page && ordersPagination.page !== page) setPage(ordersPagination.page);
+  }, [ordersPagination?.page, ordersLoading, ordersError]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!detailPage || !selected || !actionsFor(selected).some(action => action.setup)) { setFulfilling(null); setFulfillmentOptions(null); return; }
     loadAvailability(selected);
@@ -373,7 +379,7 @@ export const OrdersTab = ({ detailPage = false }) => {
             >
               ⚡ Quick Commerce
             </button>
-            <button type="button" aria-pressed={orderScope === 'all'} onClick={() => setOrderScope('all')} style={{ border: 0, padding: '6px 12px', borderRadius: 10, background: orderScope === 'all' ? '#073b78' : 'transparent', color: orderScope === 'all' ? '#fff' : '#64748b', cursor: 'pointer', fontWeight: 700 }}>All storefronts</button>
+            <button type="button" aria-pressed={orderScope === 'all'} onClick={() => { setOrderScope('all'); setPage(1); }} style={{ border: 0, padding: '6px 12px', borderRadius: 10, background: orderScope === 'all' ? '#073b78' : 'transparent', color: orderScope === 'all' ? '#fff' : '#64748b', cursor: 'pointer', fontWeight: 700 }}>All storefronts</button>
           </div>
         </div>
       )}
@@ -564,7 +570,7 @@ export const OrdersTab = ({ detailPage = false }) => {
       {bulkEnabled && !ordersLoading && !ordersError && (shown.length > 0 || channelOrders.some(canBulkAccept)) && (
         <BulkOrderToolbar orders={shown} allAcceptableCount={channelOrders.filter(canBulkAccept).length}
           selectedIds={selectedOrderIds} setSelectedIds={setSelectedOrderIds}
-          onDone={() => fetchSellerOrders?.('all')} notify={triggerToast} />
+          onDone={() => fetchSellerOrders?.('all', page)} notify={triggerToast} />
       )}
 
       <div className="orders-tab-list">
@@ -675,6 +681,16 @@ export const OrdersTab = ({ detailPage = false }) => {
           })
         )}
       </div>
+
+      {(ordersPagination?.pages || 1) > 1 && (
+        <nav aria-label="Seller order pages" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, padding: '8px 4px', fontSize: 12 }}>
+          <span style={{ color: '#64748b' }}>Page {ordersPagination.page} of {ordersPagination.pages} ({ordersPagination.total} total)</span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="seller-tab-btn" disabled={ordersLoading || ordersPagination.page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+            <button type="button" className="seller-tab-btn" disabled={ordersLoading || ordersPagination.page >= ordersPagination.pages} onClick={() => setPage(p => p + 1)}>Next →</button>
+          </div>
+        </nav>
+      )}
 
       </>}
       {detailPage && <><div className="seller-order-topbar"><button type="button" className="order-action-btn-sm" aria-label="Close order details" onClick={closeSellerOrder}>← Back to orders</button></div>

@@ -61,7 +61,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
   const ui = useFeedback();
-  const { setActiveNav, currentUser, logoutUser, saveProfile, savedAddresses, addAddress, deleteAddress, setSelectedAddressId, selectedAddressId, uploadLandmarkImage, fetchWalletBalance, setWalletBalance } = useUser();
+  const { setActiveNav, currentUser, logoutUser, saveProfile, savedAddresses, addAddress, deleteAddress, setDefaultAddress, setSelectedAddressId, selectedAddressId, uploadLandmarkImage, fetchWalletBalance, setWalletBalance } = useUser();
   const primary = theme.primaryColor;
   const submitBtn = { backgroundColor: theme.action, shadowColor: theme.primary };
 
@@ -115,6 +115,10 @@ export default function ProfileScreen() {
   // Profile + avatar (kept on this device, like the web's localStorage copy)
   const [profileName, setProfileName] = useState(currentUser?.name || '');
   const [profileEmail, setProfileEmail] = useState(currentUser?.email || '');
+  useEffect(() => {
+    setProfileName(currentUser?.name || '');
+    setProfileEmail(currentUser?.email || '');
+  }, [currentUser?.name, currentUser?.email]);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
   // The picture, name and email are saved on the server (saveProfile), so they follow the account to
@@ -184,8 +188,12 @@ export default function ProfileScreen() {
     } catch { setLocationError('Could not reach the address service. Please type your address in.'); } finally { setLocating(false); }
   };
   const handleAddAddressSubmit = async () => {
-    if (!newAddrName || !newAddrPhone || !newAddrLine1 || !newAddrPincode || !newAddrCity || !newAddrState) { setLocationError('Please fill out all address details'); return; }
-    const result = await addAddress({ label: newAddrLabel, name: newAddrName, phone: newAddrPhone, line1: newAddrLine1, line2: newAddrLine2 || '', city: newAddrCity, state: newAddrState, pincode: newAddrPincode, landmarkImage: newAddrLandmarkImage || null });
+    const phoneDigits = String(newAddrPhone || '').trim();
+    const pincodeDigits = String(newAddrPincode || '').trim();
+    if (!newAddrName.trim() || !phoneDigits || !newAddrLine1.trim() || !pincodeDigits || !newAddrCity.trim() || !newAddrState.trim()) { setLocationError('Please fill out all address details'); return; }
+    if (!/^\d{10}$/.test(phoneDigits)) { setLocationError('Enter a valid 10-digit mobile number.'); return; }
+    if (!/^\d{6}$/.test(pincodeDigits)) { setLocationError('Enter a valid 6-digit pincode.'); return; }
+    const result = await addAddress({ label: newAddrLabel, name: newAddrName.trim(), phone: phoneDigits, line1: newAddrLine1.trim(), line2: newAddrLine2.trim() || '', city: newAddrCity.trim(), state: newAddrState.trim(), pincode: pincodeDigits, landmarkImage: newAddrLandmarkImage || null });
     if (!result?.ok) { setLocationError(result?.message || 'Could not save address. Please try again.'); return; }
     if (result.addressId) setSelectedAddressId(String(result.addressId));
     setLocationError(''); setIsAddingAddress(false);
@@ -293,7 +301,11 @@ export default function ProfileScreen() {
                 <Text style={{ fontSize: 14, fontWeight: '700', marginBottom: 4, color: '#0f172a' }}>{addr.name}</Text>
                 <Text style={{ fontSize: 13, color: '#334155', lineHeight: 19.5 }}>{[addr.line1 || addr.house, addr.line2 || addr.street].filter(Boolean).join(', ')}{'\n'}{addr.city}, {addr.state} - {addr.pincode}{'\n'}📞 Contact: {addr.phone}</Text>
                 <View style={{ flexDirection: 'row', gap: 16, borderTopWidth: 1, borderTopColor: '#e2e8f0', marginTop: 12, paddingTop: 10 }}>
-                  {!isSelected && <Pressable onPress={() => setSelectedAddressId(addrId)} hitSlop={8}><Text style={{ color: primary, fontSize: 12, fontWeight: '800' }}>Set Active</Text></Pressable>}
+                  {!isSelected && <Pressable onPress={async () => {
+                    const res = await setDefaultAddress(addrId);
+                    if (res?.ok) setSelectedAddressId(addrId);
+                    else ui.notify(res?.message || 'Could not set default address', { type: 'error' });
+                  }} hitSlop={8}><Text style={{ color: primary, fontSize: 12, fontWeight: '800' }}>Set Active</Text></Pressable>}
                   <Pressable hitSlop={8} onPress={() => ui.perform({ title: 'Delete this address?', message: 'Remove this saved address from your account?', confirmLabel: 'Delete', destructive: true }, async () => {
                     const res = await deleteAddress(addrId);
                     if (res && res.ok === false) ui.notify(res.message || 'Failed to delete address');

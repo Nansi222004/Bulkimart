@@ -16,7 +16,6 @@ import SellersTab from '../components/SellersTab';
 import VendorOrdersTab from '../components/VendorOrdersTab';
 import { VendorFinancialsTab } from '../components/VendorFinancialsTab';
 import ProductsTab from '../components/ProductsTab';
-import PayoutsTab from '../components/PayoutsTab';
 import TicketsTab from '../components/TicketsTab';
 import LiveChatTab from '../components/LiveChatTab';
 import CategoriesTab from '../components/CategoriesTab';

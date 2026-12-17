@@ -22,6 +22,7 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
     setOtpSent,
     otpCode,
     setOtpCode,
+    otpLength = 4,
     otpTimer,
     setOtpTimer,
     sendOtp,
@@ -228,13 +229,13 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
                   <label>Enter the OTP sent to +91 {sellerPhone}</label>
                   <input
                     type="text"
-                    maxLength={4}
+                    maxLength={otpLength}
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    placeholder="••••"
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, otpLength))}
+                    placeholder={'•'.repeat(otpLength)}
                     className="auth-otp-input"
                     autoFocus
-                    onKeyDown={(e) => { if (e.key === 'Enter' && otpCode.length === 4) handleVerify(); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && otpCode.length === otpLength) handleVerify(); }}
                     required
                   />
                 </div>
@@ -242,7 +243,7 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
                 <button
                   type="submit"
                   className="auth-submit-btn"
-                  disabled={otpCode.length !== 4 || busy}
+                  disabled={otpCode.length !== otpLength || busy}
                 >
                   {busy ? 'Verifying…' : (isRegister ? 'Verify & Continue Registration' : 'Verify & Sign In')}
                 </button>

@@ -40,10 +40,13 @@ const CategoriesPage = () => {
   const categoryIds = selected ? descendantIds(selected).join(',') : null;
   // Category filters (Size, Colour, RAM …) configured by Admin for this category; reset when it changes.
   const [attrs, setAttrs] = useState({});
-  useEffect(() => { setAttrs({}); }, [selected?._id]);
-  const { products, loading: productsLoading, error: productsError, retry: retryProducts } = useProducts({
-    type: channel, category: categoryIds, limit: 60, attrs, enabled: selected?.type === channel && !loading,
+  const [page, setPage] = useState(1);
+  useEffect(() => { setAttrs({}); setPage(1); }, [selected?._id, channel]);
+  const categoryLimit = 24;
+  const { products, total: categoryTotal, loading: productsLoading, error: productsError, retry: retryProducts } = useProducts({
+    type: channel, category: categoryIds, page, limit: categoryLimit, attrs, enabled: selected?.type === channel && !loading,
   });
+  const totalPages = Math.max(1, Math.ceil((categoryTotal || 0) / categoryLimit));
 
   const roots = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -85,6 +88,11 @@ const CategoriesPage = () => {
     window.history.replaceState(null, '', '/categories');
   };
 
+  const visibleProducts = useMemo(
+    () => products.filter((product) => !sponsoredIds.includes(String(product._id))),
+    [products, sponsoredIds],
+  );
+
   if (selected) return (
     <section className="all-categories-page category-detail-page" aria-labelledby="category-detail-title">
       <header className="category-detail-header">
@@ -104,8 +112,12 @@ const CategoriesPage = () => {
         </nav>
       )}
       <section className="category-results-section" aria-label={`Products in ${selected.name}`}>
-        <CategoryFilterBar categoryId={selected?._id} value={attrs} onChange={setAttrs} />
-        {!productsLoading && !productsError && products.length > 0 && <p className="category-detail-count">{products.length} {products.length === 1 ? 'product' : 'products'}</p>}
+        <CategoryFilterBar categoryId={selected?._id} value={attrs} onChange={(next) => { setAttrs(next); setPage(1); }} />
+        {!productsLoading && !productsError && visibleProducts.length > 0 && (
+          <p className="category-detail-count">
+            {totalPages > 1 ? `Page ${page} of ${totalPages} (${categoryTotal} products)` : `${visibleProducts.length} ${visibleProducts.length === 1 ? 'product' : 'products'}`}
+          </p>
+        )}
         <SponsoredCategoryBlock key={`${channel}:${selected._id}`} channel={channel} categoryId={selected._id} ready={!productsLoading && !productsError} onShown={setSponsoredIds} />
         {productsLoading ? (
           <div className="category-products-grid">{Array.from({ length: 4 }, (_, index) => <div className="category-result-card skeleton" key={index} />)}</div>
@@ -116,9 +128,9 @@ const CategoriesPage = () => {
             // A filter is hiding the products, not an empty category.
             ? <div className="all-categories-state compact"><strong>No products match these filters</strong><span>Try removing a filter.</span><button type="button" onClick={() => setAttrs({})} style={{ marginTop: 8, background: 'none', border: 0, color: '#0369a1', fontWeight: 700, cursor: 'pointer' }}>Clear filters</button></div>
             : <div className="all-categories-state compact"><strong>No available products</strong><span>This category is active but currently has no published stock.</span></div>
-        ) : (
+        ) : visibleProducts.length > 0 ? (
           <div className="category-products-grid">
-            {products.filter((product) => !sponsoredIds.includes(String(product._id))).map((product) => {
+            {visibleProducts.map((product) => {
               const discount = product.mrp && product.mrp > product.price ? Math.round(((product.mrp - product.price) / product.mrp) * 100) : 0;
               const subtitle = product.unit || product.brandName || product.sellerName || null;
               return (
@@ -143,6 +155,13 @@ const CategoriesPage = () => {
               );
             })}
           </div>
+        ) : null}
+        {!productsLoading && !productsError && totalPages > 1 && (
+          <nav aria-label="Category product pages" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 18 }}>
+            <button type="button" className="category-result-add" style={{ width: 'auto', padding: '8px 14px' }} disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>Page {page} of {totalPages}</span>
+            <button type="button" className="category-result-add" style={{ width: 'auto', padding: '8px 14px' }} disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next →</button>
+          </nav>
         )}
       </section>
     </section>

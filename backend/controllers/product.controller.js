@@ -233,10 +233,18 @@ export const getProducts = asyncHandler(async (req, res) => {
   if (resolvedType === CHANNEL.GROCERY) filter.fulfillmentType = { $ne: 'digital' };
   Object.assign(filter, await withCustomerLegacyExclusions([buildChannelMatch(resolvedType, category, subCategory)]));
 
-  if (minPrice || maxPrice) {
+  if (minPrice !== undefined && minPrice !== '' || maxPrice !== undefined && maxPrice !== '') {
     filter.price = {};
-    if (minPrice) filter.price.$gte = Number(minPrice);
-    if (maxPrice) filter.price.$lte = Number(maxPrice);
+    if (minPrice !== undefined && minPrice !== '') {
+      const minP = Number(minPrice);
+      if (!Number.isFinite(minP) || minP < 0) throw httpError(400, 'minPrice must be a valid non-negative number');
+      filter.price.$gte = minP;
+    }
+    if (maxPrice !== undefined && maxPrice !== '') {
+      const maxP = Number(maxPrice);
+      if (!Number.isFinite(maxP) || maxP < 0) throw httpError(400, 'maxPrice must be a valid non-negative number');
+      filter.price.$lte = maxP;
+    }
   }
 
   if (inStock === 'true') {
@@ -255,6 +263,24 @@ export const getProducts = asyncHandler(async (req, res) => {
   const attrFilters = attributeFilterConditions(req.query);
   if (attrFilters.length) filter.$and = [...(filter.$and || []), ...attrFilters];
 
+  const custLat = req.query.lat !== undefined ? Number(req.query.lat) : undefined;
+  const custLng = req.query.lng !== undefined ? Number(req.query.lng) : undefined;
+  if (custLat !== undefined && custLng !== undefined) {
+    if (!Number.isFinite(custLat) || !Number.isFinite(custLng) || custLat < -90 || custLat > 90 || custLng < -180 || custLng > 180) {
+      throw httpError(400, 'lat and lng must be valid coordinates');
+    }
+    const customerLoc = { lat: custLat, lng: custLng };
+    const boundedSellers = await Seller.find({ serviceRadiusKm: { $ne: null } })
+      .select('storeDetails serviceRadiusKm')
+      .lean();
+    const outOfRangeIds = boundedSellers
+      .filter((seller) => !isWithinRadius(seller.storeDetails, customerLoc, seller.serviceRadiusKm))
+      .map((seller) => seller._id);
+    if (outOfRangeIds.length) {
+      filter.$and = [...(filter.$and || []), { sellerId: { $nin: outOfRangeIds } }];
+    }
+  }
+
   let products = await Product.find(filter).select('-digital.file')
     .populate('category', 'name')
     .populate('sellerId', 'storeDetails businessName serviceRadiusKm')
@@ -263,33 +289,6 @@ export const getProducts = asyncHandler(async (req, res) => {
     .limit(Number(limit));
 
   const total = await Product.countDocuments(filter);
-
-  /**
-   * Best-effort seller-radius filtering for this listing, applied AFTER
-   * the query/pagination above rather than as part of it — filtering a
-   * per-seller radius (a different number for every seller) inside a
-   * single Mongo query isn't expressible without a geo-aggregation
-   * pipeline, and that's disproportionate for a listing endpoint whose
-   * page is already a small, fixed-size batch. The real enforcement
-   * boundary — add-to-cart and checkout — is exact, not best-effort; this
-   * is a courtesy so an out-of-range seller's item isn't shown as if it
-   * were orderable in the first place. Sellers with no radius configured
-   * are unaffected either way.
-   */
-  const custLat = req.query.lat !== undefined ? Number(req.query.lat) : undefined;
-  const custLng = req.query.lng !== undefined ? Number(req.query.lng) : undefined;
-  if (custLat !== undefined && custLng !== undefined) {
-    const customerLoc = { lat: custLat, lng: custLng };
-    products = products.filter((p) => {
-      const seller = p.sellerId;
-      if (!seller || seller.serviceRadiusKm === undefined || seller.serviceRadiusKm === null) return true;
-      return isWithinRadius(seller.storeDetails, customerLoc, seller.serviceRadiusKm);
-    });
-    // `total` stays the raw DB count, not adjusted for this in-memory
-    // step — it's an upper bound once radius filtering is active, not an
-    // exact count, since that would need a geo-aggregation to get right
-    // across pages (see comment above).
-  }
 
   // Old products may have variants saved before subdocument IDs were added to
   // the schema. Persist the IDs Mongoose assigned during this read before
@@ -336,6 +335,7 @@ export const getFeaturedProducts = asyncHandler(async (req, res) => {
 // @route   GET /api/products/grocery
 // @access  Public
 export const getGroceryProducts = asyncHandler(async (req, res) => {
+  const { limit, skip } = getPagination(req.query, 50, 100);
   const filter = {
     status: 'approved',
     isActive: true,
@@ -345,9 +345,12 @@ export const getGroceryProducts = asyncHandler(async (req, res) => {
   };
 
   const products = await Product.find(filter)
+    .select('-digital.file')
     .populate('category', 'name')
     .populate('sellerId', 'storeDetails businessName')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit);
 
   res.status(200).json(await publicProductsWithDeals(products));
 });
@@ -360,7 +363,7 @@ const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // @access  Public
 export const searchProducts = asyncHandler(async (req, res) => {
   const { q } = req.query;
-  if (!q) {
+  if (!q || !String(q).trim()) {
     res.status(400);
     throw new Error('Please provide search term');
   }

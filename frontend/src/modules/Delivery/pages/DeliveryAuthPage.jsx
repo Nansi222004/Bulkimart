@@ -25,6 +25,7 @@ export const DeliveryAuthPage = () => {
   const [referralCode, setReferralCode] = useState(() => savedReferralCode('rider'));
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [otpLength, setOtpLength] = useState(4);
   const [otpSent, setOtpSent] = useState(false);
   const [timer, setTimer] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -50,8 +51,9 @@ export const DeliveryAuthPage = () => {
     setBusy(false);
 
     if (!res.ok) { triggerToast(res.message); return; }
+    setOtpLength(Number(res.otpLength) || 4);
     setOtpSent(true);
-    setTimer(30);
+    setTimer(Number(res.resendAfter) || 30);
     triggerToast(res.message);
   };
 
@@ -266,13 +268,13 @@ export const DeliveryAuthPage = () => {
               <label>Enter OTP sent to +91 {phone}</label>
               <input
                 type="text"
-                maxLength={4}
+                maxLength={otpLength}
                 value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="••••"
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, otpLength))}
+                placeholder={'•'.repeat(otpLength)}
                 className="auth-otp-input"
                 autoFocus
-                onKeyDown={(e) => { if (e.key === 'Enter' && otp.length === 4) handleVerify(); }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && otp.length === otpLength) handleVerify(); }}
                 required
               />
             </div>
@@ -280,7 +282,7 @@ export const DeliveryAuthPage = () => {
             <button
               type="submit"
               className="auth-submit-btn"
-              disabled={otp.length !== 4 || busy}
+              disabled={otp.length !== otpLength || busy}
             >
               {busy ? 'Verifying…' : (isRegister ? 'Verify & Continue Registration' : 'Verify & Sign In')}
             </button>

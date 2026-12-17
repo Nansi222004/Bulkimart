@@ -104,16 +104,17 @@ export const SellerProvider = ({ children }) => {
   const [activeTab, setActiveTabState] = useState(getTabFromPath);
 
   useEffect(() => {
-    const parts = window.location.pathname.split('/').filter(Boolean);
-    if (parts[0] === 'seller' && ['login', 'register', 'signin', 'sign-in'].includes(parts[1])) {
-      window.history.replaceState(null, '', '/seller' + window.location.search);
-    }
+    const syncTabFromUrl = () => {
+      const parts = window.location.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'seller' && ['login', 'register', 'signin', 'sign-in'].includes(parts[1])) {
+        window.history.replaceState(null, '', '/seller' + window.location.search);
+      }
+      setActiveTabState(getTabFromPath());
+    };
+    syncTabFromUrl();
+    window.addEventListener('popstate', syncTabFromUrl);
+    return () => window.removeEventListener('popstate', syncTabFromUrl);
   }, []);
-
-  const currentTabFromPath = getTabFromPath();
-  if (activeTab !== currentTabFromPath) {
-    setActiveTabState(currentTabFromPath);
-  }
 
   const setActiveTab = (tabId) => {
     detailGeneration.current++; setSelectedOrder(null); setOrderDetailId(null); setOrderDetailLoading(false); setOrderDetailError('');
@@ -130,6 +131,7 @@ export const SellerProvider = ({ children }) => {
   const [sellerPhone, setSellerPhone] = useState('');
   const [otpVerified, setOtpVerified] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [otpLength, setOtpLength] = useState(4);
   const [otpTimer, setOtpTimer] = useState(0);
   // Set when /api/auth/seller/send-otp (or verify) reports this phone has
   // never registered on the customer shopping app — the seller entry point checks,
@@ -793,10 +795,15 @@ export const SellerProvider = ({ children }) => {
    * shared basket never leaks a competitor's sales into this list.
    */
   const [orders, setOrders] = useState([]);
+  const [ordersPagination, setOrdersPagination] = useState({ page: 1, limit: 50, total: 0, pages: 1 });
   const [orderListState, setOrderListState] = useState({ tab: 'all', search: '' });
   const orderFilter = React.useRef('all');
   orderFilter.current = 'all';
   const orderListGeneration = React.useRef(0);
+  // The page the orders list is showing, and for which channel/scope/status: a reload after an order action
+  // (no page given) stays on that page instead of jumping back to page 1 under the page buttons.
+  const ordersPageRef = React.useRef(1);
+  const ordersQueryKey = React.useRef('');
   const [orderDetailId, setOrderDetailId] = useState(() => window.location.pathname.match(/^\/seller\/orders\/([^/]+)$/)?.[1] || null);
   const [orderDetailLoading, setOrderDetailLoading] = useState(false);
   const [orderDetailError, setOrderDetailError] = useState('');
@@ -816,7 +823,7 @@ export const SellerProvider = ({ children }) => {
       financeEpoch.current++; setFinanceSummary(null); setPayouts([]); setLedgerEntries([]); setFinanceError(''); setFinanceLoading(false);
       detailGeneration.current++; detailRequests.current.clear();
       profileEpoch.current++; productListEpoch.current++; productListRequest.current?.abort(); setProducts([]); setProductsError('');
-      disconnectSocket(); setSelectedOrder(null); setOrders([]); setSellerProfile(null);
+      disconnectSocket(); setSelectedOrder(null); setOrders([]); setOrdersPagination({ page: 1, limit: 50, total: 0, pages: 1 }); ordersPageRef.current = 1; ordersQueryKey.current = ''; setLedgerPagination({ page: 1, limit: 25, total: 0, pages: 1 }); setSellerProfile(null);
       setOrderDetailId(null); setOrderDetailError(''); setOrderDetailLoading(false); setOrderListState({ tab: 'all', search: '' });
       try { setUserProfile(JSON.parse(localStorage.getItem('sellerUserProfile') || 'null')); } catch { setUserProfile(null); }
       if (token) fetchSellerProfile();
@@ -886,14 +893,18 @@ export const SellerProvider = ({ children }) => {
 
 
 
-  const fetchSellerOrders = useCallback(async (status = orderFilter.current) => {
+  const fetchSellerOrders = useCallback(async (status = orderFilter.current, page) => {
     const generation = ++orderListGeneration.current;
     const token = localStorage.getItem('sellerToken');
+    const queryKey = `${orderListState.scope}|${activeChannel}|${status}`;
+    const targetPage = Math.max(1, Number(page ?? (ordersQueryKey.current === queryKey ? ordersPageRef.current : 1)) || 1);
+    ordersQueryKey.current = queryKey;
+    ordersPageRef.current = targetPage;
     setOrdersLoading(true);
     setOrdersError('');
     try {
       const res = await fetch(
-        apiUrl(`/api/sellers/orders?${orderListState.scope === 'all' ? '' : `type=${activeChannel}&`}status=${status}&limit=100`),
+        apiUrl(`/api/sellers/orders?${orderListState.scope === 'all' ? '' : `type=${activeChannel}&`}status=${status}&page=${targetPage}&limit=50`),
         { headers: authHeader() }
       );
       const body = await res.json().catch(() => ({}));
@@ -901,15 +912,21 @@ export const SellerProvider = ({ children }) => {
       if (!res.ok) {
         setOrdersError(body.message || 'Could not load your orders');
         setOrders([]);
+        setOrdersPagination({ page: 1, limit: 50, total: 0, pages: 1 });
         return;
       }
       const data = body.data || [];
       setOrders(data);
+      const total = Number(body.meta?.total ?? data.length);
+      const limit = Number(body.meta?.limit ?? 50);
+      const pages = Math.max(1, Number(body.meta?.totalPages ?? body.meta?.pages ?? Math.ceil(total / limit)));
+      setOrdersPagination({ page: Number(body.meta?.page ?? targetPage), limit, total, pages });
 
     } catch (err) {
       if (generation !== orderListGeneration.current || token !== localStorage.getItem('sellerToken')) return;
       setOrdersError(err.message || 'Network error — is the server running?');
       setOrders([]);
+      setOrdersPagination({ page: 1, limit: 50, total: 0, pages: 1 });
     } finally {
       if (generation === orderListGeneration.current) setOrdersLoading(false);
     }
@@ -1066,20 +1083,22 @@ export const SellerProvider = ({ children }) => {
   }, [sellerProfile?.status, orderDetailId, fetchSellerOrder]);
   const [financeSummary, setFinanceSummary] = useState(null);
   const [ledgerEntries, setLedgerEntries] = useState([]);
+  const [ledgerPagination, setLedgerPagination] = useState({ page: 1, limit: 25, total: 0, pages: 1 });
   const [financeLoading, setFinanceLoading] = useState(false);
   const [financeError, setFinanceError] = useState('');
   const financeEpoch = React.useRef(0);
   useEffect(() => () => { financeEpoch.current++; }, []);
 
-  const fetchSellerFinances = useCallback(async () => {
+  const fetchSellerFinances = useCallback(async (ledgerPage = 1) => {
     const generation = ++financeEpoch.current;
     const token = localStorage.getItem('sellerToken');
+    const targetPage = Math.max(1, Number(ledgerPage) || 1);
     const current = () => generation === financeEpoch.current && token === localStorage.getItem('sellerToken');
     setFinanceLoading(true); setFinanceError('');
     try {
       const [summaryRes, ledgerRes] = await Promise.all([
         portalRequest('seller', token, '/api/sellers/finances/summary'),
-        portalRequest('seller', token, '/api/sellers/finances/ledger?limit=50'),
+        portalRequest('seller', token, `/api/sellers/finances/ledger?page=${targetPage}&limit=25`),
       ]);
       const summaryBody = await summaryRes.json().catch(() => ({}));
       const ledgerBody = await ledgerRes.json().catch(() => ({}));
@@ -1090,10 +1109,14 @@ export const SellerProvider = ({ children }) => {
       setFinanceSummary(summary);
       setPayouts(summary.payouts);
       setLedgerEntries(entries);
+      const total = Number(ledgerBody.meta?.total ?? entries.length);
+      const limit = Number(ledgerBody.meta?.limit ?? 25);
+      const pages = Math.max(1, Number(ledgerBody.meta?.totalPages ?? ledgerBody.meta?.pages ?? Math.ceil(total / limit)));
+      setLedgerPagination({ page: Number(ledgerBody.meta?.page ?? targetPage), limit, total, pages });
     } catch (error) {
       if (!current()) return;
       setFinanceError(error.message || 'Could not load seller finances');
-      setFinanceSummary(null); setPayouts([]); setLedgerEntries([]);
+      setFinanceSummary(null); setPayouts([]); setLedgerEntries([]); setLedgerPagination({ page: 1, limit: 25, total: 0, pages: 1 });
     } finally { if (current()) setFinanceLoading(false); }
   }, []);
 
@@ -1245,11 +1268,13 @@ export const SellerProvider = ({ children }) => {
         throw new Error(body.message || 'Could not send OTP');
       }
 
+      const len = Number(body.otpLength) || 4;
+      setOtpLength(len);
       setOtpSent(true);
-      setOtpTimer(30);
+      setOtpTimer(Number(body.resendAfter) || 30);
       // In mock mode the server returns the OTP so it can be shown while testing.
       triggerToast(body.otp ? `OTP sent. Test code: ${body.otp}` : 'OTP sent to your mobile.');
-      return { ok: true };
+      return { ok: true, otpLength: len };
     } catch (err) {
       const message = safeErrorMessage(err, 'Could not send OTP');
       triggerToast(message, {type:'error'});
@@ -1832,6 +1857,7 @@ export const SellerProvider = ({ children }) => {
         setOtpSent,
         otpCode,
         setOtpCode,
+        otpLength,
         otpTimer,
         setOtpTimer,
         sendOtp,
@@ -1916,7 +1942,9 @@ export const SellerProvider = ({ children }) => {
         channelKpis,
         ordersLoading,
         ordersError,
+        ordersPagination,
         fetchSellerOrders,
+        ledgerPagination,
         updateOrderStatus,
         getFulfillmentOptions,
         selectManualFulfillment,

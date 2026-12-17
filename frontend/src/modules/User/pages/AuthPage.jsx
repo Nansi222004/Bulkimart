@@ -15,6 +15,7 @@ const AuthPage = () => {
   // OTP flow steps: 'phone' or 'otp'
   const [step, setStep] = useState('phone');
   const [enteredOtp, setEnteredOtp] = useState('');
+  const [otpLength, setOtpLength] = useState(4);
   const [mockOtpHint, setMockOtpHint] = useState('');
   const [resendDeadline, setResendDeadline] = useState(0);
   const [resendSeconds, setResendSeconds] = useState(0);
@@ -75,10 +76,13 @@ const AuthPage = () => {
     try {
       const result = await sendOtp(phone.trim(), isLogin);
       if (result.success) {
+        const len = Number(result.otpLength) || 4;
+        const wait = Number(result.resendAfter) || 30;
+        setOtpLength(len);
         setStep('otp');
         setEnteredOtp('');
-        setResendDeadline(Date.now() + 30000);
-        setResendSeconds(30);
+        setResendDeadline(Date.now() + wait * 1000);
+        setResendSeconds(wait);
         setSuccessMessage('OTP sent successfully to your mobile number.');
         setMockOtpHint(result.otp || '');
       } else {
@@ -95,9 +99,8 @@ const AuthPage = () => {
   const handleVerifyOTP = async (e) => {
     e.preventDefault();
     if (isLoading) return;
-    // OTP length is 4 digits.
-    if (!enteredOtp || !/^\d{4}$/.test(enteredOtp.trim())) {
-      setErrors({ otp: 'Please enter the 4-digit OTP sent to your phone' });
+    if (!enteredOtp || !new RegExp(`^\\d{${otpLength}}$`).test(enteredOtp.trim())) {
+      setErrors({ otp: `Please enter the ${otpLength}-digit OTP sent to your phone` });
       return;
     }
 
@@ -322,10 +325,10 @@ const AuthPage = () => {
               
               <input
                 type="text"
-                maxLength={4}
+                maxLength={otpLength}
                 value={enteredOtp}
-                onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="••••"
+                onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, '').slice(0, otpLength))}
+                placeholder={'•'.repeat(otpLength)}
                 style={{
                   fontSize: '28px',
                   letterSpacing: '12px',

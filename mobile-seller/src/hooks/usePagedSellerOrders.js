@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useApiResource from './useApiResource';
 import { listSellerOrders } from '../services/seller.api';
 
@@ -20,8 +20,30 @@ export default function usePagedSellerOrders(type) {
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState('');
-  // A fresh first page (refresh, storefront change) starts the older pages over.
-  useEffect(() => { setOlder([]); setPage(1); setMoreError(''); }, [first]);
+  const pageRef = useRef(1);
+  const typeRef = useRef(type);
+  // A storefront change starts the older pages over. A refresh of the same list (pull down, or coming
+  // back from an order) re-reads the older pages that were already open, so the seller keeps their place
+  // instead of the list shrinking back to the newest 100. Until they arrive the earlier copies stay shown.
+  useEffect(() => {
+    if (!first) return undefined;
+    const keep = typeRef.current === type ? pageRef.current : 1;
+    typeRef.current = type;
+    setMoreError('');
+    if (keep <= 1) { setOlder([]); setPage(1); pageRef.current = 1; return undefined; }
+    let cancelled = false;
+    setLoadingMore(true);
+    (async () => {
+      try {
+        const rows = [];
+        for (let p = 2; p <= keep; p += 1) rows.push(...rowsOf(await listSellerOrders({ type, status: 'all', limit: PAGE_SIZE, page: p })));
+        if (!cancelled) setOlder(rows);
+      } catch (e) {
+        if (!cancelled) setMoreError(e.message || 'Could not refresh older orders');
+      } finally { if (!cancelled) setLoadingMore(false); }
+    })();
+    return () => { cancelled = true; setLoadingMore(false); };
+  }, [first]); // eslint-disable-line react-hooks/exhaustive-deps -- runs per fresh first page; type is read through typeRef
 
   const list = useMemo(() => {
     const seen = new Set();
@@ -38,6 +60,7 @@ export default function usePagedSellerOrders(type) {
       const body = await listSellerOrders({ type, status: 'all', limit: PAGE_SIZE, page: next });
       setOlder((prev) => [...prev, ...rowsOf(body)]);
       setPage(next);
+      pageRef.current = next;
     } catch (e) {
       setMoreError(e.message || 'Could not load older orders');
     } finally { setLoadingMore(false); }

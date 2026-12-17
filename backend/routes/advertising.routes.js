@@ -50,13 +50,12 @@ export function advertisingRouter(admin = false) {
   const config = admin ? [advertisingPermission('advertising_configure')] : [];
   router.get('/campaigns', ...review, asyncHandler(async (req, res) => {
     const adScope = admin ? await getRecordScopeContext(req, 'advertising') : { scope: 'all' };
-    if (adScope.scope === 'none') return paginated(res, [], { page: Number(req.query.page) || 1, limit: Number(req.query.limit) || 20, total: 0 });
-    const { rows, ...meta } = await listAdvertisingCampaigns(scope(req), req.query);
-    if (adScope.scope !== 'all') {
-      const allowed = new Set((adScope.allowedIds || []).map(String));
-      const filtered = (rows || []).filter((c) => allowed.has(String(c._id || c.id)));
-      return paginated(res, filtered, { ...meta, total: filtered.length });
+    if (adScope.scope === 'none' || (adScope.scope !== 'all' && !adScope.allowedIds?.length)) {
+      return paginated(res, [], { page: Number(req.query.page) || 1, limit: Number(req.query.limit) || 20, total: 0 });
     }
+    const { rows, ...meta } = await listAdvertisingCampaigns(scope(req), req.query, {
+      allowedCampaignIds: adScope.scope === 'all' ? undefined : adScope.allowedIds,
+    });
     return paginated(res, rows, meta);
   }));
   router.get('/campaigns/:id', ...review, ...guardCampaignAccess, asyncHandler(async (req, res) => {
@@ -99,7 +98,12 @@ export function advertisingRouter(admin = false) {
     }));
     for (const action of ['approve', 'request-changes', 'reject', 'suspend', 'pilot']) router.post(`/campaigns/:id/${action}`, ...review, ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await changeAdvertisingCampaign({ id: req.params.id, actorId: req.user._id, admin: true, input: req.body, action }))));
   } else {
-    router.post('/payment-verification',asyncHandler(async(req,res)=>ok(res,await billing.verifyAdvertisingPayment(req.body.orderId,req.seller._id,req.body))));
+    router.post('/payment-verification',asyncHandler(async(req,res)=>{
+      if(!advertisingCapabilities().paymentsEnabled)advertisingUnavailable();
+      const campaignId=advertisingId(req.body?.orderId);
+      await advertisingCampaign(campaignId,req.seller._id);
+      return ok(res,await billing.verifyAdvertisingPayment(campaignId,req.seller._id,req.body));
+    }));
     router.post('/campaigns/:id/cancel',asyncHandler(async(req,res)=>ok(res,await billing.cancelAdvertisingCampaign(req.params.id,req.seller._id,req.user._id,req.body))));
     router.get('/products', asyncHandler(async (req, res) => {
       const { page, limit, skip } = advertisingPagination(req.query);

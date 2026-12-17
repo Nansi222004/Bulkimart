@@ -131,13 +131,13 @@ export const createTicket = asyncHandler(async (req, res) => {
     route: `/admin/tickets/${ticket._id}`,
   }).catch((e) => console.error('[TICKET] notify admins failed:', e.message));
 
-  notifyUser(req.user._id, {
+  notifyRequester(ticket, {
     event: NOTIFICATION_EVENT.TICKET_CREATED,
     title: 'Complaint Registered',
     message: `Your support ticket #${ticketNumber} ("${subject.trim()}") has been registered. Our team will review it shortly.`,
     metadata: { ticketId: ticket._id },
     route: `/support/tickets/${ticket._id}`,
-  }).catch((e) => console.error('[TICKET] notify user failed:', e.message));
+  });
 
   created(res, ticket, `Ticket ${ticketNumber} created`);
 });

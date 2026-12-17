@@ -51,12 +51,6 @@ export const UsersTab = ({ defaultStatusFilter }) => {
 
   React.useEffect(() => { fetchConsumerLocations(); }, [fetchConsumerLocations]);
 
-  // Picking a new state invalidates the district
-  React.useEffect(() => { setDistrictFilter('All'); }, [stateFilter]);
-
-  // Any filter change resets page
-  React.useEffect(() => { setPage(1); }, [searchQuery, statusFilter, stateFilter, districtFilter]);
-
   const allDistricts = React.useMemo(() => {
     const set = new Set();
     Object.values(consumerLocations.districtsByState || {}).forEach((arr) => {
@@ -99,13 +93,13 @@ export const UsersTab = ({ defaultStatusFilter }) => {
             className="admin-search-input"
             placeholder="Search users by name, phone or email..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
           />
         </div>
         <select
           className="admin-filter-select"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
         >
           <option value="All">All Statuses</option>
           <option value="Active">Active Customers</option>
@@ -117,7 +111,7 @@ export const UsersTab = ({ defaultStatusFilter }) => {
         <select
           className="admin-filter-select"
           value={stateFilter}
-          onChange={(e) => setStateFilter(e.target.value)}
+          onChange={(e) => { setStateFilter(e.target.value); setDistrictFilter('All'); setPage(1); }}
         >
           <option value="All">All States</option>
           {consumerLocations.states.map((s) => (
@@ -128,7 +122,7 @@ export const UsersTab = ({ defaultStatusFilter }) => {
         <select
           className="admin-filter-select"
           value={districtFilter}
-          onChange={(e) => setDistrictFilter(e.target.value)}
+          onChange={(e) => { setDistrictFilter(e.target.value); setPage(1); }}
         >
           <option value="All">All Cities</option>
           {districtOptions.map((d) => (

@@ -108,7 +108,7 @@ app.use("/api", apiRoutes);
 // are the intended delivery mechanism; the local fallback stores files
 // for disaster recovery but does not expose them without authorization.
 
-const frontendDist = path.resolve(import.meta.dirname, "../forntend/dist");
+const frontendDist = path.resolve(import.meta.dirname, "../frontend/dist");
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
   app.get(/^(?!\/api).*/, (req, res) => {

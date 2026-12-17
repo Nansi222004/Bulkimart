@@ -148,18 +148,18 @@ const orderPaymentMatch = () => ({ $or: [{ orderId: { $exists: true } }, { group
 async function completedRefunds(range) {
   const rows = [];
   const returns = await Return.find({ status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to } }).select('refundAmount refundedAt sellerId customerId orderId').lean();
-  for (const ret of returns) rows.push({ source: 'return', at: ret.refundedAt, amount: ret.refundAmount, paise: null, sellerId: ret.sellerId, customerId: ret.customerId });
+  for (const ret of returns) rows.push({ source: 'return', at: ret.refundedAt, amount: ret.refundAmount, paise: null, sellerId: ret.sellerId, customerId: ret.customerId, orderId: ret.orderId });
   const obligations = await Payment.aggregate([
     { $match: { ...orderPaymentMatch(), 'refundObligations.verifiedAt': { $gte: range.from, $lt: range.to } } },
     { $unwind: '$refundObligations' },
     { $match: { 'refundObligations.status': 'processed', 'refundObligations.returnId': { $exists: false }, 'refundObligations.verifiedAt': { $gte: range.from, $lt: range.to } } },
-    { $project: { userId: 1, refund: '$refundObligations' } },
+    { $project: { userId: 1, orderId: 1, refund: '$refundObligations' } },
   ]);
   const seen = new Set();
   for (const row of obligations) {
     const key = row.refund.providerRefundId || `${row._id}:${row.refund._id}`;
     if (seen.has(key)) continue; seen.add(key);
-    rows.push({ source: 'order', at: row.refund.verifiedAt, amount: null, paise: row.refund.currency === 'INR' ? row.refund.amountPaise : NaN, customerId: row.userId });
+    rows.push({ source: 'order', at: row.refund.verifiedAt, amount: null, paise: row.refund.currency === 'INR' ? row.refund.amountPaise : NaN, customerId: row.userId, orderId: row.refund.orderId || row.orderId, paymentId: row._id });
   }
   return rows;
 }
@@ -185,12 +185,26 @@ const envelope = (report, range, body) => ({ version: 1, report, currency: 'INR'
   range: { preset: range.preset, from: range.fromDay, to: range.toDay, days: range.days.length }, ...body });
 
 // ---- Platform Overview ------------------------------------------------------
-export async function overviewReport({ range }) {
+const toOids = (set) => [...set].filter((k) => mongoose.isValidObjectId(k)).map((k) => new mongoose.Types.ObjectId(k));
+const combineScopeSets = (a, b) => {
+  if (!a && !b) return null;
+  if (a && !b) return a;
+  if (!a && b) return b;
+  return new Set([...a].filter((x) => b.has(x)));
+};
+
+export async function overviewReport(params) {
+  const { range } = params;
+  const scopedSet = combineScopeSets(allowedSetFor(params._scope?.reports), allowedSetFor(params._scope?.target));
+  const scopedOids = scopedSet ? toOids(scopedSet) : null;
+  const scopedPaymentIds = scopedOids ? (scopedOids.length ? await Order.distinct('paymentId', { _id: { $in: scopedOids }, paymentId: { $ne: null } }) : []) : null;
+  const scopedPaymentSet = scopedPaymentIds ? new Set(scopedPaymentIds.map(id)) : null;
   const series = new Map(range.days.map(day => [day, { day, ordersPlaced: 0, orderValuePaise: 0, completedOrders: 0, completedSalesPaise: 0, refundsPaise: 0, refundCount: 0 }]));
   const gross = measure(), cancelled = measure(), completed = measure(), refunds = measure(), captured = measure(), cod = measure();
   const statuses = new Map(), customers = new Set(), sellers = new Set(), vendors = new Map();
   let totalOrders = 0, cancelledOrders = 0, completedCount = 0;
   for await (const order of placedOrders(range, { status: 1, userId: 1, createdAt: 1, 'pricing.totalAmount': 1, 'items.sellerId': 1 }).cursor()) {
+    if (scopedSet && !scopedSet.has(id(order._id))) continue;
     totalOrders++;
     const status = ORDER_STATUSES.includes(order.status) ? order.status : 'unknown';
     statuses.set(status, (statuses.get(status) || 0) + 1);
@@ -201,6 +215,7 @@ export async function overviewReport({ range }) {
     if (order.status === 'cancelled') { cancelledOrders++; addMoney(cancelled, order.pricing?.totalAmount); }
   }
   for await (const order of completedOrders(range, { 'pricing.totalAmount': 1, items: { sellerId: 1, price: 1, qty: 1 } }).cursor()) {
+    if (scopedSet && !scopedSet.has(id(order._id))) continue;
     completedCount++;
     const point = series.get(istDay(order._completedAt)); point.completedOrders++;
     if (addMoney(completed, order.pricing?.totalAmount)) point.completedSalesPaise += moneyPaise(order.pricing.totalAmount);
@@ -215,29 +230,36 @@ export async function overviewReport({ range }) {
       vendors.set(key, row);
     }
   }
-  const refundRows = await completedRefunds(range);
+  const refundRowsAll = await completedRefunds(range);
+  const refundRows = scopedSet ? refundRowsAll.filter((r) => scopedSet.has(id(r.orderId)) || (r.paymentId && scopedPaymentSet.has(id(r.paymentId)))) : refundRowsAll;
   for (const row of refundRows) {
     if (addRefund(refunds, row)) { const point = series.get(istDay(row.at)); point.refundsPaise += row.source === 'return' ? moneyPaise(row.amount) : row.paise; point.refundCount++; }
   }
-  const pending = await Return.aggregate([{ $match: { status: 'REFUND_PENDING' } }, { $project: { refundAmount: 1 } }]);
+  const pending = await Return.aggregate([
+    { $match: { status: 'REFUND_PENDING', ...(scopedOids ? { orderId: { $in: scopedOids } } : {}) } },
+    { $project: { refundAmount: 1 } },
+  ]);
   const pendingRefunds = measure(); for (const row of pending) addMoney(pendingRefunds, row.refundAmount);
   const commission = newMetric();
-  for await (const entry of Ledger.find({ account: 'commission_revenue', createdAt: { $gte: range.from, $lt: range.to } }).select('amount currency direction type metadata serviceApplicationId').lean().cursor()) addPostedCommission(commission, entry);
+  for await (const entry of Ledger.find({ account: 'commission_revenue', createdAt: { $gte: range.from, $lt: range.to }, ...(scopedOids ? { orderId: { $in: scopedOids } } : {}) }).select('amount currency direction type metadata serviceApplicationId').lean().cursor()) addPostedCommission(commission, entry);
   const earnings = measure();
-  for await (const entry of Ledger.find(earningMatch(range)).select('amount direction').lean().cursor()) {
+  for await (const entry of Ledger.find({ ...earningMatch(range), ...(scopedOids ? { orderId: { $in: scopedOids } } : {}) }).select('amount direction').lean().cursor()) {
     try { earnings.subtotal += signedPaise(entry); } catch { earnings.invalid++; }
   }
   // Payments received: settled online captures by receivedAt (once per gateway
   // payment id) and COD cash independently verified by its verify event time.
-  const captures = await Payment.aggregate([{ $match: { ...orderPaymentMatch(), method: 'online', 'captures.receivedAt': { $gte: range.from, $lt: range.to } } }, { $unwind: '$captures' },
+  const paymentScopeFilter = scopedOids
+    ? (scopedPaymentIds.length ? { $or: [{ orderId: { $in: scopedOids } }, { _id: { $in: scopedPaymentIds } }] } : { orderId: { $in: scopedOids } })
+    : {};
+  const captures = await Payment.aggregate([{ $match: { $and: [orderPaymentMatch(), paymentScopeFilter, { method: 'online', 'captures.receivedAt': { $gte: range.from, $lt: range.to } }] } }, { $unwind: '$captures' },
     { $match: { 'captures.disposition': 'settled', 'captures.receivedAt': { $gte: range.from, $lt: range.to } } }, { $project: { capture: '$captures' } }]);
   const seenCaptures = new Set();
   for (const row of captures) { if (seenCaptures.has(row.capture.gatewayPaymentId)) continue; seenCaptures.add(row.capture.gatewayPaymentId); addPaise(captured, row.capture.currency === 'INR' ? row.capture.amountPaise : NaN); }
-  for await (const order of Order.find({ paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
+  for await (const order of Order.find({ ...(scopedOids ? { _id: { $in: scopedOids } } : {}), paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
     const last = order.codFinance.events.filter(event => event.action === 'verify').at(-1);
     if (last && last.at >= range.from && last.at < range.to) addPaise(cod, order.codFinance.verifiedPaise);
   }
-  const deliveries = await Delivery.aggregate([{ $match: { endTime: { $gte: range.from, $lt: range.to }, status: { $in: ['delivered', 'failed'] } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]);
+  const deliveries = await Delivery.aggregate([{ $match: { ...(scopedOids ? { orderId: { $in: scopedOids } } : {}), endTime: { $gte: range.from, $lt: range.to }, status: { $in: ['delivered', 'failed'] } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]);
   const delivered = deliveries.find(row => row._id === 'delivered')?.count || 0, failed = deliveries.find(row => row._id === 'failed')?.count || 0;
   const completedSales = result(completed, 'Completed orders: saved order total (incl. delivery and tip; after checkout discounts) of orders delivered in the period, by delivery time.');
   const refundResult = { ...result(refunds, 'Completed refunds in the period: item return refunds by refund time, plus verified whole-order online refunds by verification time.'), count: refundRows.length };
@@ -266,7 +288,7 @@ export async function overviewReport({ range }) {
     series: [...series.values()],
     statuses: [...statuses.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)),
     vendors: vendorRows,
-    disclosures: { unattributedCompletedOrders: await unattributedCompleted() },
+    disclosures: { unattributedCompletedOrders: scopedOids ? await Order.countDocuments({ _id: { $in: scopedOids }, status: 'delivered', timeline: { $not: { $elemMatch: { status: 'delivered' } } }, 'items.deliveredAt': { $exists: false } }) : await unattributedCompleted() },
   });
 }
 
@@ -280,7 +302,21 @@ export async function customersReport(params, { all = false } = {}) {
   const { range } = params;
   const reportsSet = allowedSetFor(params._scope?.reports);
   const targetSet = allowedSetFor(params._scope?.target);
-  const buyer = { roles: 'buyer' };
+  let effectiveReportUsers = null;
+  if (reportsSet) {
+    if (!reportsSet.size) effectiveReportUsers = new Set();
+    else {
+      const reportOids = toOids(reportsSet);
+      const orderUserIds = reportOids.length ? await Order.distinct('userId', { _id: { $in: reportOids } }) : [];
+      effectiveReportUsers = new Set([...reportsSet, ...orderUserIds.map(id)]);
+    }
+  }
+  const scopedUserSet = combineScopeSets(effectiveReportUsers, targetSet);
+  const buyer = {
+    roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
+    customerRegistered: { $ne: false },
+    ...(scopedUserSet ? { _id: { $in: toOids(scopedUserSet) } } : {}),
+  };
   const [registered, newcomers] = await Promise.all([User.countDocuments(buyer), User.find({ ...buyer, createdAt: { $gte: range.from, $lt: range.to } }).select('createdAt').lean()]);
   const series = new Map(range.days.map(day => [day, { day, registrations: 0, activeCustomers: 0 }]));
   for (const user of newcomers) series.get(istDay(user.createdAt)).registrations++;
@@ -330,14 +366,37 @@ export async function customersReport(params, { all = false } = {}) {
 // ---- General Vendors --------------------------------------------------------
 export async function vendorsReport(params, { all = false } = {}) {
   const { range } = params;
+  const reportsSet = allowedSetFor(params._scope?.reports);
+  const targetSet = allowedSetFor(params._scope?.target);
+  let reportSellerSet = null;
+  if (reportsSet) {
+    if (!reportsSet.size) reportSellerSet = new Set();
+    else {
+      const reportOids = toOids(reportsSet);
+      const orderSellers = reportOids.length ? await Order.distinct('items.sellerId', { _id: { $in: reportOids } }) : [];
+      reportSellerSet = new Set([...reportsSet, ...orderSellers.filter(Boolean).map(id)]);
+    }
+  }
+  const effectiveSellerSet = combineScopeSets(reportSellerSet, targetSet);
+  const inVendorScope = (sellerId, orderId = null) => {
+    if (reportsSet && (!orderId || !reportsSet.has(id(orderId))) && !reportsSet.has(sellerId)) return false;
+    if (targetSet && !targetSet.has(sellerId)) return false;
+    return true;
+  };
   const stats = new Map();
   const stat = key => { if (!stats.has(key)) stats.set(key, { ordersPlaced: 0, completedOrders: 0, sales: measure(), refunds: measure(), commission: newMetric(), earnings: measure(), paid: measure(), pending: measure() }); return stats.get(key); };
-  for await (const order of placedOrders(range, { 'items.sellerId': 1 }).cursor()) for (const key of new Set((order.items || []).map(item => id(item.sellerId)).filter(Boolean))) stat(key).ordersPlaced++;
+  for await (const order of placedOrders(range, { 'items.sellerId': 1 }).cursor()) {
+    const oidStr = id(order._id);
+    for (const key of new Set((order.items || []).map(item => id(item.sellerId)).filter(Boolean))) {
+      if (inVendorScope(key, oidStr)) stat(key).ordersPlaced++;
+    }
+  }
   const products = new Map();
   for await (const order of completedOrders(range, { items: { sellerId: 1, productId: 1, name: 1, price: 1, qty: 1 } }).cursor()) {
+    const oidStr = id(order._id);
     const counted = new Set();
     for (const item of order.items || []) {
-      const key = id(item.sellerId); if (!key) continue;
+      const key = id(item.sellerId); if (!key || !inVendorScope(key, oidStr)) continue;
       const s = stat(key); if (!counted.has(key)) { s.completedOrders++; counted.add(key); }
       let line = null; try { line = linePaise(item); s.sales.subtotal += line; } catch { s.sales.invalid++; }
       const product = products.get(id(item.productId)) || { productId: id(item.productId), name: item.name || 'Unnamed product', sellerId: key, units: 0, sales: measure() };
@@ -345,16 +404,31 @@ export async function vendorsReport(params, { all = false } = {}) {
       products.set(product.productId, product);
     }
   }
-  for (const ret of await Return.find({ status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to }, sellerId: { $exists: true } }).select('sellerId refundAmount').lean()) addMoney(stat(id(ret.sellerId)).refunds, ret.refundAmount);
-  for await (const entry of Ledger.find({ account: 'commission_revenue', sellerId: { $exists: true }, createdAt: { $gte: range.from, $lt: range.to } }).select('sellerId amount currency direction type metadata serviceApplicationId').lean().cursor()) addPostedCommission(stat(id(entry.sellerId)).commission, entry);
-  for await (const entry of Ledger.find({ ...earningMatch(range), sellerId: { $exists: true } }).select('sellerId amount direction').lean().cursor()) { const s = stat(id(entry.sellerId)); try { s.earnings.subtotal += signedPaise(entry); } catch { s.earnings.invalid++; } }
-  for (const payout of await SellerPayout.find({ status: 'APPROVED', processedAt: { $gte: range.from, $lt: range.to } }).select('sellerId amount').lean()) addMoney(stat(id(payout.sellerId)).paid, payout.amount);
-  for (const payout of await SellerPayout.find({ status: 'PENDING' }).select('sellerId amount').lean()) addMoney(stat(id(payout.sellerId)).pending, payout.amount);
-  const targetSet = allowedSetFor(params._scope?.target);
+  for (const ret of await Return.find({ status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to }, sellerId: { $exists: true } }).select('sellerId orderId refundAmount').lean()) {
+    if (inVendorScope(id(ret.sellerId), ret.orderId)) addMoney(stat(id(ret.sellerId)).refunds, ret.refundAmount);
+  }
+  for await (const entry of Ledger.find({ account: 'commission_revenue', sellerId: { $exists: true }, createdAt: { $gte: range.from, $lt: range.to } }).select('sellerId orderId amount currency direction type metadata serviceApplicationId').lean().cursor()) {
+    if (inVendorScope(id(entry.sellerId), entry.orderId)) addPostedCommission(stat(id(entry.sellerId)).commission, entry);
+  }
+  for await (const entry of Ledger.find({ ...earningMatch(range), sellerId: { $exists: true } }).select('sellerId orderId amount direction').lean().cursor()) {
+    if (!inVendorScope(id(entry.sellerId), entry.orderId)) continue;
+    const s = stat(id(entry.sellerId)); try { s.earnings.subtotal += signedPaise(entry); } catch { s.earnings.invalid++; }
+  }
+  for (const payout of await SellerPayout.find({ status: 'APPROVED', processedAt: { $gte: range.from, $lt: range.to } }).select('sellerId amount').lean()) {
+    if (!effectiveSellerSet || effectiveSellerSet.has(id(payout.sellerId))) addMoney(stat(id(payout.sellerId)).paid, payout.amount);
+  }
+  for (const payout of await SellerPayout.find({ status: 'PENDING' }).select('sellerId amount').lean()) {
+    if (!effectiveSellerSet || effectiveSellerSet.has(id(payout.sellerId))) addMoney(stat(id(payout.sellerId)).pending, payout.amount);
+  }
   const filter = params.status && params.status !== 'all' ? { status: params.status } : {};
-  if (targetSet) filter._id = { $in: [...targetSet].filter(key => mongoose.isValidObjectId(key)).map(key => new mongoose.Types.ObjectId(key)) };
+  const scopedSellerFilter = effectiveSellerSet ? { _id: { $in: toOids(effectiveSellerSet) } } : {};
+  if (effectiveSellerSet) filter._id = scopedSellerFilter._id;
   if (params.search) { const rx = new RegExp(escapeRegex(params.search), 'i'); filter.$or = [{ businessName: rx }, { 'storeDetails.name': rx }]; }
-  const [sellers, totalVendors, activeVendors] = await Promise.all([Seller.find(filter).select('businessName storeDetails.name status createdAt').lean(), Seller.countDocuments({}), Seller.countDocuments({ status: 'approved' })]);
+  const [sellers, totalVendors, activeVendors] = await Promise.all([
+    Seller.find(filter).select('businessName storeDetails.name status createdAt').lean(),
+    Seller.countDocuments(scopedSellerFilter),
+    Seller.countDocuments({ ...scopedSellerFilter, status: 'approved' }),
+  ]);
   const money = m => m.invalid ? null : m.subtotal;
   let list = sellers.map(seller => {
     const s = stats.get(id(seller._id)) || stat(id(seller._id));
@@ -371,7 +445,8 @@ export async function vendorsReport(params, { all = false } = {}) {
   const key = { sales: 'salesPaise', orders: 'ordersPlaced', commission: 'commissionPaise', earnings: 'earningsPaise', refunds: 'refundsPaise', name: 'name' }[params.sort];
   list.sort(sorter(key, params.dir));
   const names = new Map(list.map(row => [row.id, row.name]));
-  const topProducts = [...products.values()].map(p => ({ productId: p.productId, name: p.name, seller: names.get(p.sellerId) || 'Seller', units: p.units, salesPaise: p.sales.invalid ? null : p.sales.subtotal }))
+  const visibleProductValues = effectiveSellerSet ? [...products.values()].filter((p) => effectiveSellerSet.has(p.sellerId)) : [...products.values()];
+  const topProducts = visibleProductValues.map(p => ({ productId: p.productId, name: p.name, seller: names.get(p.sellerId) || 'Seller', units: p.units, salesPaise: p.sales.invalid ? null : p.sales.subtotal }))
     .sort((a, b) => (b.salesPaise ?? -1) - (a.salesPaise ?? -1) || b.units - a.units).slice(0, 10);
   const table = all ? { rows: list, meta: { page: 1, limit: list.length, total: list.length, pages: 1 } } : page(list, params);
   return envelope('vendors', range, { totals, topProducts, ...table, definitions: {
@@ -383,11 +458,35 @@ export async function vendorsReport(params, { all = false } = {}) {
 // ---- Delivery Fleet ---------------------------------------------------------
 export async function deliveryReport(params, { all = false } = {}) {
   const { range } = params;
+  const reportsSet = allowedSetFor(params._scope?.reports);
+  const targetSet = allowedSetFor(params._scope?.target);
+  const reportOids = reportsSet ? toOids(reportsSet) : null;
+  let reportPartnerSet = null;
+  if (reportsSet) {
+    if (!reportsSet.size) reportPartnerSet = new Set();
+    else {
+      const [fromDeliveries, fromOrders] = await Promise.all([
+        reportOids.length ? Delivery.distinct('partnerId', { orderId: { $in: reportOids }, partnerId: { $ne: null } }) : [],
+        reportOids.length ? Order.distinct('deliveryPartnerId', { _id: { $in: reportOids }, deliveryPartnerId: { $ne: null } }) : [],
+      ]);
+      reportPartnerSet = new Set([...reportsSet, ...fromDeliveries.map(id), ...fromOrders.map(id)]);
+    }
+  }
+  const effectivePartnerSet = combineScopeSets(reportPartnerSet, targetSet);
+  const scopedPartnerIds = effectivePartnerSet ? toOids(effectivePartnerSet) : null;
+  const partnerScopeMatch = scopedPartnerIds ? { partnerId: { $in: scopedPartnerIds } } : {};
+  const tripReportMatch = reportOids
+    ? (reportOids.length ? { $or: [{ partnerId: { $in: reportOids } }, { orderId: { $in: reportOids } }] } : { _id: { $in: [] } })
+    : {};
+  const orderPartnerScopeMatch = scopedPartnerIds ? { deliveryPartnerId: { $in: scopedPartnerIds } } : {};
+  const orderReportMatch = reportOids
+    ? (reportOids.length ? { $or: [{ deliveryPartnerId: { $in: reportOids } }, { _id: { $in: reportOids } }] } : { _id: { $in: [] } })
+    : {};
   const stats = new Map();
   const stat = key => { if (!stats.has(key)) stats.set(key, { assigned: 0, delivered: 0, failed: 0, rejected: 0, inProgress: 0, durations: [], earnings: measure(), cod: measure() }); return stats.get(key); };
   const totals = { assigned: 0, delivered: 0, failed: 0, rejected: 0, inProgress: 0, forward: 0, returnPickups: 0 };
   const durations = [];
-  for await (const trip of Delivery.find({ createdAt: { $gte: range.from, $lt: range.to } }).select('partnerId status direction startTime endTime partnerEarnings').lean().cursor()) {
+  for await (const trip of Delivery.find({ $and: [{ createdAt: { $gte: range.from, $lt: range.to } }, partnerScopeMatch, tripReportMatch] }).select('partnerId status direction startTime endTime partnerEarnings').lean().cursor()) {
     const s = stat(id(trip.partnerId)); s.assigned++; totals.assigned++;
     if (trip.direction === 'return_pickup') totals.returnPickups++; else totals.forward++;
     if (trip.status === 'delivered') {
@@ -399,19 +498,18 @@ export async function deliveryReport(params, { all = false } = {}) {
   // COD: cash riders recorded as collected in the period (collection time), cash
   // verified in the period, and what riders hold right now (collected − verified − written off).
   const collected = measure(), verified = measure();
-  for await (const order of Order.find({ paymentMethod: 'cod', 'codFinance.collectedAt': { $gte: range.from, $lt: range.to } }).select('deliveryPartnerId codFinance.collectedPaise').lean().cursor()) {
+  for await (const order of Order.find({ $and: [{ paymentMethod: 'cod', 'codFinance.collectedAt': { $gte: range.from, $lt: range.to } }, orderPartnerScopeMatch, orderReportMatch] }).select('deliveryPartnerId codFinance.collectedPaise').lean().cursor()) {
     if (addPaise(collected, order.codFinance.collectedPaise)) stat(id(order.deliveryPartnerId)).cod.subtotal += order.codFinance.collectedPaise; else stat(id(order.deliveryPartnerId)).cod.invalid++;
   }
-  for await (const order of Order.find({ paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
+  for await (const order of Order.find({ $and: [{ paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }, orderPartnerScopeMatch, orderReportMatch] }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
     const last = order.codFinance.events.filter(event => event.action === 'verify').at(-1);
     if (last && last.at >= range.from && last.at < range.to) addPaise(verified, order.codFinance.verifiedPaise);
   }
   const reported = measure();
-  for (const order of await Order.find({ paymentMethod: 'cod', 'codFinance.status': 'remittance_reported' }).select('codFinance.reportedPaise').lean()) addPaise(reported, order.codFinance.reportedPaise);
-  const discrepancies = await Order.countDocuments({ paymentMethod: 'cod', 'codFinance.status': { $in: ['disputed', 'discrepancy'] } });
-  const targetSet = allowedSetFor(params._scope?.target);
+  for (const order of await Order.find({ $and: [{ paymentMethod: 'cod', 'codFinance.status': 'remittance_reported' }, orderPartnerScopeMatch, orderReportMatch] }).select('codFinance.reportedPaise').lean()) addPaise(reported, order.codFinance.reportedPaise);
+  const discrepancies = await Order.countDocuments({ $and: [{ paymentMethod: 'cod', 'codFinance.status': { $in: ['disputed', 'discrepancy'] } }, orderPartnerScopeMatch, orderReportMatch] });
   const filter = params.status && params.status !== 'all' ? { status: params.status } : {};
-  if (targetSet) filter._id = { $in: [...targetSet].filter(key => mongoose.isValidObjectId(key)).map(key => new mongoose.Types.ObjectId(key)) };
+  if (scopedPartnerIds) filter._id = { $in: scopedPartnerIds };
   // Search runs in the database (audit P1). Rows stay sorted in memory because the sort keys (delivered, success
   // rate, cash) are period statistics computed above; the rider roster is small and the export needs every row.
   if (params.search) {
@@ -421,7 +519,8 @@ export async function deliveryReport(params, { all = false } = {}) {
     filter.userId = { $in: users.map(u => u._id) };
   }
   const partners = await DeliveryPartner.find(filter).select('userId vehicleType status').populate('userId', 'name phone').lean();
-  const outstanding = await riderCodCashBalances((await DeliveryPartner.find({}).select('_id').lean()).map(p => p._id));
+  const outstandingIds = scopedPartnerIds || (await DeliveryPartner.find({}).select('_id').lean()).map(p => p._id);
+  const outstanding = await riderCodCashBalances(outstandingIds);
   const average = list => list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null;
   let list = partners.map(p => {
     const s = stats.get(id(p._id)) || stat(id(p._id));
@@ -434,9 +533,10 @@ export async function deliveryReport(params, { all = false } = {}) {
   list.sort(sorter(key, params.dir));
   const outstandingTotal = [...outstanding.values()].reduce((a, b) => a + b, 0);
   const table = all ? { rows: list, meta: { page: 1, limit: list.length, total: list.length, pages: 1 } } : page(list, params);
+  const scopedPartnerCountFilter = scopedPartnerIds ? { _id: { $in: scopedPartnerIds } } : {};
   return envelope('delivery', range, {
     totals: { ...totals, successRate: totals.delivered + totals.failed ? totals.delivered / (totals.delivered + totals.failed) : null, avgDurationMinutes: average(durations),
-      totalPartners: await DeliveryPartner.countDocuments({}), activePartners: await DeliveryPartner.countDocuments({ status: 'approved' }) },
+      totalPartners: await DeliveryPartner.countDocuments(scopedPartnerCountFilter), activePartners: await DeliveryPartner.countDocuments({ ...scopedPartnerCountFilter, status: 'approved' }) },
     cash: { collected: result(collected, 'COD cash riders recorded as collected in the period (collection time).'), verified: result(verified, 'COD cash finance verified in the period (verification time).'),
       reportedAwaitingVerification: result(reported, 'Cash handovers riders reported that finance has not yet verified (current state).'),
       outstandingPaise: outstandingTotal, outstandingBasis: 'Cash riders currently hold: collected minus verified minus approved write-offs (current state).', discrepancies },

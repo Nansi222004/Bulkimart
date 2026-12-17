@@ -247,9 +247,10 @@ export function advertisingPagination(query) {
   if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw httpError(400, 'Invalid pagination');
   return { page, limit, skip: (page - 1) * limit };
 }
-export async function listAdvertisingCampaigns(sellerId, query) {
+export async function listAdvertisingCampaigns(sellerId, query, { allowedCampaignIds } = {}) {
   const { page, limit, skip } = advertisingPagination(query);
   const filter = { advertisingVersion: 2, ...(sellerId ? { sellerId } : {}) };
+  if (Array.isArray(allowedCampaignIds)) filter._id = { $in: allowedCampaignIds };
   for (const key of ['review', 'funding', 'delivery']) if (query[key] !== undefined) {
     if (typeof query[key] !== 'string' || !SellerPromotion.schema.path(`advertising.${key}`).enumValues.includes(query[key])) throw httpError(400, 'Invalid campaign filter');
     filter[`advertising.${key}`] = query[key];

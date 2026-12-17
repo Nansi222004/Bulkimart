@@ -6,6 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { request } from '../api/client';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useUser } from '../context/UserContext';
 import { CustomerPage } from '../components/Shell';
 import { Text, money } from '../components/ui';
 import AccountPageHeader from '../components/AccountPageHeader';
@@ -19,19 +20,21 @@ export default function ReferScreen() {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const ui = useFeedback();
+  const { currentUser } = useUser();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(null);
 
   const load = useCallback(async () => {
+    if (!currentUser) return;
     setLoading(true);
     try {
       const { ok, body } = await request('/api/referrals/me');
       if (!ok) throw new Error(body?.message || 'Could not load Refer & Earn.');
       setData(body.data); setError('');
     } catch (e) { setError(e.message || 'Could not load Refer & Earn.'); } finally { setLoading(false); }
-  }, []);
+  }, [currentUser]);
   useEffect(() => { load(); }, [load]);
 
   const share = async () => {
@@ -43,7 +46,7 @@ export default function ReferScreen() {
   };
 
   const steps = data?.offer?.steps || [];
-  return <CustomerPage nav={false} headerColor={theme.header} background="#f8fafc">
+  return <CustomerPage protectedPage nav={false} headerColor={theme.header} background="#f8fafc">
     <AccountPageHeader title="Refer & Earn" />
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 + insets.bottom, gap: 14 }}
       refreshControl={<RefreshControl refreshing={false} onRefresh={load} colors={[theme.primary]} />}>

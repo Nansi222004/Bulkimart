@@ -62,6 +62,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
     otpSent,
     otpCode,
     setOtpCode,
+    otpLength = 4,
     otpTimer,
     sendOtp,
     sellerPhone,
@@ -342,11 +343,11 @@ export const OnboardingPage = ({ onSubmitted }) => {
                     <input
                       type="text"
                       className="onboarding-input"
-                      placeholder="Enter 4-digit OTP"
-                      maxLength={4}
+                      placeholder={`Enter ${otpLength}-digit OTP`}
+                      maxLength={otpLength}
                       autoComplete="one-time-code"
                       value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, otpLength))}
                     />
                     {otpTimer > 0 ? (
                       <span className="otp-countdown-lbl">Resend code in {otpTimer}s</span>
@@ -361,7 +362,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
                       const res = await verifyOtpAndLogin('register');
                       if (res.ok) setOnboardingStep(3);
                     }}
-                    disabled={otpCode.length !== 4}
+                    disabled={otpCode.length !== otpLength}
                   >
                     Verify &amp; Continue
                   </button>

@@ -25,17 +25,12 @@ export const SectionModuleTab = ({ moduleId }) => {
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedRow, setSelectedRow] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [newEntryForm, setNewEntryForm] = useState({});
-  const [customEntries, setCustomEntries] = useState({});
 
   const isOrderModule = Boolean(ORDER_QUERIES[moduleId]);
 
   useEffect(() => {
     setSelectedRow(null);
     setSelectedOrder(null);
-    setNewEntryForm({});
-    setAddModalOpen(false);
   }, [moduleId]);
 
   useEffect(() => {
@@ -79,7 +74,7 @@ export const SectionModuleTab = ({ moduleId }) => {
   // Dynamic real data for Inventory
   const inventoryData = useMemo(() => {
     if (moduleId !== 'inventory') return [];
-    const base = (products || []).map((p, idx) => {
+    return (products || []).map((p, idx) => {
       // Real listing stock only; an unknown count is shown as such, never invented.
       const known = typeof p.stock === 'number';
       const currentStock = known ? p.stock : '—';
@@ -96,14 +91,12 @@ export const SectionModuleTab = ({ moduleId }) => {
         status: isLow ? 'Low Stock' : 'Active',
       };
     });
-    const custom = customEntries['inventory'] || [];
-    return [...custom, ...base];
-  }, [moduleId, products, customEntries]);
+  }, [moduleId, products]);
 
-  // Dynamic real data for Vendor Performance
+  // Dynamic real data for Vendor Performance (derived strictly from loaded orders and stored ratings; no synthetic scores or fallback rates)
   const vendorPerformanceData = useMemo(() => {
     if (moduleId !== 'vendor-performance') return [];
-    return (sellers || []).map((s, idx) => {
+    return (sellers || []).map((s) => {
       const sellerOrders = (customerOrders || []).filter(o =>
         (o.items || []).some(i => String(i.sellerId?._id || i.sellerId) === String(s._id))
       );
@@ -112,11 +105,12 @@ export const SectionModuleTab = ({ moduleId }) => {
       const cancelledO = sellerOrders.filter(o => o.status === 'cancelled').length;
       const returnedO = sellerOrders.filter(o => ['returned', 'return_requested'].includes(o.status)).length;
 
-      const fRate = totalO > 0 ? ((deliveredO / totalO) * 100).toFixed(1) + '%' : (s.status === 'approved' ? '98.5%' : '0%');
-      const cRate = totalO > 0 ? ((cancelledO / totalO) * 100).toFixed(1) + '%' : '1.2%';
-      const rRate = totalO > 0 ? ((returnedO / totalO) * 100).toFixed(1) + '%' : '0.8%';
-      const score = s.status === 'approved' ? (4.5 + ((idx % 5) * 0.1)).toFixed(1) + ' / 5.0' : '—';
-      const badge = s.status === 'approved' ? (idx % 3 === 0 ? 'Platinum Partner' : idx % 3 === 1 ? 'Gold Partner' : 'Silver Partner') : 'Pending Review';
+      const fRate = totalO > 0 ? ((deliveredO / totalO) * 100).toFixed(1) + '%' : '—';
+      const cRate = totalO > 0 ? ((cancelledO / totalO) * 100).toFixed(1) + '%' : '—';
+      const rRate = totalO > 0 ? ((returnedO / totalO) * 100).toFixed(1) + '%' : '—';
+      const avgRating = Number(s.rating?.average ?? s.rating);
+      const score = Number.isFinite(avgRating) && avgRating > 0 ? `${avgRating.toFixed(1)} / 5.0` : '—';
+      const activity = totalO > 0 ? `${totalO} recent order${totalO === 1 ? '' : 's'}` : 'No recent orders';
 
       return {
         vendorId: 'VND-' + String(s._id).slice(-6).toUpperCase(),
@@ -125,7 +119,7 @@ export const SectionModuleTab = ({ moduleId }) => {
         cancellationRate: cRate,
         returnRate: rRate,
         qualityScore: score,
-        badgeTier: badge,
+        activity,
         status: s.status === 'approved' ? 'Active' : (s.status || 'Pending'),
       };
     });
@@ -149,28 +143,6 @@ export const SectionModuleTab = ({ moduleId }) => {
     link.click();
     document.body.removeChild(link);
     triggerToast(title + ' exported successfully!');
-  };
-
-  const handleAddNewEntrySubmit = (e) => {
-    e.preventDefault();
-    const config = moduleConfigs[moduleId];
-    if (!config) return;
-
-    const entry = {};
-    config.columns.forEach((col, idx) => {
-      const key = col.toLowerCase().replace(/[^a-z0-9]/g, '');
-      entry[key || ('field' + idx)] = newEntryForm[col] || (idx === config.columns.length - 1 ? 'Active' : '—');
-    });
-    entry.status = newEntryForm['Status'] || newEntryForm['Reorder Status'] || 'Active';
-
-    setCustomEntries(prev => ({
-      ...prev,
-      [moduleId]: [entry, ...(prev[moduleId] || [])],
-    }));
-
-    setAddModalOpen(false);
-    setNewEntryForm({});
-    triggerToast('New entry added to ' + config.title + '!');
   };
 
   const moduleConfigs = {
@@ -197,8 +169,8 @@ export const SectionModuleTab = ({ moduleId }) => {
 
     'vendor-performance': {
       title: 'Vendor Quality Scorecards & SLA',
-      desc: 'Monitor order cancellation rates, late shipment penalties, and customer satisfaction index.',
-      columns: ['Vendor ID', 'Store Name', 'Fulfillment Rate', 'Cancellation %', 'Return %', 'Quality Score', 'Badge Tier'],
+      desc: 'Rates computed from recently loaded orders and live seller ratings.',
+      columns: ['Vendor ID', 'Store Name', 'Fulfillment Rate', 'Cancellation %', 'Return %', 'Rating', 'Recent Orders', 'Status'],
       data: vendorPerformanceData
     },
 
@@ -304,9 +276,6 @@ export const SectionModuleTab = ({ moduleId }) => {
         )}
         {!isOrderModule && (
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="sa-btn-primary" onClick={() => setAddModalOpen(true)}>
-              + Add New Entry
-            </button>
             <button
               className="sa-btn-primary"
               style={{ backgroundColor: '#ffffff', color: 'var(--sa-text-primary)', border: '1px solid var(--sa-border)' }}
@@ -429,68 +398,6 @@ export const SectionModuleTab = ({ moduleId }) => {
         </nav>
       )}
 
-      {/* ADD NEW ENTRY MODAL */}
-      {addModalOpen && (
-        <ModalPortal className="admin-modal-overlay">
-          <div className="admin-modal-sheet" style={{ maxWidth: 540, margin: 'auto', borderRadius: 16, padding: '24px 28px', backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}>
-            <div className="admin-modal-header" style={{ marginBottom: 18 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 20 }}>📦</span>
-                <h3 className="admin-modal-title" style={{ fontSize: 17, fontWeight: 800, margin: 0, color: '#0f172a' }}>
-                  Add New {currentConfig.title} Entry
-                </h3>
-              </div>
-              <button className="admin-modal-close" onClick={() => setAddModalOpen(false)}>✕</button>
-            </div>
-
-            <form onSubmit={handleAddNewEntrySubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {currentConfig.columns.map((col) => (
-                <div key={col} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>{col}</label>
-                  <input
-                    type={col.toLowerCase().includes('stock') || col.toLowerCase().includes('threshold') || col.toLowerCase().includes('amount') || col.toLowerCase().includes('rate') ? 'number' : 'text'}
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: 8,
-                      border: '1.5px solid #cbd5e1',
-                      backgroundColor: '#f8fafc',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: '#0f172a',
-                      outline: 'none',
-                      boxSizing: 'border-box'
-                    }}
-                    placeholder={'Enter ' + col + '...'}
-                    value={newEntryForm[col] || ''}
-                    onChange={(e) => setNewEntryForm(f => ({ ...f, [col]: e.target.value }))}
-                    required={col.toLowerCase().includes('sku') || col.toLowerCase().includes('name') || col.toLowerCase().includes('stock')}
-                  />
-                </div>
-              ))}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="admin-btn-sm details"
-                  style={{ flex: 'none', padding: '10px 18px' }}
-                  onClick={() => setAddModalOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="admin-btn-sm approve"
-                  style={{ flex: 'none', padding: '10px 24px', fontWeight: 800 }}
-                >
-                  Save Entry
-                </button>
-              </div>
-            </form>
-          </div>
-        </ModalPortal>
-      )}
-
       {/* DETAILED RECORD DRAWER / MODAL SHEET */}
       {selectedRow && (
         <ModalPortal className="admin-modal-overlay">
@@ -516,27 +423,6 @@ export const SectionModuleTab = ({ moduleId }) => {
                     </span>
                   </div>
                 ))
-              )}
-
-              {!isOrderModule && (
-                <>
-                  <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-                    <button
-                      className="sa-btn-primary"
-                      style={{ flex: 1, justifyContent: 'center' }}
-                      onClick={() => { triggerToast('Record status updated.'); setSelectedRow(null); }}
-                    >
-                      ✓ Update Status
-                    </button>
-                    <button
-                      className="sa-btn-primary"
-                      style={{ flex: 1, justifyContent: 'center', backgroundColor: '#ffffff', color: 'var(--sa-error)', border: '1px solid var(--sa-error)' }}
-                      onClick={() => { triggerToast('Record deleted.'); setSelectedRow(null); }}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </>
               )}
             </div>
           </div>

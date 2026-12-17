@@ -160,7 +160,7 @@ export const VendorDashboardTab = () => {
           value={roster ? roster.storefrontsMissing : null}
           hint="Approved but unbrowsable"
           tone={roster?.storefrontsMissing > 0 ? 'warn' : 'plain'}
-          onClick={() => setActiveTab('stores-all')}
+          onClick={() => setActiveTab('vendors-approved')}
         />
       </div>
 
