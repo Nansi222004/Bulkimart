@@ -40,6 +40,16 @@ import {
 } from '../services/deliveryMethod.service.js';
 import { parseSelfDeliveryArea, selfDeliveryAreaView, selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
 
+/**
+ * Onboarding steps and /submit only change an application that has not been reviewed yet (or was rejected).
+ * Once a seller is under review, approved or suspended, these endpoints must not overwrite audited KYC
+ * documents or put the store back into the pending queue.
+ */
+const ONBOARDING_EDITABLE = ['incomplete', 'rejected', 'pending'];
+const assertOnboardingEditable = (seller) => {
+  if (!ONBOARDING_EDITABLE.includes(seller.status)) throw httpError(409, 'Your seller application can no longer be changed here. Contact support to update your details.', { code: 'SELLER_ONBOARDING_LOCKED' });
+};
+
 // @desc    Start seller onboarding
 // @route   POST /api/sellers/start
 // @access  Private
@@ -155,6 +165,7 @@ export const submitStep1 = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Seller profile not initiated');
   }
+  assertOnboardingEditable(seller);
 
   const { businessName, businessType, storeDetails } = req.body;
   if (!businessName || !businessType || !storeDetails) {
@@ -216,6 +227,7 @@ export const submitStep2 = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Seller profile not initiated');
   }
+  assertOnboardingEditable(seller);
 
   const { aadhaarNumber } = req.body;
   if (!aadhaarNumber) {
@@ -254,6 +266,7 @@ export const submitStep3 = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Seller profile not initiated');
   }
+  assertOnboardingEditable(seller);
 
   const { accountNo, ifsc, holderName, bankName, upiId } = req.body;
   if (!accountNo || !ifsc || !holderName || !bankName) {
@@ -294,6 +307,7 @@ export const submitStep4 = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Seller profile not initiated');
   }
+  assertOnboardingEditable(seller);
 
   const { gstin, pan, fssai, tradeLicense } = req.body;
   const gstChoice = parseGstChoice(req.body);
@@ -356,6 +370,7 @@ export const submitApplication = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Seller profile not found');
   }
+  assertOnboardingEditable(seller);
 
   if (seller.onboardingStep < 5) {
     res.status(400);

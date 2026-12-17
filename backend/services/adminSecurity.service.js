@@ -110,6 +110,21 @@ const countUsage = (admin, declaration, coverage) => {
 };
 
 /**
+ * Socket handshake check for an admin token: the same account, epoch and session rules as an HTTP request,
+ * so an admin who was deactivated, signed out everywhere or had this session ended gets no live socket either.
+ */
+export const adminSocketAllowed = async (decoded) => {
+  const admin = await Admin.findById(decoded?.id).select('isActive sessionEpoch').lean();
+  if (!admin || !admin.isActive) return false;
+  if ((Number(decoded.se) || 0) !== (Number(admin.sessionEpoch) || 0)) return false;
+  if (decoded.jti) {
+    const session = await AdminSession.findById(decoded.jti).select('revokedAt').lean();
+    if (session?.revokedAt) return false;
+  }
+  return true;
+};
+
+/**
  * Checks and bookkeeping for one request made with an admin token. Throws 401 for a dead session and 403 for a
  * route admins may not use. Requests outside /api (test harnesses mounting a router directly) skip the route
  * check; the production app serves every authenticated route under /api.

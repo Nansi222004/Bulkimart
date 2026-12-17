@@ -76,7 +76,8 @@ export default function SupportChatScreen() {
           Text={Text}
           TextInput={TextInput}
           pickAttachments={pickAttachments}
-          onCreateTicket={back}
+          /* Opens Help & Support (tickets): dismissTo goes back to it if it is open, otherwise replaces the chat with it. */
+          onCreateTicket={() => router.dismissTo('/support')}
           relatedOrders={orderId && !relatedOrders.some((o) => o.id === orderId) ? [{ id: orderId, label: 'This order' }, ...relatedOrders] : relatedOrders}
           initialRelatedOrderId={orderId}
         />

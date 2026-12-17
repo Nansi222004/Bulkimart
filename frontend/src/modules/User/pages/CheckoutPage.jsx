@@ -193,6 +193,7 @@ const CheckoutPage = () => {
   const [house, setHouse] = useState('');
   const [street, setStreet] = useState('');
   const [city, setCity] = useState('');
+  const [addrState, setAddrState] = useState('');
   const [pincode, setPincode] = useState('');
   const [addressType, setAddressType] = useState('Home');
   const [addressFormError, setAddressFormError] = useState('');
@@ -264,6 +265,7 @@ const CheckoutPage = () => {
           // Only overwrite what came back, so anything already typed survives.
           if (a.address) setHouse(a.address);
           if (a.city) setCity(a.city);
+          if (a.state) setAddrState(a.state);
           if (a.pincode) setPincode(a.pincode);
         } catch {
           setLocationError('Could not reach the address service. Your location is pinned — please fill in the address below.');
@@ -361,8 +363,12 @@ const CheckoutPage = () => {
       return;
     }
 
-    if (!house || !city || !pincode) {
-      setAddressFormError('Please fill in Flat/House No., City, and Pincode.');
+    if (!house || !city.trim() || !addrState.trim() || !pincode) {
+      setAddressFormError('Please fill in Flat/House No., City, State and Pincode.');
+      return;
+    }
+    if (!/^\d{6}$/.test(String(pincode).trim())) {
+      setAddressFormError('Enter a valid 6-digit pincode.');
       return;
     }
     
@@ -372,8 +378,8 @@ const CheckoutPage = () => {
       line1: house,
       line2: street,
       city,
-      state: 'Madhya Pradesh',
-      pincode,
+      state: addrState.trim(),
+      pincode: String(pincode).trim(),
       // Undefined rather than 0 when unknown: 0,0 is a real place in the
       // Atlantic, and a rider sent there would have no way to tell. On an
       // edit, undefined also keeps the pin already saved on the address.
@@ -399,6 +405,7 @@ const CheckoutPage = () => {
     setHouse('');
     setStreet('');
     setCity('');
+    setAddrState('');
     setPincode('');
     setAddressType('Home');
     setCoords(null);
@@ -412,6 +419,7 @@ const CheckoutPage = () => {
     setHouse(addr.line1 || addr.house || '');
     setStreet(addr.line2 || addr.street || '');
     setCity(addr.city || '');
+    setAddrState(addr.state || '');
     setPincode(addr.pincode || '');
     setAddressType(addr.label || 'Home');
     setCoords(null);
@@ -1012,11 +1020,24 @@ const CheckoutPage = () => {
                     className="checkout-form-input"
                     placeholder="e.g. 226001"
                     maxLength={6}
+                    inputMode="numeric"
                     value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
+                    onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
                     required
                   />
                 </div>
+              </div>
+              <div className="checkout-form-group">
+                <label className="checkout-form-label" htmlFor="checkout-state">State</label>
+                <input
+                  id="checkout-state"
+                  type="text"
+                  className="checkout-form-input"
+                  placeholder="e.g. Uttar Pradesh"
+                  value={addrState}
+                  onChange={(e) => setAddrState(e.target.value)}
+                  required
+                />
               </div>
               
               <fieldset className="checkout-form-group checkout-address-type">

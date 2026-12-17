@@ -127,7 +127,7 @@ export default function CheckoutScreen() {
 
   // Address form
   const [showAddressForm, setShowAddressForm] = useState(false);
-  const [house, setHouse] = useState(''), [street, setStreet] = useState(''), [city, setCity] = useState(''), [pincode, setPincode] = useState('');
+  const [house, setHouse] = useState(''), [street, setStreet] = useState(''), [city, setCity] = useState(''), [addrState, setAddrState] = useState(''), [pincode, setPincode] = useState('');
   const [addressType, setAddressType] = useState('Home');
   const [addressFormError, setAddressFormError] = useState('');
   const [editingAddressId, setEditingAddressId] = useState(null);
@@ -159,6 +159,7 @@ export default function CheckoutScreen() {
       const a = body.data || {};
       if (a.address) setHouse(a.address);
       if (a.city) setCity(a.city);
+      if (a.state) setAddrState(a.state);
       if (a.pincode) setPincode(a.pincode);
     } catch { setLocationError('Could not reach the address service. Your location is pinned — please fill in the address below.'); }
     finally { setLocating(false); }
@@ -196,15 +197,16 @@ export default function CheckoutScreen() {
   const quickEta = quickEtaMinutes(storePoint, toPoint(selectedAddress));
 
   const closeAddressForm = () => {
-    setShowAddressForm(false); setEditingAddressId(null); setHouse(''); setStreet(''); setCity(''); setPincode('');
+    setShowAddressForm(false); setEditingAddressId(null); setHouse(''); setStreet(''); setCity(''); setAddrState(''); setPincode('');
     setAddressType('Home'); setCoords(null); setLandmarkImgUrl(''); setAddressFormError(''); setLocationError(null);
   };
   const handleAddAddress = async () => {
     if (savingAddress) return;
     setAddressFormError('');
     if (!customerName || !customerPhone) { setAddressFormError('Please complete your profile name and mobile number before saving an address.'); return; }
-    if (!house || !city || !pincode) { setAddressFormError('Please fill in Flat/House No., City, and Pincode.'); return; }
-    const details = { name: customerName, phone: customerPhone, line1: house, line2: street, city, state: 'Madhya Pradesh', pincode, lat: coords?.lat, lng: coords?.lng, label: addressType, landmarkImage: landmarkImgUrl || null };
+    if (!house || !city.trim() || !addrState.trim() || !pincode) { setAddressFormError('Please fill in Flat/House No., City, State and Pincode.'); return; }
+    if (!/^\d{6}$/.test(String(pincode).trim())) { setAddressFormError('Enter a valid 6-digit pincode.'); return; }
+    const details = { name: customerName, phone: customerPhone, line1: house, line2: street, city, state: addrState.trim(), pincode: String(pincode).trim(), lat: coords?.lat, lng: coords?.lng, label: addressType, landmarkImage: landmarkImgUrl || null };
     setSavingAddress(true);
     const res = editingAddressId ? await updateAddress(editingAddressId, details) : await addAddress(details);
     setSavingAddress(false);
@@ -214,7 +216,7 @@ export default function CheckoutScreen() {
   };
   const startEditAddress = addr => {
     setEditingAddressId(addr._id || addr.id); setHouse(addr.line1 || addr.house || ''); setStreet(addr.line2 || addr.street || '');
-    setCity(addr.city || ''); setPincode(addr.pincode || ''); setAddressType(addr.label || 'Home'); setCoords(null);
+    setCity(addr.city || ''); setAddrState(addr.state || ''); setPincode(addr.pincode || ''); setAddressType(addr.label || 'Home'); setCoords(null);
     setLandmarkImgUrl(addr.landmarkImage || ''); setAddressFormError(''); setShowAddressForm(true);
   };
   const confirmDeleteAddress = addrId => ui.perform({ title: 'Delete this address?', message: 'Remove this saved address from your account?', confirmLabel: 'Delete', destructive: true }, async () => {
@@ -501,8 +503,9 @@ export default function CheckoutScreen() {
             <FormInput label="Street / Area / Sector" placeholder="e.g. Regal Circle, MG Road" value={street} onChangeText={setStreet} />
             <View style={{ flexDirection: 'row', gap: 12 }}>
               <View style={{ flex: 1 }}><FormInput label="City" placeholder="e.g. Lucknow" value={city} onChangeText={setCity} /></View>
-              <View style={{ flex: 1 }}><FormInput label="Pincode" placeholder="e.g. 226001" maxLength={6} keyboardType="number-pad" value={pincode} onChangeText={setPincode} /></View>
+              <View style={{ flex: 1 }}><FormInput label="Pincode" placeholder="e.g. 226001" maxLength={6} keyboardType="number-pad" value={pincode} onChangeText={t => setPincode(t.replace(/\D/g, ''))} /></View>
             </View>
+            <FormInput label="State" placeholder="e.g. Uttar Pradesh" value={addrState} onChangeText={setAddrState} />
             <View style={{ gap: 6 }}>
               <Text style={styles.formLabel}>Address Type</Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>{['Home', 'Work'].map(type => <Pressable key={type} onPress={() => setAddressType(type)} accessibilityState={{ selected: addressType === type }}

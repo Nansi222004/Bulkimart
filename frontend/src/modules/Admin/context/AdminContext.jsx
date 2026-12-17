@@ -623,7 +623,8 @@ export const AdminProvider = ({ children }) => {
       addLog(`Support ticket ${id} resolved: "${(reply || '').slice(0, 20)}..."`);
       setSelectedTicket(null);
       setTicketReply('');
-      await fetchTickets();
+      // Same filters as the list on screen (page comes from ticketListPage), not an unfiltered page 1.
+      await fetchTickets(filterStatus === 'All' ? 'all' : filterStatus, searchQuery, ticketCategoryFilter === 'All' ? 'all' : ticketCategoryFilter, ticketRoleFilter === 'All' ? 'all' : ticketRoleFilter);
     } catch (err) {
       triggerToast(err.message, {type:'error'});
     }
@@ -636,7 +637,10 @@ export const AdminProvider = ({ children }) => {
 
   const [usersPagination, setUsersPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
 
+  // The query the Consumer Users list last loaded, so a refresh after an action keeps its filters and page.
+  const lastUsersQuery = useRef([]);
   const fetchUsers = useCallback(async (search = '', status = 'all', state = '', district = '', page = 1) => {
+    lastUsersQuery.current = [search, status, state, district, page];
     setUsersLoading(true);
     setUsersError('');
     try {
@@ -689,7 +693,7 @@ export const AdminProvider = ({ children }) => {
       await adminPatch(`/users/${id}/status`, { isActive: true });
       triggerToast('User KYC status approved.');
       addLog(`User ${id} KYC approved.`);
-      await fetchUsers();
+      await fetchUsers(...lastUsersQuery.current);
     } catch (err) {
       triggerToast(err.message, {type:'error'});
     }
@@ -701,7 +705,7 @@ export const AdminProvider = ({ children }) => {
     try {
       const { data, message } = await adminDelete(`/users/${id}`);
       triggerToast(message || (data?.action === 'deleted' ? 'Customer permanently deleted.' : 'Customer deactivated; history was preserved.'));
-      await fetchUsers();
+      await fetchUsers(...lastUsersQuery.current);
       return { ok: true, action: data?.action };
     } catch (err) {
       triggerToast(err.message, {type:'error'});

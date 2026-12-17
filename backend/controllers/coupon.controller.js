@@ -219,7 +219,11 @@ export const listCoupons = asyncHandler(async (req, res) => {
     { code: new RegExp(escapeRegex(search), 'i') },
     { title: new RegExp(escapeRegex(search), 'i') },
   ];
-  if (status === 'active') Object.assign(baseFilter, { isActive: true, $or: [{ expiresAt: { $gte: now } }, { expiresAt: null }] });
+  // $and, not a second top-level $or: that would overwrite the search condition above.
+  if (status === 'active') {
+    baseFilter.isActive = true;
+    baseFilter.$and = [...(baseFilter.$and || []), { $or: [{ expiresAt: { $gte: now } }, { expiresAt: null }] }];
+  }
   if (status === 'expired') Object.assign(baseFilter, { expiresAt: { $lt: now } });
   if (status === 'inactive') baseFilter.isActive = false;
 

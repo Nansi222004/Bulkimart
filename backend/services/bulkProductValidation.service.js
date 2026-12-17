@@ -203,7 +203,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
       : { specs: [], variantOptions: variants.map(() => []), errors: [] };
     issues.push(...attributeResult.errors);
     // A typed brand (categories without a Brand dropdown) may not be another seller's registered brand.
-    if (first.brand && !specBrandName(fields, attributeResult.specs) && blockedBrandKeys?.has(String(first.brand).normalize('NFKC').trim().replace(/s+/g, ' ').toLowerCase())) {
+    if (first.brand && !specBrandName(fields, attributeResult.specs) && blockedBrandKeys?.has(String(first.brand).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase())) {
       issues.push(`“${first.brand}” is a registered brand of another seller; register your own brand under Brands or leave the brand empty`);
     }
 

@@ -1943,7 +1943,11 @@ export const getCustomerReviews = asyncHandler(async (req, res) => {
   if (customerScope.scope === 'none') return paginated(res, [], { page, limit, total: 0 });
   if (customerScope.scope !== 'all') {
     if (!customerScope.allowedIds.length) return paginated(res, [], { page, limit, total: 0 });
-    pipeline.unshift({ $match: { 'ratings.reviews.userId': { $in: customerScope.allowedIds } } });
+    // Before $unwind this only narrows to products with at least one in-scope review; the match after
+    // $unwind keeps just the in-scope reviews (otherwise every other shopper's review on that product leaked).
+    const inScope = { 'ratings.reviews.userId': { $in: customerScope.allowedIds } };
+    pipeline.unshift({ $match: inScope });
+    pipeline.splice(pipeline.findIndex((stage) => stage.$unwind === '$ratings.reviews') + 1, 0, { $match: inScope });
   }
 
   const [rows, countRows] = await Promise.all([
@@ -1977,6 +1981,8 @@ export const updateReviewStatus = asyncHandler(async (req, res) => {
 
   const review = product.ratings.reviews.id(id);
   if (!review) throw httpError(404, 'Review not found');
+  // Record scope: a staff admin may moderate only reviews written by customers assigned to them.
+  await assertRecordAccess(req, 'customers', review.userId);
 
   review.status = status;
 
@@ -2030,6 +2036,11 @@ export const updateReviewStatus = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const deleteCustomerReview = asyncHandler(async (req, res) => {
   const { id } = req.params;
+
+  // Record scope first: look up whose review it is before removing it.
+  const owner = await Product.findOne({ 'ratings.reviews._id': id }, { 'ratings.reviews.$': 1 }).lean();
+  if (!owner) throw httpError(404, 'Review not found');
+  await assertRecordAccess(req, 'customers', owner.ratings?.reviews?.[0]?.userId);
 
   const product = await Product.findOneAndUpdate(
     { 'ratings.reviews._id': id },

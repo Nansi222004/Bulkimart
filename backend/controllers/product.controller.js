@@ -456,6 +456,10 @@ export const getProductById = asyncHandler(async (req, res) => {
     !product ||
     !retailAllowed(product) ||
     product.isDeleted ||
+    // Same storefront visibility as the listings: pending, rejected, paused and draft products stay hidden.
+    product.status !== 'approved' ||
+    product.isActive !== true ||
+    product.isDraft === true ||
     product.type === 'shg' ||
     product.shgStoreId
   ) {
@@ -466,6 +470,9 @@ export const getProductById = asyncHandler(async (req, res) => {
   product = await persistLegacyVariantIds(product);
 
   const data = product.toObject();
+  // Only moderated content is public: approved reviews (as the rating rollup counts them) and answered questions.
+  if (data.ratings?.reviews) data.ratings.reviews = data.ratings.reviews.filter((r) => r.status === 'approved');
+  if (data.faqs) data.faqs = data.faqs.filter((f) => f.status === 'answered');
 
   const deal = await resolveCampaignPriceForProduct(product._id);
   if (deal) {
