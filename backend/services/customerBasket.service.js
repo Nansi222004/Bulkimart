@@ -22,9 +22,12 @@ export const buildCustomerBasket = async ({ userId, user, destination, session, 
     const selected = carts.filter(cart => (cart.channel === 'wholesale') === (mode === 'wholesale') && cart.items?.length);
     if (!selected.length) continue;
     try {
-      const part = await buildFulfilmentGroups({ userId, user, destination, purchaseMode: mode, session, includeDigital: preview });
+      // Preview: a store that cannot serve the address blocks only its own items (with the reason on them), not the
+      // whole basket. Placing the order (preview off) still refuses while any such item remains.
+      const part = await buildFulfilmentGroups({ userId, user, destination, purchaseMode: mode, session, includeDigital: preview, isolateGroupErrors: preview });
       if (mode === 'wholesale') wholesaleHash = wholesaleQuoteHash(part);
       groups.push(...part.groups.map(group => ({ ...group, key: `${mode}:${group.key}`, salesChannel: mode })));
+      for (const group of part.groups) if (group.blocked && group.unavailableReason && !warnings.includes(group.unavailableReason)) warnings.push(group.unavailableReason);
     } catch (error) {
       if (!preview || ![400, 409].includes(error.status)) throw error;
       warnings.push(error.message);
@@ -54,6 +57,7 @@ export const buildCustomerBasket = async ({ userId, user, destination, session, 
   for (const item of items) {
     if (item.stock != null && item.fulfillmentType !== 'digital' && demand.get(`${item.productId}:${item.variantId || 'root'}`) > item.stock) {
       item.available = false;
+      item.unavailableReason = item.unavailableReason || (item.stock > 0 ? `Only ${item.stock} left. Lower the quantity or remove this item.` : 'Out of stock. Remove this item to continue.');
       if (preview) warnings.push(`Combined quantity exceeds available stock for ${item.name}.`);
     }
   }

@@ -156,6 +156,7 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
     submittedAt: seller.updatedAt,
     registeredAt: seller.createdAt,
     serviceRadiusKm: seller.serviceRadiusKm,
+    quickRadiusKm: seller.quickRadiusKm,
     salesChannels: seller.salesChannels || [CHANNEL.ECOM],
     wholesaleChannel: seller.wholesaleChannel || { status: WHOLESALE_REQUEST_STATUS.NOT_REQUESTED },
     // Registered default delivery method (read-only; absent = Easy Ship) and whether FBB is approved (pilot).

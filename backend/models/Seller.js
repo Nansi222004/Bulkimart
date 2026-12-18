@@ -247,6 +247,15 @@ const sellerSchema = new Schema(
     serviceRadiusKm: { type: Number, min: 0.1, max: RADIUS_HARD_SAFETY_CEILING_KM },
 
     /**
+     * How far this seller delivers QUICK COMMERCE orders, in km, set by the seller (seller app / website →
+     * Business settings) for a store that sells on Quick Commerce. Capped by the admin's seller maximum
+     * (RadiusSetting.sellerServiceMaxRadiusKm) and the 100 km Quick ceiling (radius.service.js). Applies only to
+     * Quick (grocery) products: their visibility, add to cart and checkout. E-Commerce is never affected.
+     * Absent = not set: the admin's serviceRadiusKm (if any) and the 100 km ceiling apply, as before.
+     */
+    quickRadiusKm: { type: Number, min: 0.1, max: RADIUS_HARD_SAFETY_CEILING_KM },
+
+    /**
      * Where this seller delivers Self Delivery products (services/selfDeliveryArea.service.js).
      * Self Delivery has no courier serviceability check of its own, so nationwide coverage is never
      * assumed: a customer can buy a Self Delivery item only when the delivery pincode, or its state,

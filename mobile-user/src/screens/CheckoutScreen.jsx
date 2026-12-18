@@ -17,6 +17,7 @@ import { paymentSummary } from '../lib/paymentSummary';
 import { formatEta, quickEtaMinutes, toPoint } from '../lib/deliveryEta';
 import { getCurrentPosition } from '../lib/gps';
 import { useUnifiedCart } from '../hooks/useUnifiedCart';
+import { emit, EVENTS } from '../lib/events';
 import usePromotionNavigation from '../hooks/usePromotionNavigation';
 import { CustomerPage } from '../components/Shell';
 import { Text, TextInput, money } from '../components/ui';
@@ -51,7 +52,7 @@ export default function CheckoutScreen() {
     getCartItems, placeOrder, placeUnifiedOrder, abandonCheckoutPayment, checkCheckoutStatus, initiateOnlinePayment,
     setActiveNav, setSelectedOrder, getDeliveryPoint, getPricingPoint, serverCart, cartChannel, cartLoading,
     appliedCoupon, applyCoupon, availableCoupons, removeCoupon, couponCode, couponNotice, tipSetting, fetchTipSetting,
-    walletBalance, fetchWalletBalance, currentUser, switchCartChannel,
+    walletBalance, fetchWalletBalance, currentUser, switchCartChannel, refreshCart,
   } = useUser();
   const primary = theme.primaryColor;
   useEffect(() => { fetchWalletBalance(); fetchTipSetting?.(); }, [fetchWalletBalance, fetchTipSetting]);
@@ -230,6 +231,19 @@ export default function CheckoutScreen() {
   const recoveryCustomerId = currentUser?._id || currentUser?.id;
   const committedReference = committedCheckouts(recoveryCustomerId).find(reference => !reference.deferred);
   const [orderError, setOrderError] = useState('');
+  // Items that cannot be ordered (a store that does not deliver here, out of stock) can be removed right here.
+  const [removingLine, setRemovingLine] = useState(false);
+  const removeLine = async (item, group) => {
+    if (removingLine) return;
+    setRemovingLine(true); setOrderError('');
+    try {
+      const { ok, body } = await request(`/api/cart/${group.salesChannel === 'wholesale' ? 'wholesale/' : ''}${item.itemId}`, { method: 'DELETE' });
+      if (!ok) throw new Error(body?.message || 'Could not remove this item. Please try again.');
+      await unified.reload();
+      emit(EVENTS.CART_CHANGED);
+      refreshCart?.();
+    } catch (err) { setOrderError(err.message || 'Could not remove this item. Please try again.'); } finally { setRemovingLine(false); }
+  };
   const [orderConflict, setOrderConflict] = useState(() => {
     for (const operation of ['basket', 'wholesale', 'unified', 'single', 'digital']) {
       if (session.getItem('bulkimart:checkout:' + operation + ':' + (currentUser?._id || currentUser?.id || 'customer'))) return { code: 'CHECKOUT_OUTCOME_UNCERTAIN', operation };
@@ -659,7 +673,7 @@ export default function CheckoutScreen() {
 
         <View style={[styles.review, { borderColor: theme.border }]}>
           <View style={[styles.reviewHead, { borderBottomColor: theme.border }]}><Text style={{ fontSize: 16, fontWeight: '800' }}>Review your items</Text><Text style={{ fontSize: 12, color: theme.textSecondary }}>{basketItems.length} {basketItems.length === 1 ? 'item' : 'items'}</Text></View>
-          {groups.length > 0 ? <BasketGroups groups={groups} showTotals={false} showStock={false} busy={isOrdering} compact /> : <Text style={{ padding: 16, fontSize: 12, color: '#64748b' }}>Your items will appear after the basket loads.</Text>}
+          {groups.length > 0 ? <BasketGroups groups={groups} showTotals={false} showStock={false} busy={isOrdering || removingLine} compact onRemove={removeLine} removeUnavailableOnly /> : <Text style={{ padding: 16, fontSize: 12, color: '#64748b' }}>Your items will appear after the basket loads.</Text>}
         </View>
         <Card>
           <Text style={styles.sectionTitle}>Payment summary</Text>

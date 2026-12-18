@@ -21,7 +21,7 @@ import { mediaContext } from '../services/media.service.js';
 import { parseProductSameDay, checkSameDayEligibility } from '../services/sameDay.service.js';
 import { applyApprovedRatings, approvedReviewsOf, ratingBreakdownOf } from '../services/productRatings.service.js';
 import { resolveCampaignPriceForProduct, resolveCampaignPricesForProducts } from '../services/campaign.service.js';
-import { isWithinRadius } from '../services/radius.service.js';
+import { isWithinRadius, quickReaches } from '../services/radius.service.js';
 import { resolveReturnPolicyForCategory } from '../services/returnPolicy.service.js';
 import { applyProductReturnSettings, easyReturnsContextFor, parseProductReturnSettings } from '../services/productReturns.service.js';
 import { defaultEasyReturnsPolicy, easyReturnsEnabled, parseEasyReturnsConfig } from '../services/easyReturns.service.js';
@@ -278,6 +278,16 @@ export const getProducts = asyncHandler(async (req, res) => {
       .map((seller) => seller._id);
     if (outOfRangeIds.length) {
       filter.$and = [...(filter.$and || []), { sellerId: { $nin: outOfRangeIds } }];
+    }
+    // Quick Commerce products only from stores whose Quick radius reaches the customer (E-Commerce unaffected).
+    const quickSellers = await Seller.find({ salesChannels: CHANNEL.GROCERY })
+      .select('storeDetails serviceRadiusKm quickRadiusKm')
+      .lean();
+    const quickOutIds = quickSellers
+      .filter((seller) => !quickReaches(seller, customerLoc))
+      .map((seller) => seller._id);
+    if (quickOutIds.length) {
+      filter.$and = [...(filter.$and || []), { $nor: [{ type: CHANNEL.GROCERY, sellerId: { $in: quickOutIds } }] }];
     }
   }
 

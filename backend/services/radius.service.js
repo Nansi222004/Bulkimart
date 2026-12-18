@@ -60,11 +60,24 @@ export const serviceableIds = (entries, referenceLocation) => {
  * told plainly that this store does not deliver to the address.
  */
 export const QUICK_DELIVERY_CEILING_KM = 100;
+const setKm = v => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+/**
+ * How far a store delivers Quick Commerce orders: the smallest of the seller's own Quick radius, the admin's
+ * general radius for that seller, and the 100 km Quick ceiling.
+ */
+export const quickRadiusLimitKm = seller => Math.min(...[setKm(seller?.quickRadiusKm), setKm(seller?.serviceRadiusKm), QUICK_DELIVERY_CEILING_KM].filter(n => n !== undefined));
+/**
+ * Whether a store's Quick products reach this place. A store or place without coordinates is not ruled out here
+ * (the same leniency quickDeliveryDistanceKm has), so a store with no map pin is not hidden.
+ */
+export const quickReaches = (seller, destination) => {
+  const km = distanceKm(seller?.storeDetails, destination);
+  return km === undefined || km <= quickRadiusLimitKm(seller);
+};
 export const quickDeliveryDistanceKm = (seller, destination) => {
   const km = distanceKm(seller?.storeDetails, destination);
   if (km === undefined) return undefined;
-  const limit = Number.isFinite(Number(seller?.serviceRadiusKm)) && seller?.serviceRadiusKm !== null
-    ? Math.min(Number(seller.serviceRadiusKm), QUICK_DELIVERY_CEILING_KM) : QUICK_DELIVERY_CEILING_KM;
+  const limit = quickRadiusLimitKm(seller);
   if (km > limit) {
     const store = seller?.storeDetails?.name || seller?.businessName || 'This store';
     throw httpError(409, `${store} does not deliver to this address (${Math.round(km).toLocaleString('en-IN')} km away). Choose a nearer address or remove its items.`, { code: 'OUT_OF_DELIVERY_AREA' });

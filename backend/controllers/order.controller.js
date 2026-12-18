@@ -25,7 +25,7 @@ import { priceOrder, resolveDeliveryType } from '../services/pricing.service.js'
 import { applyCouponCode, redeemCoupon, releaseCoupon } from '../services/coupon.service.js';
 import { resolveTip } from '../services/tip.service.js';
 import { resolveCampaignPricesForProducts, campaignUnitPrice } from '../services/campaign.service.js';
-import { isWithinRadius } from '../services/radius.service.js';
+import { isWithinRadius, quickReaches } from '../services/radius.service.js';
 import { forwardGeocode } from '../services/geocode.service.js';
 import { notifyUser, notifySeller, stopSellerQuickRing, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { convertExchangeToRefundInSession, notifyConversion } from '../services/returnExchange.service.js';
@@ -434,7 +434,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     ? { lat: address.lat, lng: address.lng } : undefined;
   const sellerIdsInCart = [...new Set(products.map((p) => p.sellerId).filter(Boolean).map(String))];
   const sellersById = new Map(
-    (await Seller.find({ _id: { $in: sellerIdsInCart } }).select('businessName storeDetails serviceRadiusKm status selfDelivery fbbPilot').lean())
+    (await Seller.find({ _id: { $in: sellerIdsInCart } }).select('businessName storeDetails serviceRadiusKm quickRadiusKm status selfDelivery fbbPilot').lean())
       .map((s) => [String(s._id), s])
   );
 
@@ -463,6 +463,10 @@ export const createOrder = asyncHandler(async (req, res) => {
       if (seller?.serviceRadiusKm !== undefined && seller?.serviceRadiusKm !== null
         && !isWithinRadius(seller.storeDetails, customerLoc, seller.serviceRadiusKm)) {
         throw httpError(409, `"${p.name}" is outside this seller's ${seller.serviceRadiusKm}km delivery area for your address. Please review your cart.`);
+      }
+      // Quick Commerce: the store's own Quick radius (and the 100 km Quick ceiling).
+      if (p.type === CHANNEL.GROCERY && customerLoc && seller && !quickReaches(seller, customerLoc)) {
+        throw httpError(409, `${seller.storeDetails?.name || seller.businessName || 'This store'} does not deliver Quick Commerce orders to this address. Please review your cart.`);
       }
     }
 

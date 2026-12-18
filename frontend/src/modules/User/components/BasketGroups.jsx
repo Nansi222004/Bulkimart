@@ -23,7 +23,8 @@ export function ReturnOptionControl({ item, busy, onChange }) {
   </div>;
 }
 
-export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage, onWishlist, onReturnOption, showStock = true }) {
+// removeUnavailableOnly: Checkout shows Remove only on items that cannot be ordered, so they can be cleared there.
+export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage, onWishlist, onReturnOption, showStock = true, removeUnavailableOnly = false }) {
   const wholesale = group.salesChannel === 'wholesale';
   const minimum = wholesale ? item.wholesaleSnapshot?.minimumQuantity : 1;
   const increment = wholesale ? item.wholesaleSnapshot?.quantityIncrement : 1;
@@ -34,9 +35,9 @@ export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage,
     <div className="basket-item-info">
       <h3>{item.name}</h3>
       <p>{item.variantName}{item.variantAttributes?.map(attr => ` · ${attr.name}: ${attr.value}`).join('')}</p>
-      <p>{group.seller?.name || 'Vendor unavailable'} · {channelLabel(group)}</p>
+      <p>{group.seller?.name || 'Store unavailable'} · {channelLabel(group)}</p>
       <p>{basketMoney(item.price)} per {item.unitSnapshot || 'unit'} · {item.qty} {Number(item.qty) === 1 ? 'unit' : 'units'}</p>
-      {item.fulfillmentType === 'digital' ? <p>Digital delivery · one licence</p> : item.available === false ? <p>Unavailable — review or remove this item</p> : showStock && <p>Stock: {item.stock}</p>}
+      {item.fulfillmentType === 'digital' ? <p>Digital delivery · one licence</p> : item.available === false ? <p role="alert" style={{ color: '#b91c1c' }}>{item.unavailableReason || 'Unavailable — review or remove this item'}</p> : showStock && <p>Stock: {item.stock}</p>}
       {item.priceChanged && <p role="status">Price changed. Review the current price before checkout.</p>}
       {!wholesale && <ReturnOptionControl item={item} busy={busy} onChange={onReturnOption ? (line, option) => onReturnOption(line, group, option) : undefined} />}
       {wholesale && item.wholesaleSnapshot && (() => {
@@ -61,12 +62,12 @@ export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage,
       {onMessage && !wholesale && <details><summary>Seller instructions</summary><textarea aria-label={`Instructions for ${item.name}`} defaultValue={item.additionalMessage || ''} maxLength={500} disabled={busy} onBlur={event => { if (event.target.value !== (item.additionalMessage || '')) onMessage(item, event.target.value); }} /></details>}
       {onWishlist && !wholesale && <button type="button" className="basket-link" disabled={busy} onClick={() => onWishlist(item, group)}>Move to Wishlist</button>}
     </div>
-    <div className="basket-item-actions"><strong>{basketMoney(item.lineTotal)}</strong>{onRemove && <button type="button" className="cart-secondary-btn" aria-label={`Remove ${item.name}`} disabled={busy} onClick={() => onRemove(item, group)}>Remove</button>}</div>
+    <div className="basket-item-actions"><strong>{basketMoney(item.lineTotal)}</strong>{onRemove && (!removeUnavailableOnly || item.available === false) && <button type="button" className="cart-secondary-btn" aria-label={`Remove ${item.name}`} disabled={busy} onClick={() => onRemove(item, group)}>Remove</button>}</div>
   </article>;
 }
 
 export function BasketGroups({ groups, busy, onMode, showTotals = true, ...actions }) {
-  return <div className="basket-groups">{groups.map(group => <CartSection key={group.key} title={`${channelLabel(group)} · ${group.seller?.name || 'Vendor unavailable'}`}>
+  return <div className="basket-groups">{groups.map(group => <CartSection key={group.key} title={`${channelLabel(group)} · ${group.seller?.name || 'Store unavailable'}`}>
     <p className="basket-note">{group.fulfillmentType === 'digital' ? 'Digital delivery' : group.channel === 'grocery' ? 'Quick Commerce delivery' : group.deliveryMode === 'same_day' ? 'Same-Day delivery' : 'Regular delivery'}{group.salesChannel === 'wholesale' ? ' · Wholesale prices' : ''}</p>
     {group.items.map(item => <BasketItem key={item.itemId} item={item} group={group} busy={busy} {...actions} />)}
     {onMode && group.salesChannel !== 'wholesale' && group.fulfillmentType !== 'digital' && group.channel === 'ecommerce' && group.sameDayOption?.available && <div className="basket-delivery" role="group" aria-label={`Delivery for ${group.seller?.name}`}>

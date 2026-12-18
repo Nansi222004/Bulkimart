@@ -10,7 +10,7 @@ import UploadProgress from '../../components/UploadProgress';
 import { InlineNotice } from '../../components/StateViews';
 import SelfDeliveryAreaCard from '../../components/SelfDeliveryAreaCard';
 import { useAuth } from '../../context/AuthContext';
-import { requestWholesaleAccess, saveShopSameDay, updateSalesChannels, uploadStoreBranding } from '../../services/settings.api';
+import { requestWholesaleAccess, saveQuickRadius, saveShopSameDay, updateSalesChannels, uploadStoreBranding } from '../../services/settings.api';
 import { MediaError, pickPhotos } from '../../utils/media';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
@@ -29,6 +29,17 @@ export default function BusinessSettingsScreen() {
   const [sameDayError, setSameDayError] = useState('');
   const maxRadius = Number(limits?.sameDayMaxRadiusKm);
   const wholesale = seller?.wholesaleChannel?.status;
+  // Quick Commerce delivery radius (Quick Commerce or hybrid stores), capped by the admin maximum.
+  const [quickRadius, setQuickRadius] = useState(seller?.quickRadiusKm != null ? String(seller.quickRadiusKm) : '');
+  const [quickRadiusError, setQuickRadiusError] = useState('');
+  const quickMax = Number(limits?.quickMaxRadiusKm);
+  const saveQuick = () => {
+    setQuickRadiusError('');
+    const km = Number(quickRadius);
+    if (!quickRadius.trim() || !Number.isFinite(km) || km < 0.5) { setQuickRadiusError('Enter how far from your store you deliver Quick Commerce orders (at least 0.5 km)'); return; }
+    if (Number.isFinite(quickMax) && km > quickMax) { setQuickRadiusError(`You can set up to ${quickMax} km`); return; }
+    run('quickRadius', () => saveQuickRadius(km), 'Quick Commerce delivery radius saved.');
+  };
 
   const run = async (key, fn, okMessage) => {
     setBusy(key);
@@ -82,6 +93,18 @@ export default function BusinessSettingsScreen() {
         ))}
         <Text style={type.small}>At least one channel must stay on.</Text>
       </Card>
+
+      {current.includes('grocery') ? (
+        <Card title="Quick Commerce delivery radius">
+          <AppInput label="Deliver Quick Commerce orders up to (km)" keyboardType="decimal-pad" value={quickRadius}
+            placeholder={Number.isFinite(quickMax) ? `Up to ${quickMax} km` : undefined}
+            hint={Number.isFinite(quickMax) ? `Up to ${quickMax} km from your store pin` : undefined}
+            onChangeText={(t) => setQuickRadius(t.replace(/[^0-9.]/g, ''))} />
+          {quickRadiusError ? <InlineNotice tone="error">{quickRadiusError}</InlineNotice> : null}
+          <AppButton title="Save delivery radius" loading={busy === 'quickRadius'} disabled={!!busy} onPress={saveQuick} />
+          <Text style={type.small}>{seller.quickRadiusKm != null ? `Now: ${seller.quickRadiusKm} km. ` : 'Not set yet. '}Customers farther than this from your store pin do not see your Quick Commerce products and cannot order them. Shop All products are not affected.</Text>
+        </Card>
+      ) : null}
 
       <Card title="Wholesale access">
         <Text style={type.body}>{wholesale ? WHOLESALE_STATUS[wholesale] || wholesale : 'Not requested'}</Text>

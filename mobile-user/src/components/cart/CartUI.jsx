@@ -114,7 +114,8 @@ export function ReturnOptionControl({ item, busy, onChange }) {
   </View>;
 }
 
-export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage, onWishlist, onReturnOption, showStock = true, compact = false }) {
+// removeUnavailableOnly: Checkout shows Remove only on items that cannot be ordered, so they can be cleared there.
+export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage, onWishlist, onReturnOption, showStock = true, compact = false, removeUnavailableOnly = false }) {
   const theme = useAppTheme();
   const [showMessage, setShowMessage] = useState(false);
   const [message, setMessage] = useState(item.additionalMessage || '');
@@ -133,9 +134,9 @@ export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage,
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text style={[styles.itemName, compact && { fontSize: 14 }]}>{item.name}</Text>
       {item.variantName || item.variantAttributes?.length ? <Text style={styles.itemP}>{item.variantName}{item.variantAttributes?.map(attr => ` · ${attr.name}: ${attr.value}`).join('')}</Text> : null}
-      {!compact && <Text style={styles.itemP}>{group.seller?.name || 'Vendor unavailable'} · {channelLabel(group)}</Text>}
+      {!compact && <Text style={styles.itemP}>{group.seller?.name || 'Store unavailable'} · {channelLabel(group)}</Text>}
       <Text style={styles.itemP}>{basketMoney(item.price)} per {item.unitSnapshot || 'unit'} · {item.qty} {Number(item.qty) === 1 ? 'unit' : 'units'}</Text>
-      {item.fulfillmentType === 'digital' ? <Text style={styles.itemP}>Digital delivery · one licence</Text> : item.available === false ? <Text style={styles.itemP}>Unavailable — review or remove this item</Text> : showStock ? <Text style={styles.itemP}>Stock: {item.stock}</Text> : null}
+      {item.fulfillmentType === 'digital' ? <Text style={styles.itemP}>Digital delivery · one licence</Text> : item.available === false ? <Text style={[styles.itemP, { color: '#b91c1c' }]} accessibilityRole="alert">{item.unavailableReason || 'Unavailable — review or remove this item'}</Text> : showStock ? <Text style={styles.itemP}>Stock: {item.stock}</Text> : null}
       {item.priceChanged && <Text style={styles.itemP} accessibilityLiveRegion="polite">Price changed. Review the current price before checkout.</Text>}
       {!wholesale && <ReturnOptionControl item={item} busy={busy} onChange={onReturnOption ? (line, option) => onReturnOption(line, group, option) : undefined} />}
       {terms.length ? <Text style={styles.itemP}>{terms.join(' · ')}</Text> : null}
@@ -153,13 +154,13 @@ export function BasketItem({ item, group, busy, onQuantity, onRemove, onMessage,
     </View>
     <View style={{ alignItems: 'flex-end', gap: 12 }}>
       <Text style={{ fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{basketMoney(item.lineTotal)}</Text>
-      {onRemove && <SecondaryButton title="Remove" onPress={() => onRemove(item, group)} disabled={busy} />}
+      {onRemove && (!removeUnavailableOnly || item.available === false) && <SecondaryButton title="Remove" onPress={() => onRemove(item, group)} disabled={busy} />}
     </View>
   </View>;
 }
 
 export function BasketGroups({ groups, busy, onMode, showTotals = true, compact = false, ...actions }) {
-  return <View style={{ gap: compact ? 0 : 16 }}>{groups.map(group => <CartSection key={group.key} title={`${channelLabel(group)} · ${group.seller?.name || 'Vendor unavailable'}`} style={compact ? styles.compactSection : null}>
+  return <View style={{ gap: compact ? 0 : 16 }}>{groups.map(group => <CartSection key={group.key} title={`${channelLabel(group)} · ${group.seller?.name || 'Store unavailable'}`} style={compact ? styles.compactSection : null}>
     <Text style={styles.note}>{group.fulfillmentType === 'digital' ? 'Digital delivery' : group.channel === 'grocery' ? 'Quick Commerce delivery' : group.deliveryMode === 'same_day' ? 'Same-Day delivery' : 'Regular delivery'}{group.salesChannel === 'wholesale' ? ' · Wholesale prices' : ''}</Text>
     {group.items.map(item => <BasketItem key={item.itemId} item={item} group={group} busy={busy} compact={compact} {...actions} />)}
     {onMode && group.salesChannel !== 'wholesale' && group.fulfillmentType !== 'digital' && group.channel === 'ecommerce' && group.sameDayOption?.available && <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }} accessibilityLabel={`Delivery for ${group.seller?.name}`}>

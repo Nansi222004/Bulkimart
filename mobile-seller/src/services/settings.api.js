@@ -17,6 +17,10 @@ export function saveShopSameDay(settings) {
   return api.put('/api/sellers/profile', fd, { headers: { 'Content-Type': 'multipart/form-data' }, transformRequest: (d) => d });
 }
 
+// PUT /api/sellers/profile { quickRadiusKm }: how far the store delivers Quick Commerce orders (null clears it).
+// The server allows it only for stores with Quick Commerce on, up to limits.quickMaxRadiusKm.
+export const saveQuickRadius = (quickRadiusKm) => api.put('/api/sellers/profile', { quickRadiusKm });
+
 // PUT /api/sellers/profile { lat, lng }: the same call the web ProfileTab "Update Location" makes.
 // The server validates the pair and stores storeDetails.lat/lng/point with locationSource 'gps'.
 export const saveStoreLocation = ({ lat, lng }) => api.put('/api/sellers/profile', { lat, lng });

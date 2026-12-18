@@ -1,6 +1,6 @@
 import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SellerJoiningFeePanel } from './SellerJoiningFeesSection';
 import { useAdmin } from '../context/AdminContext';
 
@@ -22,7 +22,9 @@ const commissionLabel = (rules) => (Array.isArray(rules) && rules.length
 export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
   const ui = useFeedback();
   const { approveSeller, rejectSeller, suspendSeller, setSellerRadius, setSellerWholesaleStatus, setSellerThirdPartyFulfillment, removeSellerAccount } = useAdmin();
-  const [radiusInput, setRadiusInput] = useState(seller?.business?.store?.radiusKm ?? '');
+  // The saved radius comes back as serviceRadiusKm; refilled when another seller (or the loaded detail) arrives.
+  const [radiusInput, setRadiusInput] = useState(seller?.serviceRadiusKm ?? '');
+  useEffect(() => { setRadiusInput(seller?.serviceRadiusKm ?? ''); }, [seller?._id, seller?.serviceRadiusKm]);
   const [courierEnabled, setCourierEnabled] = useState(Boolean(seller?.thirdPartyFulfillment?.enabled));
   const [pickupLocation, setPickupLocation] = useState(seller?.thirdPartyFulfillment?.shiprocketPickupLocation || '');
   const [rejectReason, setRejectReason] = useState('');
@@ -344,6 +346,9 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                         Save
                       </button>
                     </div>
+                    {(d.salesChannels || []).includes('grocery') && <span style={{ color: '#64748b', fontSize: 11, display: 'block', marginTop: 6 }}>
+                      Quick Commerce radius set by the seller: <strong style={{ color: '#0f172a' }}>{d.quickRadiusKm ? `${d.quickRadiusKm} km` : 'not set (100 km limit)'}</strong>. The smaller of this and the Service Radius applies to Quick orders.
+                    </span>}
                   </div>
 
                   <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 8, marginTop: 4 }}>

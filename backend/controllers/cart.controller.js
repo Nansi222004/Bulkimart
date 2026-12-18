@@ -14,7 +14,7 @@ import Seller from '../models/Seller.js';
 import { checkCartSameDayEligibility } from '../services/sameDay.service.js';
 import { buildFulfilmentGroups } from '../services/fulfilmentGroups.service.js';
 import { resolveCampaignPricesForProducts, campaignUnitPrice } from '../services/campaign.service.js';
-import { isWithinRadius, quickDeliveryDistanceKm } from '../services/radius.service.js';
+import { isWithinRadius, quickDeliveryDistanceKm, quickReaches } from '../services/radius.service.js';
 import { inventoryIdentityKey, resolveInventoryItem, isUnlimitedDigital } from '../services/inventory.service.js';
 import { calculateCodFee, resolveCodChargeSetting } from '../services/codCharge.service.js';
 import { codAvailabilityFor, effectiveDeliveryMethod } from '../services/deliveryMethod.service.js';
@@ -219,7 +219,7 @@ const shape = async (channel, items, warnings, user, code, delivery = {}) => {
   if (sameDayChosen) {
     cartDistanceKm = sameDayChosen.distanceKm;
   } else if (channel === CHANNEL.GROCERY && items.length > 0 && destination) {
-    const firstSeller = await Seller.findById(items[0].sellerId).select('businessName storeDetails serviceRadiusKm').lean();
+    const firstSeller = await Seller.findById(items[0].sellerId).select('businessName storeDetails serviceRadiusKm quickRadiusKm').lean();
     cartDistanceKm = quickDeliveryDistanceKm(firstSeller, destination);
   }
 
@@ -438,8 +438,10 @@ export const addToCart = asyncHandler(async (req, res) => {
    * address yet — that's an existing, unrelated flow this must not break.
    */
   if (product.sellerId && !isDigital) {
-    const seller = await Seller.findById(product.sellerId).select('storeDetails serviceRadiusKm').lean();
-    if (seller?.serviceRadiusKm !== undefined && seller?.serviceRadiusKm !== null) {
+    const seller = await Seller.findById(product.sellerId).select('storeDetails serviceRadiusKm quickRadiusKm businessName').lean();
+    // Quick Commerce products are also limited by the store's Quick radius (and the 100 km Quick ceiling).
+    const quick = product.type === CHANNEL.GROCERY;
+    if ((seller?.serviceRadiusKm !== undefined && seller?.serviceRadiusKm !== null) || quick) {
       const bodyLat = req.body.lat !== undefined ? Number(req.body.lat) : undefined;
       const bodyLng = req.body.lng !== undefined ? Number(req.body.lng) : undefined;
       const fallbackAddr = (req.user.addresses || []).find((a) => a.isDefault) || (req.user.addresses || [])[0];
@@ -447,7 +449,10 @@ export const addToCart = asyncHandler(async (req, res) => {
         ? { lat: bodyLat, lng: bodyLng }
         : (fallbackAddr?.lat !== undefined ? { lat: fallbackAddr.lat, lng: fallbackAddr.lng } : undefined);
 
-      if (customerLoc) {
+      if (customerLoc && quick && seller && !quickReaches(seller, customerLoc)) {
+        throw httpError(409, `"${product.name}" is from ${seller.storeDetails?.name || seller.businessName || 'a store'} that does not deliver Quick Commerce orders to your location`);
+      }
+      if (customerLoc && seller?.serviceRadiusKm !== undefined && seller?.serviceRadiusKm !== null) {
         const within = isWithinRadius(seller.storeDetails, customerLoc, seller.serviceRadiusKm);
         if (!within) {
           throw httpError(409, `"${product.name}" is outside this seller's ${seller.serviceRadiusKm}km delivery area for your location`);

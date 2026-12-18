@@ -55,6 +55,7 @@ const CheckoutPage = () => {
     fetchWalletBalance,
     currentUser,
     switchCartChannel,
+    refreshCart,
   } = useUser();
   const navigate = usePromotionNavigation();
   const ui = useFeedback();
@@ -442,6 +443,20 @@ const CheckoutPage = () => {
   const recoveryCustomerId = currentUser?._id || currentUser?.id;
   const committedReference = committedCheckouts(recoveryCustomerId).find(reference => !reference.deferred);
   const [orderError, setOrderError] = useState('');
+  // Items that cannot be ordered (a store that does not deliver here, out of stock) can be removed right here.
+  const [removingLine, setRemovingLine] = useState(false);
+  const removeLine = async (item, group) => {
+    if (removingLine) return;
+    setRemovingLine(true); setOrderError('');
+    try {
+      const response = await fetch(apiUrl(`/api/cart/${group.salesChannel === 'wholesale' ? 'wholesale/' : ''}${item.itemId}`), { method: 'DELETE', headers: { Authorization: `Bearer ${localStorage.getItem('userToken') || ''}` } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || 'Could not remove this item. Please try again.');
+      await unified.reload();
+      window.dispatchEvent(new Event('cart:changed'));
+      refreshCart?.();
+    } catch (err) { setOrderError(err.message || 'Could not remove this item. Please try again.'); } finally { setRemovingLine(false); }
+  };
   const [orderConflict, setOrderConflict] = useState(() => {
     try {
       for (const operation of ['basket', 'wholesale', 'unified', 'single', 'digital']) {
@@ -1751,7 +1766,7 @@ const CheckoutPage = () => {
         <aside className="checkout-summary-column" aria-label="Order summary">
           <details className="checkout-order-review" open>
             <summary><span>Review your items <small>{basketItems.length} {basketItems.length === 1 ? 'item' : 'items'}</small></span><span aria-hidden="true">⌄</span></summary>
-            {groups.length > 0 ? <BasketGroups groups={groups} showTotals={false} showStock={false} busy={isOrdering} /> : <p className="basket-note">Your items will appear after the basket loads.</p>}
+            {groups.length > 0 ? <BasketGroups groups={groups} showTotals={false} showStock={false} busy={isOrdering || removingLine} onRemove={removeLine} removeUnavailableOnly /> : <p className="basket-note">Your items will appear after the basket loads.</p>}
           </details>
         {/* Bill Invoice Details Section */}
         <div className="profile-menu-card checkout-bill" style={{ padding: 16 }}>

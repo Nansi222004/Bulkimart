@@ -33,6 +33,7 @@ import {
 import { parseLocation } from '../utils/geo.js';
 import { parseSellerSameDay } from '../services/sameDay.service.js';
 import { getRadiusSetting } from '../services/radiusSetting.service.js';
+import { QUICK_DELIVERY_CEILING_KM } from '../services/radius.service.js';
 import { httpError } from '../utils/response.js';
 import {
   orderDeliveryMethod, shipmentView, parseRegistrationDeliveryMethod, sellerDeliveryDefaultView, DELIVERY_METHOD_DETAILS, LABELS as DELIVERY_METHOD_LABELS,
@@ -492,9 +493,14 @@ export const getMySellerProfile = asyncHandler(async (req, res) => {
     limits: {
       sameDayMaxRadiusKm: getRadiusSetting().sameDayMaxRadiusKm,
       sameDayMaxProcessingMinutes: SAME_DAY_MAX_PROCESSING_MINUTES,
+      // Highest Quick Commerce delivery radius the seller may set.
+      quickMaxRadiusKm: quickRadiusMaxKm(),
     },
   });
 });
+
+/** The highest Quick Commerce radius a seller may set: the admin's seller maximum, never above the 100 km Quick ceiling. */
+const quickRadiusMaxKm = () => Math.min(Number(getRadiusSetting().sellerServiceMaxRadiusKm) || QUICK_DELIVERY_CEILING_KM, QUICK_DELIVERY_CEILING_KM);
 
 // @desc    Update store logo or banner details
 // @route   PUT /api/sellers/profile
@@ -525,6 +531,23 @@ export const updateStoreProfile = asyncHandler(async (req, res) => {
     fields.sameDay = parseSellerSameDay(sameDay, seller.sameDay);
   }
 
+  /**
+   * Quick Commerce delivery radius, set by the seller (Quick Commerce or hybrid stores only). Blank / null clears
+   * it. Capped by the admin's seller maximum and the 100 km Quick ceiling (quickRadiusMaxKm).
+   */
+  const unset = {};
+  if (req.body.quickRadiusKm !== undefined) {
+    const raw = req.body.quickRadiusKm;
+    if (raw === null || raw === '') unset.quickRadiusKm = 1;
+    else {
+      if (!(seller.salesChannels || []).includes(CHANNEL.GROCERY)) throw httpError(400, 'Turn on Quick Commerce for your store before setting a Quick Commerce delivery radius');
+      const n = Number(raw), max = quickRadiusMaxKm();
+      if (!Number.isFinite(n) || n < 0.5) throw httpError(400, 'Quick Commerce delivery radius must be at least 0.5 km');
+      if (n > max) throw httpError(400, `Quick Commerce delivery radius cannot be more than ${max} km`);
+      fields.quickRadiusKm = Math.round(n * 10) / 10;
+    }
+  }
+
   if (lat !== undefined || lng !== undefined) {
     if (!pickupCoordinates({lat,lng})) throw httpError(400, 'Valid numeric latitude and longitude are required together');
     fields['storeDetails.lat'] = Number(lat);
@@ -542,7 +565,7 @@ export const updateStoreProfile = asyncHandler(async (req, res) => {
     }
   }
 
-  const updated = await Seller.findOneAndUpdate({ _id: seller._id, userId: req.user._id, __v: seller.__v == null ? { $in: [null, 0] } : seller.__v }, { $set: fields, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true }).populate('userId', 'name phone email avatar');
+  const updated = await Seller.findOneAndUpdate({ _id: seller._id, userId: req.user._id, __v: seller.__v == null ? { $in: [null, 0] } : seller.__v }, { $set: fields, ...(Object.keys(unset).length ? { $unset: unset } : {}), $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true }).populate('userId', 'name phone email avatar');
   if (!updated) throw httpError(409, 'Profile changed. Refresh before saving again.');
   await queuePickupSafely(updated);
 

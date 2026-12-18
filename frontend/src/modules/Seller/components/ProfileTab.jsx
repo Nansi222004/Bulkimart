@@ -97,6 +97,44 @@ export const SellerProfileEditor = ({ seller, onClose }) => {
     </form>
   </ModalPortal>;
 };
+/**
+ * How far the store delivers Quick Commerce orders (shown only for Quick Commerce or hybrid stores).
+ * Capped by the admin maximum the server sends in limits.quickMaxRadiusKm; the server checks it again.
+ */
+function QuickRadiusCard({ seller, refreshSeller }) {
+  const { platformLimits, triggerToast } = useSeller();
+  const [value, setValue] = useState(seller.quickRadiusKm != null ? String(seller.quickRadiusKm) : '');
+  const [saving, setSaving] = useState(false), [error, setError] = useState('');
+  useEffect(() => { setValue(seller.quickRadiusKm != null ? String(seller.quickRadiusKm) : ''); }, [seller.quickRadiusKm]);
+  const max = Number(platformLimits?.quickMaxRadiusKm);
+  const save = async (e) => {
+    e.preventDefault(); setError('');
+    const km = Number(value);
+    if (!value.trim() || !Number.isFinite(km) || km < 0.5) { setError('Enter how far from your store you deliver Quick Commerce orders (at least 0.5 km).'); return; }
+    if (Number.isFinite(max) && km > max) { setError(`You can set up to ${max} km.`); return; }
+    setSaving(true);
+    try {
+      const response = await boundedFetch(apiUrl('/api/sellers/profile'), { method: 'PUT', headers: { Authorization: `Bearer ${localStorage.getItem('sellerToken')}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ quickRadiusKm: km }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.message || 'Could not save the delivery radius');
+      await refreshSeller({ fresh: true });
+      triggerToast('Quick Commerce delivery radius saved.');
+    } catch (err) { setError(err.message); } finally { setSaving(false); }
+  };
+  return <section className="seller-profile-card">
+    <h2>Quick Commerce delivery radius</h2>
+    <form onSubmit={save} style={{ display: 'grid', gap: 8 }}>
+      <label>Deliver Quick Commerce orders up to (km)
+        <input type="number" min="0.5" max={Number.isFinite(max) ? max : undefined} step="0.1" value={value} disabled={saving}
+          placeholder={Number.isFinite(max) ? `Up to ${max} km` : ''} onChange={e => setValue(e.target.value)} />
+      </label>
+      {error && <p role="alert" style={{ color: '#b91c1c', margin: 0 }}>{error}</p>}
+      <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save delivery radius'}</button>
+    </form>
+    <p>{seller.quickRadiusKm != null ? `Now: ${seller.quickRadiusKm} km. ` : 'Not set yet. '}{Number.isFinite(max) ? `Up to ${max} km from your store pin. ` : ''}Customers farther than this do not see your Quick Commerce products and cannot order them. Shop All products are not affected.</p>
+  </section>;
+}
+
 export const ProfileTab = () => {
   const {sellerProfile:s,profileLoading,profileError,fetchSellerProfile,triggerToast,lookupStoreAddress} = useSeller();
   const pinned = usePinnedAddress(s?.storeDetails?.lat, s?.storeDetails?.lng, lookupStoreAddress);
@@ -129,6 +167,7 @@ export const ProfileTab = () => {
         {[['Seller identity',account.name || s.businessName],['Store name',store.name],['Contact number',account.phone],['Alternate phone',store.phone],['Account email',account.email],['Store email',store.email],['Business email',s.email],['Store description',store.description]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{shown(value)}</dd></div>)}
       </dl></section>
       <section className="seller-profile-card"><div className="seller-profile-actions"><h2>Store Address & Location Pin</h2><button disabled={pinning||profileLoading} onClick={pin}>{pinning?'Pinning…':'Update Location'}</button></div><dl className="seller-profile-fields">{[['Address',store.address],['City / district',store.city],['State',store.state],['Pincode',store.pincode],['Pinned location',Number.isFinite(store.lat)&&Number.isFinite(store.lng)?(pinned.loading?'Finding address…':pinned.text || [store.address,store.city,store.state,store.pincode].filter(Boolean).join(', ') || 'Pinned on the map'):'Not pinned yet']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{shown(value)}</dd></div>)}</dl></section>
+      {(s.salesChannels || []).includes('grocery')&&<QuickRadiusCard seller={s} refreshSeller={fetchSellerProfile}/>}
     </div><aside><section className="seller-profile-card seller-profile-trust"><h2>Security & Trust</h2><dl>{[['Verification',statuses[s.status]],['Region',[store.city,store.state].filter(Boolean).join(', ')],['Seller status',s.status]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value || 'Unavailable'}</dd></div>)}</dl><p>Account identity and approval cannot be changed through store profile editing.</p></section><PickupSyncCard seller={s} refreshSeller={fetchSellerProfile}/><SellerDeliveryDefaultCard/><SelfDeliveryAreaCard/></aside></div>
     <DeleteAccountCard />
     {editing&&<SellerProfileEditor key={String(id)} seller={s} onClose={()=>setEditing(false)}/>}
