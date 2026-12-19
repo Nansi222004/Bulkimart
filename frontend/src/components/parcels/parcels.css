@@ -360,3 +360,44 @@
 .parcel-booking-answers dt{color:#57606a}
 .parcel-booking-answers dd{margin:0;font-weight:600;text-align:right}
 .parcel-booking-answers p{margin:6px 0 0}
+/* Vehicles tab: list of vehicle tiles, a details pop-up and a separate add/edit page */
+.parcel-vehicle-listhead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.parcel-vehicle-listhead .parcel-vehicle-help{flex:1 1 420px;margin:0}
+.parcel-vehicle-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin:16px 0 8px}
+.parcel-vehicle-tile{display:flex;align-items:center;gap:14px;border:1px solid #dae4ed;border-radius:14px;padding:14px;background:#fff;box-shadow:0 2px 10px #14364d0a}
+.parcel-vehicle-tile.is-hidden{background:#f8fafc;opacity:.85}
+.parcel-vehicle-tile-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.parcel-vehicle-tile-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.parcel-vehicle-tile-title strong{font-size:16px;color:#14364d}
+.parcel-vehicle-tile-actions{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.parcel-vehicle-pic{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:12px;background:#f1f6fa;overflow:hidden}
+.parcel-vehicle-pic img{width:100%;height:100%;object-fit:contain}
+.parcel-vehicle-pic-empty{font-size:26px;line-height:1}
+.parcel-status-pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:#e7f6ec;color:#1d7a3e}
+.parcel-status-pill.is-inactive{background:#fff4e0;color:#a35a00}
+.parcel-status-pill.is-hidden{background:#eef1f4;color:#5b6b7a}
+.parcel-vehicle-detail{max-width:720px;width:calc(100vw - 32px);max-height:calc(100vh - 48px);display:flex;flex-direction:column;padding:0;overflow:hidden}
+.parcel-vehicle-detail-head{display:flex;gap:14px;align-items:flex-start;padding:18px 20px;border-bottom:1px solid #edf1f5}
+.parcel-vehicle-detail-head>div{flex:1;min-width:0}
+.parcel-vehicle-detail-head h3{margin:0 0 4px;color:#14364d}
+.parcel-vehicle-detail-head p{margin:6px 0 0;color:#5b6b7a}
+.parcel-vehicle-detail-body{overflow:auto;padding:8px 20px 16px}
+.parcel-vehicle-detail-section h4{margin:14px 0 6px;color:#14364d}
+.parcel-vehicle-detail-section dl{display:grid;grid-template-columns:minmax(140px,220px) 1fr;gap:4px 14px;margin:0}
+.parcel-vehicle-detail-section dt{color:#5b6b7a}
+.parcel-vehicle-detail-section dd{margin:0;color:#14364d;font-weight:600}
+.parcel-vehicle-detail-foot{display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:14px 20px;border-top:1px solid #edf1f5;background:#fafcfe}
+.parcel-vehicle-detail-foot span{flex:1;color:#a33}
+.parcel-vehicle-page .parcel-back-link{background:none;border:0;padding:0;color:#0a77b8;font-weight:700;cursor:pointer;margin-bottom:10px}
+.parcel-vehicle-page-head{display:flex;gap:14px;align-items:center;margin-bottom:6px}
+.parcel-vehicle-page-head h3{margin:0 0 2px;color:#14364d}
+.parcel-vehicle-page-foot{position:sticky;bottom:0;display:flex;gap:10px;justify-content:flex-end;padding:12px 0;margin-top:16px;background:#fff;border-top:1px solid #edf1f5}
+.parcel-vehicle-more{margin-top:16px;border:1px solid #dae4ed;border-radius:12px;padding:10px 14px}
+.parcel-vehicle-more summary{cursor:pointer;font-weight:700;color:#14364d}
+.parcel-picture-picker{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.parcel-picture-picker>small{flex-basis:100%}
+.parcel-picture-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:112px;min-height:96px;padding:8px;border:1.5px solid #dae4ed;border-radius:12px;background:#fff;cursor:pointer;font-size:12px;color:#14364d;text-align:center}
+.parcel-picture-tile img{width:56px;height:56px;object-fit:contain}
+.parcel-picture-tile.on{border-color:#0a77b8;background:#eef7fd;box-shadow:0 0 0 2px #0a77b833}
+.parcel-picture-tile.is-upload input{position:absolute;width:1px;height:1px;opacity:0}
+.parcel-picture-tile.is-upload{position:relative;border-style:dashed}

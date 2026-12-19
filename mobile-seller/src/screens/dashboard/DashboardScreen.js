@@ -67,7 +67,7 @@ export default function DashboardScreen({ navigation }) {
       {needsQuickRadius ? (
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('BusinessSettings')} style={styles.radiusNotice}>
           <Text style={styles.radiusTitle}>Set your Quick Commerce delivery radius</Text>
-          <Text style={type.small}>Until you set it, customers up to 100 km away can place Quick orders with you. Tap to set how far you deliver in Business settings.</Text>
+          <Text style={type.small}>Until you set it, customers anywhere in your full delivery area can place Quick orders with you. Tap to set how far you deliver in Business settings.</Text>
         </Pressable>
       ) : null}
 

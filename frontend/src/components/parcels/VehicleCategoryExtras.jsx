@@ -38,7 +38,16 @@ function Chips({ label, options, value, onChange }) {
   return <div className="parcel-rider-chips" role="group" aria-label={label}>{options.map(([key, title]) => { const on = (value || []).includes(key); return <label key={key} className={'parcel-rider-chip' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={e => onChange(toggle(value, key, e.target.checked))} />{on ? '✓ ' : ''}{title}</label>; })}</div>;
 }
 
-export default function VehicleCategoryExtras({ r, set, categories, areas, compliance, maxRouteKm }) {
+/** Uploads a vehicle picture the admin chose; resolves its URL (shown to customers instead of the standard picture). */
+export async function uploadVehiclePicture(file) {
+  const form = new FormData(); form.append('image', file);
+  const res = await boundedFetch(apiUrl('/api/admin/parcel-vehicle-image'), { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('adminToken') || ''}` }, body: form });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.success === false || !body.data?.url) throw new Error(body.message || 'The picture could not be uploaded');
+  return body.data.url;
+}
+
+export default function VehicleCategoryExtras({ r, set, categories, areas, compliance, maxRouteKm, hidePicture = false }) {
   const [upload, setUpload] = useState({ busy: false, error: '' });
   const fields = r.bookingFields || [];
   const setField = (j, k, v) => set('bookingFields', fields.map((f, n) => (n === j ? { ...f, [k]: v } : f)));
@@ -48,23 +57,18 @@ export default function VehicleCategoryExtras({ r, set, categories, areas, compl
   const uploadPicture = async file => {
     if (!file) return;
     setUpload({ busy: true, error: '' });
-    try {
-      const form = new FormData(); form.append('image', file);
-      const res = await boundedFetch(apiUrl('/api/admin/parcel-vehicle-image'), { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('adminToken') || ''}` }, body: form });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok || body.success === false || !body.data?.url) throw new Error(body.message || 'The picture could not be uploaded');
-      set('imageUrl', body.data.url); setUpload({ busy: false, error: '' });
-    } catch (e) { setUpload({ busy: false, error: e.message }); }
+    try { set('imageUrl', await uploadVehiclePicture(file)); setUpload({ busy: false, error: '' }); }
+    catch (e) { setUpload({ busy: false, error: e.message }); }
   };
   return <>
     <h4>Category details (optional)</h4>
     <div className="parcel-vehicle-grid">
       <label>Classification<input maxLength={80} value={r.classification || ''} onChange={e => set('classification', e.target.value)} placeholder="3-wheel goods vehicle" /></label>
       <label className="wide">Intended use<input maxLength={300} value={r.intendedUsage || ''} onChange={e => set('intendedUsage', e.target.value)} placeholder="Shop stock, small furniture, appliances" /></label>
-      <label>Uploaded picture<input type="file" accept="image/jpeg,image/png,image/webp" disabled={upload.busy} onChange={e => uploadPicture(e.target.files?.[0])} />
+      {!hidePicture && <label>Uploaded picture<input type="file" accept="image/jpeg,image/png,image/webp" disabled={upload.busy} onChange={e => uploadPicture(e.target.files?.[0])} />
         {upload.busy && <small>Uploading…</small>}{upload.error && <small className="parcel-vehicle-warn">{upload.error}</small>}
         {r.imageUrl && <span><img src={r.imageUrl} alt="" width={72} height={72} style={{ objectFit: 'contain', marginTop: 4 }} /><button type="button" className="parcel-mini danger" onClick={() => set('imageUrl', '')}>Remove picture</button></span>}
-        <small>Shown to customers instead of the standard picture.</small></label>
+        <small>Shown to customers instead of the standard picture.</small></label>}
     </div>
     <h4>Goods, areas and distance</h4>
     <small>Leave everything unticked to allow all parcel types and all service areas.</small>

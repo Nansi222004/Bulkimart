@@ -69,7 +69,7 @@ export default function ParcelCustomerCharges({ charges, busy, onDecide }) {
   const where = w?.stop === 'dropoff' ? 'drop point' : 'pickup point';
   return <section className="parcel-card parcel-charges-card" aria-label="Waiting and extra charges">
     {w && <div className="parcel-waiting" role="status">
-      <strong>{w.stopped ? 'Waiting time ended' : `Your delivery partner is waiting at the ${where}`}</strong>
+      <strong>{w.stopped ? 'Waiting timer stopped' : `Your delivery partner is waiting at the ${where}`}</strong>
       {!w.stopped && live.freeLeftMs > 0 && <p>Free waiting time left: <b>{clock(live.freeLeftMs)}</b>. After that, {money(w.ratePaise)} per minute is added (up to {money(w.capPaise)}).</p>}
       {live.billing && <p>Waiting charge so far: <b>{money(live.amountPaise)}</b>{!w.stopped && ` · ${money(w.ratePaise)} per minute, up to ${money(w.capPaise)}`}</p>}
       {!w.stopped && <small>{w.stop === 'dropoff' ? 'Share the delivery code with the partner to finish quickly.' : 'Hand over the parcel and share the pickup code to stop the timer.'}</small>}

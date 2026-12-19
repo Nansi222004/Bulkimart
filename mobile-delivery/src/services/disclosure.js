@@ -26,7 +26,7 @@ const NOTIFICATION_TEXT =
 
 const CAMERA_TEXT =
   'BulkiMart Delivery uses your camera only when you tap "Take photo": for your licence, ID and profile photos, ' +
-  'parking receipts and photos you send to support. Photos are uploaded to BulkiMart only for that purpose.';
+  'parking receipts, photos of delivered parcels and photos you send to support. Photos are uploaded to BulkiMart only for that purpose.';
 
 const ask = (title, message) => confirmDialog({ title, message, confirmLabel: 'Agree', cancelLabel: 'No thanks' });
 
@@ -42,10 +42,20 @@ export const discloseCamera = () => ask('Camera use', CAMERA_TEXT);
 export async function launchCameraDisclosed(options, callback) {
   if (Platform.OS === 'android') {
     const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA).catch(() => false);
-    if (!granted && !(await discloseCamera())) {
-      const cancelled = { didCancel: true };
-      callback?.(cancelled);
-      return cancelled;
+    if (!granted) {
+      if (!(await discloseCamera())) {
+        const cancelled = { didCancel: true };
+        callback?.(cancelled);
+        return cancelled;
+      }
+      // The image picker does not ask Android for the camera permission itself (the app declares CAMERA in its
+      // manifest), so ask here, right after our own notice. Refused: the same answer the picker gives.
+      const answer = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA).catch(() => null);
+      if (answer !== PermissionsAndroid.RESULTS.GRANTED) {
+        const refused = { errorCode: 'permission', errorMessage: 'Camera permission refused' };
+        callback?.(refused);
+        return refused;
+      }
     }
   }
   return launchCamera(options, callback);

@@ -243,7 +243,7 @@ export const DashboardPage = () => {
           <button type="button" onClick={() => setActiveTab('profile')}
             style={{ display: 'block', width: 'calc(100% - 32px)', margin: '12px 16px 0', textAlign: 'left', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 12, padding: '12px 14px', cursor: 'pointer' }}>
             <strong style={{ color: '#92400e', display: 'block' }}>Set your Quick Commerce delivery radius</strong>
-            <span style={{ color: '#92400e', fontSize: 13 }}>Until you set it, customers up to 100 km away can place Quick orders with you. Click to set how far you deliver in Store profile.</span>
+            <span style={{ color: '#92400e', fontSize: 13 }}>Until you set it, customers anywhere in your full delivery area can place Quick orders with you. Click to set how far you deliver in Store profile.</span>
           </button>
         )}
 

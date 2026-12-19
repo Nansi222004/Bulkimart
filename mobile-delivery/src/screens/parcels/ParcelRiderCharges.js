@@ -49,7 +49,7 @@ export function RiderWaitingCard({ charges, busy, onNotAvailable }) {
   const notAvailableAt = charges.notAvailableFrom ? new Date(charges.notAvailableFrom).getTime() : null;
   return (
     <View style={styles.wait}>
-      <Text style={type.heading}>{w.stopped ? 'Waiting time ended' : freeLeft > 0 ? `Free waiting: ${clock(freeLeft)} left` : 'Waiting charge running'}</Text>
+      <Text style={type.heading}>{w.stopped ? (amount > 0 ? 'Waiting timer stopped' : 'Waiting timer stopped · no waiting charge') : freeLeft > 0 ? `Free waiting: ${clock(freeLeft)} left` : 'Waiting charge running'}</Text>
       {!w.stopped && freeLeft > 0 ? <Text style={type.small}>After that the customer pays {formatPaise(w.ratePaise)} per minute (up to {formatPaise(w.capPaise)}). You get your share of it.</Text> : null}
       {amount > 0 ? <Text style={type.body}>Waiting charge: {formatPaise(amount)}</Text> : null}
       {!w.stopped ? <Text style={type.small}>The timer stops when you send the {w.stop === 'pickup' ? 'pickup' : 'delivery'} code.</Text> : null}

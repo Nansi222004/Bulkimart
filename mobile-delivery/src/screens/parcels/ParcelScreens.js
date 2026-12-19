@@ -131,7 +131,8 @@ export function ParcelDetailScreen({ route, navigation }) {
     lock.current = true; setBusy(true); setError('');
     try { await fn(); if (okMessage) toast.show(okMessage, 'success'); setCode(''); }
     catch (e) {
-      if (e.status === 409 || e.status === 404) toast.show('This parcel changed. Showing the latest details.');
+      // The screen reloads right after (which clears the inline error), so the reason goes in the toast too.
+      toast.show(parcelFriendlyError(e));
       setError(parcelFriendlyError(e));
     } finally { lock.current = false; setBusy(false); await load(); }
   };

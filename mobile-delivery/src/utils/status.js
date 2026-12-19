@@ -108,6 +108,7 @@ export function parcelFriendlyError(error) {
   if (/Invalid proof code/i.test(message)) return 'That code is incorrect. Ask for the code again and retry.';
   if (/Valid proof required|Arrive before requesting proof/i.test(message)) return 'Request a pickup or delivery code at the address before confirming.';
   if (/Exact fee collection|Collect the exact pickup fee/i.test(message)) return 'Record the cash delivery fee before confirming.';
+  if (/Booking changed; refresh|State changed; refresh/i.test(message)) return 'This parcel changed. Showing the latest details.';
   return message;
 }
 

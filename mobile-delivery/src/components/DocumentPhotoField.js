@@ -27,7 +27,7 @@ export default function DocumentPhotoField({ label, value, onChange, alreadyOnFi
   const [error, setError] = useState('');
   const handle = (result) => {
     if (result?.didCancel) return;
-    if (result?.errorCode) { setError(result.errorCode === 'camera_unavailable' ? 'Camera is not available.' : 'Could not open the camera or gallery. Check app permissions.'); return; }
+    if (result?.errorCode) { setError(result.errorCode === 'camera_unavailable' ? 'Camera is not available.' : result.errorCode === 'permission' ? 'Camera access is off. Allow Camera for BulkiMart Delivery in your phone settings, then try again.' : 'Could not open the camera or gallery. Check app permissions.'); return; }
     const asset = result?.assets?.[0];
     const problem = checkPickedFile(asset);
     if (problem) { setError(problem); return; }

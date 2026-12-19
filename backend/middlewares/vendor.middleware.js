@@ -66,7 +66,7 @@ export const requireApprovedSeller = asyncHandler(async (req, res, next) => {
  *
  * Onboarding routes (/start, /step/*, /submit, /me) deliberately skip this.
  */
-export const requireApprovedPartner = asyncHandler(async (req, res, next) => {
+const approvedPartnerGate = ({ allowActiveParcel }) => asyncHandler(async (req, res, next) => {
   if (req.userType === 'admin') return next();
 
   if (req.tokenRole && req.tokenRole !== 'delivery') {
@@ -106,8 +106,11 @@ export const requireApprovedPartner = asyncHandler(async (req, res, next) => {
   }
 
   req.partner = partner;   // downstream handlers reuse this instead of re-querying
-  if (partner.parcelReservation?.bookingId && req.method !== 'GET') {
+  if (!allowActiveParcel && partner.parcelReservation?.bookingId && req.method !== 'GET') {
     return res.status(409).json({ success: false, message: 'Finish or resolve the active parcel task before changing order delivery or duty.' });
   }
   next();
 });
+export const requireApprovedPartner = approvedPartnerGate({ allowActiveParcel: false });
+// Same checks, for work that belongs to the rider's current parcel (its photos): allowed while that parcel is active.
+export const requireApprovedPartnerOnParcel = approvedPartnerGate({ allowActiveParcel: true });
