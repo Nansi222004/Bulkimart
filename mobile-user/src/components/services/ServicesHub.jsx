@@ -2,7 +2,7 @@
 // Every colour comes from the admin's storefront theme (useAppTheme), never a fixed palette.
 import React, { useCallback, useEffect, useState } from 'react';
 import { DeviceEventEmitter, Pressable, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronRight, ClipboardList, History, MapPin, Package, Scale, Search } from 'lucide-react-native';
 import { blend, rupees, serviceIcon } from './serviceUi';
 import { boundedFetch, getToken } from '../../api/client';
@@ -121,12 +121,14 @@ function ParcelPanel({ c }) {
     const offOnline = on(EVENTS.ONLINE, load);
     return () => { stopped = true; clearTimeout(timer); offOnline(); };
   }, []);
-  useEffect(() => {
+  // Reloaded each time this screen comes back into view, so a parcel delivered while the customer was on the
+  // tracking screen no longer shows as "in progress" here.
+  useFocusEffect(useCallback(() => {
     const ctl = new AbortController();
     if (currentUser && getToken()) parcelRequest('/bookings?page=1', { signal: ctl.signal })
       .then(b => { if (!ctl.signal.aborted && Array.isArray(b.data)) setRecent(b.data.slice(0, 3)); }).catch(() => {});
     return () => ctl.abort();
-  }, [currentUser]);
+  }, [currentUser]));
   const book = () => router.push('/parcel-delivery?view=book');
   // A vehicle card starts the booking with that vehicle already chosen.
   const bookWith = vehicleId => router.push({ pathname: '/parcel-delivery', params: { view: 'book', vehicle: vehicleId } });

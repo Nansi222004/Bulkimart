@@ -63,7 +63,7 @@ export function ParcelCustomerCharges({ charges, busy, onDecide }) {
   const where = w?.stop === 'dropoff' ? 'drop point' : 'pickup point';
   return <PCard>
     {w && <View style={{ backgroundColor: '#fff8e6', borderColor: '#f3d58a', borderWidth: 1, borderRadius: 10, padding: 12, gap: 4, marginBottom: items.length ? 10 : 0 }} accessibilityLiveRegion="polite">
-      <Text style={{ fontWeight: '800' }}>{w.stopped ? 'Waiting time ended' : `Your delivery partner is waiting at the ${where}`}</Text>
+      <Text style={{ fontWeight: '800' }}>{w.stopped ? 'Waiting timer stopped' : `Your delivery partner is waiting at the ${where}`}</Text>
       {!w.stopped && live.freeLeftMs > 0 && <Text>Free waiting time left: <Text style={{ fontWeight: '800' }}>{clock(live.freeLeftMs)}</Text>. After that, {money(w.ratePaise)} per minute is added (up to {money(w.capPaise)}).</Text>}
       {live.billing && <Text>Waiting charge so far: <Text style={{ fontWeight: '800' }}>{money(live.amountPaise)}</Text>{!w.stopped ? ` · ${money(w.ratePaise)} per minute, up to ${money(w.capPaise)}` : ''}</Text>}
       {!w.stopped && <Text style={{ fontSize: 12.5, color: '#6b5a2a' }}>{w.stop === 'dropoff' ? 'Share the delivery code with the partner to finish quickly.' : 'Hand over the parcel and share the pickup code to stop the timer.'}</Text>}
