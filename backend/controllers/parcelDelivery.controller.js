@@ -3,6 +3,7 @@ import Parcel, { PARCEL_REVIEW_STATES } from '../models/ParcelDelivery.js';
 import Quote from '../models/ParcelQuote.js';
 import Policy from '../models/ParcelPolicy.js';
 import Partner from '../models/DeliveryPartner.js';
+import { riderVehicleDisplay } from '../utils/riderVehicles.js';
 import User from '../models/User.js';
 import { distanceKm, parseLocation } from '../utils/geo.js';
 import { activeGoTo, goToArrivalCheck } from '../services/goTo.service.js';
@@ -72,7 +73,7 @@ async function customerPartnerView(b) {
   const location=active?riderLiveLocation(p):undefined;
   // The road to the rider's next stop: the map's line and the "Pickup in N mins" ETA.
   const route=location?await parcelRiderRoute(b,location):null;
-  return { name:u?.name||'Your delivery partner', vehicleType:p.vehicleType, ...(p.ratingCount>0?{rating:p.rating}:{}), ...(u?.avatar?{avatar:u.avatar}:{}), ...(active?{phone:u?.phone,vehicleNo:p.vehicleNo,...(location?{location}:{}),...(route?{route}:{})}:{}) };
+  return { name:u?.name||'Your delivery partner', vehicleType:p.vehicleType, ...riderVehicleDisplay(p.vehicleType), ...(p.ratingCount>0?{rating:p.rating}:{}), ...(u?.avatar?{avatar:u.avatar}:{}), ...(active?{phone:u?.phone,vehicleNo:p.vehicleNo,...(location?{location}:{}),...(route?{route}:{})}:{}) };
 }
 // Where the rider is, for the customer's map: only a recent GPS fix (a stale point would mislead).
 const RIDER_LOCATION_MAX_AGE_MS=10*60*1000;
@@ -295,6 +296,13 @@ export async function savePolicy(req,res) {
   const p=await financialTransaction(async session=>{
     let p=await Policy.findById('parcel').session(session);
     if(req.body.version !== (p?.version || 0)) failParcel('Policy changed; reload',409);
+    // An added rider vehicle type a rider is registered with can be closed for new registrations, never deleted.
+    const kept=new Set(config.riderVehicleTypes.map(t=>t.key));
+    const removed=(p?.config?.riderVehicleTypes||[]).filter(t=>!t.builtIn && !kept.has(t.key));
+    for(const t of removed) {
+      const riders=await Partner.countDocuments({vehicleType:t.key}).session(session);
+      if(riders) failParcel(`${t.name||t.key} is used by ${riders} rider${riders===1?'':'s'}. Close it for new registrations instead of deleting it.`,409);
+    }
     if(!p) p=new Policy({_id:'parcel',version:0,config});
     p.version++; p.config=config; p.history.push({version:p.version,config,by:req.user._id,at:new Date()});
     await p.save({session}); return p;

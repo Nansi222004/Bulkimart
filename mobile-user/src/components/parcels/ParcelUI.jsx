@@ -128,7 +128,7 @@ function StopMarker({ kind, coordinate, description }) {
  * While it is known the map shows only that stop and that road; otherwise both stops and the booked route.
  */
 export function ParcelMap(props) {
-  const { pickup, dropoff, route, editable, onPinChange, rider, riderRoute, vehicleIcon, riderVehicleType, fullScreen = false } = props;
+  const { pickup, dropoff, route, editable, onPinChange, rider, riderRoute, vehicleIcon, riderVehicleType, riderImageUrl, riderVehicleIcon, fullScreen = false } = props;
   const { BLUE } = useParcelColors();
   const insets = useSafeAreaInsets();
   const map = useRef(null);
@@ -178,7 +178,7 @@ export function ParcelMap(props) {
       {points.map(p => editable ? <Marker key={p.kind} coordinate={p.coordinate} title={p.kind === 'pickup' ? 'Pickup location' : 'Drop location'} description={p.label}
         draggable={editable === p.kind} onDragEnd={editable === p.kind ? pin : undefined} pinColor={p.kind === 'pickup' ? '#087c9f' : '#dc2626'} />
         : <StopMarker key={p.kind} kind={p.kind} coordinate={p.coordinate} />)}
-      {hasRider && <VehicleMarker point={onRoute?.point || { lat: Number(rider.lat), lng: Number(rider.lng) }} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} icon={vehicleIcon} vehicleType={riderVehicleType} />}
+      {hasRider && <VehicleMarker point={onRoute?.point || { lat: Number(rider.lat), lng: Number(rider.lng) }} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} imageUrl={riderImageUrl} icon={vehicleIcon} vehicleIcon={riderVehicleIcon} vehicleType={riderVehicleType} />}
     </MapView>
     {fullScreen ? <>
       {riderNote ? <View style={[styles.fullMapNote, { bottom: insets.bottom + 16 }]}><Text style={styles.fullMapNoteText}>{riderNote}</Text></View> : null}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { VEHICLE_PICTURES } from './vehiclePictures';
 import VehicleCategoryExtras, { BUILT_IN_DOCUMENTS, uploadVehiclePicture } from './VehicleCategoryExtras';
 
@@ -17,7 +17,9 @@ const STANDARD_PICTURES = [['bike', 'Motorbike'], ['scooter', 'Scooter'], ['auto
 // A new vehicle starts with nothing ticked: the admin picks a picture (which ticks its riders) or ticks them.
 export const newVehicle = () => ({ id: '', name: '', description: '', status: 'active', enabled: true, riderVehicleTypes: [], maxWeightKg: 20, length: 40, width: 40, height: 40, basePaise: '', includedKm: 0, perKmPaise: '', minimumPaise: '', driverBasePaise: '', driverPerKmPaise: '', _key: crypto.randomUUID() });
 
-const riderName = type => RIDER_VEHICLE_TYPES.find(([k]) => k === type)?.[1] || type;
+// Every rider vehicle type (built-in + added on the Rider vehicle types tab, unsaved ones included) as [key, name].
+const RiderTypes = createContext(RIDER_VEHICLE_TYPES);
+const useRiderName = () => { const types = useContext(RiderTypes); return type => types.find(([k]) => k === type)?.[1] || type; };
 const rupees = v => (v === '' || v == null ? '—' : `₹${v}`);
 const num = v => (v === '' ? '' : Number(v));
 
@@ -34,7 +36,11 @@ export function VehiclePicture({ r, size = 64 }) {
  * vehicle; "+ Add vehicle" and "Edit" open a separate page with the vehicle's form. The rows live in the parcel
  * settings form, so "Save vehicle" saves the whole settings (one new version) and Cancel puts the row back.
  */
-export default function ParcelVehicleSettings({ vehicles, setVehicles, charges, categories, areas, compliance, maxRouteKm, busy }) {
+export default function ParcelVehicleSettings({ riderTypes = RIDER_VEHICLE_TYPES, ...props }) {
+  return <RiderTypes.Provider value={riderTypes}><VehicleSettings {...props} /></RiderTypes.Provider>;
+}
+function VehicleSettings({ vehicles, setVehicles, charges, categories, areas, compliance, maxRouteKm, busy }) {
+  const riderName = useRiderName();
   const [editing, setEditing] = useState(null); // { key, isNew, snapshot }
   const [viewing, setViewing] = useState(null); // vehicle _key shown in the pop-up
   const index = key => vehicles.findIndex(v => v._key === key);
@@ -85,6 +91,7 @@ export default function ParcelVehicleSettings({ vehicles, setVehicles, charges, 
 }
 
 function VehicleDetails({ r, charges, onClose, onEdit, onRemove }) {
+  const riderName = useRiderName();
   const [confirmRemove, setConfirmRemove] = useState(false);
   useEffect(() => { const key = e => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [onClose]);
   const status = vehicleStatus(r);
@@ -136,6 +143,7 @@ function PicturePicker({ r, set }) {
 }
 
 function VehicleEditPage({ r, isNew, set, onCancel, busy, charges, categories, areas, compliance, maxRouteKm }) {
+  const riderTypes = useContext(RiderTypes);
   useEffect(() => { window.scrollTo?.({ top: 0, behavior: 'smooth' }); }, []);
   // Kept open while it holds booking questions: their required inputs must be reachable when the form checks them.
   const [moreOpen, setMoreOpen] = useState(false);
@@ -159,7 +167,7 @@ function VehicleEditPage({ r, isNew, set, onCancel, busy, charges, categories, a
     <h4>Driver earning</h4>
     <div className="parcel-vehicle-grid">{vehicleMoney.slice(4).map(field)}</div>
     <h4>Riders who can carry it</h4>
-    <div className="parcel-rider-chips" role="group" aria-label="Riders who can carry it">{RIDER_VEHICLE_TYPES.map(([type, title]) => { const on = (r.riderVehicleTypes || []).includes(type); return <label key={type} className={'parcel-rider-chip' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={e => set('riderVehicleTypes', e.target.checked ? [...(r.riderVehicleTypes || []), type] : (r.riderVehicleTypes || []).filter(t => t !== type))} />{on ? '✓ ' : ''}{title}</label>; })}</div>
+    <div className="parcel-rider-chips" role="group" aria-label="Riders who can carry it">{riderTypes.map(([type, title]) => { const on = (r.riderVehicleTypes || []).includes(type); return <label key={type} className={'parcel-rider-chip' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={e => set('riderVehicleTypes', e.target.checked ? [...(r.riderVehicleTypes || []), type] : (r.riderVehicleTypes || []).filter(t => t !== type))} />{on ? '✓ ' : ''}{title}</label>; })}</div>
     <small>A standard picture ticks its rider vehicle for you (Motorbike/Scooter → Bike, Auto rickshaw → Auto, Car → Car, Van → Van, Truck → Mini truck). For an uploaded picture, tick the rider vehicles yourself. You can tick more, e.g. Bicycle too for small parcels.</small>
     {(r.riderVehicleTypes || []).some(t => t === 'van' || t === 'truck') && <small className="parcel-vehicle-warn">Partners can register a Van or Mini truck only while a vehicle that uses them is Active. These partners get parcels only, not shop orders.</small>}
     {!(r.riderVehicleTypes || []).length && <small className="parcel-vehicle-warn">Tick at least one rider vehicle, or no rider will receive these bookings.</small>}

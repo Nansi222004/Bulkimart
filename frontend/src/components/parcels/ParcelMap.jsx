@@ -6,7 +6,7 @@ import { createVehicleMarker } from '../vehicleMapMarker';
 // The newer of two rider positions (a live socket push or the last refresh).
 export const latestRiderPoint = (a, b) => [a, b].filter(validParcelLocation).sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0] || null;
 
-export default function ParcelMap({ pickup, dropoff, route, editable, onPinChange, areaMode = false, radiusKm, rider, vehicleIcon, riderVehicleType }) {
+export default function ParcelMap({ pickup, dropoff, route, editable, onPinChange, areaMode = false, radiusKm, rider, vehicleIcon, riderVehicleType, riderImageUrl, riderVehicleIcon }) {
   const holder = useRef(null), instance = useRef(null), latest = useRef(onPinChange);
   latest.current = editable ? onPinChange : null;
   const [ready, setReady] = useState(0), [retry, setRetry] = useState(0), [error, setError] = useState('');
@@ -55,15 +55,15 @@ export default function ParcelMap({ pickup, dropoff, route, editable, onPinChang
     if (!ready || !instance.current || !hasRider) return;
     const maps = window.google.maps, map = instance.current, position = { lat: Number(rider.lat), lng: Number(rider.lng) };
     // The booked vehicle's picture (or the rider's own vehicle), gliding between location updates.
-    if (!riderMarker.current) riderMarker.current = createVehicleMarker(maps, map, { position, icon: vehicleIcon, vehicleType: riderVehicleType });
-    else { riderMarker.current.setVehicle({ icon: vehicleIcon, vehicleType: riderVehicleType }); riderMarker.current.moveTo(position); }
+    if (!riderMarker.current) riderMarker.current = createVehicleMarker(maps, map, { position, imageUrl: riderImageUrl, icon: vehicleIcon, vehicleIcon: riderVehicleIcon, vehicleType: riderVehicleType });
+    else { riderMarker.current.setVehicle({ imageUrl: riderImageUrl, icon: vehicleIcon, vehicleIcon: riderVehicleIcon, vehicleType: riderVehicleType }); riderMarker.current.moveTo(position); }
     if (!riderFitted.current) {
       riderFitted.current = true;
       const bounds = new maps.LatLngBounds(); bounds.extend(position);
       for (const p of [pickup, dropoff]) if (validParcelLocation(p)) bounds.extend({ lat: Number(p.lat), lng: Number(p.lng) });
       map.fitBounds(bounds, 48);
     }
-  }, [ready, hasRider, rider?.lat, rider?.lng, vehicleIcon, riderVehicleType]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, hasRider, rider?.lat, rider?.lng, vehicleIcon, riderVehicleType, riderImageUrl, riderVehicleIcon]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!hasRider && riderMarker.current) { riderMarker.current.remove(); riderMarker.current = null; riderFitted.current = false; } }, [hasRider]);
   useEffect(() => () => { riderMarker.current?.remove(); riderMarker.current = null; riderFitted.current = false; }, [ready]);
   return <div className="parcel-map-wrap">

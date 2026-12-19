@@ -251,7 +251,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                 <div className="admin-item-row">
                   <span className="admin-item-label">Vehicle</span>
                   <span className="admin-item-value">
-                    {VEHICLE_LABEL[r.vehicleType] || r.vehicleType || '—'}
+                    {r.vehicleLabel || VEHICLE_LABEL[r.vehicleType] || r.vehicleType || '—'}
                     {r.vehicleNo ? ` · ${r.vehicleNo}` : ''}
                   </span>
                 </div>

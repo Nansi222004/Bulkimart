@@ -180,8 +180,8 @@ export const DeliveryMap = ({
     place('drop',   resolvedDrop,   '🏠', '#dc2626', resolvedDrop?.name   || 'Your address');
     const riderAt = rider?.location;
     if (riderAt && riderAt.lat !== null && riderAt.lng !== null && Number.isFinite(Number(riderAt.lat)) && Number.isFinite(Number(riderAt.lng))) {
-      if (!riderMarker.current) riderMarker.current = createVehicleMarker(maps, map.current, { position: riderAt, vehicleType: rider?.vehicleType, title: rider?.name || 'Delivery partner', zIndex: 3 });
-      else { riderMarker.current.setVehicle({ vehicleType: rider?.vehicleType }); riderMarker.current.moveTo(riderAt); }
+      if (!riderMarker.current) riderMarker.current = createVehicleMarker(maps, map.current, { position: riderAt, imageUrl: rider?.vehicleImageUrl, vehicleIcon: rider?.vehicleIcon, vehicleType: rider?.vehicleType, title: rider?.name || 'Delivery partner', zIndex: 3 });
+      else { riderMarker.current.setVehicle({ imageUrl: rider?.vehicleImageUrl, vehicleIcon: rider?.vehicleIcon, vehicleType: rider?.vehicleType }); riderMarker.current.moveTo(riderAt); }
     } else { riderMarker.current?.remove(); riderMarker.current = null; }
 
     const here = rider?.location?.lat !== undefined ? rider.location : null;

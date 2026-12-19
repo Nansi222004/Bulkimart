@@ -934,7 +934,7 @@ export const DeliveryProvider = ({ children }) => {
 
   const isLicenseExpired = useMemo(() => {
     const vType = riderProfile?.vehicleType || onboardingForm.vehicleType;
-    if (vType === 'bicycle') return false;
+    if (vType === 'bicycle' || riderProfile?.vehicleTypeInfo?.licence === 'none') return false;
     // The server can clear it (a bike while the admin has made the bike licence optional); it never adds a block here.
     if (riderProfile?.isLicenseExpired === false) return false;
     const expiryStr = riderProfile?.drivingLicense?.expiryDate || onboardingForm.dlExpiry;

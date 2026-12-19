@@ -11,7 +11,8 @@ import autoIcon from '../../../assets/vehicles/three_wheeler.webp';
 import carIcon from '../../../assets/vehicles/car.webp';
 import vanIcon from '../../../assets/vehicles/eeco.webp';
 import truckIcon from '../../../assets/vehicles/tata_ace.webp';
-import { useRiderVehicleTypes, useRiderLicenceRule } from '../utils/riderVehicleTypes';
+import { useRiderVehicleList, riderVehicleIsMotor } from '../utils/riderVehicleTypes';
+import { VEHICLE_PICTURES } from '../../../components/parcels/vehiclePictures';
 import JoiningFeeCard from '../components/JoiningFeeCard';
 import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
 
@@ -110,8 +111,15 @@ export const DeliveryOnboardingPage = () => {
   } = useDelivery();
 
   const [busy, setBusy] = useState(false);
-  const vehicleTypes = useRiderVehicleTypes(riderProfile?.vehicleType);
-  const licenceNeeded = useRiderLicenceRule();
+  const vehicleList = useRiderVehicleList(riderProfile?.vehicleType, riderProfile?.vehicleTypeInfo);
+  const licenceNeeded = type => vehicleList.find(t => t.key === type)?.needsLicence ?? (Boolean(type) && type !== 'bicycle');
+  const motor = riderVehicleIsMotor(vehicleList, onboardingForm.vehicleType);
+  // Built-in cards keep their wording; a type the admin added gets its picture (or standard icon) and its rules.
+  const vehicleCards = vehicleList.map(t => {
+    const known = VEHICLES.find(v => v.value === t.key);
+    const note = [t.parcelOnly ? 'Parcels only' : '', t.needsLicence ? 'Licence required' : 'No licence needed'].filter(Boolean).join(' · ');
+    return known ? { ...known, icon: t.imageUrl || known.icon } : { value: t.key, icon: t.imageUrl || VEHICLE_PICTURES[t.icon] || bikeIcon, name: t.label, note };
+  });
   const [stepErrors, setStepErrors] = useState({});
   const submissionLock = useRef(false);
 
@@ -139,7 +147,7 @@ export const DeliveryOnboardingPage = () => {
     setStepErrors({});
     if (!onboardingForm.vehicleType) { triggerToast('Please select a vehicle type.'); return; }
     const errors = {
-      vehicleNumber: vehicleNumberError(onboardingForm.vehicleNumber, onboardingForm.vehicleType),
+      vehicleNumber: vehicleNumberError(onboardingForm.vehicleNumber, onboardingForm.vehicleType, { motor }),
       dlNumber: needsLicence ? drivingLicenceError(onboardingForm.dlNumber) : '',
     };
     if (errors.vehicleNumber || errors.dlNumber) {
@@ -285,7 +293,7 @@ export const DeliveryOnboardingPage = () => {
             <p className="delivery-step-desc">This decides how far your deliveries can reach.</p>
 
             <div className="delivery-vehicle-grid">
-              {VEHICLES.filter((v) => vehicleTypes.includes(v.value)).map((v) => (
+              {vehicleCards.map((v) => (
                 <div
                   key={v.value}
                   className={`delivery-vehicle-card ${onboardingForm.vehicleType === v.value ? 'selected' : ''}`}
@@ -305,7 +313,7 @@ export const DeliveryOnboardingPage = () => {
               <input
                 type="text"
                 className="delivery-text-input"
-                placeholder={onboardingForm.vehicleType === 'bicycle' ? 'Any identifier, e.g. frame number' : `e.g. ${VEHICLE_NUMBER_EXAMPLE}`}
+                placeholder={!motor ? 'Any identifier, e.g. frame number' : `e.g. ${VEHICLE_NUMBER_EXAMPLE}`}
                 value={onboardingForm.vehicleNumber}
                 disabled={busy}
                 maxLength={20}
@@ -314,7 +322,7 @@ export const DeliveryOnboardingPage = () => {
                 aria-invalid={Boolean(stepErrors.vehicleNumber)}
                 onChange={(e) => { set('vehicleNumber', e.target.value.toUpperCase()); setStepErrors((prev) => ({ ...prev, vehicleNumber: '' })); }}
               />
-              {onboardingForm.vehicleType !== 'bicycle' && <p className="delivery-file-meta">As on your number plate, e.g. MH31AB1234 or 22BH1234AB.</p>}
+              {motor && <p className="delivery-file-meta">As on your number plate, e.g. MH31AB1234 or 22BH1234AB.</p>}
               {stepErrors.vehicleNumber && <p className="delivery-inline-error" role="alert">{stepErrors.vehicleNumber}</p>}
             </div>
 
@@ -370,7 +378,10 @@ export const DeliveryOnboardingPage = () => {
                 A bicycle needs no driving licence — we will only verify your Aadhaar.
               </p>
             )}
-            {onboardingForm.vehicleType && onboardingForm.vehicleType !== 'bicycle' && !needsLicence && (
+            {onboardingForm.vehicleType && onboardingForm.vehicleType !== 'bicycle' && !motor && (
+              <p className="delivery-location-notice">This vehicle needs no driving licence or RC — we will verify your Aadhaar and any documents the team asks for.</p>
+            )}
+            {onboardingForm.vehicleType && motor && !needsLicence && (
               <p className="delivery-location-notice">
                 No driving licence is needed for this vehicle. After approval, upload your vehicle's RC in Vehicle documents (it can be in someone else's name).
               </p>
@@ -660,7 +671,7 @@ export const DeliveryOnboardingPage = () => {
               <div className="delivery-summary-item">
                 <span>Vehicle:</span>
                 <strong>
-                  {VEHICLES.find((v) => v.value === onboardingForm.vehicleType)?.name || '—'}
+                  {vehicleCards.find((v) => v.value === onboardingForm.vehicleType)?.name || '—'}
                   {onboardingForm.vehicleNumber ? ` · ${onboardingForm.vehicleNumber}` : ''}
                 </strong>
               </div>

@@ -15,6 +15,7 @@ import * as deliveryApi from '../../services/delivery.api';
 import { getCurrentPoint } from '../../services/geo';
 import { capitalize, formatDate, maskAccount, partnerCode, ratingSummary } from '../../utils/format';
 import { isValidPincodeList, parsePincodes } from '../../utils/riderDocuments';
+import { profileHasLicence } from '../../utils/useVehicleTypes';
 import { partnerStatusLabel } from '../../utils/status';
 import { deliveryCounts } from '../../utils/deliveryCounts';
 import VehicleChangeCard from './VehicleChangeCard';
@@ -27,7 +28,7 @@ import { showAlert } from '../../components/AppDialog';
 
 /** Whole days until the driving licence expires, when that is within the next 30 days; otherwise null. */
 const licenceDaysLeft = (p) => {
-  if (p?.vehicleType === 'bicycle' || !p?.drivingLicense?.expiryDate) return null;
+  if (!profileHasLicence(p) || !p?.drivingLicense?.expiryDate) return null;
   const end = new Date(p.drivingLicense.expiryDate);
   if (Number.isNaN(end.getTime())) return null;
   const today = new Date(); today.setHours(0, 0, 0, 0); end.setHours(0, 0, 0, 0);
@@ -152,10 +153,10 @@ export default function ProfileScreen({ navigation }) {
       <PersonalDetailsCard profile={p} onSaved={refreshProfile} toast={toast} />
 
       <Card title="Vehicle and documents">
-        <KeyValueRow label="Vehicle" value={capitalize(p.vehicleType) || '—'} />
+        <KeyValueRow label="Vehicle" value={p.vehicleTypeInfo?.label || capitalize(p.vehicleType) || '—'} />
         <KeyValueRow label="Vehicle number" value={p.vehicleNo || '—'} />
-        {p.vehicleType !== 'bicycle' ? <KeyValueRow label="Driving licence" value={p.drivingLicense?.no ? `${p.drivingLicense.no} · valid until ${formatDate(p.drivingLicense.expiryDate)}` : '—'} /> : null}
-        {p.vehicleType !== 'bicycle' ? <KeyValueRow label="Licence photo" value={onFile(p.drivingLicense?.url)} /> : null}
+        {profileHasLicence(p) ? <KeyValueRow label="Driving licence" value={p.drivingLicense?.no ? `${p.drivingLicense.no} · valid until ${formatDate(p.drivingLicense.expiryDate)}` : '—'} /> : null}
+        {profileHasLicence(p) ? <KeyValueRow label="Licence photo" value={onFile(p.drivingLicense?.url)} /> : null}
         <KeyValueRow label="Aadhaar" value={p.aadhaar?.number || '—'} />
         <KeyValueRow label="Aadhaar photos" value={onFile(p.aadhaar?.frontUrl && p.aadhaar?.backUrl)} />
         <Text style={type.small}>You can change your vehicle below. Other documents are locked after approval; to change them, raise a support ticket.</Text>

@@ -20,28 +20,34 @@
 import RiderDocument from '../models/RiderDocument.js';
 import { httpError } from '../utils/response.js';
 import { licenceExpired, setBikeLicenceOptional } from './riderEligibility.service.js';
-import { PARCEL_ONLY_RIDER_VEHICLES, parcelVehicleStatus } from '../utils/riderVehicles.js';
+import { parcelVehicleStatus, riderVehicleType, isMotorRiderVehicle, riderVehicleNeedsLicence, riderVehicleTakesShopOrder, setRiderVehicleConfig } from '../utils/riderVehicles.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const fail = (message, status = 400) => { throw httpError(status, message); };
 
-/** Rider vehicles that are not motor vehicles (no licence, registration or insurance needed). */
+/** Built-in rider vehicles that are not motor vehicles (no licence, registration or insurance needed). */
 export const NON_MOTOR_RIDER_VEHICLES = ['bicycle'];
-export const isMotorVehicle = type => Boolean(type) && !NON_MOTOR_RIDER_VEHICLES.includes(type);
+/** Whether this rider vehicle is a motor vehicle: bicycle no; an admin-added type per its "motor vehicle" switch. */
+export const isMotorVehicle = (type, config) => Boolean(type) && !NON_MOTOR_RIDER_VEHICLES.includes(type) && isMotorRiderVehicle(type, config);
 /**
  * Whether a rider with this vehicle must hold a driving licence. Bicycles never; bikes unless the admin has turned
- * "Driving licence required for bikes" off (config.compliance.bikeLicenceRequired === false); every other motor
- * vehicle always (auto, car, van, mini truck). RC (and insurance) stay required for every motor vehicle.
+ * "Driving licence required for bikes" off (config.compliance.bikeLicenceRequired === false); auto, car, van and
+ * mini truck always; an admin-added type per its licence switch (on by default). RC (and insurance) stay required
+ * for every motor vehicle.
  */
-export const licenceRequiredFor = (type, config) => isMotorVehicle(type) && !(type === 'bike' && config?.compliance?.bikeLicenceRequired === false);
-/** Loads the bike-licence switch into the shared licence-expiry check (riderEligibility.licenceExpired). */
+export const licenceRequiredFor = (type, config) => isMotorVehicle(type, config) && !(type === 'bike' && config?.compliance?.bikeLicenceRequired === false) && riderVehicleNeedsLicence(type, config);
+/**
+ * Loads the parcel settings the synchronous rider checks need: the bike-licence switch (riderEligibility.licenceExpired)
+ * and the rider vehicle types (utils/riderVehicles.js).
+ */
 export async function refreshRiderLicenceRule(config) {
   let c = config;
   if (c === undefined) {
     const { default: ParcelPolicy } = await import('../models/ParcelPolicy.js');
-    c = (await ParcelPolicy.findById('parcel').select('config.compliance.bikeLicenceRequired').lean())?.config || null;
+    c = (await ParcelPolicy.findById('parcel').select('config.compliance config.riderVehicleTypes config.vehicles').lean())?.config || null;
   }
   setBikeLicenceOptional(c?.compliance?.bikeLicenceRequired === false);
+  setRiderVehicleConfig(c);
 }
 
 /**
@@ -154,11 +160,14 @@ const sameVehicleNo = (a, b) => String(a || '').replace(/[^A-Z0-9]/gi, '').toUpp
  * vehicle snapshot (or null for the single "Doorstep delivery" service).
  */
 export function requiredDocumentCodes(vehicle, riderVehicleType, config) {
-  const codes = new Set(isMotorVehicle(riderVehicleType) ? LEGAL_FLOOR_CODES : []);
-  for (const c of vehicle?.requiredDocuments || []) codes.add(c);
-  if ((vehicle?.licenceClasses || []).length && licenceRequiredFor(riderVehicleType, config)) codes.add('licence');
+  const codes = new Set(isMotorVehicle(riderVehicleType, config) ? LEGAL_FLOOR_CODES : []);
+  // The rider's own vehicle type can ask for documents and licence classes too (Rider vehicle types settings).
+  const own = riderVehicleType ? riderVehicleTypeRules(riderVehicleType, config) : null;
+  for (const c of [...(own?.requiredDocuments || []), ...(vehicle?.requiredDocuments || [])]) codes.add(c);
+  if (((vehicle?.licenceClasses || []).length || (own?.licenceClasses || []).length) && licenceRequiredFor(riderVehicleType, config)) codes.add('licence');
   return [...codes];
 }
+const riderVehicleTypeRules = (type, config) => riderVehicleType(type, config);
 
 /**
  * Why a rider may not carry this vehicle category, or null. Pure: pass the rider's documents.
@@ -185,7 +194,11 @@ export function complianceProblems({ partner, vehicle, config, docs = [], weight
     if (t.vehicleBound && (!sameVehicleNo(a.vehicleNo, partner.vehicleNo) || (a.vehicleType && a.vehicleType !== type))) { out.push(`document_vehicle_mismatch:${code}`); continue; }
     if (code === 'rc' && a.meta?.registrationStatus !== 'valid') out.push('registration_invalid');
     if (code === 'rc' && Number(a.meta?.payloadKg) > 0 && Number(weightKg) > Number(a.meta.payloadKg)) out.push('payload_exceeded');
-    if (code === 'licence' && vehicle?.licenceClasses?.length && !vehicle.licenceClasses.some(c => (a.meta?.classes || []).includes(c))) out.push('licence_class');
+    if (code === 'licence') {
+      // Each list that asks for classes (the booking's vehicle, the rider's vehicle type) needs one of its classes.
+      const held = a.meta?.classes || [], own = riderVehicleTypeRules(type, config)?.licenceClasses || [];
+      if ([vehicle?.licenceClasses || [], own].some(list => list.length && !list.some(c => held.includes(c)))) out.push('licence_class');
+    }
   }
   return out;
 }
@@ -283,13 +296,14 @@ export function riderComplianceView(partner, docs, config, now = new Date()) {
     // false = warn only: problems are shown but no work is held back (COMPLIANCE_BLOCKS_WORK).
     enforced: complianceEnforced(),
     vehicleType: partner.vehicleType, vehicleNo: partner.vehicleNo,
+    vehicleLabel: riderVehicleType(partner.vehicleType, config)?.name || partner.vehicleType, vehicleMotor: isMotorVehicle(partner.vehicleType, config),
     licence: { required: licenceRequiredFor(partner.vehicleType, config), no: partner.drivingLicense?.no, expiryDate: partner.drivingLicense?.expiryDate, onFile: Boolean(partner.drivingLicense?.no || partner.drivingLicense?.url), expired: licenceExpired(partner, now) },
     licenceClasses: complianceLicenceClasses(config),
-    documentTypes: types.map(t => ({ ...t, required: needed.has(t.code), legalFloor: Boolean(t.legalFloor) && isMotorVehicle(partner.vehicleType) })),
+    documentTypes: types.map(t => ({ ...t, required: needed.has(t.code), legalFloor: Boolean(t.legalFloor) && isMotorVehicle(partner.vehicleType, config) })),
     documents: docs.map(d => docDTO(d, config, now)),
     // What the rider can carry: shop orders (the legal floor) unless their vehicle is parcels-only, then each parcel vehicle.
     vehicles: [
-      ...(PARCEL_ONLY_RIDER_VEHICLES.includes(partner.vehicleType) ? [] : [row('shop', 'Shop orders', null)]),
+      ...(riderVehicleTakesShopOrder(partner.vehicleType, 'grocery', config) || riderVehicleTakesShopOrder(partner.vehicleType, 'ecommerce', config) ? [row('shop', 'Shop orders', null)] : []),
       ...vehicles.map(v => row(v.id, v.name, v)),
     ],
   };

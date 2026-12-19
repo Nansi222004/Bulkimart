@@ -172,7 +172,7 @@ export default function DeliveryMap(props) {
       {shop && <StopMarker point={shop} label="Store" title={shop.name || 'Store'} color="#16a34a" />}
       {home && <StopMarker point={home} label="Home" title={home.name || 'Your address'} color="#dc2626" />}
       {onRoute?.connector && <Polyline coordinates={onRoute.connector} strokeColor={ROUTE_BLUE} strokeWidth={2} lineDashPattern={[6, 6]} />}
-      {here && <VehicleMarker point={onRoute?.point || here} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} vehicleType={rider?.vehicleType} title={rider?.name || 'Delivery partner'} zIndex={3} />}
+      {here && <VehicleMarker point={onRoute?.point || here} heading={onRoute?.heading ?? null} onRoad={!!onRoute?.snapped} imageUrl={rider?.vehicleImageUrl} vehicleIcon={rider?.vehicleIcon} vehicleType={rider?.vehicleType} title={rider?.name || 'Delivery partner'} zIndex={3} />}
       {tripRoute.length > 1 && <Polyline coordinates={tripRoute} strokeColor={TRIP_BLUE} strokeWidth={4} lineCap="round" lineJoin="round" />}
       {route.length > 1 && <Polyline coordinates={route} strokeColor={ROUTE_BLUE} strokeWidth={5} lineCap="round" lineJoin="round" />}
       {straightLine && <Polyline coordinates={straightLine} strokeColor={ROUTE_BLUE} strokeWidth={3} lineDashPattern={[8, 6]} />}

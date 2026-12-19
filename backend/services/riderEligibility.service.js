@@ -1,7 +1,7 @@
 import { distanceKm } from '../utils/geo.js';
 import { CHANNEL } from '../constants/enums.js';
 import { activeGoTo, goToIneligibility } from './goTo.service.js';
-import { PARCEL_ONLY_RIDER_VEHICLES } from '../utils/riderVehicles.js';
+import { riderVehicleNeedsLicence, riderVehicleTakesShopOrder } from '../utils/riderVehicles.js';
 
 const position = location => location?.point?.coordinates?.length === 2
   ? { lat: location.point.coordinates[1], lng: location.point.coordinates[0] } : location;
@@ -26,11 +26,13 @@ let bikeLicenceOptional = false;
 export const setBikeLicenceOptional = (value) => { bikeLicenceOptional = Boolean(value); };
 export const isBikeLicenceOptional = () => bikeLicenceOptional;
 
-// A motor-vehicle rider may not take work once their driving licence has expired. The licence is
-// valid through its expiry date, so it counts as expired from the next day. Bicycles need no licence,
-// and bikes none while the admin has made the bike licence optional.
+// A rider whose vehicle needs a driving licence may not take work once it has expired. The licence is
+// valid through its expiry date, so it counts as expired from the next day. Bicycles need no licence, bikes
+// none while the admin has made the bike licence optional, and an admin-added type none when its licence switch
+// is off (utils/riderVehicles.js, from the cached parcel settings).
 export const licenceExpired = (rider, now = new Date()) => {
   if (!rider || rider.vehicleType === 'bicycle' || (rider.vehicleType === 'bike' && bikeLicenceOptional)) return false;
+  if (rider.vehicleType && !riderVehicleNeedsLicence(rider.vehicleType)) return false;
   const expiry = rider.drivingLicense?.expiryDate ? new Date(rider.drivingLicense.expiryDate) : null;
   if (!expiry || Number.isNaN(expiry.getTime())) return false;
   return expiry.getTime() + 24 * 60 * 60 * 1000 <= now.getTime();
@@ -44,8 +46,9 @@ export function riderIneligibility(rider, user, order, pickup, { requireDuty = t
   if (order.fulfillment?.requestedRiderId && String(order.fulfillment.requestedRiderId) !== String(rider._id)) return 'another_rider_requested';
   if (rider.parcelReservation?.bookingId) return 'parcel_reserved';
   if (rider.status !== 'approved') return 'not_approved';
-  // Van and mini-truck riders carry parcels only, never shop orders.
-  if (PARCEL_ONLY_RIDER_VEHICLES.includes(rider.vehicleType)) return 'parcel_only_vehicle';
+  // Van and mini-truck riders carry parcels only; an admin-added type takes Quick and/or normal shop orders only
+  // when the admin has switched them on for it.
+  if (!riderVehicleTakesShopOrder(rider.vehicleType, order?.type)) return 'parcel_only_vehicle';
   if (licenceExpired(rider)) return 'licence_expired';
   if (!user?.isActive || !user.roles?.includes('delivery')) return 'inactive_account';
   if (requireDuty && !rider.isAvailable) return 'off_duty';

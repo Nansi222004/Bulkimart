@@ -82,7 +82,7 @@ export const DeliveryDashboardPage = () => {
             <span className="delivery-driver-name">Hi, {riderName || 'Rider'}</span>
             <span className="delivery-driver-vehicle">
               {riderProfile?.vehicleType 
-                ? `${riderProfile.vehicleType.charAt(0).toUpperCase() + riderProfile.vehicleType.slice(1)} Partner` 
+                ? `${riderProfile.vehicleTypeInfo?.label || riderProfile.vehicleType.charAt(0).toUpperCase() + riderProfile.vehicleType.slice(1)} Partner` 
                 : 'Delivery Partner'}
             </span>
           </div>

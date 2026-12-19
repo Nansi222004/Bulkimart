@@ -1,4 +1,5 @@
 import { FLAG_LOW_COUNT, riderRatingSummary } from '../services/customerRating.service.js';
+import { riderVehicleLabel } from '../utils/riderVehicles.js';
 import { itemGrossExpression } from '../services/productGst.service.js';
 import { itemGrossPaise } from '../services/productGst.service.js';
 import { moneyPaise as dashboardMoneyPaise } from '../utils/financeMoney.js';
@@ -895,7 +896,7 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
     _id: p._id,
     name: p.userId?.name || p.bankDetails?.holderName || '—',
     phone: p.userId?.phone,
-    vehicleType: p.vehicleType,
+    vehicleType: p.vehicleType, vehicleLabel: p.vehicleType ? riderVehicleLabel(p.vehicleType) : null,
     vehicleNo: p.vehicleNo,
     licenceNo: p.drivingLicense?.no,
     zones: p.zones,
@@ -1132,7 +1133,8 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
   // rider on the road under our name.
   // (A bike rider's licence is not checked while the admin has made the bike licence optional.)
   const { isBikeLicenceOptional } = await import('../services/riderEligibility.service.js');
-  if (partner.drivingLicense?.expiryDate && new Date(partner.drivingLicense.expiryDate) < new Date() && !(partner.vehicleType === 'bike' && isBikeLicenceOptional())) {
+  const { riderVehicleNeedsLicence } = await import('../utils/riderVehicles.js');
+  if (partner.drivingLicense?.expiryDate && new Date(partner.drivingLicense.expiryDate) < new Date() && !(partner.vehicleType === 'bike' && isBikeLicenceOptional()) && riderVehicleNeedsLicence(partner.vehicleType)) {
     throw httpError(400, 'This driving licence has expired — ask the rider to upload a current one');
   }
 

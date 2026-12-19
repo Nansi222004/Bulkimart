@@ -18,10 +18,12 @@ export const VEHICLE_NUMBER_EXAMPLE = 'MH31AB1234';
 export const DRIVING_LICENCE_EXAMPLE = 'MH3120230001234';
 
 /** Error message for a vehicle number, or '' when it is valid. Bicycles carry no registration plate. */
-export const vehicleNumberError = (value, vehicleType) => {
+// `motor: false` (a non-motor type the admin added, like a hand cart) takes any short identifier, as a bicycle does.
+export const vehicleNumberError = (value, vehicleType, { motor } = {}) => {
   const number = normalizeRiderDocument(value);
   if (!number) return 'Vehicle number is required';
   if (vehicleType === 'bicycle') return number.length <= 20 ? '' : 'Bicycle identifier can be at most 20 characters';
+  if (motor === false) return number.length <= 20 ? '' : 'Vehicle identifier can be at most 20 characters';
   if (STATE_REGISTRATION.test(number) || BH_REGISTRATION.test(number)) return '';
   return `Enter the vehicle number as on the registration plate, e.g. ${VEHICLE_NUMBER_EXAMPLE}`;
 };

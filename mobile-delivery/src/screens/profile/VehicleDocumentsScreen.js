@@ -82,7 +82,7 @@ export default function VehicleDocumentsScreen({ navigation }) {
 
   const byCode = new Map(view.documents.map((d) => [d.code, d]));
   // Required documents first; the licence-classes entry only when a vehicle asks for it or it was uploaded.
-  const types = view.documentTypes.filter((t) => t.required || byCode.has(t.code) || (t.code !== 'licence' && view.vehicleType !== 'bicycle'))
+  const types = view.documentTypes.filter((t) => t.required || byCode.has(t.code) || (t.code !== 'licence' && (view.vehicleMotor ?? view.vehicleType !== 'bicycle')))
     .sort((a, b) => Number(b.required) - Number(a.required));
   const problems = view.vehicles.filter((v) => !v.eligible);
   return <Screen refreshing={refreshing} onRefresh={onRefresh}>
@@ -92,8 +92,8 @@ export default function VehicleDocumentsScreen({ navigation }) {
         {!v.eligible ? (v.problems || []).map((p) => <Text key={p.reason} style={type.small}>• {p.message}</Text>) : <Text style={type.small}>All documents in order.</Text>}
       </View>) : <Text style={type.small}>No vehicle work is open for your vehicle yet.</Text>}
       {problems.length > 0 && !view.enforced ? <InlineNotice tone="warning">You can still take orders for now, but please upload the missing documents soon. Orders will need them later.</InlineNotice> : null}
-      {view.licence && view.vehicleType !== 'bicycle' && view.licence.required !== false && !view.licence.onFile ? <InlineNotice tone="error">Add your driving licence under Profile → Change vehicle.</InlineNotice> : null}
-      <Text style={type.small}>Vehicle: {view.vehicleType || '—'} {view.vehicleNo || ''}. If you change your vehicle, upload the documents for the new one.</Text>
+      {view.licence && (view.vehicleMotor ?? view.vehicleType !== 'bicycle') && view.licence.required !== false && !view.licence.onFile ? <InlineNotice tone="error">Add your driving licence under Profile → Change vehicle.</InlineNotice> : null}
+      <Text style={type.small}>Vehicle: {view.vehicleLabel || view.vehicleType || '—'} {view.vehicleNo || ''}. If you change your vehicle, upload the documents for the new one.</Text>
     </Card>
     {types.map((t) => {
       const doc = byCode.get(t.code), st = statusOf(doc);

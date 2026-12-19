@@ -1,7 +1,7 @@
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { httpError } from '../utils/response.js';
 import { MAX_CHECKOUT_PAISE } from '../utils/money.js';
-import { RIDER_VEHICLE_TYPES, parcelVehicleStatus } from '../utils/riderVehicles.js';
+import { RIDER_VEHICLE_TYPES, RIDER_VEHICLE_KEY, parcelVehicleStatus } from '../utils/riderVehicles.js';
 import { validateComplianceConfig, validateVehicleCompliance } from './vehicleCompliance.service.js';
 import { validateProofConfig } from './parcelProof.service.js';
 export { RIDER_VEHICLE_TYPES, parcelVehicleStatus };
@@ -95,6 +95,9 @@ export function validateParcelPolicy(input) {
   c.compliance = validateComplianceConfig(input.compliance);
   // ---- Pickup & delivery checks: codes on/off, high-value fares, random delivery photos (services/parcelProof.service.js).
   c.proof = validateProofConfig(input.proof);
+  // ---- Rider vehicle types: pictures, documents and licence classes for the built-in six, and types the admin adds.
+  c.riderVehicleTypes = validateRiderVehicleTypes(input.riderVehicleTypes, c.compliance);
+  const riderKeys = [...RIDER_VEHICLE_TYPES, ...c.riderVehicleTypes.filter(t => !t.builtIn).map(t => t.key)];
   // ---- Vehicles (optional). With none, the policy prices one "Doorstep delivery" service as before.
   // Each vehicle has its own capacity, rates and the rider vehicle types allowed to carry it.
   const rawVehicles = input.vehicles ?? [];
@@ -108,7 +111,7 @@ export function validateParcelPolicy(input) {
     if (vehicleIds.has(id)) failParcel(`Vehicle code ${id} is used twice`);
     vehicleIds.add(id);
     const riderVehicleTypes = [...new Set(Array.isArray(v.riderVehicleTypes) ? v.riderVehicleTypes : [])];
-    if (!riderVehicleTypes.length || riderVehicleTypes.some(t => !RIDER_VEHICLE_TYPES.includes(t))) failParcel(`${label}: choose which rider vehicles (${RIDER_VEHICLE_TYPES.join(', ')}) can carry it`);
+    if (!riderVehicleTypes.length || riderVehicleTypes.some(t => !riderKeys.includes(t))) failParcel(`${label}: choose which rider vehicles (${riderKeys.join(', ')}) can carry it`);
     if (!Array.isArray(v.dimensionsCm) || v.dimensionsCm.length !== 3) failParcel(`${label}: length, width and height are required`);
     const vehicle = {
       id, name: boundedText(v.name, `${label} name`, 60),
@@ -151,6 +154,44 @@ export function validateParcelPolicy(input) {
   return c;
 }
 const blankValue = v => v === undefined || v === null || v === '';
+const uploadedPicture = (value, label) => {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const url = value.trim();
+  if (url.length > 500 || !/^(https?:\/\/|\/uploads\/)/.test(url)) failParcel(`${label}: the picture must be an uploaded image`);
+  return url;
+};
+/**
+ * Rider vehicle types (utils/riderVehicles.js). A built-in key keeps its fixed rules and may only carry a picture,
+ * documents and licence classes. An added type has a name, an optional picture, a motor-vehicle switch (RC and
+ * insurance), a licence switch (on by default; off for non-motor types), documents, licence classes, Quick and
+ * normal shop-order switches (off by default) and open/closed for new registrations. At most 30 added types.
+ */
+export function validateRiderVehicleTypes(input, compliance) {
+  const rows = input ?? [];
+  if (!Array.isArray(rows) || rows.filter(t => !RIDER_VEHICLE_TYPES.includes(String(t?.key || '').trim().toLowerCase())).length > 30 || rows.length > RIDER_VEHICLE_TYPES.length + 30) failParcel('Provide at most 30 added rider vehicle types');
+  const seen = new Set(), names = new Set(Object.values({ bicycle: 'bicycle', bike: 'bike', auto: 'auto', car: 'car', van: 'van', truck: 'mini truck' }));
+  return rows.map((t, i) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) failParcel(`Invalid rider vehicle type ${i + 1}`);
+    const key = String(t.key || '').trim().toLowerCase();
+    const label = `Rider vehicle type ${RIDER_VEHICLE_TYPES.includes(key) ? key : (typeof t.name === 'string' && t.name.trim()) || i + 1}`;
+    if (!RIDER_VEHICLE_KEY.test(key)) failParcel(`${label}: the code may use only letters, numbers, - and _`);
+    if (seen.has(key)) failParcel(`Rider vehicle type code ${key} is used twice`);
+    seen.add(key);
+    const docs = validateVehicleCompliance(t, compliance, label);
+    const imageUrl = uploadedPicture(t.imageUrl, label);
+    if (RIDER_VEHICLE_TYPES.includes(key)) return { key, builtIn: true, ...(imageUrl ? { imageUrl } : {}), ...docs };
+    const name = boundedText(t.name, `${label} name`, 40);
+    if (names.has(name.toLowerCase())) failParcel(`${label}: another rider vehicle type is already called ${name}`);
+    names.add(name.toLowerCase());
+    const motor = t.motor !== false;
+    return {
+      key, name, builtIn: false, motor, licenceRequired: motor && t.licenceRequired !== false,
+      quickOrders: t.quickOrders === true, normalOrders: t.normalOrders === true,
+      status: t.status === 'closed' ? 'closed' : 'open', ...(imageUrl ? { imageUrl } : {}),
+      ...(PARCEL_VEHICLE_ICONS.includes(t.icon) ? { icon: t.icon } : {}), ...docs,
+    };
+  });
+}
 export const PARCEL_BOOKING_FIELD_TYPES = ['checkbox', 'select', 'text', 'number'];
 /**
  * Everything else a vehicle category carries, all optional so older policies are unchanged: classification and
@@ -161,11 +202,8 @@ function vehicleCategoryFields(v, c, label) {
   const out = {};
   const str = (k, max) => { if (typeof v[k] === 'string' && v[k].trim()) out[k] = v[k].trim().slice(0, max); };
   str('classification', 80); str('intendedUsage', 300);
-  if (typeof v.imageUrl === 'string' && v.imageUrl.trim()) {
-    const url = v.imageUrl.trim();
-    if (url.length > 500 || !/^(https?:\/\/|\/uploads\/)/.test(url)) failParcel(`${label}: the picture must be an uploaded image`);
-    out.imageUrl = url;
-  }
+  const imageUrl = uploadedPicture(v.imageUrl, label);
+  if (imageUrl) out.imageUrl = imageUrl;
   if (!blankValue(v.sortOrder)) out.sortOrder = integer(Number(v.sortOrder), `${label} display order`, 0, 999);
   const allowedCategories = [...new Set(Array.isArray(v.allowedCategories) ? v.allowedCategories : [])];
   if (allowedCategories.some(x => !c.categories.includes(x))) failParcel(`${label}: goods it carries must come from the allowed categories`);

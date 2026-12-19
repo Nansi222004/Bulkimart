@@ -48,7 +48,8 @@ export function changeVehicle({ vehicleType, vehicleNo, licenseNo, licenseExpiry
   const fd = new FormData();
   fd.append('vehicleType', vehicleType);
   fd.append('vehicleNo', vehicleNo || '');
-  if (vehicleType !== 'bicycle') {
+  // Licence fields only when the screen asked for them (it sends blanks for licence-free vehicles).
+  if (licenseNo || licenseExpiry || licenseFile) {
     fd.append('licenseNo', licenseNo || '');
     if (licenseExpiry) fd.append('licenseExpiry', licenseExpiry);
     if (licenseFile) fd.append('license', file(licenseFile));

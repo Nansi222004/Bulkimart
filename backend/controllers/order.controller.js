@@ -1,4 +1,5 @@
 import { publishEligibleSellerOrder } from '../services/sellerOrderNotification.service.js';
+import { riderVehicleDisplay } from '../utils/riderVehicles.js';
 import { buildCustomerBasket } from '../services/customerBasket.service.js';
 import { channelAllowed } from '../utils/productChannels.js';
 import mongoose from 'mongoose';
@@ -1310,6 +1311,8 @@ export const trackOrder = asyncHandler(async (req, res) => {
           name: rider.userId?.name,
           phone: rider.userId?.phone,
           vehicleType: rider.vehicleType,
+          // Name and uploaded picture for the map marker (admin-added types too).
+          ...riderVehicleDisplay(rider.vehicleType),
           vehicleNo: rider.vehicleNo,
           rating: rider.rating,
           // Last known position. Absent until the first ping arrives.

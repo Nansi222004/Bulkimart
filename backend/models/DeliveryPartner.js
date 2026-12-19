@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { VENDOR_STATUSES, VENDOR_STATUS } from "../constants/enums.js";
 import { RADIUS_HARD_SAFETY_CEILING_KM } from "./RadiusSetting.js";
 import geoPointSchema from "./geoPoint.schema.js";
-import { RIDER_VEHICLE_TYPES } from "../utils/riderVehicles.js";
+import { RIDER_VEHICLE_KEY } from "../utils/riderVehicles.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -14,7 +14,8 @@ const deliveryPartnerSchema = new Schema(
     onboardingStep: { type: Number, default: 0 },   // 0-3 in progress, 4 = ready to submit
 
     // ---- Step 1: Vehicle & licence -----------------------------------------
-    vehicleType: { type: String, enum: RIDER_VEHICLE_TYPES },
+    // A built-in type or one the admin added (utils/riderVehicles.js); the controllers check it is open.
+    vehicleType: { type: String, match: RIDER_VEHICLE_KEY },
     vehicleNo:   String,
     drivingLicense: {
       no:         String,

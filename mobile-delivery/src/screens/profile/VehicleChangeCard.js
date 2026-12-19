@@ -8,7 +8,7 @@ import DocumentPhotoField from '../../components/DocumentPhotoField';
 import DatePickerField from '../../components/DatePickerField';
 import { InlineNotice } from '../../components/StateViews';
 import * as deliveryApi from '../../services/delivery.api';
-import useVehicleTypes, { vehicleNeedsLicence } from '../../utils/useVehicleTypes';
+import useVehicleTypes, { vehicleIsMotor, vehicleNeedsLicence, vehicleNumberLabel } from '../../utils/useVehicleTypes';
 import { drivingLicenceError, normalizeRiderDocument, vehicleNumberError } from '../../utils/riderDocuments';
 import { colors, radius, spacing, type } from '../../theme';
 
@@ -21,7 +21,7 @@ import { colors, radius, spacing, type } from '../../theme';
 export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [v, setV] = useState({ vehicleType: '', vehicleNo: '', licenseNo: '', licenseExpiry: '', licenseFile: null });
-  const vehicleTypes = useVehicleTypes(p?.vehicleType);
+  const vehicleTypes = useVehicleTypes(p?.vehicleType, p?.vehicleTypeInfo);
   if (p?.status !== 'approved') return null;
   const needsLicence = vehicleNeedsLicence(vehicleTypes, v.vehicleType);
   const start = () => {
@@ -29,7 +29,7 @@ export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
     setError(''); setOpen(true);
   };
   const save = async () => {
-    const problem = vehicleNumberError(v.vehicleNo, v.vehicleType) || (needsLicence && drivingLicenceError(v.licenseNo)) || (needsLicence && !v.licenseFile && !p.drivingLicense?.url ? 'Add a photo of your driving licence.' : '');
+    const problem = vehicleNumberError(v.vehicleNo, v.vehicleType, { motor: vehicleIsMotor(vehicleTypes, v.vehicleType) }) || (needsLicence && drivingLicenceError(v.licenseNo)) || (needsLicence && !v.licenseFile && !p.drivingLicense?.url ? 'Add a photo of your driving licence.' : '');
     if (problem) { setError(problem); return; }
     setBusy(true); setError('');
     try {
@@ -49,7 +49,7 @@ export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
         <Text style={[styles.chipText, v.vehicleType === t.key && styles.chipTextActive]}>{t.label}</Text>
       </Pressable>)}
     </View>
-    <AppInput label={v.vehicleType === 'bicycle' ? 'Bicycle identifier' : 'Vehicle number'} required value={v.vehicleNo} onChangeText={(t) => setV((s) => ({ ...s, vehicleNo: t }))} autoCapitalize="characters" placeholder="MH31AB1234" />
+    <AppInput label={vehicleNumberLabel(vehicleTypes, v.vehicleType)} required value={v.vehicleNo} onChangeText={(t) => setV((s) => ({ ...s, vehicleNo: t }))} autoCapitalize="characters" placeholder="MH31AB1234" />
     {needsLicence ? <>
       <AppInput label="Driving licence number" required value={v.licenseNo} onChangeText={(t) => setV((s) => ({ ...s, licenseNo: t }))} autoCapitalize="characters" placeholder="MH3120230001234" />
       {/* QA #53: a picker, not typed text, so the keyboard never hides it and the format is always right. */}

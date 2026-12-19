@@ -13,7 +13,7 @@ import Order from '../models/Order.js';
 import Return from '../models/Return.js';
 import { WALLET_TRANSACTION_TYPE, WALLET_REFERENCE_TYPE } from '../models/WalletLedger.js';
 import { VENDOR_STATUS, RETURN_STATUS } from '../constants/enums.js';
-import { RIDER_VEHICLE_TYPES, RIDER_VEHICLE_LABELS } from '../utils/riderVehicles.js';
+import { riderVehicleTypes, riderVehicleLabel } from '../utils/riderVehicles.js';
 import { creditWallet, debitWallet } from './wallet.service.js';
 import { postLedgerEntry } from './sellerLedger.service.js';
 import { postRiderWallet } from './riderWallet.service.js';
@@ -124,10 +124,10 @@ function validateProgrammeInput(programme, input = {}) {
       if (keys.has(key)) throw httpError(400, `Two schemes are called "${name}"; use different names`);
       keys.add(key);
       const vehicleTypes = [...new Set(Array.isArray(s.vehicleTypes) ? s.vehicleTypes : [])];
-      if (!vehicleTypes.length || vehicleTypes.some((v) => !RIDER_VEHICLE_TYPES.includes(v))) throw httpError(400, `${name}: choose the vehicles it covers`);
+      if (!vehicleTypes.length || vehicleTypes.some((v) => !riderVehicleTypes().some((t) => t.key === v))) throw httpError(400, `${name}: choose the vehicles it covers`);
       const active = s.active !== false;
       if (active) for (const v of vehicleTypes) {
-        if (covered.has(v)) throw httpError(400, `${RIDER_VEHICLE_LABELS[v]} is in both "${covered.get(v)}" and "${name}"; a vehicle can be in one active scheme only`);
+        if (covered.has(v)) throw httpError(400, `${riderVehicleLabel(v)} is in both "${covered.get(v)}" and "${name}"; a vehicle can be in one active scheme only`);
         covered.set(v, name);
       }
       const milestones = Array.isArray(s.milestones) ? s.milestones : [];
@@ -167,7 +167,7 @@ export async function programmeForAdmin(programme) {
     monthlyRewardLimit: p.monthlyRewardLimit, monthlyAmountLimit: r(p.monthlyAmountLimitPaise),
     requireAdminApproval: p.requireAdminApproval, termsNote: p.termsNote,
     history: (p.history || []).slice(-20).reverse().map((h) => ({ at: h.at, by: h.by, version: h.version, note: h.note, status: h.after?.status })),
-    vehicleTypes: RIDER_VEHICLE_TYPES.map((v) => ({ value: v, label: RIDER_VEHICLE_LABELS[v] })),
+    vehicleTypes: riderVehicleTypes().map((t) => ({ value: t.key, label: t.name })),
   };
 }
 
@@ -211,7 +211,7 @@ function offerFrom(p) {
   if (p._id === 'rider') {
     return {
       schemes: (p.schemes || []).filter((s) => s.active).map((s) => ({
-        key: s.key, name: s.name, vehicleTypes: s.vehicleTypes, vehicleLabels: s.vehicleTypes.map((v) => RIDER_VEHICLE_LABELS[v]),
+        key: s.key, name: s.name, vehicleTypes: s.vehicleTypes, vehicleLabels: s.vehicleTypes.map((v) => riderVehicleLabel(v)),
         upToPaise: s.milestones.reduce((n, m) => n + m.rewardPaise, 0),
         milestones: s.milestones.map((m) => ({ deliveries: m.deliveries, days: m.days, rewardPaise: m.rewardPaise })),
       })),
@@ -482,7 +482,7 @@ async function riderSteps(referral, at) {
   const scheme = referral.schemeKey
     ? terms.schemes.find((s) => s.key === referral.schemeKey)
     : terms.schemes.find((s) => s.vehicleTypes.includes(partner.vehicleType));
-  if (!scheme) return { reached: [], progress: { ...progress, note: `No reward for ${RIDER_VEHICLE_LABELS[partner.vehicleType] || 'this vehicle'}` }, done: true, partnerId: partner._id, startedAt };
+  if (!scheme) return { reached: [], progress: { ...progress, note: `No reward for ${(partner.vehicleType ? riderVehicleLabel(partner.vehicleType) : 'this vehicle')}` }, done: true, partnerId: partner._id, startedAt };
   const reached = []; const steps = []; let done = true;
   const longest = Math.max(...scheme.milestones.map((m) => m.days));
   const total = await riderDeliveriesBetween(partner._id, new Date(startedAt), new Date(Math.min(at.getTime(), new Date(startedAt).getTime() + longest * DAY)));

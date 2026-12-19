@@ -12,10 +12,12 @@ const DRIVING_LICENCE = /^[A-Z]{2}\d{2}(19|20)\d{2}\d{7}$/;
 export const VEHICLE_NUMBER_EXAMPLE = 'MH31AB1234';
 export const DRIVING_LICENCE_EXAMPLE = 'MH3120230001234';
 
-export const vehicleNumberError = (value, vehicleType) => {
+// `motor: false` (a non-motor type the admin added, like a hand cart) takes any short identifier, as a bicycle does.
+export const vehicleNumberError = (value, vehicleType, { motor } = {}) => {
   const number = normalizeRiderDocument(value);
   if (!number) return 'Vehicle number is required';
   if (vehicleType === 'bicycle') return number.length <= 20 ? '' : 'Bicycle identifier can be at most 20 characters';
+  if (motor === false) return number.length <= 20 ? '' : 'Vehicle identifier can be at most 20 characters';
   if (STATE_REGISTRATION.test(number) || BH_REGISTRATION.test(number)) return '';
   return `Enter the vehicle number as on the registration plate, e.g. ${VEHICLE_NUMBER_EXAMPLE}`;
 };
@@ -27,7 +29,8 @@ export const drivingLicenceError = (value) => {
   return `Enter the 15-character licence number, e.g. ${DRIVING_LICENCE_EXAMPLE}`;
 };
 
-// Values allowed by the DeliveryPartner.vehicleType enum.
+// The built-in rider vehicles: the offline fallback. The live list (with any the admin added) comes from
+// GET /api/delivery/vehicle-types (useVehicleTypes).
 export const VEHICLE_TYPES = [
   { key: 'bicycle', label: 'Bicycle' },
   { key: 'bike', label: 'Bike' },
@@ -45,7 +48,7 @@ export const parsePincodes = (text) => [...new Set(String(text || '').split(',')
 
 /** Licence expiry check exactly as the server and web portal do it (bicycles carry no licence). */
 export function isLicenseExpired(profile, now = new Date()) {
-  if (!profile || profile.vehicleType === 'bicycle') return false;
+  if (!profile || profile.vehicleType === 'bicycle' || profile.vehicleTypeInfo?.licence === 'none') return false;
   if (typeof profile.isLicenseExpired === 'boolean') return profile.isLicenseExpired; // server decides when it says
   const expiry = profile.drivingLicense?.expiryDate ? new Date(profile.drivingLicense.expiryDate) : null;
   return Boolean(expiry && !Number.isNaN(expiry.getTime()) && expiry < now);

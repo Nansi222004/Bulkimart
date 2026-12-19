@@ -2,10 +2,11 @@
 // to face the way it is travelling and glides between GPS fixes so it is seen moving. Used by quick-commerce
 // order tracking and parcel tracking. The side-view pictures below are for cards (e.g. the rider card).
 import React, { useEffect, useRef, useState } from 'react';
-import { Easing } from 'react-native';
+import { Easing, Image, View } from 'react-native';
 import { AnimatedRegion, MarkerAnimated } from 'react-native-maps';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import { bearingDeg, distanceKm } from '../lib/deliveryEta';
+import { mediaUrl } from '../api/client';
 
 // Keys are the parcel policy's vehicle `icon` values (backend PARCEL_VEHICLE_ICONS).
 export const VEHICLE_MAP_PICTURES = {
@@ -71,7 +72,8 @@ const TOP_VIEWS = {
   </G>,
 };
 // The rider's own vehicle type maps the same way; a bicycle is drawn as a bike.
-const topViewKey = ({ icon, vehicleType } = {}) => (TOP_VIEWS[icon] && icon) || RIDER_VEHICLE_PICTURE[vehicleType] || 'bike';
+// `vehicleIcon` is the standard picture the admin chose for a rider vehicle type they added (Rider vehicle types).
+const topViewKey = ({ icon, vehicleIcon, vehicleType } = {}) => (TOP_VIEWS[icon] && icon) || (TOP_VIEWS[vehicleIcon] && vehicleIcon) || RIDER_VEHICLE_PICTURE[vehicleType] || 'bike';
 
 // The rider app sends a fix about every 5 s; gliding for slightly less than that keeps the vehicle moving
 // continuously instead of jumping. A jump this large is a reconnect, not riding, so it is not animated.
@@ -81,15 +83,21 @@ const GLIDE_MS = 4500, TELEPORT_KM = 2, JITTER_KM = 0.005;
  * The vehicle faces the way it actually moved between fixes (on the road line, that follows the road). `heading`
  * (the road's direction at the rider, or the first stretch of the route) is used only until the rider has moved.
  */
-export default function VehicleMarker({ point, icon, vehicleType, heading: hint = null, title = 'Your delivery partner', zIndex = 999 }) {
+export default function VehicleMarker({ point, imageUrl, icon, vehicleIcon, vehicleType, heading: hint = null, title = 'Your delivery partner', zIndex = 999 }) {
   const coordinate = useRef(new AnimatedRegion({ latitude: point.lat, longitude: point.lng, latitudeDelta: 0, longitudeDelta: 0 })).current;
   const last = useRef(point);
   const [moved, setMoved] = useState(null);
-  const key = topViewKey({ icon, vehicleType });
+  // The admin's uploaded picture of the rider's vehicle type, shown upright in a circle; if it cannot load, the
+  // standard top-view drawing is used instead.
+  const [photoFailed, setPhotoFailed] = useState(false);
+  useEffect(() => { setPhotoFailed(false); }, [imageUrl]);
+  const photo = Boolean(imageUrl) && !photoFailed;
+  const key = photo ? `photo:${imageUrl}` : topViewKey({ icon, vehicleIcon, vehicleType });
   // Android snapshots a marker's drawing: let it redraw briefly after the vehicle changes, then freeze it.
   // Turning is done by the map (rotation), so the drawing itself never needs redrawing.
   const [drawing, setDrawing] = useState(true);
-  useEffect(() => { setDrawing(true); const t = setTimeout(() => setDrawing(false), 600); return () => clearTimeout(t); }, [key]);
+  // A photo is given longer: it has to download before the snapshot is taken.
+  useEffect(() => { setDrawing(true); const t = setTimeout(() => setDrawing(false), photo ? 4000 : 600); return () => clearTimeout(t); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const previous = last.current;
     if (previous.lat === point.lat && previous.lng === point.lng) return;
@@ -98,6 +106,13 @@ export default function VehicleMarker({ point, icon, vehicleType, heading: hint 
     last.current = point;
     coordinate.timing({ latitude: point.lat, longitude: point.lng, duration: km > TELEPORT_KM ? 0 : GLIDE_MS, easing: Easing.linear, useNativeDriver: false }).start();
   }, [point.lat, point.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (photo) {
+    return <MarkerAnimated key={key} coordinate={coordinate} title={title} anchor={{ x: 0.5, y: 0.5 }} zIndex={zIndex} tracksViewChanges={drawing}>
+      <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: '#fff', borderWidth: 2.5, borderColor: '#2563eb', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+        <Image source={{ uri: mediaUrl(imageUrl) }} style={{ width: 40, height: 40 }} resizeMode="contain" onError={() => setPhotoFailed(true)} />
+      </View>
+    </MarkerAnimated>;
+  }
   return <MarkerAnimated key={key} coordinate={coordinate} title={title} anchor={{ x: 0.5, y: 0.5 }} flat rotation={(moved ?? hint) ?? 0}
     zIndex={zIndex} tracksViewChanges={drawing}>
     <Svg width={48} height={48} viewBox="0 0 48 48">{TOP_VIEWS[key]}</Svg>

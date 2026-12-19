@@ -14,7 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
 import * as deliveryApi from '../../services/delivery.api';
 import { getCurrentPoint } from '../../services/geo';
-import useVehicleTypes, { vehicleNeedsLicence } from '../../utils/useVehicleTypes';
+import useVehicleTypes, { vehicleIsMotor, vehicleNeedsLicence, vehicleNumberLabel } from '../../utils/useVehicleTypes';
 import { drivingLicenceError, normalizeRiderDocument, parsePincodes, isValidPincodeList, vehicleNumberError } from '../../utils/riderDocuments';
 import { colors, radius, spacing, type } from '../../theme';
 
@@ -37,7 +37,7 @@ export default function OnboardingScreen({ navigation }) {
   const { profile, mergeProfile, refreshProfile, signOut } = useAuth();
   const toast = useToast();
   const p = profile || {};
-  const vehicleTypes = useVehicleTypes(p.vehicleType);
+  const vehicleTypes = useVehicleTypes(p.vehicleType, p.vehicleTypeInfo);
   const [step, setStep] = useState(Math.max(1, Math.min(Number(p.onboardingStep) || 1, 4)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -63,14 +63,14 @@ export default function OnboardingScreen({ navigation }) {
 
   const step1Error = useMemo(() => {
     if (!vehicle.vehicleType) return 'Select your vehicle type.';
-    const v = vehicleNumberError(vehicle.vehicleNo, vehicle.vehicleType); if (v) return v;
+    const v = vehicleNumberError(vehicle.vehicleNo, vehicle.vehicleType, { motor: vehicleIsMotor(vehicleTypes, vehicle.vehicleType) }); if (v) return v;
     if (needsLicence) {
       const l = drivingLicenceError(vehicle.licenseNo); if (l) return l;
       if (vehicle.licenseExpiry && !DATE.test(vehicle.licenseExpiry)) return 'Enter the licence expiry as YYYY-MM-DD.';
       if (!vehicle.licenseFile && !p.drivingLicense?.url) return 'Add a photo of your driving licence.';
     }
     return '';
-  }, [vehicle, needsLicence, p.drivingLicense?.url]);
+  }, [vehicle, needsLicence, p.drivingLicense?.url, vehicleTypes]);
 
   const step2Error = useMemo(() => {
     if (!/^\d{12}$/.test(aadhaar.number.replace(/\s/g, ''))) return 'An Aadhaar number is 12 digits.';
@@ -152,7 +152,7 @@ export default function OnboardingScreen({ navigation }) {
               </Pressable>
             ))}
           </View>
-          <AppInput label={vehicle.vehicleType === 'bicycle' ? 'Bicycle identifier' : 'Vehicle number'} required value={vehicle.vehicleNo}
+          <AppInput label={vehicleNumberLabel(vehicleTypes, vehicle.vehicleType)} required value={vehicle.vehicleNo}
             onChangeText={(t) => setVehicle((s) => ({ ...s, vehicleNo: t }))} autoCapitalize="characters" placeholder="MH31AB1234" />
           {needsLicence ? (
             <>
@@ -161,7 +161,7 @@ export default function OnboardingScreen({ navigation }) {
               <DatePickerField label="Licence valid until" value={vehicle.licenseExpiry} minDate={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} onChange={(d) => setVehicle((s) => ({ ...s, licenseExpiry: d }))} hint="The expiry date printed on your licence." />
               <DocumentPhotoField label="Driving licence photo" required value={vehicle.licenseFile} alreadyOnFile={Boolean(p.drivingLicense?.url)} onChange={(f) => setVehicle((s) => ({ ...s, licenseFile: f }))} />
             </>
-          ) : vehicle.vehicleType && vehicle.vehicleType !== 'bicycle' ? (
+          ) : vehicle.vehicleType && vehicleIsMotor(vehicleTypes, vehicle.vehicleType) ? (
             <Text style={type.small}>No driving licence is needed for this vehicle. After approval, upload your vehicle's RC in Profile → Vehicle documents (it can be in someone else's name).</Text>
           ) : null}
           <AppButton title="Save and continue" loading={busy} disabled={Boolean(step1Error)} onPress={() => saveStep(1, () => deliveryApi.submitVehicleStep({
