@@ -10,6 +10,7 @@ import { ok, httpError } from '../utils/response.js';
 import { distanceKm } from '../utils/geo.js';
 import { canTakeAnother } from '../services/riderCapacity.service.js';
 import { licenceExpired } from '../services/riderEligibility.service.js';
+import { riderComplianceBlock, riderComplianceWarnings, complianceReasonText } from '../services/vehicleCompliance.service.js';
 import { riderCashAllowsOrder } from '../services/riderCashEligibility.service.js';
 import { payoutModeOf, rateSnapshotFor } from '../services/riderPay.service.js';
 import { requireOrderPickup, pickupCoordinates } from '../services/storePickup.service.js';
@@ -36,6 +37,7 @@ const isRiderEligible = async (partner, pickup, order, { session = null, checkCa
   if (partner.status !== 'approved' || !partner.isAvailable) return false;
   if (licenceExpired(partner)) return false;
   if (!await riderCashAllowsOrder(partner._id, order, { session })) return false;
+  if (await riderComplianceBlock(partner, { session })) return false;
   const user = await User.findById(partner.userId).select('isActive roles').session(session);
   if (!user?.isActive || !user.roles?.includes('delivery')) return false;
   const zones = partner.zones || [];
@@ -82,10 +84,13 @@ export const getManualAssignmentQueue = asyncHandler(async (req, res) => {
       createdAt: order.createdAt,
     });
   }
+  // Missing or expired licence, RC or insurance: a warning next to the rider while document checks are warn-only.
+  const warnings = await riderComplianceWarnings(partners);
   const maskedPartners = await maskPayloadForRequest(req, 'delivery', partners.map((partner) => ({
     _id: partner._id, name: partner.userId?.name || 'Delivery partner', phone: partner.userId?.phone,
     zones: partner.zones || [], status: partner.isAvailable ? 'Available' : 'Offline',
     deliveryRadiusKm: partner.deliveryRadiusKm,
+    ...(warnings.get(String(partner._id)) ? { complianceWarning: warnings.get(String(partner._id)).message } : {}),
   })));
   return ok(res, {
     orders: formattedOrders,
@@ -106,6 +111,8 @@ export const assignDeliveryPartner = asyncHandler(async (req, res) => {
   if (!await orderPaymentReady(order)) throw httpError(409, 'Payment must be verified before delivery assignment');
   if (!partner) throw httpError(404, 'Delivery partner not found');
   if (licenceExpired(partner)) throw httpError(409, 'This delivery partner\'s driving licence has expired. Ask them to upload a renewed licence first.');
+  const documentReason = await riderComplianceBlock(partner);
+  if (documentReason) throw httpError(409, `${complianceReasonText(documentReason)} The rider must fix this in Vehicle documents first.`);
   if (order.deliveryType !== 'internal' || order.status !== 'dispatched') {
     throw httpError(409, 'Only accepted, prepared, ready-for-pickup manual orders can be assigned');
   }

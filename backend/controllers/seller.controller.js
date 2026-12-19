@@ -142,6 +142,7 @@ export const startOnboarding = asyncHandler(async (req, res) => {
   }
 
   await applyRegistrationDeliveryMethod(seller, req.body || {});
+  await applyRegistrationQuickRadius(seller, req.body || {});
 
   // Link the profile, but DO NOT grant the 'seller' role here.
   // The role is what unlocks the seller panel, so it is granted only when an
@@ -382,6 +383,11 @@ export const submitApplication = asyncHandler(async (req, res) => {
     throw httpError(400, 'Choose your default delivery method (Easy Ship, Self Delivery or Fulfilled by Bulkimart) before submitting. If you are using the seller app, update it to the latest version.', { code: 'DEFAULT_DELIVERY_METHOD_REQUIRED' });
   }
 
+  // Quick Commerce stores say how far they deliver Quick orders (POST /api/sellers/start quickRadiusKm).
+  if ((seller.salesChannels || []).includes(CHANNEL.GROCERY) && !(Number(seller.quickRadiusKm) > 0)) {
+    throw httpError(400, 'Enter how far you will deliver Quick Commerce orders (km) before submitting. If you are using the seller app, update it to the latest version.', { code: 'QUICK_RADIUS_REQUIRED' });
+  }
+
   // Joining fee (when switched on): paid online, or "pay from earnings" chosen.
   const { assertSellerJoiningFeeReady } = await import('../services/sellerJoiningFee.service.js');
   await assertSellerJoiningFeeReady(seller);
@@ -450,6 +456,8 @@ export const getRegistrationDeliveryMethods = asyncHandler(async (req, res) => {
     fbbCharges,
     // After approval the store's default can be changed from Store profile (PUT /api/sellers/delivery-default).
     changeableLater: true,
+    // Highest Quick Commerce delivery radius a Quick Commerce store may choose at registration.
+    quickMaxRadiusKm: quickRadiusMaxKm(),
   } });
 });
 
@@ -501,6 +509,26 @@ export const getMySellerProfile = asyncHandler(async (req, res) => {
 
 /** The highest Quick Commerce radius a seller may set: the admin's seller maximum, never above the 100 km Quick ceiling. */
 const quickRadiusMaxKm = () => Math.min(Number(getRadiusSetting().sellerServiceMaxRadiusKm) || QUICK_DELIVERY_CEILING_KM, QUICK_DELIVERY_CEILING_KM);
+/** A Quick Commerce radius the seller typed: 0.5 km up to the maximum, one decimal. */
+const parseQuickRadiusKm = (raw) => {
+  const n = Number(raw), max = quickRadiusMaxKm();
+  if (raw === '' || raw === null || !Number.isFinite(n) || n < 0.5) throw httpError(400, 'Quick Commerce delivery radius must be at least 0.5 km');
+  if (n > max) throw httpError(400, `Quick Commerce delivery radius cannot be more than ${max} km`);
+  return Math.round(n * 10) / 10;
+};
+/**
+ * The Quick Commerce radius chosen at registration (POST /api/sellers/start). Saved while the application is
+ * still being filled in or re-filled after a rejection; afterwards it is changed from Business settings / Profile.
+ * A store that no longer sells on Quick Commerce has it cleared.
+ */
+const applyRegistrationQuickRadius = async (seller, body) => {
+  if (!['incomplete', 'rejected'].includes(seller.status)) return;
+  const quick = (seller.salesChannels || []).includes(CHANNEL.GROCERY);
+  if (!quick) { if (seller.quickRadiusKm != null) { seller.quickRadiusKm = undefined; await seller.save(); } return; }
+  if (body.quickRadiusKm === undefined) return;
+  seller.quickRadiusKm = parseQuickRadiusKm(body.quickRadiusKm);
+  await seller.save();
+};
 
 // @desc    Update store logo or banner details
 // @route   PUT /api/sellers/profile
@@ -541,10 +569,7 @@ export const updateStoreProfile = asyncHandler(async (req, res) => {
     if (raw === null || raw === '') unset.quickRadiusKm = 1;
     else {
       if (!(seller.salesChannels || []).includes(CHANNEL.GROCERY)) throw httpError(400, 'Turn on Quick Commerce for your store before setting a Quick Commerce delivery radius');
-      const n = Number(raw), max = quickRadiusMaxKm();
-      if (!Number.isFinite(n) || n < 0.5) throw httpError(400, 'Quick Commerce delivery radius must be at least 0.5 km');
-      if (n > max) throw httpError(400, `Quick Commerce delivery radius cannot be more than ${max} km`);
-      fields.quickRadiusKm = Math.round(n * 10) / 10;
+      fields.quickRadiusKm = parseQuickRadiusKm(raw);
     }
   }
 

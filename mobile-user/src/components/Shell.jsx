@@ -19,6 +19,9 @@ import AuthPage from '../screens/AuthPage';
 import ErrorBoundary from './ErrorBoundary';
 
 export const BOTTOM_NAV_HEIGHT = 64;
+// The bottom nav floats over the page as a rounded bar: this gap sits between it and the screen's bottom edge
+// (above the phone's gesture/button area), and the page shows through around it.
+const NAV_FLOAT_GAP = 10;
 // Sent by the bottom bar's Parcel tab; the Services page (services/ServicesHub.jsx) selects that toggle.
 export const SERVICES_TAB_EVENT = 'bulkimart:services-tab';
 
@@ -58,18 +61,21 @@ export function BottomNav() {
   const typing = useKeyboardVisible();
   const { activeNav, setActiveNav } = useUser();
   if (typing) return null;
-  return <View style={[styles.bottomNav, { backgroundColor: theme.navSurface, borderTopColor: theme.border, paddingBottom: 10 + insets.bottom }]} accessibilityRole="tablist" accessibilityLabel="Customer navigation">
+  return <View pointerEvents="box-none" style={[styles.bottomNavWrap, { bottom: NAV_FLOAT_GAP + insets.bottom }]}>
+  <View style={[styles.bottomNav, { backgroundColor: alpha(theme.navSurface || '#ffffff', 0.94), borderColor: alpha(theme.border || '#e2e8f0', 0.9) }]} accessibilityRole="tablist" accessibilityLabel="Customer navigation">
     {NAV.map(({ id, label, Icon }) => {
       // Stays highlighted inside the Services page and the parcel / legal screens it opens.
       const active = activeNav === id || (id === 'services' && ['legal-services', 'parcel-delivery'].includes(activeNav));
       // An open Services page (perhaps on Legal Services) switches its toggle back to Parcel.
       const open = () => { if (id === 'services') DeviceEventEmitter.emit(SERVICES_TAB_EVENT, 'parcel'); setActiveNav(id); };
       const color = active ? theme.navActive : theme.navText;
-      return <Pressable key={id} onPress={open} style={styles.navItem} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}>
-        <View style={[styles.navIcon, active && { backgroundColor: alpha(theme.navActive, 0.09) }]}><Icon size={23} color={color} filled={active} /></View>
-        <Text style={[styles.navLabel, { color, fontWeight: active ? '800' : '600' }]}>{label}</Text>
+      // The selected tab sits in a soft rounded highlight (icon and label together).
+      return <Pressable key={id} onPress={open} style={[styles.navItem, active && { backgroundColor: alpha(theme.navActive, 0.12) }]} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}>
+        <Icon size={23} color={color} filled={active} />
+        <Text style={[styles.navLabel, { color, fontWeight: active ? '800' : '600' }]} numberOfLines={1}>{label}</Text>
       </Pressable>;
     })}
+  </View>
   </View>;
 }
 
@@ -82,7 +88,7 @@ export function FloatingCartBar() {
   const count = getCurrentCartCount();
   if (count <= 0 || !['home', 'categories'].includes(activeNav) || typing) return null;
   return <Pressable onPress={() => setActiveNav('cart')} accessibilityRole="button" accessibilityLabel={`View cart, ${count} items`}
-    style={[styles.cartBar, { bottom: BOTTOM_NAV_HEIGHT + insets.bottom + 10, backgroundColor: theme.primaryColor, shadowColor: theme.primary }]}>
+    style={[styles.cartBar, { bottom: NAV_FLOAT_GAP + BOTTOM_NAV_HEIGHT + insets.bottom + 10, backgroundColor: theme.primaryColor, shadowColor: theme.primary }]}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <Text style={{ fontSize: 18 }}>🛒</Text>
       <View>
@@ -166,21 +172,21 @@ export function CustomerPage({ children, protectedPage = false, nav = true, cart
 
 /** Bottom padding so content clears the bottom nav (web: padding-bottom 90px + safe area). */
 export function useNavPadding(extra = 26) {
-  // CustomerPage lays BottomNav out below the content (not over it) and the nav already pads for the
-  // safe area, so content only needs a small gap. Adding the nav height here left an empty band at the
-  // end of every page (web needs it because its nav is position:fixed). Only the floating cart bar
-  // overlaps content, so its height is added while it is showing.
+  // The bottom nav floats over the page (the content scrolls behind it), so the end of each page needs room
+  // for the nav, its gap and the phone's bottom inset, so the last item can be scrolled clear of it. The
+  // floating cart bar sits above the nav, so its height is added while it is showing.
+  const insets = useSafeAreaInsets();
   const { getCurrentCartCount, activeNav } = useUser();
   const cartBarShown = getCurrentCartCount() > 0 && ['home', 'categories'].includes(activeNav);
-  return extra + (cartBarShown ? CART_BAR_SPACE : 0);
+  return extra + BOTTOM_NAV_HEIGHT + NAV_FLOAT_GAP + insets.bottom + (cartBarShown ? CART_BAR_SPACE : 0);
 }
 const CART_BAR_SPACE = 64;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  bottomNav: { flexDirection: 'row', paddingTop: 10, paddingHorizontal: 4, borderTopWidth: 1, elevation: 12, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: -5 } },
-  navItem: { flex: 1, alignItems: 'center', gap: 4, padding: 4 },
-  navIcon: { paddingHorizontal: 10, paddingVertical: 2, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  navLabel: { fontSize: 10 },
+  bottomNavWrap: { position: 'absolute', left: 12, right: 12, zIndex: 100 },
+  bottomNav: { flexDirection: 'row', alignItems: 'center', minHeight: BOTTOM_NAV_HEIGHT, paddingHorizontal: 6, paddingVertical: 6, borderRadius: 32, borderWidth: StyleSheet.hairlineWidth, elevation: 8, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 } },
+  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 6, paddingHorizontal: 2, borderRadius: 24 },
+  navLabel: { fontSize: 10.5 },
   cartBar: { position: 'absolute', left: 16, right: 16, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', elevation: 10, shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 8 }, zIndex: 90 },
 });

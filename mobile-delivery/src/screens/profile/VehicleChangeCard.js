@@ -8,7 +8,7 @@ import DocumentPhotoField from '../../components/DocumentPhotoField';
 import DatePickerField from '../../components/DatePickerField';
 import { InlineNotice } from '../../components/StateViews';
 import * as deliveryApi from '../../services/delivery.api';
-import useVehicleTypes from '../../utils/useVehicleTypes';
+import useVehicleTypes, { vehicleNeedsLicence } from '../../utils/useVehicleTypes';
 import { drivingLicenceError, normalizeRiderDocument, vehicleNumberError } from '../../utils/riderDocuments';
 import { colors, radius, spacing, type } from '../../theme';
 
@@ -23,7 +23,7 @@ export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
   const [v, setV] = useState({ vehicleType: '', vehicleNo: '', licenseNo: '', licenseExpiry: '', licenseFile: null });
   const vehicleTypes = useVehicleTypes(p?.vehicleType);
   if (p?.status !== 'approved') return null;
-  const needsLicence = v.vehicleType !== 'bicycle';
+  const needsLicence = vehicleNeedsLicence(vehicleTypes, v.vehicleType);
   const start = () => {
     setV({ vehicleType: p.vehicleType || 'bike', vehicleNo: p.vehicleNo || '', licenseNo: p.drivingLicense?.no || '', licenseExpiry: p.drivingLicense?.expiryDate ? String(p.drivingLicense.expiryDate).slice(0, 10) : '', licenseFile: null });
     setError(''); setOpen(true);
@@ -33,7 +33,7 @@ export default function VehicleChangeCard({ profile: p, onSaved, toast }) {
     if (problem) { setError(problem); return; }
     setBusy(true); setError('');
     try {
-      await deliveryApi.changeVehicle({ vehicleType: v.vehicleType, vehicleNo: normalizeRiderDocument(v.vehicleNo), licenseNo: normalizeRiderDocument(v.licenseNo), licenseExpiry: v.licenseExpiry, licenseFile: v.licenseFile });
+      await deliveryApi.changeVehicle({ vehicleType: v.vehicleType, vehicleNo: normalizeRiderDocument(v.vehicleNo), licenseNo: needsLicence ? normalizeRiderDocument(v.licenseNo) : '', licenseExpiry: needsLicence ? v.licenseExpiry : '', licenseFile: needsLicence ? v.licenseFile : null });
       await onSaved?.();
       setOpen(false);
       toast?.show('Vehicle updated. You will now get parcel requests for this vehicle.', 'success');

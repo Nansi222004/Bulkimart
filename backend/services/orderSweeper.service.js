@@ -82,7 +82,11 @@ export const sweepUnacceptedOrdersOnce = async () => {
 export const startOrderSweeper = () => {
   if (timer) return;
 
+  // The admin's "driving licence required for bikes" switch, cached for the synchronous licence check.
+  const refreshLicenceRule = () => import('./vehicleCompliance.service.js').then((m) => m.refreshRiderLicenceRule()).catch((err) => console.error('[RIDER LICENCE RULE] refresh failed:', err.message));
+  refreshLicenceRule();
   timer = setInterval(() => {
+    refreshLicenceRule();
     sweepAdvertisingLifecycle().catch(()=>console.warn('[ADVERTISING] Service lifecycle reconciliation will retry.'));
     sweepParcelsOnce().catch(() => console.warn('[PARCEL] Durable assignment sweep will retry.'));
     // Shop orders whose rider batch lapsed while the server restarted: offered to the next batch (once a minute).
@@ -105,6 +109,8 @@ export const startOrderSweeper = () => {
     // Referral & Earn: steps reached (deliveries, first orders past their return window), paused rewards on resume.
     // Self-throttled to every 5 minutes.
     import('./referral.service.js').then((m) => m.sweepReferralsOnce()).catch((err) => console.error('[REFERRAL SWEEPER] failed:', err.message));
+    // Riders' vehicle documents: reminders before expiry, alerts once expired (self-throttled to hourly).
+    import('./vehicleCompliance.service.js').then((m) => m.sweepRiderDocumentExpiry()).catch((err) => console.error('[RIDER DOCUMENT SWEEPER] failed:', err.message));
   }, SWEEP_INTERVAL_MS);
 
   // Do not hold the process open on its own account — a shutdown should not

@@ -29,7 +29,11 @@ import { feedback } from '../../lib/feedback';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCharges';
 import { bookedParcelAddress, parcelCategoryText, parcelWeightText, initialParcelJourney, parcelAddressError, parcelCustomerStatus, parcelDraftKey, parcelGoodsError, parcelJourneyInput, parcelLocationLookup, parcelMoney, parcelRequest, parcelVehicleMode, readParcelDraft, saveParcelPickup, savedParcelAddress, validParcelLocation, writeParcelDraft } from './parcelLogic';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
-const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
+const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
+// A vehicle's booking questions (e.g. "Need loading help?"): the backend checks the answers and adds their charges.
+const missingBookingAnswer = (fields, answers) => fields.find(f => f.required && (f.type === 'checkbox' ? answers[f.key] !== true : answers[f.key] === undefined || answers[f.key] === ''));
+const bookingExtrasPaise = (fields, answers) => fields.reduce((sum, f) => sum + (f.type === 'checkbox' && answers[f.key] === true ? f.feePaise || 0 : f.type === 'select' ? (f.options || []).find(o => o.value === answers[f.key])?.feePaise || 0 : 0), 0);
+const bookingAnswersPayload = (fields, answers) => Object.fromEntries(fields.filter(f => answers[f.key] !== undefined && answers[f.key] !== '' && !(f.type === 'checkbox' && answers[f.key] !== true)).map(f => [f.key, f.type === 'number' ? Number(answers[f.key]) : answers[f.key]]));
 const NO_RIDER_NEARBY_TEXT = 'No delivery partner is nearby right now. Please try again in a few minutes.';
 
 const INK = '#172b46', MUTED = '#52647b', LINE = '#e3e8ef', SOFT = '#f3f6fb';
@@ -349,7 +353,9 @@ const VEHICLE_PICTURES = {
 // A vehicle's picture, or the flat parcel-box drawing (vehicleArt.js) when there is no vehicle.
 // `size` is the old drawing's height; pictures are square and drawn 1.3× that.
 const ART_SHAPES = { path: Path, rect: Rect, circle: Circle, ellipse: Ellipse };
-export function ParcelVehicleIcon({ icon, size = 34 }) {
+export function ParcelVehicleIcon({ icon, size = 34, imageUrl }) {
+  // A picture the admin uploaded for this vehicle category wins over the standard one.
+  if (imageUrl) { const side = Math.round(size * 1.3); return <Image source={{ uri: mediaUrl(imageUrl) }} style={{ width: side, height: side }} contentFit="contain" accessible={false} />; }
   const picture = VEHICLE_PICTURES[icon];
   if (picture) {
     const side = Math.round(size * 1.3);
@@ -516,6 +522,10 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
   const option = quote?.vehicleOptions?.find(o => o.vehicle.id === state.vehicleId);
   const fare = option?.pricing || (quote && !quote.vehicleOptions ? quote.pricing : null);
   const vehicle = option?.vehicle || policy.vehicles?.find(v => v.id === state.vehicleId);
+  const questions = option?.vehicle.bookingFields || [];
+  const answers = state.answers?.[state.vehicleId || ''] || {};
+  const setAnswers = a => setState(s => ({ ...s, answers: { ...(s.answers || {}), [s.vehicleId || '']: a } }));
+  const extrasPaise = bookingExtrasPaise(questions, answers);
   const vehicleName = option?.vehicle.name || (vehicleMode ? vehicle?.name || 'vehicle' : quote?.service?.name || 'Doorstep delivery');
   const expired = quote && new Date(quote.expiresAt).getTime() <= now;
   const cashPoints = quote?.cashCollectionPoints || policy.cashCollectionPoints || (policy.cashCollectionPoint === 'customer_choice' ? ['pickup', 'delivery'] : [policy.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery']);
@@ -528,6 +538,8 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
     let attempt = state.pending;
     if (!attempt) {
       if (!paymentMethod) throw new Error('No payment method is available for this parcel.');
+      const unanswered = missingBookingAnswer(questions, answers);
+      if (unanswered) throw new Error(`${unanswered.type === 'checkbox' ? 'Please confirm' : 'Please answer'}: ${unanswered.label}`);
       if (!quote || !fare) throw new Error('Choose a vehicle to see your fare.');
       if (new Date(quote.expiresAt).getTime() - Date.now() < 30000) {
         const fresh = await requestQuote();
@@ -536,7 +548,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
         setNotice('Your fare has been refreshed. Check it, then tap Book again.');
         return;
       }
-      attempt = { key: newIdempotencyKey(), payload: { quoteId: quote._id, policyVersion: fare.policyVersion ?? quote.pricing.policyVersion, paymentMethod, ...(paymentMethod === 'pay_driver' ? { cashCollectionPoint: cashPoint } : {}), ...(quote.vehicleOptions ? { vehicleId: state.vehicleId } : {}), acceptTerms: true } };
+      attempt = { key: newIdempotencyKey(), payload: { quoteId: quote._id, policyVersion: fare.policyVersion ?? quote.pricing.policyVersion, paymentMethod, ...(paymentMethod === 'pay_driver' ? { cashCollectionPoint: cashPoint } : {}), ...(quote.vehicleOptions ? { vehicleId: state.vehicleId } : {}), ...(questions.length ? { bookingFields: bookingAnswersPayload(questions, answers) } : {}), acceptTerms: true } };
       const snapshot = { ...latest.current, pending: attempt };
       // Saved before sending: a timeout must retry the same quote and key.
       if (storageKey) writeParcelDraft(session, storageKey, snapshot);
@@ -608,7 +620,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
       </Pressable>
       <Text style={styles.homeTitle}>Choose a vehicle</Text>
       <View style={styles.tiles}>{tiles.map(v => <Pressable key={v.id || 'parcel'} accessibilityRole="button" accessibilityLabel={`${v.name}, up to ${v.maxWeightKg} kg`} onPress={() => setState(s => ({ ...s, vehicleId: v.id, step: next }))} style={[styles.tile, { padding: 0, overflow: 'hidden', minHeight: 164 }]}>
-        <View style={{ height: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: TINT, marginBottom: 8 }}><ParcelVehicleIcon icon={v.icon} size={58} /></View>
+        <View style={{ height: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: TINT, marginBottom: 8 }}><ParcelVehicleIcon icon={v.icon} imageUrl={v.imageUrl} size={58} /></View>
         <Text style={{ fontWeight: '700', paddingHorizontal: 14 }}>{v.name}</Text><Text style={{ fontSize: 12, color: MUTED, paddingHorizontal: 14 }}>Up to {v.maxWeightKg} kg</Text>
         <View style={{ position: 'absolute', right: 10, bottom: 12 }}><ChevronRight size={18} color={MUTED} /></View>
       </Pressable>)}</View>
@@ -713,7 +725,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
       <View style={{ gap: 8 }} accessibilityLabel="Vehicles">{options.map(o => { const selected = (o.vehicle.id || '') === selectedId; return <View key={o.vehicle.id || 'parcel'}>
         <Pressable accessibilityRole="radio" accessibilityState={{ selected, disabled: !o.available || busy }} disabled={!o.available || busy} onPress={() => setState(s => ({ ...s, vehicleId: o.vehicle.id }))}
           style={[styles.vehicle, selected && { borderColor: BLUE, borderWidth: 2, backgroundColor: SOFT, paddingVertical: 18 }, !o.available && { opacity: 0.5 }]}>
-          <ParcelVehicleIcon icon={o.vehicle.icon} size={selected ? 52 : 36} />
+          <ParcelVehicleIcon icon={o.vehicle.icon} imageUrl={o.vehicle.imageUrl} size={selected ? 52 : 36} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontWeight: '700' }}>{o.vehicle.name}</Text>
             <Text style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>{o.vehicle.maxWeightKg} kg{o.etaMinutes ? ` · ${o.etaMinutes} mins` : ''}</Text>
@@ -728,10 +740,13 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
       {expired ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}><Text>These prices have expired.</Text>{linkText('Refresh prices', () => change({}), null, busy)}</View> : null}
       <View style={styles.sticky}><PBtn variant="big" disabled={busy || !fare || expired} title={fare ? `Proceed with ${vehicleName}` : busy ? 'Loading prices…' : 'Choose a vehicle'} onPress={() => go('review')} /></View>
       {info ? <PSheet label={info.name} onClose={() => setSheet(null)} footer={<PBtn variant="big" title="Done" onPress={() => setSheet(null)} style={{ marginTop: 12 }} />}>
-        <View style={{ alignItems: 'center', backgroundColor: TINT, borderRadius: 12, padding: 20, marginBottom: 12 }}><ParcelVehicleIcon icon={info.icon} size={96} /></View>
+        <View style={{ alignItems: 'center', backgroundColor: TINT, borderRadius: 12, padding: 20, marginBottom: 12 }}><ParcelVehicleIcon icon={info.icon} imageUrl={info.imageUrl} size={96} /></View>
         <Text style={{ fontSize: 20, fontWeight: '800', textAlign: 'center' }}>{info.name}</Text>
+        {info.classification ? <Text style={{ textAlign: 'center', color: MUTED, marginTop: 2 }}>{info.classification}</Text> : null}
         <Text style={{ textAlign: 'center', fontWeight: '600', marginTop: 4 }}>{info.maxWeightKg} kg · {info.dimensionsCm.join(' cm × ')} cm</Text>
         {info.description ? <Text style={{ textAlign: 'center', color: MUTED, fontSize: 13, marginTop: 6 }}>{info.description}</Text> : null}
+        {info.intendedUsage ? <Text style={{ textAlign: 'center', color: MUTED, fontSize: 13, marginTop: 6 }}>Good for: {info.intendedUsage}</Text> : null}
+        {info.perKgPaise > 0 ? <Text style={{ textAlign: 'center', color: MUTED, fontSize: 13, marginTop: 6 }}>{parcelMoney(info.perKgPaise)} per kg above {info.includedKg || 0} kg. If you leave the weight blank, the full {info.maxWeightKg} kg is charged.</Text> : null}
       </PSheet> : null}
     </View>;
   }
@@ -742,7 +757,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
     {!quote ? <Text style={{ color: '#41526a', marginVertical: 8 }}>{busy ? 'Updating your fare…' : 'Your fare needs refreshing.'}</Text> : <>
       <PCard>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <ParcelVehicleIcon icon={option?.vehicle.icon} size={44} />
+          <ParcelVehicleIcon icon={option?.vehicle.icon} imageUrl={option?.vehicle.imageUrl} size={44} />
           <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{vehicleName}</Text>{linkText('View Address Details', () => setShowAddresses(v => !v), null)}</View>
           {eta ? <View style={styles.etaBox}><Text style={{ fontWeight: '800' }}>{eta}</Text><Text style={{ fontSize: 11, color: MUTED }}>mins</Text></View> : null}
         </View>
@@ -758,11 +773,22 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
         </View>
         {policy.prohibitedItems?.length > 0 ? <View style={styles.restricted}><TriangleAlert size={18} color="#7a5200" /><Text style={{ flex: 1, color: '#7a5200', fontSize: 13 }}>Do not send restricted items</Text>{linkText('View List', () => setSheet({ type: 'restricted' }))}</View> : null}
       </PCard>}
+      {questions.length ? <PCard>
+        <Text style={styles.h3}>Extra details</Text>
+        {questions.map(f => <View key={f.key} style={{ marginTop: 6 }}>
+          {f.type === 'checkbox' ? <PCheck checked={answers[f.key] === true} disabled={busy || !!state.pending} onPress={() => setAnswers({ ...answers, [f.key]: answers[f.key] !== true })}><Text>{f.label}{f.feePaise ? ` (+${parcelMoney(f.feePaise)})` : ''}{f.required ? ' *' : ''}</Text></PCheck>
+            : f.type === 'select' ? <SelectField label={f.label + (f.required ? ' *' : '')} value={answers[f.key] ?? ''} disabled={busy || !!state.pending} placeholder="Choose" onChange={v => setAnswers({ ...answers, [f.key]: v })} options={f.options.map(o => ({ value: o.value, label: o.label + (o.feePaise ? ` (+${parcelMoney(o.feePaise)})` : '') }))} />
+            : <PField label={f.label + (f.required ? ' *' : '')} value={answers[f.key] == null ? '' : String(answers[f.key])} editable={!busy && !state.pending} keyboardType={f.type === 'number' ? 'numeric' : undefined} maxLength={300} onChangeText={t => setAnswers({ ...answers, [f.key]: t })} />}
+          {f.help ? <Text style={{ fontSize: 12.5, color: MUTED }}>{f.help}</Text> : null}
+        </View>)}
+      </PCard> : null}
       {fare ? <PCard>
         <Text style={styles.h3}>Fare Summary</Text>
         <View style={styles.row}><Text>Trip fare (incl. tax)</Text><Text>{parcelMoney(fare.totalPaise)}</Text></View>
+        {fare.chargeableKg > 0 ? <View style={[styles.row, { marginTop: 8 }]}><Text>Includes weight charge ({fare.chargeableKg} kg)</Text><Text>{parcelMoney(fare.chargeableKg * fare.perKgPaise)}</Text></View> : null}
+        {extrasPaise > 0 ? <View style={[styles.row, { marginTop: 8 }]}><Text>Extra services</Text><Text>{parcelMoney(extrasPaise)}</Text></View> : null}
         {fare.taxPaise > 0 ? <View style={[styles.row, { marginTop: 8 }]}><Text>Tax included</Text><Text>{parcelMoney(fare.taxPaise)}</Text></View> : null}
-        <View style={[styles.row, { borderTopWidth: 1, borderTopColor: LINE, marginTop: 10, paddingTop: 10 }]}><Text style={{ fontWeight: '700' }}>Amount payable</Text><Text style={{ fontWeight: '700' }}>{parcelMoney(fare.totalPaise)}</Text></View>
+        <View style={[styles.row, { borderTopWidth: 1, borderTopColor: LINE, marginTop: 10, paddingTop: 10 }]}><Text style={{ fontWeight: '700' }}>Amount payable</Text><Text style={{ fontWeight: '700' }}>{parcelMoney(fare.totalPaise + extrasPaise)}</Text></View>
       </PCard> : null}
       <PCard>
         <Text style={styles.h3}>Read before Booking</Text>
@@ -777,13 +803,13 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
             <View style={styles.payIcon}><Text style={{ color: '#14804a', fontWeight: '800' }}>₹</Text></View>
             <View><Text style={{ fontSize: 11.5, color: MUTED }}>Choose payment method</Text><View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Text style={{ fontWeight: '700' }}>{paymentLabel}</Text><ChevronDown size={14} color={INK} /></View></View>
           </Pressable>
-          {fare ? <View style={{ alignItems: 'flex-end' }}><Text style={{ fontWeight: '800', fontSize: 18 }}>{parcelRupees(fare.totalPaise)}</Text>{linkText('View Breakup', () => setSheet({ type: 'breakup' }))}</View> : null}
+          {fare ? <View style={{ alignItems: 'flex-end' }}><Text style={{ fontWeight: '800', fontSize: 18 }}>{parcelRupees(fare.totalPaise + extrasPaise)}</Text>{linkText('View Breakup', () => setSheet({ type: 'breakup' }))}</View> : null}
         </View>
         <PBtn variant="big" disabled={busy || !fare || (!state.pending && (expired || !paymentMethod))} onPress={confirmBooking} title={busy ? 'Confirming your booking…' : state.pending ? 'Retry booking safely' : `Book ${vehicleName}`} />
         <Text style={[styles.small, { textAlign: 'center', marginTop: 0 }]}>By booking you accept the delivery, payment and cancellation terms.</Text>
       </View>
     </>}
-    {sheet?.type === 'payment' ? <PSheet title="Select Payment Method" onClose={() => setSheet(null)} footer={<PBtn variant="big" title={fare ? `Pay ${parcelRupees(fare.totalPaise)} ${paymentMethod === 'online' ? 'online' : 'using cash'}` : 'Confirm'} onPress={() => setSheet(null)} style={{ marginTop: 12 }} />}>
+    {sheet?.type === 'payment' ? <PSheet title="Select Payment Method" onClose={() => setSheet(null)} footer={<PBtn variant="big" title={fare ? `Pay ${parcelRupees(fare.totalPaise + extrasPaise)} ${paymentMethod === 'online' ? 'online' : 'using cash'}` : 'Confirm'} onPress={() => setSheet(null)} style={{ marginTop: 12 }} />}>
       {methods.includes('online') ? <Pressable onPress={() => setState(s => ({ ...s, paymentMethod: 'online' }))} accessibilityRole="radio" accessibilityState={{ selected: paymentMethod === 'online' }} style={[styles.payOption, paymentMethod === 'online' && { borderColor: BLUE, backgroundColor: SOFT }]}>
         <View style={[styles.radio, paymentMethod === 'online' && { borderColor: BLUE, borderWidth: 6 }]} /><View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>Pay online</Text><Text style={{ fontSize: 12.5, color: MUTED }}>UPI, cards and net banking with Razorpay</Text></View></Pressable> : null}
       {methods.includes('pay_driver') ? <Pressable onPress={() => setState(s => ({ ...s, paymentMethod: 'pay_driver' }))} accessibilityRole="radio" accessibilityState={{ selected: paymentMethod === 'pay_driver' }} style={[styles.payOption, paymentMethod === 'pay_driver' && { borderColor: BLUE, backgroundColor: SOFT }]}>
@@ -844,6 +870,19 @@ function SearchingBar() {
   </View>;
 }
 
+/** The customer's answers to the vehicle's booking questions, kept with the booking (older bookings have none). */
+const bookedAnswerText = a => (a.display != null && a.display !== '' ? String(a.display) : a.value === true ? 'Yes' : a.value === false ? 'No' : String(a.value ?? ''));
+function BookedAnswers({ fields, charges }) {
+  const list = Array.isArray(fields) ? fields.filter(a => a && a.label) : [];
+  const priced = Array.isArray(charges) ? charges.filter(c => c && c.label && Number(c.feePaise) > 0) : [];
+  if (!list.length && !priced.length) return null;
+  return <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: '#f6f8fa' }}>
+    <Text style={{ fontWeight: '700', marginBottom: 4 }}>Your requests</Text>
+    {list.map((a, i) => <View key={a.key || i} style={styles.row}><Text style={{ color: MUTED, flexShrink: 1 }}>{a.label}</Text><Text style={{ fontWeight: '600' }}>{bookedAnswerText(a)}</Text></View>)}
+    {priced.length ? <Text style={{ fontSize: 12, color: MUTED, marginTop: 6 }}>Included in the fare: {priced.map(c => `${c.label} ${parcelMoney(c.feePaise)}`).join(', ')}</Text> : null}
+  </View>;
+}
+
 export function ParcelCustomerStatus({ booking: b, justBooked, onWallet }) {
   const { DARK } = useParcelColors();
   const [details, setDetails] = useState(false);
@@ -881,6 +920,7 @@ export function ParcelCustomerStatus({ booking: b, justBooked, onWallet }) {
     <PCard>
       <ParcelStop kind="pickup" address={b.details.pickup} /><ParcelStop kind="dropoff" address={b.details.dropoff} />
       {b.service?.name ? <Text style={{ fontSize: 12.5, color: MUTED, marginTop: 6 }}>{[b.service.name, parcelCategoryText(b.details), parcelWeightText(b.details), b.details.packages > 1 ? `${b.details.packages} packages` : ''].filter(Boolean).join(' · ')}</Text> : null}
+      <BookedAnswers fields={b.details.bookingFields} charges={b.extras} />
     </PCard>
     <PCard style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <View style={styles.payIcon}><Text style={{ color: '#14804a', fontWeight: '800' }}>₹</Text></View>

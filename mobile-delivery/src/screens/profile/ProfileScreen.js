@@ -160,6 +160,7 @@ export default function ProfileScreen({ navigation }) {
         <KeyValueRow label="Aadhaar photos" value={onFile(p.aadhaar?.frontUrl && p.aadhaar?.backUrl)} />
         <Text style={type.small}>You can change your vehicle below. Other documents are locked after approval; to change them, raise a support ticket.</Text>
         <VehicleChangeCard profile={p} onSaved={refreshProfile} toast={toast} />
+        {p.status === 'approved' ? <AppButton small variant="outline" title="Vehicle documents (RC, insurance…)" onPress={() => navigation.navigate('VehicleDocuments')} /> : null}
       </Card>
 
       <Card title="Delivery pincodes">

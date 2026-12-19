@@ -9,6 +9,7 @@ import { failParcel, integer, boundedText } from './parcelPolicy.service.js';
 import { postParcel, parcelEvent, touchParcel, releaseParcelRider } from './parcelWorkflow.service.js';
 import { postRiderWallet } from './riderWallet.service.js';
 import { financialTransaction } from './financeSafety.service.js';
+import { proofKeptOnReassign } from './parcelProof.service.js';
 
 /**
  * Parcel waiting, cancellation (dry run) and parking charges, rider cancellations, and checks for
@@ -394,7 +395,7 @@ export async function riderCancelParcel(b, partner, input, session) {
   b.assignment.attempts = []; delete b.assignment.offer; delete b.assignment.searchStartedAt;
   b.assignment.excludedPartnerIds = [...new Set([...(b.assignment.excludedPartnerIds || []), String(partner._id)])];
   b.assignment.previousPartnerId = String(partner._id); b.assignment.reason = 'rider_cancelled';
-  b.partnerId = undefined; b.proof = {}; b.arrival = undefined;
+  b.partnerId = undefined; b.proof = proofKeptOnReassign(b); b.arrival = undefined;
   if (b.upiQr?.status === 'active') b.upiQr = { ...b.upiQr, status: 'closed' };
   parcelEvent(b, actor, 'rider_cancelled', 'searching_for_driver', `${reason.label}${note ? ': ' + note : ''}`);
   b.$locals.riderCancel = { partnerId: String(partner._id), status, reason: input.reason, ...steps };

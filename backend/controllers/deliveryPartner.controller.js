@@ -1,5 +1,5 @@
 import { customerRatingWindow, parcelFinishedAt } from '../services/customerRating.service.js';
-import { riderIneligibility, riderPickupPosition } from '../services/riderEligibility.service.js';
+import { riderIneligibility, riderPickupPosition, isBikeLicenceOptional } from '../services/riderEligibility.service.js';
 import { activeGoTo, goToArrivalCheck } from '../services/goTo.service.js';
 import { storePickup, requireOrderPickup, orderStoreId, pickupCoordinates } from '../services/storePickup.service.js';
 import { originSeller } from '../services/fulfilmentOrigin.service.js';
@@ -25,6 +25,7 @@ import { ok, httpError, paginated, getPagination } from '../utils/response.js';
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { RIDER_VEHICLE_LABELS, PARCEL_ONLY_RIDER_VEHICLES, registerableRiderVehicles } from '../utils/riderVehicles.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
+import { riderComplianceBlock, complianceReasonText, licenceRequiredFor } from '../services/vehicleCompliance.service.js';
 import { mediaContext } from '../services/media.service.js';
 import { VENDOR_STATUS, CHANNEL, CHANNELS, riderClaimableStatuses, OFFER_ATTEMPT_STATUS, COURIER_DELIVERY_TYPES } from '../constants/enums.js';
 import { parseLocation, hasUsableLocation, distanceKm, etaMinutes } from '../utils/geo.js';
@@ -128,10 +129,13 @@ export const startOnboarding = asyncHandler(async (req, res) => {
 
 // Vehicle types a rider may register with now. Van and mini truck open only while the admin has an
 // active parcel vehicle that they carry (utils/riderVehicles.js).
-const registerableVehicleTypes = async () => {
-  const policy = await ParcelPolicy.findById('parcel').select('config.vehicles').lean().catch(() => null);
-  return registerableRiderVehicles(policy?.config);
-};
+const registrationPolicyConfig = async () => (await ParcelPolicy.findById('parcel').select('config.vehicles config.compliance').lean().catch(() => null))?.config || null;
+const registerableVehicleTypes = async (config) => registerableRiderVehicles(config === undefined ? await registrationPolicyConfig() : config);
+/**
+ * Licence for this vehicle: required (number + photo), optional (bike while the admin has turned "Driving licence
+ * required for bikes" off: a licence the rider still types is checked and kept), or none (bicycle).
+ */
+const licenceRuleFor = (vehicleType, config) => (licenceRequiredFor(vehicleType, config) ? 'required' : vehicleType === 'bicycle' ? 'none' : 'optional');
 const assertRegisterableVehicle = async (vehicleType, current) => {
   const allowed = await registerableVehicleTypes();
   // A rider keeps the vehicle they already have, even if the admin later stops offering it.
@@ -144,11 +148,14 @@ const assertRegisterableVehicle = async (vehicleType, current) => {
 // @route   GET /api/delivery/vehicle-types
 // @access  Private
 export const getVehicleTypes = asyncHandler(async (_req, res) => {
-  const types = await registerableVehicleTypes();
+  const config = await registrationPolicyConfig();
+  const types = await registerableVehicleTypes(config);
   return ok(res, types.map((key) => ({
     key,
     label: RIDER_VEHICLE_LABELS[key],
-    needsLicence: key !== 'bicycle',
+    needsLicence: licenceRequiredFor(key, config),
+    // 'optional': a bike while the bike licence is switched off; the app may still let the rider add one.
+    licence: licenceRuleFor(key, config),
     parcelOnly: PARCEL_ONLY_RIDER_VEHICLES.includes(key),
   })));
 });
@@ -173,11 +180,14 @@ export const submitStep1 = asyncHandler(async (req, res) => {
    * photo, which no bicycle rider could satisfy: they have nothing to type. The
    * two rules now agree.
    */
-  const needsLicence = vehicleType !== 'bicycle';
-  if (needsLicence) {
+  const licenceRule = licenceRuleFor(vehicleType, await registrationPolicyConfig());
+  const needsLicence = licenceRule === 'required';
+  // Optional (bike, licence switched off): a licence number the rider still gives is checked and kept.
+  const givesLicence = licenceRule === 'optional' && typeof licenseNo === 'string' && licenseNo.trim() !== '';
+  if (needsLicence || givesLicence) {
     const licenceProblem = drivingLicenceError(licenseNo);
     if (licenceProblem) throw httpError(400, licenceProblem);
-    if (!req.file && !partner.drivingLicense?.url) {
+    if (needsLicence && !req.file && !partner.drivingLicense?.url) {
       throw httpError(400, 'Please upload a photo of your driving licence');
     }
   }
@@ -195,14 +205,14 @@ export const submitStep1 = asyncHandler(async (req, res) => {
   partner.vehicleType = vehicleType;
   partner.vehicleNo = normalizeRiderDocument(vehicleNo);
   // Switching to a bicycle clears the licence rather than leaving one attached
-  // to a vehicle that does not need it.
-  partner.drivingLicense = needsLicence
+  // to a vehicle that does not need it. A bike with the licence optional keeps one already on file.
+  partner.drivingLicense = needsLicence || givesLicence
     ? {
         no: normalizeRiderDocument(licenseNo),
         url,
         expiryDate: licenseExpiry || partner.drivingLicense?.expiryDate,
       }
-    : undefined;
+    : licenceRule === 'optional' ? partner.drivingLicense : undefined;
   if (partner.onboardingStep < 2) partner.onboardingStep = 2;
 
   await partner.save();
@@ -226,11 +236,13 @@ export const changeVehicle = asyncHandler(async (req, res) => {
   await assertRegisterableVehicle(vehicleType, partner.vehicleType);
   const vehicleProblem = vehicleNumberError(vehicleNo, vehicleType);
   if (vehicleProblem) throw httpError(400, vehicleProblem);
-  const needsLicence = vehicleType !== 'bicycle';
-  if (needsLicence) {
+  const licenceRule = licenceRuleFor(vehicleType, await registrationPolicyConfig());
+  const needsLicence = licenceRule === 'required';
+  const givesLicence = licenceRule === 'optional' && typeof licenseNo === 'string' && licenseNo.trim() !== '';
+  if (needsLicence || givesLicence) {
     const licenceProblem = drivingLicenceError(licenseNo);
     if (licenceProblem) throw httpError(400, licenceProblem);
-    if (!req.file && !partner.drivingLicense?.url) throw httpError(400, 'Please upload a photo of your driving licence');
+    if (needsLicence && !req.file && !partner.drivingLicense?.url) throw httpError(400, 'Please upload a photo of your driving licence');
   }
   if (licenseExpiry) {
     const expiry = new Date(licenseExpiry);
@@ -245,8 +257,8 @@ export const changeVehicle = asyncHandler(async (req, res) => {
 
   const nextNo = normalizeRiderDocument(vehicleNo);
   const dayOf = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
-  const sameExpiry = !needsLicence || !licenseExpiry || dayOf(licenseExpiry) === dayOf(partner.drivingLicense?.expiryDate);
-  if (partner.vehicleType === vehicleType && partner.vehicleNo === nextNo && !req.file && sameExpiry && (!needsLicence || normalizeRiderDocument(licenseNo) === partner.drivingLicense?.no)) {
+  const sameExpiry = !(needsLicence || givesLicence) || !licenseExpiry || dayOf(licenseExpiry) === dayOf(partner.drivingLicense?.expiryDate);
+  if (partner.vehicleType === vehicleType && partner.vehicleNo === nextNo && !req.file && sameExpiry && (!(needsLicence || givesLicence) || normalizeRiderDocument(licenseNo) === partner.drivingLicense?.no)) {
     return ok(res, partner, 'No changes to save');
   }
   const url = req.file
@@ -255,9 +267,9 @@ export const changeVehicle = asyncHandler(async (req, res) => {
   partner.vehicleChanges = [...(partner.vehicleChanges || []), { fromType: partner.vehicleType, fromNo: partner.vehicleNo, toType: vehicleType, toNo: nextNo, at: new Date() }].slice(-20);
   partner.vehicleType = vehicleType;
   partner.vehicleNo = nextNo;
-  partner.drivingLicense = needsLicence
+  partner.drivingLicense = needsLicence || givesLicence
     ? { no: normalizeRiderDocument(licenseNo), url, expiryDate: licenseExpiry || partner.drivingLicense?.expiryDate }
-    : undefined;
+    : licenceRule === 'optional' ? partner.drivingLicense : undefined;
   await partner.save();
   notifyAllAdmins({
     event: NOTIFICATION_EVENT.SYSTEM,
@@ -467,7 +479,8 @@ export const submitApplication = asyncHandler(async (req, res) => {
   // calling the API directly.
   const missing = [];
   if (!partner.vehicleType || !partner.vehicleNo) missing.push('vehicle details');
-  if (partner.vehicleType !== 'bicycle' && !partner.drivingLicense?.url) missing.push('driving licence');
+  // Bikes need none while the admin has made the bike licence optional (Parcel settings → Compliance).
+  if (licenceRequiredFor(partner.vehicleType, await registrationPolicyConfig()) && !partner.drivingLicense?.url) missing.push('driving licence');
   if (!partner.aadhaar?.frontUrl || !partner.aadhaar?.backUrl) missing.push('Aadhaar documents');
   if (!partner.zones?.length) missing.push('service pincodes');
   if (!partner.bankDetails?.accountNo) missing.push('bank account');
@@ -493,6 +506,7 @@ export const getMyProfile = asyncHandler(async (req, res) => {
 
   const isLicenseExpired = Boolean(
     partner.vehicleType !== 'bicycle' &&
+    !(partner.vehicleType === 'bike' && isBikeLicenceOptional()) &&
     partner.drivingLicense?.expiryDate &&
     new Date(partner.drivingLicense.expiryDate) < new Date()
   );
@@ -1128,6 +1142,9 @@ export const acceptOrder = asyncHandler(async (req, res) => {
   if (ineligible) {
     throw httpError(409, 'Your account, service coverage or pickup radius is not eligible for this order');
   }
+  // Vehicle documents (licence, RC, insurance). Only blocks once document checks are switched on in code.
+  const documentReason = await riderComplianceBlock(partner);
+  if (documentReason) throw httpError(403, `${complianceReasonText(documentReason)} Update it in Vehicle documents to take orders again.`);
 
   /**
    * Claim the order in one atomic step.
@@ -2218,6 +2235,7 @@ export const toggleAvailability = asyncHandler(async (req, res) => {
     if (riderSuspended(partner)) throw httpError(403, riderSuspensionText(partner), { code: 'RIDER_SUSPENDED', until: partner.suspension.until, kind: partner.suspension.kind });
     if (
       partner.vehicleType !== 'bicycle' &&
+      !(partner.vehicleType === 'bike' && isBikeLicenceOptional()) &&
       partner.drivingLicense?.expiryDate &&
       new Date(partner.drivingLicense.expiryDate) < new Date()
     ) {

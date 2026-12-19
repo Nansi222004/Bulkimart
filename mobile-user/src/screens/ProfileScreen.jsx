@@ -23,7 +23,7 @@ import { useFeedback } from '../lib/feedback';
 import { openRazorpayCheckout } from '../lib/razorpay';
 import { getCurrentPosition } from '../lib/gps';
 import useCustomerWallet from '../hooks/useCustomerWallet';
-import { CustomerPage } from '../components/Shell';
+import { CustomerPage, useNavPadding } from '../components/Shell';
 import { Text, TextInput, money } from '../components/ui';
 import LandmarkImagePicker from '../components/LandmarkImagePicker';
 
@@ -57,6 +57,7 @@ function Input({ label, hint, style, ...props }) {
 }
 
 export default function ProfileScreen() {
+  const navPadding = useNavPadding(16);
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
@@ -350,7 +351,7 @@ export default function ProfileScreen() {
   const name = currentUser?.name || (currentUser?.phone ? `+91 ${currentUser.phone}` : 'Member');
   return <CustomerPage protectedPage headerColor={theme.secondary} background="#ffffff">
     {/* White below the menu card, so no coloured band shows under Delete Account. */}
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={{ flexGrow: 1 }} style={{ backgroundColor: theme.surface || '#ffffff' }}>
+    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={{ flexGrow: 1, paddingBottom: navPadding }} style={{ backgroundColor: theme.surface || '#ffffff' }}>
       <View style={[styles.appbar, { backgroundColor: theme.secondary }]}>
         <Pressable onPress={() => setActiveNav('home')} accessibilityLabel="Go to Home" style={{ padding: 4 }}><Icon size={24} width={2.5} color="#fff"><Polyline points="15 18 9 12 15 6" /></Icon></Pressable>
         <Text style={{ fontSize: 18, fontWeight: '700', color: '#fff' }}>Account</Text>

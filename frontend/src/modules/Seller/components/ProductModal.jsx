@@ -14,6 +14,7 @@ import { applyFieldDefaults, BrandRegisterHint, CategoryFieldInput, CategoryUplo
 import ProductVideosField from './ProductVideosField';
 import DeliveryMethodField from './DeliveryMethodField';
 import './ProductModal.css';
+import { SAME_DAY_ENABLED } from '../features';
 
 /**
  * Premium tabbed product create/edit panel.
@@ -575,7 +576,7 @@ export const ProductModal = () => {
   // A listing's primary channel is fixed forever once created (the backend
   // doesn't even accept a `type` change on update) — only whether it's ALSO
   // cross-listed to the other storefront ("Both") can move.
-  const showSameDayBlock = activeChannel === 'ecommerce';
+  const showSameDayBlock = SAME_DAY_ENABLED && activeChannel === 'ecommerce';
 
   return (
     <ModalPortal className="pm-overlay" style={{...S.overlay,...(wholesaleProductEditor ? {zIndex:1100} : {})}} onClick={close} onKeyDown={event=>{if(event.key==='Escape')close();}}>

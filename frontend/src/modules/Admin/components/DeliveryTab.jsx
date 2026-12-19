@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { useAdmin } from '../context/AdminContext';
 import { RiderBankChangePanel, RiderLicenceExpiryPanel, RiderProfileTiles } from './RiderVerificationPanels';
+import { RiderVehicleDocumentsPanel } from './VehicleDocumentsTab';
 import { RiderJoiningFeePanel } from './RiderJoiningFeesSection';
 
 /**
@@ -632,6 +633,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                         </div>
 
                         <RiderLicenceExpiryPanel rider={riderDetail} onChanged={() => fetchRiderDetail(riderDetail._id)} />
+                        <RiderVehicleDocumentsPanel riderId={riderDetail._id} />
                         <RiderProfileTiles rider={riderDetail} tileStyle={tileStyle} labelStyle={labelStyle} valueStyle={valueStyle} />
 
                         <div style={tileStyle}>

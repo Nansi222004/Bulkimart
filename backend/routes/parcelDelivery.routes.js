@@ -54,6 +54,9 @@ adminParcelRouter.post('/bookings/:id/actions',wrap(c.adminAction));
 // Riders' parcel cancellations: strikes to confirm or waive, suspensions to lift.
 adminParcelRouter.get('/rider-cancellations',wrap(c.riderCancellations));
 adminParcelRouter.post('/riders/:partnerId/cancellations',wrap(c.decideRiderCancellation));
+// Strict checks for a suspicious rider: pickup + delivery codes and a delivery photo on every parcel.
+adminParcelRouter.get('/riders/:partnerId/strict-checks',wrap(c.riderStrictChecks));
+adminParcelRouter.post('/riders/:partnerId/strict-checks',wrap(c.setRiderStrict));
 adminParcelRouter.get('/policy',permission('manage_finance'),wrap(c.policies)); adminParcelRouter.post('/policy',permission('manage_finance'),wrap(c.savePolicy));
 adminParcelRouter.post('/bookings/:id/refund',permission('manage_finance'),wrap(c.refund));
 adminParcelRouter.post('/bookings/:id/recover-payment',permission('manage_finance'),wrap(c.recover));

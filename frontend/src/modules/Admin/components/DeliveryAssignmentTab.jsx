@@ -165,6 +165,7 @@ export const DeliveryAssignmentTab = () => {
                   <div>
                     <div style={{ fontWeight: 800, color: '#0f172a', fontSize: 13 }}>{rider.name}</div>
                     <span style={{ fontSize: 11, color: '#64748b' }}>{rider.phone || 'No phone'} • zones: {(rider.zones || []).join(', ') || 'unrestricted'}</span>
+                    {rider.complianceWarning && <span style={{ fontSize: 11, color: '#b45309' }} title="Document checks are in warning mode: this does not block assignment yet.">⚠ {rider.complianceWarning}</span>}
                   </div>
 
                   <button

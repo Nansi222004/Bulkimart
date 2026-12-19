@@ -148,6 +148,8 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/returns(\/|$)/, module: 'returns' },
   // A rider's new bank account (QA #45) and a checked licence expiry (QA #43) are verifications, not plain edits.
   { match: /^\/api\/admin\/delivery-partners\/[^/]+\/(bank-change|licence-expiry)$/, methods: ['PATCH'], module: 'delivery', action: 'approve' },
+  // Approving, rejecting or revoking a rider's vehicle document (RC, insurance…) is a verification.
+  { match: /^\/api\/admin\/delivery-partners\/vehicle-documents\/[^/]+\/review$/, methods: ['POST'], module: 'delivery', action: 'approve' },
   { match: /^\/api\/admin\/(delivery-partners|delivery-zones|delivery-live|delivery-history|delivery-performance|delivery-assignments)(\/|$)/, module: 'delivery' },
   // Rider / seller cancellation decisions move money (charges and their reversal): an approval, not a plain edit.
   // Cash a store collected itself on a self-delivered COD order: finance confirms receipt.
@@ -156,6 +158,7 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/cancellations\/[^/]+\/decision$/, methods: ['POST'], module: 'delivery', action: 'approve' },
   { match: /^\/api\/admin\/(dispatch-policy|cancellations)(\/|$)/, module: 'delivery' },
   { match: /^\/api\/admin\/parcel-delivery(\/|$)/, module: 'parcels' },
+  { match: /^\/api\/admin\/parcel-vehicle-image$/, methods: ['POST'], module: 'parcels', action: 'edit' },
   { match: /^\/api\/admin\/(finance|financial-reconciliation|payment-recovery|payment-attempt-recovery|payment-refund-obligations|vendor-payouts|vendor-earnings|vendor-sales|seller-balances|seller-ledger|rider-payouts|rider-wallets|referrals|delivery-payouts|delivery-rates|delivery-charge|cod-charge)(\/|$)/, module: 'finance' },
   // The caller's own admin inbox (filtered to req.user in the controller): every signed-in admin, like /api/notifications.
   { match: /^\/api\/admin\/notifications(\/unread-count)?$/, methods: ['GET'], module: 'self', action: 'view' },

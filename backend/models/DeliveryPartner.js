@@ -200,6 +200,12 @@ const deliveryPartnerSchema = new Schema(
     },
     // Set when the rider reached the admin-review number of cancellations; cleared by an admin.
     cancelReview: { at: Date, count: Number },
+    /**
+     * Parcel strict checks, set by an admin for a rider who looks suspicious: every parcel they accept needs the
+     * pickup and delivery codes and a delivery photo (services/parcelProof.service.js).
+     * { on, reason, by, byName, at, history: [{ on, reason, by, byName, at }] }
+     */
+    parcelStrictChecks: { type: mongoose.Schema.Types.Mixed, default: undefined },
     totalDeliveries: { type: Number, default: 0 },
     rating:          { type: Number, default: 0 },
     ratingCount:     { type: Number, default: 0 },

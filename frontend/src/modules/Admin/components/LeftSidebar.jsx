@@ -145,7 +145,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
   const isDeliverySection = [
     'delivery-partners', 'delivery-tracking', 'rider-payouts', 'delivery-zones',
     'delivery-dashboard', 'delivery-all', 'delivery-pending', 'delivery-active', 'delivery-suspended',
-    'delivery-active-ops', 'delivery-assignment', 'cancellations', 'delivery-history', 'delivery-performance', 'delivery-earnings', 'rider-wallets'
+    'delivery-active-ops', 'delivery-assignment', 'cancellations', 'delivery-history', 'delivery-performance', 'delivery-earnings', 'rider-wallets', 'vehicle-documents'
   ].includes(activeTab);
 
   let filteredNavGroups = navGroups;
@@ -232,7 +232,8 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
           { id: 'delivery-all', label: 'All Partners', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> },
           { id: 'delivery-pending', label: 'Pending Applications', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
           { id: 'delivery-active', label: 'Active Partners', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> },
-          { id: 'delivery-suspended', label: 'Suspended Partners', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> }
+          { id: 'delivery-suspended', label: 'Suspended Partners', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg> },
+          { id: 'vehicle-documents', label: 'Vehicle Documents', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/></svg> },
         ]
       },
       {

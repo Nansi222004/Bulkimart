@@ -18,10 +18,19 @@ export const riderPickupPosition = rider => {
   return validPosition(base) ? base : undefined;
 };
 
+// Admin switch (Parcel settings → Compliance → "Driving licence required for bikes"). Off = bike riders need no
+// licence, so a missing or lapsed one never holds them back. Cached here because licenceExpired is synchronous;
+// refreshed from the policy every sweeper minute and on each settings save (refreshRiderLicenceRule in
+// vehicleCompliance.service.js). Until the first refresh it is "required", exactly as before the switch existed.
+let bikeLicenceOptional = false;
+export const setBikeLicenceOptional = (value) => { bikeLicenceOptional = Boolean(value); };
+export const isBikeLicenceOptional = () => bikeLicenceOptional;
+
 // A motor-vehicle rider may not take work once their driving licence has expired. The licence is
-// valid through its expiry date, so it counts as expired from the next day. Bicycles need no licence.
+// valid through its expiry date, so it counts as expired from the next day. Bicycles need no licence,
+// and bikes none while the admin has made the bike licence optional.
 export const licenceExpired = (rider, now = new Date()) => {
-  if (!rider || rider.vehicleType === 'bicycle') return false;
+  if (!rider || rider.vehicleType === 'bicycle' || (rider.vehicleType === 'bike' && bikeLicenceOptional)) return false;
   const expiry = rider.drivingLicense?.expiryDate ? new Date(rider.drivingLicense.expiryDate) : null;
   if (!expiry || Number.isNaN(expiry.getTime())) return false;
   return expiry.getTime() + 24 * 60 * 60 * 1000 <= now.getTime();

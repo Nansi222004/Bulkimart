@@ -32,3 +32,12 @@ export function parcelFormDetails(form) {
   };
   return {pickup:a('pickup'),dropoff:a('dropoff'),category:form.get('category'),description:form.get('description'),weightKg:Number(form.get('weightKg')),dimensions:['length','width','height'].map(k=>Number(form.get(k))),instructions:form.get('instructions'),acceptRestrictions:form.get('restrictions')==='on'};
 }
+
+/** Rider: upload a photo for the current parcel (POST /api/delivery/parcel-evidence/:id, multipart 'photo'). Returns its URL. */
+export async function uploadParcelRiderPhoto(bookingId, file) {
+  const fd = new FormData(); fd.append('photo', file);
+  const r = await boundedFetch(apiUrl('/api/delivery/parcel-evidence/' + encodeURIComponent(bookingId)), { method: 'POST', headers: { Authorization: parcelHeaders('driver').Authorization }, body: fd });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || body.success === false || !body.data?.url) { const error = new Error(body.message || 'The photo could not be uploaded. Try again.'); error.status = r.status; throw error; }
+  return body.data.url;
+}

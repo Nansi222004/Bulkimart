@@ -14,7 +14,10 @@ import { pinWarnings } from './pinCheck.service.js';
 import { distanceKm } from '../utils/geo.js';
 import { customerRatingWindow, parcelFinishedAt } from './customerRating.service.js';
 import { parcelArrival, stopParcelWaiting, parcelWaiting, parcelCollectionStop, settleParcelCharges, parcelCancellationCharge, cancelParcelWithCharge, addParcelParking, riderCancelParcel, startParcelFraudWatch, assertParcelCustomerCanBook, parcelChargesView, riderSuspended, parcelCollectNowPaise } from './parcelCharges.service.js';
-import { currentParcelPolicy, validateParcelDetails, parcelFare, requireParcel, failParcel, boundedText, integer, parcelSettlementBlockers, parcelOperationalHold, parcelCashCollectionPoints, boostedParcelPricing, parcelVehicles, parcelVehicleStatus, parcelVehicleFits, parcelVehicleSnapshot, PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS } from './parcelPolicy.service.js';
+import { currentParcelPolicy, validateParcelDetails, parcelFare, requireParcel, failParcel, boundedText, integer, parcelSettlementBlockers, parcelOperationalHold, parcelCashCollectionPoints, boostedParcelPricing, parcelVehicles, parcelVehicleStatus, parcelVehicleFits, parcelVehicleSnapshot, parcelVehicleRestriction, parcelBookingExtras, parcelPricingWithExtras, PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS } from './parcelPolicy.service.js';
+import { complianceEnforced, complianceIneligibility, riderDocumentsByPartner } from './vehicleCompliance.service.js';
+import { parcelProofPlan, parcelProofView } from './parcelProof.service.js';
+import { parcelRiderPhoto } from './parcelCharges.service.js';
 export const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Customers may cancel only until the rider has collected the parcel. After pickup,
 // problems go through the rider's help request and the admin review queue instead.
@@ -45,14 +48,17 @@ export async function postParcel(b, key, account, direction, paise, session, buc
  * pickup, or null when no such rider is within the assignment radius with a fresh location right now
  * (the customer then sees that vehicle as "Not available right now" and cannot book it).
  */
-export async function parcelVehicleEtas(policy, pickup, vehicles) {
+export async function parcelVehicleEtas(policy, pickup, vehicles, weightKg = null) {
   const delta = policy.assignmentRadiusKm / 111, cos = Math.max(.1, Math.cos(pickup.lat * Math.PI / 180));
   const riders = await Partner.find({ status:'approved', isAvailable:true, 'parcelReservation.bookingId':{ $exists:false },
     'currentLocation.updatedAt':{ $gte:new Date(Date.now() - policy.locationMaxAgeSeconds * 1000) },
     'currentLocation.lat':{ $gte:pickup.lat - delta, $lte:pickup.lat + delta }, 'currentLocation.lng':{ $gte:pickup.lng - delta / cos, $lte:pickup.lng + delta / cos } })
-    .select('vehicleType currentLocation').limit(200).lean();
+    .select('vehicleType vehicleNo drivingLicense currentLocation').limit(200).lean();
+  // Only riders whose documents qualify for the vehicle count (the same check dispatch makes).
+  const enforced = complianceEnforced(), docs = enforced ? await riderDocumentsByPartner(riders.map(r => r._id)) : null;
+  const compliant = (r, v) => !enforced || !complianceIneligibility({ partner:r, vehicle:v, config:policy, docs:docs.get(String(r._id)) || [], weightKg });
   return Object.fromEntries(vehicles.map(v => {
-    const km = riders.filter(r => (v.riderVehicleTypes || []).includes(r.vehicleType)).map(r => distanceKm(r.currentLocation, pickup)).filter(n => Number.isFinite(n) && n <= policy.assignmentRadiusKm);
+    const km = riders.filter(r => (v.riderVehicleTypes || []).includes(r.vehicleType) && compliant(r, v)).map(r => distanceKm(r.currentLocation, pickup)).filter(n => Number.isFinite(n) && n <= policy.assignmentRadiusKm);
     return [v.id, km.length ? Math.max(2, Math.ceil(Math.min(...km) / 20 * 60) + 1) : null];
   }));
 }
@@ -75,10 +81,13 @@ export async function quoteParcel(customerId, input) {
     let limitReason = '';
     // Active vehicles are bookable only while a matching rider is nearby; inactive ones are shown as not available.
     // If the lookup itself fails, nothing is blocked (dispatch and the admin queue still handle the booking).
-    const etas = await parcelVehicleEtas(p.config, details.pickup, vehicles.filter(v => parcelVehicleStatus(v) === 'active')).catch(() => null);
+    const etas = await parcelVehicleEtas(p.config, details.pickup, vehicles.filter(v => parcelVehicleStatus(v) === 'active'), details.weightKg).catch(() => null);
     const options = vehicles.map(v => {
       if (parcelVehicleStatus(v) === 'inactive') return { vehicleId:v.id, unavailable:'inactive' };
       if (!parcelVehicleFits(details, v)) return { vehicleId:v.id, unavailable:'too_large' };
+      // Goods this vehicle does not carry, an area it does not serve, or a route longer than it goes.
+      const restricted = parcelVehicleRestriction(details, v, p.config, distanceKm, route?.distanceKm);
+      if (restricted) return { vehicleId:v.id, unavailable:restricted };
       try {
         const { policy:_policy, ...fare } = parcelFare(route?.distanceKm,p,details,v);
         const etaMinutes = etas ? etas[v.id] ?? null : null;
@@ -88,7 +97,7 @@ export async function quoteParcel(customerId, input) {
       catch (e) { if (!limitReason && e?.message && !/exceeds approved limits/.test(e.message)) limitReason = e.message; return { vehicleId:v.id, unavailable:'outside_limits' }; }
     });
     const priced = options.filter(o => o.pricing);
-    if (!priced.length) failParcel(limitReason || (options.some(o => o.unavailable === 'too_large') ? 'No vehicle can carry goods of this weight or size' : 'This route is too long for our vehicles. Choose a nearer drop point'),409);
+    if (!priced.length) failParcel(limitReason || (options.some(o => o.unavailable === 'too_large') ? 'No vehicle can carry goods of this weight or size' : options.some(o => o.unavailable === 'goods_not_allowed') ? 'None of our vehicles carries this kind of goods. Choose another category' : options.some(o => o.unavailable === 'area_not_served') ? 'Our vehicles do not serve this pickup or drop area yet' : 'This route is too long for our vehicles. Choose a nearer drop point'),409);
     const cheapest = priced.reduce((a,b) => b.pricing.totalPaise < a.pricing.totalPaise ? b : a);
     pricing = { ...cheapest.pricing, policy:structuredClone(p.config), vehicleOptions:options };
   }
@@ -111,6 +120,7 @@ export async function bookParcel(customerId, input, key) {
   const hashInputs = [String(input.quoteId),input.paymentMethod,input.acceptTerms];
   if (input.paymentMethod === 'pay_driver' && collectionPoint !== 'delivery') hashInputs.push(collectionPoint);
   if (input.vehicleId !== undefined) hashInputs.push('vehicle:'+String(input.vehicleId));
+  if (input.bookingFields && typeof input.bookingFields === 'object' && Object.keys(input.bookingFields).length) hashInputs.push('fields:'+JSON.stringify(Object.entries(input.bookingFields).sort(([a],[b]) => a < b ? -1 : 1)));
   const id = digest([String(customerId),key]).slice(0,24), hash = digest(hashInputs);
   return financialTransaction(async session => {
     const prior = await Parcel.findById(id).session(session);
@@ -130,14 +140,17 @@ export async function bookParcel(customerId, input, key) {
       const vehicle = (q.pricing.policy.vehicles || []).find(v => v.id === input.vehicleId);
       if (!option || !vehicle) failParcel('Choose a vehicle from this quotation');
       if (option.unavailable === 'inactive' || parcelVehicleStatus(vehicle) === 'inactive') failParcel(`${vehicle.name} is not available. Choose another vehicle.`,409);
-      if (!option.pricing) failParcel('This vehicle cannot carry your goods; choose another',409);
+      if (!option.pricing) failParcel(({ goods_not_allowed:`${vehicle.name} does not carry this kind of goods; choose another vehicle`, area_not_served:`${vehicle.name} does not serve this pickup or drop area; choose another vehicle`, route_too_long:`This route is too long for ${vehicle.name}; choose another vehicle` })[option.unavailable] || 'This vehicle cannot carry your goods; choose another',409);
+      // Booking questions (e.g. loading help): answers are checked and their charges added in the backend.
+      const extras = parcelBookingExtras(vehicle, input.bookingFields);
       // Checked again now, not only when the fare was shown: a matching rider must be nearby to book this vehicle.
-      const live = await parcelVehicleEtas(q.pricing.policy, q.details.pickup, [vehicle]).catch(() => null);
+      const live = await parcelVehicleEtas(q.pricing.policy, q.details.pickup, [vehicle], q.details.weightKg ?? vehicle.maxWeightKg).catch(() => null);
       if (live && live[vehicle.id] === null) failParcel(`No ${vehicle.name} is available near the pickup right now. Choose another vehicle or try again in a few minutes.`,409);
       const { vehicleOptions:_options, ...base } = q.pricing;
-      pricing = { ...base, ...option.pricing, policy:q.pricing.policy, ...(q.pricing.routeProvider ? { routeProvider:q.pricing.routeProvider } : {}) };
-      details = { ...q.details, weightKg:q.details.weightKg ?? vehicle.maxWeightKg, dimensions:q.details.dimensions || [...vehicle.dimensionsCm], vehicle:parcelVehicleSnapshot(vehicle) };
+      pricing = parcelPricingWithExtras({ ...base, ...option.pricing, policy:q.pricing.policy, ...(q.pricing.routeProvider ? { routeProvider:q.pricing.routeProvider } : {}) }, extras);
+      details = { ...q.details, weightKg:q.details.weightKg ?? vehicle.maxWeightKg, dimensions:q.details.dimensions || [...vehicle.dimensionsCm], vehicle:parcelVehicleSnapshot(vehicle), ...(extras.answers.length ? { bookingFields:extras.answers } : {}) };
     } else if (input.vehicleId !== undefined) failParcel('This quotation has no vehicle choice');
+    else if (input.bookingFields && Object.keys(input.bookingFields).length) failParcel('This quotation has no booking questions');
     if (input.paymentMethod === 'pay_driver' && (!p.config.payDriverEnabled || !p.config.payDriverCategories.includes(q.details.category))) failParcel('Pay-driver is not permitted for this parcel',409);
     if (input.paymentMethod === 'pay_driver' && !parcelCashCollectionPoints(p.config).includes(collectionPoint)) failParcel('Cash collection point is not permitted by this policy',409);
     const [b] = await Parcel.create([{ _id:id, reference:`PD-${id.toUpperCase()}`, customerId, quoteId:q._id, requestHash:hash, details, pricing, paymentMethod:input.paymentMethod, paymentStatus:input.paymentMethod === 'online'?'pending':'cash_due', cash:{status:input.paymentMethod==='online'?'not_applicable':'outstanding',amountPaise:0,...(input.paymentMethod==='pay_driver'?{collectionPoint}:{})}, status:input.paymentMethod === 'online'?'payment_pending':'searching_for_driver', history:[] }],{ session });
@@ -150,10 +163,12 @@ export const parcelDriverBoostPaise = v => (v.pricing?.boosts || []).reduce((n, 
 export function parcelDTO(b, mode = 'customer', partnerId) {
   const v = b.toObject ? b.toObject() : b;
   const summary = { _id:v._id, reference:v.reference, version:v.__v, status:v.status, paymentMethod:v.paymentMethod, paymentStatus:v.paymentStatus, policyVersion:v.pricing.policyVersion, feePaise:v.pricing.totalPaise, currency:'INR', createdAt:v.createdAt, ...(v.paymentMethod==='pay_driver'?{cashCollectionPoint:v.cash.collectionPoint || 'delivery'}:{}), ...(v.cash?.method==='upi_qr'?{ paidByUpiQr:true }:{}) };
-  if (mode === 'driver' && String(v.partnerId || '') !== String(partnerId)) return { ...summary, offer:v.assignment.offer?{token:v.assignment.offer.token,expiresAt:v.assignment.offer.expiresAt}:undefined, pickupArea:v.details.pickup.pincode, dropoffArea:v.details.dropoff.pincode, weightKg:v.details.weightKg, ...(v.details.weightStated === false ? { weightStated:false } : {}), ...(v.details.descriptionStated === false ? {} : { category:v.details.category }), earningPaise:v.pricing.driverPaise, ...(parcelDriverBoostPaise(v)?{ boostPaise:parcelDriverBoostPaise(v) }:{}), ...(v.details.vehicle?{ vehicle:{ id:v.details.vehicle.id, name:v.details.vehicle.name } }:{}) };
+  if (mode === 'driver' && String(v.partnerId || '') !== String(partnerId)) return { ...summary, offer:v.assignment.offer?{token:v.assignment.offer.token,expiresAt:v.assignment.offer.expiresAt}:undefined, pickupArea:v.details.pickup.pincode, dropoffArea:v.details.dropoff.pincode, weightKg:v.details.weightKg, ...(v.details.weightStated === false ? { weightStated:false } : {}), ...(v.details.descriptionStated === false ? {} : { category:v.details.category }), earningPaise:v.pricing.driverPaise, ...(parcelDriverBoostPaise(v)?{ boostPaise:parcelDriverBoostPaise(v) }:{}), ...(v.details.vehicle?{ vehicle:{ id:v.details.vehicle.id, name:v.details.vehicle.name } }:{}), ...(v.details.bookingFields?.length?{ bookingFields:v.details.bookingFields }:{}) };
   const h = v.history.map(e => ({ status:e.status, action:e.action, at:e.at, ...(mode === 'admin'?{ actorId:e.actorId,actorType:e.actorType,reason:e.reason }:{}) }));
   const terminal = ['delivered','cancelled'].includes(v.status);
   return { ...summary, details:mode === 'driver' && terminal ? { category:v.details.category } : v.details, terms:v.pricing.policy.terms, pricing:mode === 'admin'?v.pricing:undefined,
+    // Charges from the vehicle's booking questions (e.g. loading help), already in the fee.
+    ...(mode === 'customer' && v.pricing.extras?.length ? { extras:v.pricing.extras.map(x => ({ key:x.key, label:x.label, feePaise:x.feePaise })) } : {}),
     route:mode === 'customer'?{ distanceMetres:v.pricing.distanceMetres, ...(v.pricing.routeProvider ? { provider:v.pricing.routeProvider } : {}) }:undefined,
     service:mode === 'customer'?(v.details.vehicle?{ id:v.details.vehicle.id, name:v.details.vehicle.name, ...(v.details.vehicle.icon?{ icon:v.details.vehicle.icon }:{}) }:{ id:'parcel', name:'Doorstep delivery' }):undefined,
     vehicle:mode !== 'customer' && v.details.vehicle?{ id:v.details.vehicle.id, name:v.details.vehicle.name }:undefined,
@@ -166,7 +181,9 @@ export function parcelDTO(b, mode = 'customer', partnerId) {
     finance:mode === 'admin'?{...v.finance,settlementBlockers:parcelSettlementBlockers(v)}: mode === 'driver'?{ earningPaise:v.pricing.driverPaise, held:v.finance.held, payoutStatus:'not_released' }:undefined,
     pickupCode:mode === 'customer' && v.status === 'arrived_at_pickup' && !parcelOperationalHold(v) && v.proof.pickup && new Date(v.proof.pickup.expiresAt)>new Date() && !v.proof.pickup.verifiedAt ? v.proof.pickup.code:undefined,
     deliveryCode:mode === 'customer' && v.status === 'arrived_at_dropoff' && !parcelOperationalHold(v) && v.proof.delivery && new Date(v.proof.delivery.expiresAt)>new Date() && !v.proof.delivery.verifiedAt ? v.proof.delivery.code:undefined,
-    proof:mode === 'admin'?{ pickupVerifiedAt:v.proof.pickup?.verifiedAt,deliveryVerifiedAt:v.proof.delivery?.verifiedAt }:undefined,
+    proof:mode === 'admin'?{ pickupVerifiedAt:v.proof.pickup?.verifiedAt,deliveryVerifiedAt:v.proof.delivery?.verifiedAt, ...(v.proof.pickup?.method?{ pickupMethod:v.proof.pickup.method }:{}), ...(v.proof.delivery?.method?{ deliveryMethod:v.proof.delivery.method }:{}), ...(v.proof.delivery?.photoUrl?{ deliveryPhotoUrl:v.proof.delivery.photoUrl }:{}) }:undefined,
+    // Which pickup/delivery checks apply (services/parcelProof.service.js); the rider learns about the photo at the drop.
+    proofChecks:parcelProofView(v, mode),
     cancellation:mode === 'admin'?v.cancellation:v.cancellation?{ status:v.cancellation.status }:undefined,
     exception:mode === 'admin'?v.exception:v.exception?{ reason:v.exception.reason }:undefined,
     refund: { status:v.finance.refundStatus || 'none', refundedPaise:v.finance.refundedPaise || 0, ...(v.finance.walletRefund?{ toWallet:true }:{}), ...(v.finance.chargesKeptPaise?{ chargesKeptPaise:v.finance.chargesKeptPaise }:{}) },
@@ -378,17 +395,29 @@ export async function parcelDriverAction(id,partnerId,input) {
       if (b.proof[kind]?.attempts >= 5) failParcel('Proof attempts exhausted; admin review required',409);
       if (!b.proof[kind] || new Date(b.proof[kind].expiresAt) <= new Date()) b.proof[kind] = { code:crypto.randomInt(100000,1000000).toString(), attempts:b.proof[kind]?.attempts || 0, expiresAt:new Date(Date.now()+600000) };
       parcelEvent(b,actor,action);
-    } else if (['verify_pickup','verify_delivery'].includes(action)) {
-      const pickup = action === 'verify_pickup', kind = pickup?'pickup':'delivery', proof = b.proof[kind];
-      if (b.status !== (pickup?'arrived_at_pickup':'arrived_at_dropoff') || !proof || new Date(proof.expiresAt) <= new Date() || proof.attempts >= 5) failParcel('Valid proof required',409);
+    } else if (['verify_pickup','verify_delivery','confirm_pickup','confirm_delivery'].includes(action)) {
+      // verify_*: with the sender's / recipient's 6-digit code. confirm_*: without a code, only when this booking's
+      // checks do not ask for one (admin settings, services/parcelProof.service.js). A delivery photo, when asked
+      // for, is needed either way and is checked before a code attempt is used up.
+      const pickup = action.endsWith('_pickup'), kind = pickup?'pickup':'delivery', withCode = action.startsWith('verify_'), plan = parcelProofPlan(b);
+      let proof = b.proof[kind];
+      if (b.status !== (pickup?'arrived_at_pickup':'arrived_at_dropoff')) failParcel('Valid proof required',409);
+      if (withCode && (!proof || new Date(proof.expiresAt) <= new Date() || proof.attempts >= 5)) failParcel('Valid proof required',409);
+      if (!withCode && plan[pickup?'pickupOtp':'deliveryOtp']) failParcel(pickup?'This parcel needs the sender’s pickup code.':'This parcel needs the recipient’s delivery code.',409);
+      const photoUrl = !pickup && plan.photo ? parcelRiderPhoto(b, partnerId, input.photoUrl) : null;
+      if (!pickup && plan.photo && !photoUrl) failParcel('Take a photo of the delivered parcel before completing this delivery.',409);
       stopParcelWaiting(b, pickup ? 'pickup' : 'dropoff');
-      proof.attempts++;
-      if (!/^\d{6}$/.test(input.code || '') || !crypto.timingSafeEqual(Buffer.from(proof.code),Buffer.from(String(input.code)))) {
-        touchParcel(b); await b.save({ session }); return { invalidProof:true };
+      if (withCode) {
+        proof.attempts++;
+        if (!/^\d{6}$/.test(input.code || '') || !crypto.timingSafeEqual(Buffer.from(proof.code),Buffer.from(String(input.code)))) {
+          touchParcel(b); await b.save({ session }); return { invalidProof:true };
+        }
       }
       if (!pickup && b.paymentMethod === 'pay_driver' && b.cash.amountPaise !== b.pricing.totalPaise) failParcel('Exact fee collection or an exception is required before delivery',409);
       if (pickup && b.paymentMethod === 'pay_driver' && b.cash.collectionPoint === 'pickup' && b.cash.amountPaise !== b.pricing.totalPaise) failParcel('Collect the exact pickup fee before confirming pickup',409);
-      proof.verifiedAt = new Date(); delete proof.code;
+      if (!withCode) proof = b.proof[kind] = { ...(proof || {}) };
+      proof.verifiedAt = new Date(); proof.method = withCode ? 'code' : 'no_code'; delete proof.code;
+      if (photoUrl) proof.photoUrl = photoUrl;
       parcelEvent(b,actor,action,pickup?'picked_up':'delivered');
       if (!pickup) {
         await postParcel(b,'driver-earned','parcel_driver_payable','credit',b.pricing.driverPaise,session);

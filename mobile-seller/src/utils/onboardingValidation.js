@@ -41,9 +41,18 @@ export function sellerDocumentIssues({ docs = {}, panNumber = '', gst = {} }) {
  * The web also accepts a GPS pin instead of a street address; this app collects a typed address with pincode,
  * which the backend accepts as an alternative (submitStep1: "Pin your store on the map, or enter its 6-digit pincode").
  */
+/** Quick Commerce stores must say how far they deliver Quick orders (0.5 km up to the admin maximum). */
+export function quickRadiusIssues(channels, value, max) {
+  if (!channels.includes('grocery')) return [];
+  const km = Number(value);
+  if (!String(value ?? '').trim() || !Number.isFinite(km) || km < 0.5) return ['Enter how far from your store you will deliver Quick Commerce orders (at least 0.5 km).'];
+  if (Number.isFinite(max) && max > 0 && km > max) return [`Quick Commerce delivery radius can be up to ${max} km.`];
+  return [];
+}
+
 export function sectionIssues(section, r) {
   switch (section) {
-    case 'channels': return r.channels.length ? registrationDeliveryIssues(r.channels, r.deliveryChoice) : ['Choose at least one sales channel.'];
+    case 'channels': return r.channels.length ? [...registrationDeliveryIssues(r.channels, r.deliveryChoice), ...quickRadiusIssues(r.channels, r.quickRadius, r.quickMax)] : ['Choose at least one sales channel.'];
     case 'identity': return /^[0-9]{12}$/.test(r.aadhaarNo) ? [] : ['Enter a valid 12-digit Aadhaar number.'];
     case 'business': return r.biz.storeName?.trim() ? [] : ['Store name is required.'];
     case 'address': {

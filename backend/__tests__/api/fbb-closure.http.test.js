@@ -373,7 +373,7 @@ test('submitting a seller application notifies every admin with a link to Vendor
   notifyAllAdmins.mockClear();
   const applicant = await User.create({ name: 'New Applicant', phone: '9876500077', roles: ['buyer', 'seller'], isActive: true });
   await Seller.collection.insertOne({ _id: id(), userId: applicant._id, businessName: 'Applicant Biz', status: 'incomplete', onboardingStep: 5,
-    salesChannels: ['grocery'], storeDetails: { name: 'Applicant Store', pincode: '452001' } });
+    salesChannels: ['grocery'], quickRadiusKm: 5, storeDetails: { name: 'Applicant Store', pincode: '452001' } });
   await auth(request(app).post('/sellers/submit'), applicant, 'seller').expect(200);
   expect((await Seller.findOne({ userId: applicant._id }).lean()).status).toBe('pending');
   expect(notifyAllAdmins).toHaveBeenCalledTimes(1);
@@ -385,7 +385,7 @@ test('a failing admin notification does not fail the seller application', async 
   const { notifyAllAdmins } = await import('../../services/notification.service.js');
   notifyAllAdmins.mockRejectedValueOnce(new Error('push down'));
   const applicant = await User.create({ name: 'Second Applicant', phone: '9876500078', roles: ['buyer', 'seller'], isActive: true });
-  await Seller.collection.insertOne({ _id: id(), userId: applicant._id, businessName: 'Second Biz', status: 'incomplete', onboardingStep: 5, salesChannels: ['grocery'] });
+  await Seller.collection.insertOne({ _id: id(), userId: applicant._id, businessName: 'Second Biz', status: 'incomplete', onboardingStep: 5, salesChannels: ['grocery'], quickRadiusKm: 5 });
   await auth(request(app).post('/sellers/submit'), applicant, 'seller').expect(200);
   expect((await Seller.findOne({ userId: applicant._id }).lean()).status).toBe('pending');
 });

@@ -143,6 +143,7 @@ export const DashboardPage = () => {
     }
   };
 
+  const needsQuickRadius = sellerProfile?.status === 'approved' && (sellerProfile?.salesChannels || []).includes('grocery') && !(Number(sellerProfile?.quickRadiusKm) > 0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => window.innerWidth < 768);
   // Every page starts at its top: the tab area is one scroll box and would otherwise keep the previous page's position.
   useEffect(() => { if (typeof document !== 'undefined') document.querySelector('.seller-tab-content-container')?.scrollTo?.({ top: 0 }); }, [activeTab]);
@@ -236,6 +237,15 @@ export const DashboardPage = () => {
         </div>
 
         {!detailOpen && <SellerPushControl />}
+
+        {/* Quick Commerce stores approved before the seller-set radius existed: ask them to set it once. */}
+        {needsQuickRadius && activeTab !== 'profile' && !detailOpen && (
+          <button type="button" onClick={() => setActiveTab('profile')}
+            style={{ display: 'block', width: 'calc(100% - 32px)', margin: '12px 16px 0', textAlign: 'left', background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 12, padding: '12px 14px', cursor: 'pointer' }}>
+            <strong style={{ color: '#92400e', display: 'block' }}>Set your Quick Commerce delivery radius</strong>
+            <span style={{ color: '#92400e', fontSize: 13 }}>Until you set it, customers up to 100 km away can place Quick orders with you. Click to set how far you deliver in Store profile.</span>
+          </button>
+        )}
 
         {/* Tab content */}
         <div className="seller-tab-content-container" ref={tabScroll}>

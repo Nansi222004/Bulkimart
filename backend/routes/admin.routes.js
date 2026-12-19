@@ -88,6 +88,7 @@ import {
   deleteCustomerAccount, deleteSellerAccount, deleteDeliveryAccount,
 } from '../controllers/accountManagement.controller.js';
 import { getManualAssignmentQueue, assignDeliveryPartner, setStorePickupLocation } from '../controllers/deliveryAssignment.controller.js';
+import { listRiderDocumentsAdmin, getRiderDocumentsAdmin, reviewRiderDocumentAdmin, uploadParcelVehicleImage } from '../controllers/riderDocument.controller.js';
 import { getLiveDispatch, getDeliveryHistory, exportDeliveryHistory } from '../controllers/adminDeliveryOps.controller.js';
 import { getShipmentExceptions, getShipmentEvents, resolveShipmentExceptionAdmin, getExternalShipmentIssues, resolveExternalShipmentAdmin } from '../controllers/shipmentException.controller.js';
 import adminFbbRoutes from './adminFbb.routes.js';
@@ -222,6 +223,12 @@ router.delete('/products/:id', deleteProductAdmin);
 
 // ---- delivery partners -----------------------------------------------------
 router.get('/delivery-partners', listDeliveryPartners);
+// Riders' vehicle documents: review queue, one rider's documents, approve / reject / revoke / RC status.
+router.get('/delivery-partners/vehicle-documents', listRiderDocumentsAdmin);
+router.post('/delivery-partners/vehicle-documents/:docId/review', reviewRiderDocumentAdmin);
+router.get('/delivery-partners/:id/vehicle-documents', getRiderDocumentsAdmin);
+// Picture for a parcel vehicle category (the parcel router accepts JSON bodies only).
+router.post('/parcel-vehicle-image', uploadSingle('image'), uploadParcelVehicleImage);
 // Registered before /:id — Express matches in order, so ":id" would otherwise
 // swallow "stats" and try to look it up as an ObjectId.
 router.get('/delivery-partners/stats', deliveryFleetStats);

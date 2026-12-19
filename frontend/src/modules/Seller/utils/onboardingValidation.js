@@ -26,7 +26,7 @@ export function sellerBankErrors(bank = {}) {
 // Keep Continue checks and the final preflight on the same registration rules.
 const DEFAULT_DELIVERY_METHODS = ['easy_ship', 'self_delivery', 'fbb'];
 
-export function sellerStepIssues(step, { aadhaarNo = '', bizForm = {}, addressForm = {}, bankForm = {}, userProfile = {}, selectedTypes, deliveryChoice, ...documents } = {}) {
+export function sellerStepIssues(step, { aadhaarNo = '', bizForm = {}, addressForm = {}, bankForm = {}, userProfile = {}, selectedTypes, deliveryChoice, quickRadius, ...documents } = {}) {
   if (step === 3) return /^[0-9]{12}$/.test(aadhaarNo) ? [] : ['Enter a valid 12-digit Aadhaar number.'];
   if (step === 4) {
     const issues = bizForm.storeName?.trim() ? [] : ['Store name is required.'];
@@ -34,6 +34,11 @@ export function sellerStepIssues(step, { aadhaarNo = '', bizForm = {}, addressFo
     if (Array.isArray(selectedTypes) && selectedTypes.includes('ecommerce')) {
       if (!DEFAULT_DELIVERY_METHODS.includes(deliveryChoice?.method)) issues.push('Choose your default delivery method for Shop All products.');
       else if (deliveryChoice.method === 'fbb' && !deliveryChoice.fbbChargesAccepted) issues.push('Accept the Fulfilled by Bulkimart charges to choose FBB.');
+    }
+    // Quick Commerce stores say how far they deliver Quick orders (the server checks the maximum).
+    if (Array.isArray(selectedTypes) && selectedTypes.includes('quick')) {
+      const km = Number(quickRadius);
+      if (!String(quickRadius ?? '').trim() || !Number.isFinite(km) || km < 0.5) issues.push('Enter how far from your store you will deliver Quick Commerce orders (at least 0.5 km).');
     }
     return issues;
   }

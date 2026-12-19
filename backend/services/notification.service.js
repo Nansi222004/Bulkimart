@@ -95,6 +95,8 @@ export const NOTIFICATION_EVENT = {
 const EVENT_CATEGORY = {
   PARCEL_UPDATED: 'delivery',
   PARCEL_OFFER: 'delivery',
+  // A rider's vehicle document was reviewed, expires soon or has expired (vehicleCompliance.service.js).
+  RIDER_DOCUMENT: 'delivery',
   ORDER_CREATED: 'order',
   ORDER_STATUS_UPDATED: 'order',
   ORDER_CANCELLED: 'order',

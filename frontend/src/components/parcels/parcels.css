@@ -351,3 +351,12 @@
 .parcel-charge-struck { text-decoration: line-through; color: #888; }
 .parcel-inline-actions { display: flex; gap: 8px; width: 100%; }
 .parcel-inline-actions button { flex: 1; }
+
+/* Booking answers (vehicle questions) on tracking, admin and rider screens. */
+.parcel-booking-answers{margin-top:10px;padding:10px 12px;border-radius:10px;background:#f6f8fa;font-size:14px}
+.parcel-booking-answers>strong{display:block;margin-bottom:4px}
+.parcel-booking-answers dl{margin:0;display:grid;gap:2px}
+.parcel-booking-answers dl>div{display:flex;gap:8px;justify-content:space-between}
+.parcel-booking-answers dt{color:#57606a}
+.parcel-booking-answers dd{margin:0;font-weight:600;text-align:right}
+.parcel-booking-answers p{margin:6px 0 0}

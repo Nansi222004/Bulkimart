@@ -26,6 +26,7 @@ import {
 } from '../../utils/productForm';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
+import { SAME_DAY_ENABLED } from '../../config/features';
 
 // Native port of ProductModal.jsx for physical retail listings (Shop All / Quick Commerce).
 export default function ProductFormScreen({ route, navigation }) {
@@ -380,7 +381,7 @@ export default function ProductFormScreen({ route, navigation }) {
           ) : null}
         </View>
 
-        {isEditing && channel === 'ecommerce' ? (
+        {SAME_DAY_ENABLED && isEditing && channel === 'ecommerce' ? (
           <View style={styles.box}>
             <SwitchRow label="⚡ Offer same-day delivery" value={form.sameDayEnabled} disabled={saving} onValueChange={(v) => set('sameDayEnabled', v)} />
             {form.sameDayEnabled ? (
@@ -479,7 +480,7 @@ export default function ProductFormScreen({ route, navigation }) {
       {!isEditing || isDraft ? (
         <AppButton title={isDraft ? 'Save draft' : 'Save as draft'} variant="outline" disabled={saving} onPress={() => submit('draft')} />
       ) : null}
-      {!isEditing ? <Text style={type.small}>Same-day delivery can be switched on from Edit once the product is saved.</Text> : null}
+      {SAME_DAY_ENABLED && !isEditing ? <Text style={type.small}>Same-day delivery can be switched on from Edit once the product is saved.</Text> : null}
     </Screen>
   );
 }

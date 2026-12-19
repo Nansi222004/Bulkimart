@@ -43,6 +43,7 @@ import TipSettingsTab from '../components/TipSettingsTab';
 import GoToSettingsTab from '../components/GoToSettingsTab';
 import AbandonedCartsTab from '../components/AbandonedCartsTab';
 import RiderWalletsTab from '../components/RiderWalletsTab';
+import VehicleDocumentsTab from '../components/VehicleDocumentsTab';
 import ReferralsTab from '../components/ReferralsTab';
 import CodChargesTab from '../components/CodChargesTab';
 import BannersTab from '../components/BannersTab';
@@ -142,6 +143,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'go-to-settings':     return <GoToSettingsTab />;
       case 'abandoned-carts':    return <AbandonedCartsTab />;
       case 'rider-wallets':      return <RiderWalletsTab />;
+      case 'vehicle-documents':  return <VehicleDocumentsTab />;
       case 'referrals':          return <ReferralsTab />;
       case 'cod-charges':        return <CodChargesTab />;
       case 'banners':            return <BannersTab />;

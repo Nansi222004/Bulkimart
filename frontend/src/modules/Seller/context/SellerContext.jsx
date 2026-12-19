@@ -196,6 +196,8 @@ export const SellerProvider = ({ children }) => {
   // The registered default delivery method, read-only, with what it still needs (GET /api/sellers/me → deliveryDefault).
   const [sellerDeliveryDefault, setSellerDeliveryDefault] = useState(null);
   const [deliveryChoice, setDeliveryChoice] = useState(() => ({ method: '', fbbChargesAccepted: false, ...initialSessionDraft?.deliveryChoice }));
+  // Quick Commerce delivery radius (km) chosen at registration; required for Quick Commerce stores.
+  const [quickRadius, setQuickRadius] = useState(() => (initialSessionDraft?.quickRadius != null ? String(initialSessionDraft.quickRadius) : ''));
 
   // Live application state returned by the backend
   const [submitting, setSubmitting] = useState(false);
@@ -248,8 +250,8 @@ export const SellerProvider = ({ children }) => {
       return;
     }
     writeSellerDraft(getBrowserStorage(), draftKey, { step: onboardingStep, selectedTypes, bizForm });
-    writeSellerSessionDraft(draftKey, { step: onboardingStep, selectedTypes, bizForm, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, deliveryChoice: { ...deliveryChoice } });
-  }, [draftKey, draftIdentityKey, onboardingStep, selectedTypes, bizForm, submittedSeller, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, deliveryChoice]);
+    writeSellerSessionDraft(draftKey, { step: onboardingStep, selectedTypes, bizForm, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, deliveryChoice: { ...deliveryChoice }, quickRadius });
+  }, [draftKey, draftIdentityKey, onboardingStep, selectedTypes, bizForm, submittedSeller, aadhaarNo, aadhaarVerified, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, deliveryChoice, quickRadius]);
 
   // ACTIVE SELLER PANEL DATA STATES
   const [searchQuery, setSearchQuery] = useState('');
@@ -1413,7 +1415,7 @@ export const SellerProvider = ({ children }) => {
     try {
       if (!submitOnly) {
       const salesChannels = selectedModesToChannels(selectedTypes);
-      const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile: profile, selectedTypes, deliveryChoice };
+      const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile: profile, selectedTypes, deliveryChoice, quickRadius };
       for (const step of [3, 4, 5, 6, 7]) {
         const issues = sellerStepIssues(step, registration);
         if (issues.length) {
@@ -1427,6 +1429,7 @@ export const SellerProvider = ({ children }) => {
         body: JSON.stringify({
           salesChannels,
           ...(salesChannels.includes('ecommerce') ? { defaultDeliveryMethod: deliveryChoice.method, ...(deliveryChoice.method === 'fbb' ? { fbbChargesAccepted: deliveryChoice.fbbChargesAccepted === true } : {}) } : {}),
+          ...(salesChannels.includes('grocery') ? { quickRadiusKm: Number(quickRadius) } : {}),
         }),
       }, 'Start');
 
@@ -1844,6 +1847,8 @@ export const SellerProvider = ({ children }) => {
         setSelectedTypes,
         deliveryChoice,
         setDeliveryChoice,
+        quickRadius,
+        setQuickRadius,
         sellerDeliveryDefault,
         activeMode,
         activeChannel,

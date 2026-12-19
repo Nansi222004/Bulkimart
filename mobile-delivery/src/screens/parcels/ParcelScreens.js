@@ -18,9 +18,11 @@ import { formatTime } from '../../utils/format';
 import { PARCEL_ACTION_NOTICE, PARCEL_NEXT_STEP, PARCEL_PROBLEMS, parcelFriendlyError, parcelStatus, shortParcelNumber } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
 import { confirmDialog } from '../../components/AppDialog';
+import { bookingAnswerList, bookingAnswerText } from '../../utils/bookingAnswers';
 import { getCurrentPoint } from '../../services/geo';
 import { RateCustomerCard } from '../../components/RateCustomer';
 import { RiderCancelForm, RiderChargesList, RiderParkingForm, RiderWaitingCard } from './ParcelRiderCharges';
+import DocumentPhotoField from '../../components/DocumentPhotoField';
 
 /**
  * Parcel deliveries (web ParcelRiderInbox + ParcelDriverOperations), /api/delivery/parcels/*.
@@ -30,6 +32,18 @@ import { RiderCancelForm, RiderChargesList, RiderParkingForm, RiderWaitingCard }
  * Production parcel mutations are release-blocked by the backend (parcelPolicy) — the server message is shown.
  */
 const POLL_MS = 10000;
+
+/** The customer's answers to the vehicle's booking questions (helpers, floors, ...). Older bookings have none. */
+function BookingAnswers({ fields }) {
+  const list = bookingAnswerList(fields);
+  if (!list.length) return null;
+  return (
+    <View style={styles.answers}>
+      <Text style={type.label}>Customer asked for</Text>
+      {list.map((a, i) => <Text key={a.key || i} style={type.small}>{a.label}: {bookingAnswerText(a)}</Text>)}
+    </View>
+  );
+}
 
 export function ParcelsScreen({ navigation }) {
   const [state, setState] = useState({ loading: true, error: '', items: [], page: 1, pages: 1 });
@@ -79,6 +93,9 @@ export function ParcelDetailScreen({ route, navigation }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
+  // Delivery proof photo, when this parcel needs one: taken on the phone, uploaded once when confirming.
+  const [proofPhoto, setProofPhoto] = useState(null);
+  const proofUpload = useRef({ uri: null, url: null });
   const [problem, setProblem] = useState(PARCEL_PROBLEMS[0][0]);
   const [payMode, setPayMode] = useState('cash'); // fare collection: 'cash' or 'upi' (QR)
   const lock = useRef(false);
@@ -133,6 +150,17 @@ export function ParcelDetailScreen({ route, navigation }) {
   const payer = detail.cashCollectionPoint === 'pickup' ? 'sender' : 'recipient';
   const earning = detail.finance?.earningPaise ?? detail.earningPaise ?? detail.pricing?.driverPaise;
   const offerExpired = isOffer && new Date(detail.offer.expiresAt) <= new Date();
+  // Pickup/delivery checks set by the admin for this parcel (older servers send none: both codes, no photo).
+  const needCode = atPickup ? detail.proofChecks?.pickupOtp !== false : detail.proofChecks?.deliveryOtp !== false;
+  const needPhoto = !atPickup && detail.status === 'arrived_at_dropoff' && detail.proofChecks?.photo === true;
+  const finishStep = (action, extra = {}) => run(async () => {
+    let photoUrl;
+    if (needPhoto) {
+      if (proofUpload.current.uri !== proofPhoto?.uri || !proofUpload.current.url) proofUpload.current = { uri: proofPhoto.uri, url: await deliveryApi.uploadParcelEvidence(detail._id, proofPhoto) };
+      photoUrl = proofUpload.current.url;
+    }
+    await deliveryApi.parcelAction(detail, action, { ...extra, ...(photoUrl ? { photoUrl } : {}) });
+  }, PARCEL_ACTION_NOTICE[action] || 'Delivery updated.');
   const act = (action, extra) => run(() => deliveryApi.parcelAction(detail, action, extra), PARCEL_ACTION_NOTICE[action] || 'Delivery updated.');
   // What to collect now: the fare plus waiting/parking charges added to it (server figure), else the fare.
   const collectPaise = detail.collectPaise ?? detail.feePaise;
@@ -211,6 +239,7 @@ export function ParcelDetailScreen({ route, navigation }) {
       {isOffer ? (
         <Card title="Can you take this parcel?">
           <Text style={type.body}>{detail.pickupArea} → {detail.dropoffArea}{detail.weightKg != null ? (detail.weightStated === false ? ` · up to ${detail.weightKg} kg` : ` · ${detail.weightKg} kg`) : ''}</Text>
+          <BookingAnswers fields={detail.bookingFields} />
           <Text style={type.small}>Accept to see the pickup address and contact. Reply by {formatTime(detail.offer.expiresAt)}.</Text>
           <View style={styles.row}>
             <AppButton title="Decline" variant="danger" style={styles.flex} disabled={busy} onPress={() => run(async () => { await deliveryApi.respondParcelOffer(detail, 'reject'); navigation.goBack(); }, 'Offer declined.')} />
@@ -240,14 +269,29 @@ export function ParcelDetailScreen({ route, navigation }) {
             </View>
           ) : null}
           {atAddress ? <RiderWaitingCard charges={detail.charges} busy={busy} onNotAvailable={atPickup ? notAvailable : null} /> : null}
-          {atAddress ? (
+          {atAddress && needPhoto ? (
+            <View style={styles.cash}>
+              <Text style={type.heading}>Photo of the delivered parcel needed</Text>
+              <Text style={type.small}>Take a clear photo of the parcel at the door or in the recipient’s hands before completing.</Text>
+              <DocumentPhotoField label="Delivery photo" value={proofPhoto} onChange={setProofPhoto} required cameraOnly />
+            </View>
+          ) : null}
+          {atAddress && needCode ? (
             <>
               <Text style={type.body}>{atPickup ? 'Ask the sender for the 6-digit pickup code from their tracking page.' : 'Ask the recipient for the 6-digit delivery code.'}</Text>
               <AppButton title={atPickup ? 'Send pickup code' : 'Send delivery code'} variant="outline" disabled={busy} onPress={() => act(atPickup ? 'pickup_code' : 'delivery_code')} />
               <AppInput label={atPickup ? 'Sender’s pickup code' : 'Recipient’s delivery code'} value={code} onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" maxLength={6} placeholder="6-digit code" />
-              <AppButton title={atPickup ? 'Confirm pickup' : 'Complete delivery'} loading={busy} disabled={code.length !== 6 || cashHere}
-                onPress={() => act(atPickup ? 'verify_pickup' : 'verify_delivery', { code })} />
-              {cashHere ? <Text style={type.small}>Record the cash payment before confirming.</Text> : null}
+              <AppButton title={atPickup ? 'Confirm pickup' : 'Complete delivery'} loading={busy} disabled={code.length !== 6 || cashHere || (needPhoto && !proofPhoto)}
+                onPress={() => finishStep(atPickup ? 'verify_pickup' : 'verify_delivery', { code })} />
+              {cashHere ? <Text style={type.small}>Record the cash payment before confirming.</Text> : needPhoto && !proofPhoto ? <Text style={type.small}>Take the delivery photo first.</Text> : null}
+            </>
+          ) : null}
+          {atAddress && !needCode ? (
+            <>
+              <Text style={type.body}>{atPickup ? 'No pickup code is needed for this parcel. Confirm once you have collected it.' : 'No delivery code is needed for this parcel. Complete once you have handed it over.'}</Text>
+              <AppButton title={atPickup ? 'Confirm pickup' : 'Complete delivery'} loading={busy} disabled={cashHere || (needPhoto && !proofPhoto)}
+                onPress={() => finishStep(atPickup ? 'confirm_pickup' : 'confirm_delivery')} />
+              {cashHere ? <Text style={type.small}>Record the cash payment before confirming.</Text> : needPhoto && !proofPhoto ? <Text style={type.small}>Take the delivery photo first.</Text> : null}
             </>
           ) : null}
           {['arrived_at_pickup', 'picked_up', 'in_transit', 'arrived_at_dropoff'].includes(detail.status) ? <RiderParkingForm charges={detail.charges} busy={busy} onSubmit={addParking} /> : null}
@@ -272,6 +316,8 @@ export function ParcelDetailScreen({ route, navigation }) {
             {detail.details.descriptionStated !== false && detail.details.category ? <Text style={type.small}>Parcel: {String(detail.details.category).replace(/_/g, ' ')}</Text> : null}
             {detail.details.descriptionStated !== false && detail.details.description ? <Text style={type.small}>Contents: {detail.details.description}</Text> : null}
             {detail.details.weightKg != null ? <Text style={type.small}>Weight: {detail.details.weightStated === false ? `up to ${detail.details.weightKg} kg (not given by the customer)` : `${detail.details.weightKg} kg`}</Text> : null}
+            {detail.details.vehicle?.name ? <Text style={type.small}>Vehicle: {detail.details.vehicle.name}</Text> : null}
+            <BookingAnswers fields={detail.details.bookingFields} />
           </Card>
           {/* Pickup first: the recipient appears only once the parcel is collected (both show on a closed booking). */}
           {!parcelCollected || closed ? (
@@ -314,6 +360,7 @@ export function ParcelDetailScreen({ route, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  answers: { marginTop: spacing.sm, gap: 2 },
   flex: { flex: 1 },
   flex2: { flex: 2 },
   row: { flexDirection: 'row', gap: spacing.sm },

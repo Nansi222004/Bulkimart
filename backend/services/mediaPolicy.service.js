@@ -36,6 +36,8 @@ export const MEDIA_CATEGORIES = Object.freeze({
   'admin.storefront':  { visibility: 'public',      dir: 'storefront',         accept: [...IMAGES, 'mp4'],        maxBytes: 15 * MB, maxSide: 3000, output: 'webp' },
   'admin.category':    { visibility: 'public',      dir: 'categories',         accept: [...IMAGES, 'svg'],        maxBytes: 5 * MB, maxSide: 1024, output: 'webp' },
   'admin.campaign':    { visibility: 'public',      dir: 'campaigns',          accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 3000, output: 'webp' },
+  // Pictures of parcel vehicle categories (Admin → Parcel delivery → Settings → Vehicles), shown to customers.
+  'admin.parcelvehicle': { visibility: 'public',    dir: 'parcel-vehicles',    accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 1024, output: 'webp' },
   // FCM renders JPEG/PNG reliably on every platform; keep broadcast images as JPEG.
   'admin.broadcast':   { visibility: 'public',      dir: 'notifications',      accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 2048, output: 'jpeg' },
   // Upload route retired (audit X1); kept so legacy packaging images can be migrated.
@@ -69,6 +71,7 @@ const FOLDER_PREFIXES = [
   ['category-icons', 'admin.category'],
   ['categories', 'admin.category'],
   ['campaigns', 'admin.campaign'],
+  ['parcel-vehicles', 'admin.parcelvehicle'],
   ['notifications', 'admin.broadcast'],
   ['packaging-', 'admin.packaging'],
 ];

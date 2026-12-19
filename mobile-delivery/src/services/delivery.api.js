@@ -269,3 +269,20 @@ export function requestBankChange({ accountNo, ifsc, holderName, bankName, upiId
   return api.post('/api/delivery/bank-change', fd, multipart);
 }
 export const withdrawBankChange = () => api.delete('/api/delivery/bank-change');
+
+// ---------------------------------------------------------------- vehicle documents
+// GET /api/delivery/vehicle-documents: what the rider's vehicle needs, their documents and whether each kind of work
+// (shop orders, each parcel vehicle) is in order. `enforced` false = warning mode (nothing is held back yet).
+export const getVehicleDocuments = () => api.get('/api/delivery/vehicle-documents').then(data);
+// POST /api/delivery/vehicle-documents multipart: code, number?, expiryDate?, payloadKg? (RC), classes (licence), file.
+// A renewed copy waits for review; the earlier approved copy keeps counting until then.
+export function submitVehicleDocument({ code, number, expiryDate, payloadKg, classes, file: f }) {
+  const fd = new FormData();
+  fd.append('code', code);
+  if (number) fd.append('number', number);
+  if (expiryDate) fd.append('expiryDate', expiryDate);
+  if (payloadKg) fd.append('payloadKg', String(payloadKg));
+  if (classes?.length) fd.append('classes', classes.join(','));
+  if (f) fd.append('file', file(f));
+  return api.post('/api/delivery/vehicle-documents', fd, multipart).then(data);
+}

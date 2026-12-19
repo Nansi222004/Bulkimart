@@ -17,6 +17,9 @@ import { parcelOfferRecipients } from './parcelOffers.js';
 import { activeGoTo, goToIneligibility, goToRouteFilter } from './goTo.service.js';
 import { parcelDebtLimitReason } from './riderWallet.service.js';
 import { riderSuspended, sweepParcelFraudWatchesOnce } from './parcelCharges.service.js';
+import { riderComplianceBlock, complianceReasonText } from './vehicleCompliance.service.js';
+import { setParcelProofPlan } from './parcelProof.service.js';
+import ParcelPolicy from '../models/ParcelPolicy.js';
 export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   const c = b.pricing.policy;
   if (!p || p.status !== 'approved') return 'approval_required';
@@ -28,6 +31,9 @@ export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   // A vehicle booking goes only to riders whose registered vehicle can carry it.
   const vehicleTypes = b.details?.vehicle?.riderVehicleTypes;
   if (vehicleTypes?.length && !vehicleTypes.includes(p.vehicleType)) return 'vehicle_mismatch';
+  // Vehicle and driver documents (services/vehicleCompliance.service.js). Null while checks are warn-only.
+  const compliance = await riderComplianceBlock(p,{vehicle:b.details?.vehicle,config:c,weightKg:b.details?.weightKg,session});
+  if (compliance) return compliance;
   const u = await User.findById(p.userId).select('isActive roles').session(session);
   if (!u?.isActive || !u.roles?.includes('delivery')) return 'account_unavailable';
   const origin = p.currentLocation, km = distanceKm(origin,b.details.pickup);
@@ -58,6 +64,17 @@ export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   if (orders+returns !== 0 || pendingReturn) return 'busy_with_delivery';
   return limit >= 1 ? null : 'tasks_disabled';
 }
+// What an admin is told when the rider they picked cannot take the booking.
+const PARCEL_RIDER_REASON_TEXT = {
+  approval_required:'This rider is not approved.', suspended:'This rider is suspended from parcel work.', licence_expired:'This rider\'s driving licence has expired.',
+  return_pickup_in_progress:'This rider is on a return pickup.', reserved_for_another_parcel:'This rider is already on another parcel.', off_duty:'This rider is off duty.',
+  vehicle_mismatch:'This rider\'s vehicle cannot carry this booking\'s vehicle category.', account_unavailable:'This rider\'s account is inactive.',
+  missing_location:'This rider has not shared a location yet.', location_outdated:'This rider\'s location is out of date. Ask them to open the app.', location_clock_invalid:'This rider\'s phone clock is wrong.',
+  outside_pickup_radius:'This rider is too far from the pickup.', outside_rider_radius:'The pickup is outside this rider\'s own delivery radius.', zones_mismatch:'The pickup and drop are outside this rider\'s service area.',
+  off_route:'This rider is in Go To mode and the parcel is off their route.', wrong_direction:'This rider is in Go To mode heading the other way.',
+  cash_debt_limit:'This rider owes too much cash to take a pay-on-delivery parcel.', busy_with_delivery:'This rider is busy with another delivery.', tasks_disabled:'Parcel tasks are switched off in the policy.',
+};
+export const parcelRiderReasonText = (reason, config) => PARCEL_RIDER_REASON_TEXT[reason] || complianceReasonText(reason, config) || 'This rider cannot take this booking right now.';
 export async function eligibleParcelRider(p,b,session,reserved = false) {return !await parcelRiderIneligibility(p,b,session,reserved);}
 export const dispatchReady = b => !b.cancellation && !parcelOperationalHold(b) && (b.paymentMethod === 'online' ? b.paymentStatus === 'paid' : b.paymentStatus === 'cash_due');
 const rupees = paise => { const r = (Number(paise) || 0) / 100; return `₹${Number.isInteger(r) ? r : r.toFixed(2)}`; };
@@ -83,10 +100,12 @@ const PARCEL_CUSTOMER_TEXT = {
   arrived_at_pickup: ['Delivery partner has arrived', 'Your delivery partner is at the pickup point.'],
   pickup_code: ['Pickup code ready', 'Open the app to see your pickup code and share it with the delivery partner.'],
   verify_pickup: ['Parcel picked up', 'Your parcel has been picked up.'],
+  confirm_pickup: ['Parcel picked up', 'Your parcel has been picked up.'],
   in_transit: ['Parcel on the way', 'Your parcel is on the way to the drop point.'],
   arrived_at_dropoff: ['Delivery partner at drop point', 'Your delivery partner has reached the drop point.'],
   delivery_code: ['Delivery code ready', 'Open the app to see the delivery code and share it with the person receiving the parcel.'],
   verify_delivery: ['Parcel delivered', 'Your parcel has been delivered.'],
+  confirm_delivery: ['Parcel delivered', 'Your parcel has been delivered.'],
   expired_no_driver: ['Booking cancelled: no partner available', 'We could not find a delivery partner in time. Your booking is cancelled and any payment is refunded to your Bulkimart wallet.'],
   // Waiting, cancellation and parking charges (services/parcelCharges.service.js).
   cancelled_by_customer: b => b.cancellation?.chargePaise ? ['Booking cancelled', `Your booking is cancelled. A cancellation charge of ${rupees(b.cancellation.chargePaise)} applies because your delivery partner had reached the pickup point.${b.finance?.walletRefund ? ' The rest of your payment is back in your Bulkimart wallet.' : ''}`] : null,
@@ -96,7 +115,7 @@ const PARCEL_CUSTOMER_TEXT = {
   rider_cancelled: () => ['Finding you another delivery partner', 'Your delivery partner had to cancel. We are finding you another partner. If you no longer need this delivery, you can cancel it in the app.'],
   parking_added: b => { const p = (b.charges?.items || []).filter(i => i.kind === 'parking').at(-1); return p?.status === 'pending' ? ['Approve a parking charge', `Your delivery partner paid ${rupees(p.amountPaise)} for parking. Open the app to approve it.`] : p ? ['Parking charge added', `A parking charge of ${rupees(p.amountPaise)} paid by your delivery partner was added to your bill.`] : null; },
 };
-const PARCEL_SILENT_FOR_CUSTOMER = new Set(['fraud_reviewed', 'charge_disputed']);
+const PARCEL_SILENT_FOR_CUSTOMER = new Set(['fraud_reviewed', 'charge_disputed', 'proof_required']);
 export async function notifyParcel(b, { offered = [] } = {}) {
   // Financial commits precede best-effort notifications; no addresses or proof codes.
   const opts = { event:'PARCEL_UPDATED',dedupeKey:`PARCEL:${b._id}:${b.__v}:customer`,title:'Parcel delivery update',message:'Open Parcel Deliveries for the latest status.',metadata:{parcelDeliveryId:String(b._id)},route:`/parcel-delivery/track/${b._id}` };
@@ -155,12 +174,15 @@ export async function assignParcel(id,{partnerId,actor,version,reason} = {}) {
       candidates = candidates.filter(p=>!excluded.has(String(p._id)) && !b.assignment.attempts.some(a=>String(a.partnerId) === String(p._id) && a.outcome === 'rejected')).sort((a,c)=>distanceKm(riderPickupPosition(a),b.details.pickup)-distanceKm(riderPickupPosition(c),b.details.pickup));
     }
     const selected = [];
+    let manualReason = null;
     for (const p of candidates) {
-      if (!await eligibleParcelRider(p,b,session)) continue;
+      const why = await parcelRiderIneligibility(p,b,session);
+      if (why) { if (partnerId) manualReason = why; continue; }
       selected.push(String(p._id));
     }
     if (!selected.length) {
-      if (partnerId) failParcel('Driver unavailable, stale, outside coverage or at capacity',409);
+      // The admin picked this rider: say exactly why they cannot take it.
+      if (partnerId) failParcel(parcelRiderReasonText(manualReason || 'approval_required',b.pricing.policy),409);
       requireParcel('admin_fallback');
       // No rider qualifies right now (none online nearby, or their location is a few minutes old).
       // Keep searching instead of handing over to an admin at once: the 30 s sweep retries until the
@@ -210,6 +232,9 @@ export async function respondParcelOffer(id,partnerId,input) {
       const claimed = await Partner.findOneAndUpdate({_id:p._id,status:'approved',...(legacyReservation?{'parcelReservation.bookingId':b._id}:{isAvailable:true,'parcelReservation.bookingId':{$exists:false}}),'parcelReturnClaim.token':{$exists:false}},{$set:{isAvailable:false,parcelReservation:{bookingId:b._id,previousDuty:true}},$inc:{__v:1}},{session,returnDocument:'after'});
       if (!claimed) failParcel('Driver no longer eligible',409);
       b.partnerId = partnerId; attempt.outcome='accepted';
+      // Pickup/delivery checks for this trip (live settings, this rider's strict checks, any admin requirement).
+      const liveConfig = (await ParcelPolicy.findById('parcel').select('config.proof').session(session).lean())?.config;
+      setParcelProofPlan(b, claimed, liveConfig);
       for (const other of b.assignment.attempts.filter(a=>a.token === offer.token && a.outcome === 'offered')) {other.outcome='withdrawn';other.resolvedAt=new Date();}
       delete b.assignment.offer;
       parcelEvent(b,{id:partnerId,type:'driver'},'offer_accepted','driver_assigned');

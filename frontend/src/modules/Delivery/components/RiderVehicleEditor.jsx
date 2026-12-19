@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 import { normalizeRiderDocument, vehicleNumberError, drivingLicenceError, VEHICLE_NUMBER_EXAMPLE, DRIVING_LICENCE_EXAMPLE } from '../../../../../backend/shared/riderDocuments.mjs';
 import DateInput from '../../../components/DateInput';
-import { useRiderVehicleTypes } from '../utils/riderVehicleTypes';
+import { useRiderVehicleTypes, useRiderLicenceRule } from '../utils/riderVehicleTypes';
 
 export const RIDER_VEHICLES = [['bicycle', 'Bicycle'], ['bike', 'Bike'], ['auto', 'Auto'], ['car', 'Car'], ['van', 'Van (parcels only)'], ['truck', 'Mini truck (parcels only)']];
 
@@ -15,10 +15,11 @@ export default function RiderVehicleEditor({ profile, onSaved }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [form, setForm] = useState({ vehicleType: '', vehicleNo: '', licenseNo: '', licenseExpiry: '', licenseFile: null });
   const vehicleTypes = useRiderVehicleTypes(profile?.vehicleType);
+  const licenceNeeded = useRiderLicenceRule();
   if (profile?.status !== 'approved') return null;
   const start = () => { setForm({ vehicleType: profile.vehicleType || 'bike', vehicleNo: profile.vehicleNo || '', licenseNo: profile.drivingLicense?.no || '', licenseExpiry: '', licenseFile: null }); setError(''); setNotice(''); setOpen(true); };
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const needsLicence = form.vehicleType !== 'bicycle';
+  const needsLicence = licenceNeeded(form.vehicleType);
   const save = async e => {
     e.preventDefault();
     const problem = vehicleNumberError(form.vehicleNo, form.vehicleType) || (needsLicence && drivingLicenceError(form.licenseNo)) || (needsLicence && !form.licenseFile && !profile.drivingLicense?.url && 'Please upload a photo of your driving licence');

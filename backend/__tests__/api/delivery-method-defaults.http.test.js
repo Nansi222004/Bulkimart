@@ -143,7 +143,18 @@ describe('seller registration', () => {
   test('a Quick Commerce-only application needs no delivery method and refuses one', async () => {
     const { headers } = await registering('incomplete', { salesChannels: ['grocery'] });
     await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['grocery'], defaultDeliveryMethod: 'easy_ship' }).expect(400);
+    await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['grocery'], quickRadiusKm: 5 }).expect(200);
+    await request(app).post('/api/sellers/submit').set(headers).expect(200);
+  });
+
+  test('a Quick Commerce application must give its Quick delivery radius before submitting', async () => {
+    const { headers, seller } = await registering('incomplete', { salesChannels: ['grocery'] });
     await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['grocery'] }).expect(200);
+    const res = await request(app).post('/api/sellers/submit').set(headers).expect(400);
+    expect(res.body.message).toMatch(/deliver Quick Commerce orders/);
+    await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['grocery'], quickRadiusKm: 500 }).expect(400);
+    await request(app).post('/api/sellers/start').set(headers).send({ salesChannels: ['grocery'], quickRadiusKm: 4.5 }).expect(200);
+    expect((await Seller.findById(seller._id).lean()).quickRadiusKm).toBe(4.5);
     await request(app).post('/api/sellers/submit').set(headers).expect(200);
   });
 

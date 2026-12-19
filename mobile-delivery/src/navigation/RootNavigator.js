@@ -26,6 +26,7 @@ import { SupportScreen, TicketDetailScreen } from '../screens/support/SupportScr
 import SupportChatScreen from '../screens/support/SupportChatScreen';
 import PrivacyPolicyScreen from '../screens/profile/PrivacyPolicyScreen';
 import TrainingScreen from '../screens/profile/TrainingScreen';
+import VehicleDocumentsScreen from '../screens/profile/VehicleDocumentsScreen';
 import TrainingPlayerScreen from '../screens/profile/TrainingPlayerScreen';
 import ReferScreen from '../screens/refer/ReferScreen';
 import ReferralDetailScreen from '../screens/refer/ReferralDetailScreen';
@@ -156,6 +157,7 @@ function ApprovedStack() {
 
         <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} options={{ title: 'Privacy policy' }} />
         <Stack.Screen name="Training" component={TrainingScreen} options={{ title: 'Training videos' }} />
+        <Stack.Screen name="VehicleDocuments" component={VehicleDocumentsScreen} options={{ title: 'Vehicle documents' }} />
         <Stack.Screen name="ReferralDetail" component={ReferralDetailScreen} options={{ title: 'Referral details' }} />
         <Stack.Screen name="TrainingPlayer" component={TrainingPlayerScreen} options={({ route }) => ({ title: route.params?.video?.title || 'Training video' })} />
       </Stack.Navigator>

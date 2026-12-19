@@ -47,6 +47,7 @@ import { getMyGoTo, startMyGoTo, stopMyGoTo } from '../controllers/goTo.controll
 import { getMyWallet, payMyWallet } from '../controllers/riderWallet.controller.js';
 import { uploadEvidence as uploadParcelEvidence } from '../controllers/parcelDelivery.controller.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
+import { getMyVehicleDocuments, submitMyVehicleDocument } from '../controllers/riderDocument.controller.js';
 import { rateCustomerByRider, customerRatingTags } from '../controllers/customerRating.controller.js';
 import { getMyJoiningFee, chooseMyJoiningFee, startMyJoiningFeeCheckout, verifyMyJoiningFeePayment } from '../controllers/riderJoiningFee.controller.js';
 import { getMyDeposits, startMyOnlineDeposit, verifyMyDepositPayment, createMyCashDeposit } from '../controllers/riderDeposit.controller.js';
@@ -98,6 +99,9 @@ router.post('/deposits/online/checkout', requireApprovedPartner, startMyOnlineDe
 router.post('/deposits/verify', requireApprovedPartner, verifyMyDepositPayment);
 router.post('/deposits/cash', requireApprovedPartner, uploadSingle('receipt'), createMyCashDeposit);
 router.put('/vehicle', requireApprovedPartner, uploadSingle('license'), changeVehicle);
+// Vehicle documents (RC, insurance, permit, fitness, PUC, licence classes). Open to riders still under review too.
+router.get('/vehicle-documents', getMyVehicleDocuments);
+router.post('/vehicle-documents', uploadSingle('file'), submitMyVehicleDocument);
 // QA #45: photo, emergency contact and language change at once; new bank details wait for an admin.
 router.put('/profile/details', requireApprovedPartner, uploadSingle('photo'), updateMyProfileDetails);
 router.post('/bank-change', requireApprovedPartner, uploadSingle('passbook'), requestBankChange);

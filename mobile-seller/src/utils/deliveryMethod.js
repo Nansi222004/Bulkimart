@@ -33,8 +33,10 @@ export const registrationDeliveryIssues = (channels = [], choice = {}) => {
 };
 
 /** The body POST /api/sellers/start expects for a channel selection and a delivery choice. */
-export const startOnboardingBody = (channels, choice = {}) => ({
+export const startOnboardingBody = (channels, choice = {}, quickRadius) => ({
   salesChannels: channels,
+  // How far a Quick Commerce store delivers Quick orders (required for Quick Commerce; the server checks the maximum).
+  ...(channels.includes('grocery') && String(quickRadius ?? '').trim() ? { quickRadiusKm: Number(quickRadius) } : {}),
   ...(channels.includes('ecommerce') && choice.method ? {
     defaultDeliveryMethod: choice.method,
     ...(choice.method === 'fbb' ? { fbbChargesAccepted: choice.fbbChargesAccepted === true } : {}),

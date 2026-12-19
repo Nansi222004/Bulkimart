@@ -11,7 +11,7 @@ import autoIcon from '../../../assets/vehicles/three_wheeler.webp';
 import carIcon from '../../../assets/vehicles/car.webp';
 import vanIcon from '../../../assets/vehicles/eeco.webp';
 import truckIcon from '../../../assets/vehicles/tata_ace.webp';
-import { useRiderVehicleTypes } from '../utils/riderVehicleTypes';
+import { useRiderVehicleTypes, useRiderLicenceRule } from '../utils/riderVehicleTypes';
 import JoiningFeeCard from '../components/JoiningFeeCard';
 import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
 
@@ -111,13 +111,14 @@ export const DeliveryOnboardingPage = () => {
 
   const [busy, setBusy] = useState(false);
   const vehicleTypes = useRiderVehicleTypes(riderProfile?.vehicleType);
+  const licenceNeeded = useRiderLicenceRule();
   const [stepErrors, setStepErrors] = useState({});
   const submissionLock = useRef(false);
 
   const set = (field, value) => setOnboardingForm((prev) => ({ ...prev, [field]: value }));
   const setFile = (key) => (file) => setFiles((prev) => ({ ...prev, [key]: file }));
 
-  const needsLicence = onboardingForm.vehicleType && onboardingForm.vehicleType !== 'bicycle';
+  const needsLicence = Boolean(onboardingForm.vehicleType) && licenceNeeded(onboardingForm.vehicleType);
 
   useEffect(() => {
     const viewport = globalThis.document?.querySelector('.delivery-onboarding-viewport');
@@ -367,6 +368,11 @@ export const DeliveryOnboardingPage = () => {
             {onboardingForm.vehicleType === 'bicycle' && (
               <p className="delivery-location-notice">
                 A bicycle needs no driving licence — we will only verify your Aadhaar.
+              </p>
+            )}
+            {onboardingForm.vehicleType && onboardingForm.vehicleType !== 'bicycle' && !needsLicence && (
+              <p className="delivery-location-notice">
+                No driving licence is needed for this vehicle. After approval, upload your vehicle's RC in Vehicle documents (it can be in someone else's name).
               </p>
             )}
 

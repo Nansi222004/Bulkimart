@@ -96,10 +96,10 @@ export const PARCEL_PROBLEMS = [
 ];
 
 export const PARCEL_ACTION_NOTICE = {
-  driver_arriving: 'Pickup started. Head to the sender.', arrived_at_pickup: 'Arrival recorded. Ask the sender for the pickup code.',
-  pickup_code: 'Pickup code is ready in the customer’s tracking page.', verify_pickup: 'Pickup confirmed. You can start delivery.',
-  in_transit: 'Delivery started. Head to the recipient.', arrived_at_dropoff: 'Arrival recorded. Ask for the delivery code.',
-  delivery_code: 'Delivery code is ready in the customer’s tracking page.', verify_delivery: 'Delivery completed. Thank you!',
+  driver_arriving: 'Pickup started. Head to the sender.', arrived_at_pickup: 'Arrival recorded. Follow the steps to confirm pickup.',
+  pickup_code: 'Pickup code is ready in the customer’s tracking page.', verify_pickup: 'Pickup confirmed. You can start delivery.', confirm_pickup: 'Pickup confirmed. You can start delivery.',
+  in_transit: 'Delivery started. Head to the recipient.', arrived_at_dropoff: 'Arrival recorded. Follow the steps to complete delivery.',
+  delivery_code: 'Delivery code is ready in the customer’s tracking page.', verify_delivery: 'Delivery completed. Thank you!', confirm_delivery: 'Delivery completed. Thank you!',
   collect_cash: 'Cash payment recorded.', exception: 'Support has been notified. Keep any collected parcel safe.',
 };
 

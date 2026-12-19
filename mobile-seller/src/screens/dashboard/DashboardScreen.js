@@ -48,6 +48,7 @@ export default function DashboardScreen({ navigation }) {
   const channelRevenue = (key) => byChannel?.[key]?.revenue;
   const goOrders = (tab) => navigation.navigate('Orders', { tab });
   const delayed = Array.isArray(data?.quickDelayed) ? data.quickDelayed : [];
+  const needsQuickRadius = salesChannels.includes('grocery') && !(Number(seller?.quickRadiusKm) > 0);
 
   if (loading && !data) return <LoadingView message="Updating dashboard…" />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} retryLabel="Retry dashboard" />;
@@ -61,6 +62,14 @@ export default function DashboardScreen({ navigation }) {
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
       {/* Phone settings for the new order pop-up while the app is closed (shown only while one is off). */}
       <OrderPopupSetup variant="banner" />
+
+      {/* Quick Commerce stores approved before the seller-set radius existed: ask them to set it once. */}
+      {needsQuickRadius ? (
+        <Pressable accessibilityRole="button" onPress={() => navigation.navigate('BusinessSettings')} style={styles.radiusNotice}>
+          <Text style={styles.radiusTitle}>Set your Quick Commerce delivery radius</Text>
+          <Text style={type.small}>Until you set it, customers up to 100 km away can place Quick orders with you. Tap to set how far you deliver in Business settings.</Text>
+        </Pressable>
+      ) : null}
 
       {/* Quick orders accepted but not packed in time: the same orders the phone rings and speaks about. */}
       {delayed.length ? (
@@ -111,6 +120,8 @@ export default function DashboardScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  radiusNotice: { backgroundColor: colors.warningLight, borderRadius: radius.md, padding: spacing.md, gap: 4 },
+  radiusTitle: { fontWeight: '700', color: '#92400e' },
   grid: { gap: spacing.md },
   delayed: { backgroundColor: colors.errorLight, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.error, padding: spacing.lg, gap: spacing.xs },
   delayedTitle: { fontSize: 17, fontWeight: '800', color: colors.error },

@@ -9,12 +9,27 @@ import { useFeedback } from '../feedback/FeedbackProvider';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCustomerCharges';
 import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, PARCEL_STEPS } from './parcelJourney';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
-const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
+const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
+// The vehicle's booking questions (e.g. "Need loading help?"): answers go with the booking; the backend checks them
+// and adds their charges. Returns the message for the first required question left unanswered.
+const missingBookingAnswer = (fields, answers) => fields.find(f => f.required && (f.type === 'checkbox' ? answers[f.key] !== true : answers[f.key] === undefined || answers[f.key] === ''));
+const bookingExtrasPaise = (fields, answers) => fields.reduce((sum, f) => sum + (f.type === 'checkbox' && answers[f.key] === true ? f.feePaise || 0 : f.type === 'select' ? (f.options || []).find(o => o.value === answers[f.key])?.feePaise || 0 : 0), 0);
+function BookingQuestions({ fields, answers, onChange, disabled }) {
+  if (!fields.length) return null;
+  const set = (k, v) => onChange({ ...answers, [k]: v });
+  return <section className="parcel-card parcel-booking-questions"><h3>Extra details</h3>{fields.map(f => <div key={f.key} className="parcel-booking-question">
+    {f.type === 'checkbox' ? <label className="parcel-check"><input type="checkbox" disabled={disabled} checked={answers[f.key] === true} onChange={e => set(f.key, e.target.checked)}/>{f.label}{f.feePaise ? ` (+${parcelMoney(f.feePaise)})` : ''}{f.required ? ' *' : ''}</label>
+      : <label>{f.label}{f.required ? ' *' : ''}{f.type === 'select' ? <select disabled={disabled} value={answers[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}><option value="">Choose</option>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}{o.feePaise ? ` (+${parcelMoney(o.feePaise)})` : ''}</option>)}</select>
+        : <input disabled={disabled} type={f.type === 'number' ? 'number' : 'text'} min={f.min} max={f.max} maxLength={f.type === 'text' ? 300 : undefined} value={answers[f.key] ?? ''} onChange={e => set(f.key, f.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)}/>}</label>}
+    {f.help && <small>{f.help}</small>}</div>)}</section>;
+}
 const NO_RIDER_NEARBY_TEXT = 'No delivery partner is nearby right now. Please try again in a few minutes.';
 
 // A vehicle's picture, or the flat parcel-box drawing (vehicleArt.js) when there is no vehicle.
 // `size` is the old drawing's height; pictures are square and drawn 1.3× that.
-export function ParcelVehicleIcon({ icon, size = 34 }) {
+export function ParcelVehicleIcon({ icon, size = 34, imageUrl }) {
+  // A picture the admin uploaded for this vehicle category wins over the standard one.
+  if (imageUrl) { const side = Math.round(size * 1.3); return <span className="parcel-vehicle-icon" aria-hidden="true"><img src={imageUrl} alt="" width={side} height={side} loading="lazy" decoding="async" style={{ objectFit: 'contain', display: 'block' }} /></span>; }
   const picture = VEHICLE_PICTURES[icon];
   if (picture) {
     const side = Math.round(size * 1.3);
@@ -160,6 +175,9 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
   const option = quote?.vehicleOptions?.find(o => o.vehicle.id === state.vehicleId);
   const fare = option?.pricing || (quote && !quote.vehicleOptions ? quote.pricing : null);
   const vehicle = option?.vehicle || policy.vehicles?.find(v => v.id === state.vehicleId);
+  const questions = option?.vehicle.bookingFields || [];
+  const answers = state.answers?.[state.vehicleId || ''] || {};
+  const extrasPaise = bookingExtrasPaise(questions, answers);
   const vehicleName = option?.vehicle.name || (vehicleMode ? vehicle?.name || 'vehicle' : quote?.service?.name || 'Doorstep delivery');
   const expired = quote && new Date(quote.expiresAt).getTime() <= now;
   const cashPoints = quote?.cashCollectionPoints || policy.cashCollectionPoints || (policy.cashCollectionPoint === 'customer_choice' ? ['pickup', 'delivery'] : [policy.cashCollectionPoint === 'pickup' ? 'pickup' : 'delivery']);
@@ -173,6 +191,8 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
     if (!attempt) {
       if (!paymentMethod) throw new Error('No payment method is available for this parcel.');
       if (!quote || !fare) throw new Error('Choose a vehicle to see your fare.');
+      const unanswered = missingBookingAnswer(questions, answers);
+      if (unanswered) throw new Error(`${unanswered.type === 'checkbox' ? 'Please confirm' : 'Please answer'}: ${unanswered.label}`);
       if (new Date(quote.expiresAt).getTime() - Date.now() < 30000) {
         const fresh = await requestQuote();
         if (!fresh) return;
@@ -180,7 +200,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         setNotice('Your fare has been refreshed. Check it, then tap Book again.');
         return;
       }
-      attempt = { key: crypto.randomUUID(), payload: { quoteId: quote._id, policyVersion: fare.policyVersion ?? quote.pricing.policyVersion, paymentMethod, ...(paymentMethod === 'pay_driver' ? { cashCollectionPoint: cashPoint } : {}), ...(quote.vehicleOptions ? { vehicleId: state.vehicleId } : {}), acceptTerms: true } };
+      attempt = { key: crypto.randomUUID(), payload: { quoteId: quote._id, policyVersion: fare.policyVersion ?? quote.pricing.policyVersion, paymentMethod, ...(paymentMethod === 'pay_driver' ? { cashCollectionPoint: cashPoint } : {}), ...(quote.vehicleOptions ? { vehicleId: state.vehicleId } : {}), ...(questions.length ? { bookingFields: Object.fromEntries(questions.filter(f => answers[f.key] !== undefined && answers[f.key] !== '' && !(f.type === 'checkbox' && answers[f.key] !== true)).map(f => [f.key, answers[f.key]])) } : {}), acceptTerms: true } };
       const snapshot = { ...latest.current, pending: attempt };
       // Persist before sending: a timeout/reload must retry the same quote and key.
       if (storageKey) writeParcelDraft(sessionStorage, storageKey, snapshot);
@@ -230,7 +250,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
       <button type="button" className="parcel-pickup-bar" onClick={() => go('pickup')}><span className="parcel-stop-dot pickup" aria-hidden="true"/><span><small>Pick up from</small><strong>{state.pickup.address || 'Set your pickup location'}</strong></span><ChevronRight size={20} aria-hidden="true"/></button>
       <h3 className="parcel-home-title">Choose a vehicle</h3>
       <div className="parcel-vehicle-tiles">{tiles.map(v => <button type="button" key={v.id || 'parcel'} className={'parcel-vehicle-tile tone-' + (v.icon || 'parcel')} onClick={() => setState(s => ({ ...s, vehicleId: v.id, step: next }))}>
-        <span className="parcel-tile-art"><ParcelVehicleIcon icon={v.icon} size={58}/></span><strong>{v.name}</strong><small>Up to {v.maxWeightKg} kg</small><ChevronRight size={18} aria-hidden="true"/></button>)}</div>
+        <span className="parcel-tile-art"><ParcelVehicleIcon icon={v.icon} imageUrl={v.imageUrl} size={58}/></span><strong>{v.name}</strong><small>{v.classification ? v.classification + ' · ' : ''}Up to {v.maxWeightKg} kg</small><ChevronRight size={18} aria-hidden="true"/></button>)}</div>
       {recent.length > 0 && <section className="parcel-home-section"><div className="parcel-home-head"><h3 className="parcel-home-title">Your recent trips</h3>{onOpenHistory && <button type="button" className="parcel-text-button" onClick={onOpenHistory}>View all <ChevronRight size={14} aria-hidden="true"/></button>}</div>
         {recent.map(b => <article key={b._id} className="parcel-order-card">
           <button type="button" className="parcel-order-head" onClick={() => onOpenTrip?.(b._id)}><ParcelVehicleIcon icon={b.service?.icon} size={28}/><span><strong>{b.service?.name || 'Parcel delivery'}</strong><small>{b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</small></span><strong className="parcel-order-fare">{parcelRupees(b.feePaise)} ›</strong></button>
@@ -306,7 +326,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
       {options.length > 0 && !options.some(o => o.available) && options.some(o => o.reason === 'no_rider_nearby') && <p role="status" className="parcel-loading-line">{NO_RIDER_NEARBY_TEXT}</p>}
       <ul className="parcel-vehicle-list" aria-label="Vehicles">{options.map(o => { const selected = (o.vehicle.id || '') === (state.vehicleId || options[0]?.vehicle.id || ''); return <li key={o.vehicle.id || 'parcel'} className={'parcel-vehicle-option' + (selected ? ' selected' : '') + (o.available ? '' : ' unavailable')}>
         <button type="button" aria-pressed={selected} disabled={!o.available || busy} onClick={() => setState(s => ({ ...s, vehicleId: o.vehicle.id }))}>
-          <ParcelVehicleIcon icon={o.vehicle.icon} size={selected ? 52 : 36}/>
+          <ParcelVehicleIcon icon={o.vehicle.icon} imageUrl={o.vehicle.imageUrl} size={selected ? 52 : 36}/>
           <span className="parcel-vehicle-text"><strong>{o.vehicle.name}</strong><small>{o.vehicle.maxWeightKg} kg{o.etaMinutes ? ` · ${o.etaMinutes} mins` : ''}</small>{selected && o.vehicle.dimensionsCm && <small>Load space {o.vehicle.dimensionsCm.join(' × ')} cm</small>}{!o.available && <small>{vehicleUnavailableText(o.reason)}</small>}</span>
           <strong className="parcel-vehicle-price">{o.pricing ? parcelRupees(o.pricing.totalPaise) : '—'}</strong>
         </button>
@@ -316,7 +336,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
       {expired && <p className="parcel-quote-status" role="status">These prices have expired. <button type="button" className="parcel-text-button" disabled={busy} onClick={() => change({})}>Refresh prices</button></p>}
       <div className="parcel-sticky-action"><button type="button" className="parcel-primary" disabled={busy || !fare || expired} onClick={() => go('review')}>{fare ? `Proceed with ${vehicleName}` : busy ? 'Loading prices…' : 'Choose a vehicle'}</button></div>
       {info && <ParcelSheet label={info.name} onClose={() => setSheet(null)} footer={<button type="button" className="parcel-primary" onClick={() => setSheet(null)}>Done</button>}>
-        <div className="parcel-vehicle-hero"><ParcelVehicleIcon icon={info.icon} size={96}/></div><h2>{info.name}</h2><p className="parcel-vehicle-spec">{info.maxWeightKg} kg · {info.dimensionsCm.join(' cm × ')} cm</p>{info.description && <p className="parcel-vehicle-desc">{info.description}</p>}
+        <div className="parcel-vehicle-hero"><ParcelVehicleIcon icon={info.icon} imageUrl={info.imageUrl} size={96}/></div><h2>{info.name}</h2>{info.classification && <p className="parcel-vehicle-spec">{info.classification}</p>}<p className="parcel-vehicle-spec">{info.maxWeightKg} kg · {info.dimensionsCm.join(' cm × ')} cm</p>{info.description && <p className="parcel-vehicle-desc">{info.description}</p>}{info.intendedUsage && <p className="parcel-vehicle-desc">Good for: {info.intendedUsage}</p>}{info.perKgPaise > 0 && <p className="parcel-vehicle-desc">{parcelMoney(info.perKgPaise)} per kg above {info.includedKg || 0} kg. If you leave the weight blank, the full {info.maxWeightKg} kg is charged.</p>}
       </ParcelSheet>}
     </div>;
   }
@@ -325,7 +345,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
   const eta = option?.etaMinutes || (quote?.route?.durationSeconds ? Math.ceil(quote.route.durationSeconds / 60) : null);
   return <div className="parcel-booking-flow parcel-review-screen">{header('Review Booking')}{messages}
     {!quote ? <p role="status" className="parcel-loading-line">{busy ? 'Updating your fare…' : 'Your fare needs refreshing.'}</p> : <form id="parcel-booking-review" onSubmit={e => { e.preventDefault(); confirmBooking(); }}>
-      <section className="parcel-card parcel-review-vehicle"><ParcelVehicleIcon icon={option?.vehicle.icon} size={44}/><div><strong>{vehicleName}</strong><button type="button" className="parcel-text-button" aria-expanded={showAddresses} onClick={() => setShowAddresses(v => !v)}>View Address Details <ChevronRight size={14} aria-hidden="true"/></button></div>{eta && <span className="parcel-eta-box"><strong>{eta}</strong><small>mins</small></span>}
+      <section className="parcel-card parcel-review-vehicle"><ParcelVehicleIcon icon={option?.vehicle.icon} imageUrl={option?.vehicle.imageUrl} size={44}/><div><strong>{vehicleName}</strong><button type="button" className="parcel-text-button" aria-expanded={showAddresses} onClick={() => setShowAddresses(v => !v)}>View Address Details <ChevronRight size={14} aria-hidden="true"/></button></div>{eta && <span className="parcel-eta-box"><strong>{eta}</strong><small>mins</small></span>}
         {showAddresses && <div className="parcel-trip-stops">{stop('pickup')}{stop('dropoff')}</div>}</section>
       <ParcelRouteSummary quote={quote}/>
       {/* With vehicles, what is being sent (type, weight, packages) is optional, so customers are not asked for it:
@@ -333,7 +353,8 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
       {vehicleMode ? policy.prohibitedItems?.length > 0 && <section className="parcel-card parcel-goods-card"><div className="parcel-restricted"><TriangleAlert size={18} aria-hidden="true"/><span>Do not send restricted items</span><button type="button" className="parcel-text-button" onClick={() => setSheet({ type: 'restricted' })}>View List <ChevronRight size={14} aria-hidden="true"/></button></div></section>
       : <section className="parcel-card parcel-goods-card"><h3>Goods Description</h3><div className="parcel-goods-row"><span><strong>{state.parcel.description?.trim() || state.parcel.category}</strong><small>{goodsText(state.parcel, vehicle, policy.categories)}</small></span><button type="button" className="parcel-text-button" disabled={busy || !!state.pending} onClick={() => { setGoodsDraft({ ...state.parcel }); setSheet({ type: 'goods' }); }}>Change <ChevronRight size={14} aria-hidden="true"/></button></div>
         {policy.prohibitedItems?.length > 0 && <div className="parcel-restricted"><TriangleAlert size={18} aria-hidden="true"/><span>Do not send restricted items</span><button type="button" className="parcel-text-button" onClick={() => setSheet({ type: 'restricted' })}>View List <ChevronRight size={14} aria-hidden="true"/></button></div>}</section>}
-      {fare && <section className="parcel-card parcel-fare-card"><h3>Fare Summary</h3><dl><dt>Trip fare (incl. tax)</dt><dd>{parcelMoney(fare.totalPaise)}</dd>{fare.taxPaise > 0 && <><dt>Tax included</dt><dd>{parcelMoney(fare.taxPaise)}</dd></>}<dt className="parcel-fare-total">Amount payable</dt><dd className="parcel-fare-total">{parcelMoney(fare.totalPaise)}</dd></dl></section>}
+      <BookingQuestions fields={questions} answers={answers} disabled={busy || !!state.pending} onChange={a => setState(s => ({ ...s, answers: { ...(s.answers || {}), [s.vehicleId || '']: a } }))}/>
+      {fare && <section className="parcel-card parcel-fare-card"><h3>Fare Summary</h3><dl><dt>Trip fare (incl. tax)</dt><dd>{parcelMoney(fare.totalPaise)}</dd>{fare.chargeableKg > 0 && <><dt>Includes weight charge ({fare.chargeableKg} kg)</dt><dd>{parcelMoney(fare.chargeableKg * fare.perKgPaise)}</dd></>}{extrasPaise > 0 && <><dt>Extra services</dt><dd>{parcelMoney(extrasPaise)}</dd></>}{fare.taxPaise > 0 && <><dt>Tax included</dt><dd>{parcelMoney(fare.taxPaise)}</dd></>}<dt className="parcel-fare-total">Amount payable</dt><dd className="parcel-fare-total">{parcelMoney(fare.totalPaise + extrasPaise)}</dd></dl></section>}
       <section className="parcel-card parcel-read-before"><h3>Read before Booking</h3><ul>
         <li>The fare is fixed for this route and vehicle. It changes only if you choose to add to it while we find a partner.</li>
         <li>Only the delivery fee is charged, never the value of your goods.</li>
@@ -347,10 +368,10 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
     </form>}
     {quote && <div className="parcel-sticky-action parcel-book-bar">
       <div className="parcel-book-row"><button type="button" className="parcel-pay-choice" disabled={busy || !!state.pending || methods.length === 0} onClick={() => setSheet({ type: 'payment' })}><span className="parcel-pay-icon" aria-hidden="true">₹</span><span><small>Choose payment method</small><strong>{paymentLabel} <ChevronDown size={14} aria-hidden="true"/></strong></span></button>
-        {fare && <span className="parcel-book-total"><strong>{parcelRupees(fare.totalPaise)}</strong><button type="button" className="parcel-text-button" onClick={() => setSheet({ type: 'breakup' })}>View Breakup</button></span>}</div>
+        {fare && <span className="parcel-book-total"><strong>{parcelRupees(fare.totalPaise + extrasPaise)}</strong><button type="button" className="parcel-text-button" onClick={() => setSheet({ type: 'breakup' })}>View Breakup</button></span>}</div>
       <button type="submit" form="parcel-booking-review" className="parcel-primary" disabled={busy || !fare || (!state.pending && (expired || !paymentMethod))}>{busy ? 'Confirming your booking…' : state.pending ? 'Retry booking safely' : `Book ${vehicleName}`}</button>
       <small>By booking you accept the delivery, payment and cancellation terms.</small></div>}
-    {sheet?.type === 'payment' && <ParcelSheet title="Select Payment Method" onClose={() => setSheet(null)} footer={<button type="button" className="parcel-primary" onClick={() => setSheet(null)}>{fare ? `Pay ${parcelRupees(fare.totalPaise)} ${paymentMethod === 'online' ? 'online' : 'using cash'}` : 'Confirm'}</button>}>
+    {sheet?.type === 'payment' && <ParcelSheet title="Select Payment Method" onClose={() => setSheet(null)} footer={<button type="button" className="parcel-primary" onClick={() => setSheet(null)}>{fare ? `Pay ${parcelRupees(fare.totalPaise + extrasPaise)} ${paymentMethod === 'online' ? 'online' : 'using cash'}` : 'Confirm'}</button>}>
       <fieldset className="parcel-payment-options"><legend className="parcel-visually-hidden">Payment method</legend>
         {methods.includes('online') && <label className={'parcel-pay-option' + (paymentMethod === 'online' ? ' selected' : '')}><input type="radio" name="paymentMethod" value="online" checked={paymentMethod === 'online'} onChange={() => setState(s => ({ ...s, paymentMethod: 'online' }))}/><span><strong>Pay online</strong><small>UPI, cards and net banking with Razorpay</small></span></label>}
         {methods.includes('pay_driver') && <label className={'parcel-pay-option' + (paymentMethod === 'pay_driver' ? ' selected' : '')}><input type="radio" name="paymentMethod" value="pay_driver" checked={paymentMethod === 'pay_driver'} onChange={() => setState(s => ({ ...s, paymentMethod: 'pay_driver' }))}/><span><strong>Cash</strong><small>Pay the delivery partner in cash</small></span></label>}

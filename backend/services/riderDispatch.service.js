@@ -10,6 +10,7 @@
 // Sellers no longer pick riders; they see how many riders are online near them.
 import Delivery from '../models/Delivery.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
+import { riderComplianceBlock } from './vehicleCompliance.service.js';
 import { distanceKm } from '../utils/geo.js';
 import { activeGoTo } from './goTo.service.js';
 import { riderIneligibility, riderPickupPosition } from './riderEligibility.service.js';
@@ -64,6 +65,8 @@ export async function dispatchCandidates(order, pickup, { policy } = {}) {
     if (!strict && riderIneligibility(rider, rider.userId, plain, pickup, { ignoreCoverage: true })) continue;
     if (!(await canTakeAnother(rider._id)).ok) continue;
     if (!await riderCashAllowsOrder(rider._id, plain)) continue;
+    // Licence, RC and insurance (the legal floor). No-op while document checks are warn-only.
+    if (await riderComplianceBlock(rider)) continue;
     out.push({ rider, km: Number.isFinite(km) ? km : 0, strict, offeredThisRound: offered.has(String(rider._id)) });
   }
   return out;

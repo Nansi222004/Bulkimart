@@ -2,6 +2,8 @@ import ParcelPolicy from '../models/ParcelPolicy.js';
 import { httpError } from '../utils/response.js';
 import { MAX_CHECKOUT_PAISE } from '../utils/money.js';
 import { RIDER_VEHICLE_TYPES, parcelVehicleStatus } from '../utils/riderVehicles.js';
+import { validateComplianceConfig, validateVehicleCompliance } from './vehicleCompliance.service.js';
+import { validateProofConfig } from './parcelProof.service.js';
 export { RIDER_VEHICLE_TYPES, parcelVehicleStatus };
 // Bookings frozen before the admin-queue deadline existed use this (30 minutes).
 export const PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS = 1800;
@@ -88,6 +90,11 @@ export function validateParcelPolicy(input) {
   // again from each boost, so the higher fare gets a fair chance before the next one.
   c.boostAfterSeconds = input.boostAfterSeconds === undefined || input.boostAfterSeconds === null || input.boostAfterSeconds === '' ? 0 : integer(input.boostAfterSeconds, 'wait before offering a boost', 0, 3600);
   if (c.boostEnabled && (!c.boostOptionsPaise.length || c.maxBoostPaise < c.boostOptionsPaise[0])) failParcel('Fare boost needs at least one amount and a maximum total boost of at least the smallest amount');
+  // ---- Compliance: extra document types, licence classes and expiry reminders (services/vehicleCompliance.service.js).
+  // The legal floor (licence, RC and insurance for motor vehicles) is enforced in code whatever is set here.
+  c.compliance = validateComplianceConfig(input.compliance);
+  // ---- Pickup & delivery checks: codes on/off, high-value fares, random delivery photos (services/parcelProof.service.js).
+  c.proof = validateProofConfig(input.proof);
   // ---- Vehicles (optional). With none, the policy prices one "Doorstep delivery" service as before.
   // Each vehicle has its own capacity, rates and the rider vehicle types allowed to carry it.
   const rawVehicles = input.vehicles ?? [];
@@ -118,6 +125,7 @@ export function validateParcelPolicy(input) {
     for (const [k, name, max] of [['freeWaitMinutes', 'free waiting minutes', 240], ['waitPerMinutePaise', 'waiting charge per minute', 100000], ['waitCapPaise', 'highest waiting charge', MAX_CHECKOUT_PAISE], ['dryRunFeePaise', 'cancellation (dry run) fee', MAX_CHECKOUT_PAISE]])
       if (!blankValue(v[k])) vehicle[k] = integer(v[k], `${label} ${name}`, 0, max);
     if (vehicle.minimumPaise > c.maximumPaise || vehicle.driverBasePaise > c.maximumPaise) failParcel(`${label}: fares must stay within the highest delivery fee`);
+    Object.assign(vehicle, vehicleCategoryFields(v, c, label));
     return vehicle;
   });
   if (c.vehicles.length && !c.vehicles.some(v => v.status === 'active')) failParcel('Make at least one vehicle active');
@@ -143,6 +151,122 @@ export function validateParcelPolicy(input) {
   return c;
 }
 const blankValue = v => v === undefined || v === null || v === '';
+export const PARCEL_BOOKING_FIELD_TYPES = ['checkbox', 'select', 'text', 'number'];
+/**
+ * Everything else a vehicle category carries, all optional so older policies are unchanged: classification and
+ * picture, which goods and service areas it serves, its own longest route, a per-kg charge, booking questions
+ * (with optional charges, e.g. loading/unloading help) and the documents and licence classes its riders need.
+ */
+function vehicleCategoryFields(v, c, label) {
+  const out = {};
+  const str = (k, max) => { if (typeof v[k] === 'string' && v[k].trim()) out[k] = v[k].trim().slice(0, max); };
+  str('classification', 80); str('intendedUsage', 300);
+  if (typeof v.imageUrl === 'string' && v.imageUrl.trim()) {
+    const url = v.imageUrl.trim();
+    if (url.length > 500 || !/^(https?:\/\/|\/uploads\/)/.test(url)) failParcel(`${label}: the picture must be an uploaded image`);
+    out.imageUrl = url;
+  }
+  if (!blankValue(v.sortOrder)) out.sortOrder = integer(Number(v.sortOrder), `${label} display order`, 0, 999);
+  const allowedCategories = [...new Set(Array.isArray(v.allowedCategories) ? v.allowedCategories : [])];
+  if (allowedCategories.some(x => !c.categories.includes(x))) failParcel(`${label}: goods it carries must come from the allowed categories`);
+  if (allowedCategories.length) out.allowedCategories = allowedCategories;
+  const areaNames = [...new Set(Array.isArray(v.areaNames) ? v.areaNames : [])];
+  if (areaNames.some(x => !c.areas.some(a => a.name === x))) failParcel(`${label}: service areas must come from the policy's service areas`);
+  if (areaNames.length) out.areaNames = areaNames;
+  if (!blankValue(v.maxRouteKm)) out.maxRouteKm = positive(Number(v.maxRouteKm), `${label} longest route`, c.maxRouteKm);
+  if (!blankValue(v.perKgPaise) || !blankValue(v.driverPerKgPaise)) {
+    out.perKgPaise = integer(blankValue(v.perKgPaise) ? 0 : v.perKgPaise, `${label} charge per kg`);
+    out.driverPerKgPaise = integer(blankValue(v.driverPerKgPaise) ? 0 : v.driverPerKgPaise, `${label} driver earning per kg`);
+    if (out.driverPerKgPaise > out.perKgPaise) failParcel(`${label}: driver earning per kg cannot be more than the charge per kg`);
+    out.includedKg = blankValue(v.includedKg) ? 0 : nonNegative(Number(v.includedKg), `${label} kg included`, v.maxWeightKg);
+  }
+  const rawFields = v.bookingFields ?? [];
+  if (!Array.isArray(rawFields) || rawFields.length > 10) failParcel(`${label}: at most 10 booking questions`);
+  const keys = new Set();
+  const fields = rawFields.map((f, i) => {
+    const fl = `${label} question ${i + 1}`;
+    if (!f || typeof f !== 'object') failParcel(`Invalid ${fl.toLowerCase()}`);
+    const key = boundedText(f.key, `${fl} code`, 40).toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_]{0,39}$/.test(key) || keys.has(key)) failParcel(`${fl}: code must be unique and use letters, numbers or _`);
+    keys.add(key);
+    if (!PARCEL_BOOKING_FIELD_TYPES.includes(f.type)) failParcel(`${fl}: choose a type (${PARCEL_BOOKING_FIELD_TYPES.join(', ')})`);
+    const field = { key, label: boundedText(f.label, `${fl} label`, 80), type: f.type, required: f.required === true, help: typeof f.help === 'string' ? f.help.trim().slice(0, 200) : '' };
+    const fee = (x, n) => {
+      const feePaise = blankValue(x.feePaise) ? 0 : integer(x.feePaise, `${n} charge`), driverPaise = blankValue(x.driverPaise) ? 0 : integer(x.driverPaise, `${n} driver share`);
+      if (driverPaise > feePaise) failParcel(`${n}: the driver share cannot exceed the charge`);
+      return { feePaise, driverPaise };
+    };
+    if (f.type === 'checkbox') Object.assign(field, fee(f, fl));
+    if (f.type === 'select') {
+      if (!Array.isArray(f.options) || !f.options.length || f.options.length > 10) failParcel(`${fl}: add 1 to 10 choices`);
+      const values = new Set();
+      field.options = f.options.map((o, j) => {
+        const value = boundedText(o?.value || o?.label, `${fl} choice ${j + 1}`, 60);
+        if (values.has(value)) failParcel(`${fl}: choices must differ`);
+        values.add(value);
+        return { value, label: boundedText(o.label || value, `${fl} choice ${j + 1} label`, 80), ...fee(o, `${fl} choice ${j + 1}`) };
+      });
+    }
+    if (f.type === 'number') {
+      field.min = blankValue(f.min) ? 0 : Number(f.min); field.max = blankValue(f.max) ? 100000 : Number(f.max);
+      if (!Number.isFinite(field.min) || !Number.isFinite(field.max) || field.min > field.max) failParcel(`${fl}: invalid number range`);
+    }
+    return field;
+  });
+  if (fields.length) out.bookingFields = fields;
+  Object.assign(out, validateVehicleCompliance(v, c.compliance, label));
+  return out;
+}
+/** Why a vehicle cannot serve this booking (goods, area or route), or null. The customer sees it as unavailable. */
+export function parcelVehicleRestriction(details, v, c, distance, routeKm) {
+  if (v.allowedCategories?.length && !v.allowedCategories.includes(details.category)) return 'goods_not_allowed';
+  if (v.areaNames?.length) {
+    const areas = c.areas.filter(a => v.areaNames.includes(a.name));
+    const inside = p => areas.some(a => a.pincodes.includes(p.pincode) && distance(a, p) <= a.radiusKm);
+    if (!inside(details.pickup) || !inside(details.dropoff)) return 'area_not_served';
+  }
+  if (v.maxRouteKm && Number.isFinite(routeKm) && routeKm > v.maxRouteKm) return 'route_too_long';
+  return null;
+}
+/**
+ * The customer's answers to a vehicle's booking questions, checked, with the charges they add.
+ * Older apps send none: optional questions then stay unanswered (a required one is refused with its label).
+ */
+export function parcelBookingExtras(vehicle, input) {
+  const fields = vehicle?.bookingFields || [];
+  if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) failParcel('Invalid booking details');
+  const given = input || {};
+  const unknown = Object.keys(given).find(k => !fields.some(f => f.key === k));
+  if (unknown) failParcel('Unknown booking detail: ' + unknown);
+  const answers = [], lines = [];
+  for (const f of fields) {
+    const raw = given[f.key];
+    const empty = raw === undefined || raw === null || raw === '' || (f.type === 'checkbox' && raw !== true);
+    if (empty) { if (f.required) failParcel(`${f.type === 'checkbox' ? 'Please confirm' : 'Please answer'}: ${f.label}`); continue; }
+    if (f.type === 'checkbox') {
+      answers.push({ key: f.key, label: f.label, value: true });
+      if (f.feePaise) lines.push({ key: f.key, label: f.label, feePaise: f.feePaise, driverPaise: f.driverPaise || 0 });
+    } else if (f.type === 'select') {
+      const o = f.options.find(x => x.value === raw);
+      if (!o) failParcel(`Choose an option for: ${f.label}`);
+      answers.push({ key: f.key, label: f.label, value: o.value, display: o.label });
+      if (o.feePaise) lines.push({ key: f.key, label: `${f.label}: ${o.label}`, feePaise: o.feePaise, driverPaise: o.driverPaise || 0 });
+    } else if (f.type === 'number') {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < f.min || n > f.max) failParcel(`${f.label} must be between ${f.min} and ${f.max}`);
+      answers.push({ key: f.key, label: f.label, value: n });
+    } else answers.push({ key: f.key, label: f.label, value: boundedText(String(raw), f.label, 300) });
+  }
+  return { answers, lines, feePaise: lines.reduce((n, l) => n + l.feePaise, 0), driverPaise: lines.reduce((n, l) => n + l.driverPaise, 0) };
+}
+/** A frozen fare with booking-question charges added (GST stays included; total = GST + driver + platform). */
+export function parcelPricingWithExtras(pricing, extras) {
+  if (!extras?.feePaise) return pricing;
+  const c = pricing.policy, totalPaise = pricing.totalPaise + extras.feePaise, driverPaise = pricing.driverPaise + extras.driverPaise;
+  const taxPaise = Math.round(totalPaise * c.taxRateBps / (10000 + c.taxRateBps));
+  if (!Number.isSafeInteger(totalPaise) || totalPaise > c.maximumPaise || driverPaise > totalPaise - taxPaise) failParcel('The fare with the extras you chose is above the highest delivery fee', 409);
+  return { ...pricing, totalPaise, driverPaise, taxPaise, platformPaise: totalPaise - taxPaise - driverPaise, extrasPaise: extras.feePaise, extras: extras.lines };
+}
 // Suggested starting values, shown in the admin editor. Turned on only by the admin.
 export const PARCEL_CHARGE_DEFAULTS = Object.freeze({ enabled: false, arrivalRadiusMetres: 200, freeWaitMinutes: 5, waitPerMinutePaise: 200, waitCapPaise: 6000, dryRunFeePaise: 3000, driverShareBps: 8000, parkingEnabled: true, parkingAutoApprovePaise: 5000, parkingMaxPaise: 50000 });
 export const PARCEL_RIDER_RULE_DEFAULTS = Object.freeze({ enabled: false, strikeWindowDays: 7, warnAt: 3, suspendDayAt: 5, suspendWeekAt: 8, reviewAt: 10, fraudWatchMinutes: 60, fraudDropRadiusMetres: 300 });
@@ -260,7 +384,9 @@ export const parcelWeightTier = (weightKg, c) => (c.weightTiers || []).filter(t 
 
 /** Vehicles customers can choose now. Empty means the legacy single service. */
 // Vehicles customers see (active and inactive); only active ones can be booked.
-export const parcelVehicles = c => (c?.vehicles || []).filter(v => parcelVehicleStatus(v) !== 'hidden');
+export const parcelVehicles = c => sortVehicles((c?.vehicles || []).filter(v => parcelVehicleStatus(v) !== 'hidden'));
+// The admin's display order first; vehicles without one keep their list order, after those with one.
+const sortVehicles = list => list.map((v, i) => [v, i]).sort(([a, i], [b, j]) => (a.sortOrder ?? 1000 + i) - (b.sortOrder ?? 1000 + j)).map(([v]) => v);
 export const parcelBookableVehicles = c => (c?.vehicles || []).filter(v => parcelVehicleStatus(v) === 'active');
 /**
  * The policy as it applies to one vehicle: the vehicle's own flat rates and capacity.
@@ -270,11 +396,15 @@ export const parcelBookableVehicles = c => (c?.vehicles || []).filter(v => parce
 export function parcelVehicleConfig(c, v) {
   return {
     ...c, basePaise: v.basePaise, perKmPaise: v.perKmPaise, minimumPaise: v.minimumPaise, driverBasePaise: v.driverBasePaise, driverPerKmPaise: v.driverPerKmPaise,
-    includedKm: v.includedKm || 0, distanceSlabs: [], weightTiers: [], maxWeightKg: v.maxWeightKg, maxDimensionCm: Math.max(...v.dimensionsCm)
+    includedKm: v.includedKm || 0, distanceSlabs: [], weightTiers: [], maxWeightKg: v.maxWeightKg, maxDimensionCm: Math.max(...v.dimensionsCm),
+    perKgPaise: v.perKgPaise || 0, driverPerKgPaise: v.driverPerKgPaise || 0, includedKg: v.includedKg || 0
   };
 }
 /** What a booking records about its vehicle (frozen with the booking). */
-export const parcelVehicleSnapshot = v => ({ id: v.id, name: v.name, icon: v.icon, riderVehicleTypes: [...v.riderVehicleTypes], maxWeightKg: v.maxWeightKg, dimensionsCm: [...v.dimensionsCm] });
+export const parcelVehicleSnapshot = v => ({ id: v.id, name: v.name, icon: v.icon, riderVehicleTypes: [...v.riderVehicleTypes], maxWeightKg: v.maxWeightKg, dimensionsCm: [...v.dimensionsCm],
+  ...(v.classification ? { classification: v.classification } : {}), ...(v.imageUrl ? { imageUrl: v.imageUrl } : {}),
+  // What riders need to carry it, checked at offer, acceptance and admin assignment.
+  requiredDocuments: [...(v.requiredDocuments || [])], licenceClasses: [...(v.licenceClasses || [])] });
 /**
  * Customer fare and driver earning, entirely from the admin's policy:
  *   customer = max(minimum, starting fee + slab distance charges + weight surcharge + handling fee)
@@ -291,15 +421,18 @@ export function parcelFare(distanceKm, p, details = {}, vehicle) {
   const distanceFee = Math.ceil(bands.reduce((sum, b) => sum + b.metres * b.perKmPaise, 0) / 1000);
   const driverDistance = Math.ceil(bands.reduce((sum, b) => sum + b.metres * b.driverPerKmPaise, 0) / 1000);
   const tier = parcelWeightTier(details.weightKg, c);
-  const weightSurchargePaise = tier?.surchargePaise || 0;
+  // Vehicle per-kg charge on the weight above the kg included. A blank weight means "up to the vehicle's capacity".
+  const chargeableKg = c.perKgPaise || c.driverPerKgPaise ? Math.max(0, Math.ceil((details.weightKg ?? c.maxWeightKg) - (c.includedKg || 0))) : 0;
+  const perKgChargePaise = chargeableKg * (c.perKgPaise || 0), perKgDriverPaise = chargeableKg * (c.driverPerKgPaise || 0);
+  const weightSurchargePaise = (tier?.surchargePaise || 0) + perKgChargePaise;
   const handlingFeePaise = c.handlingFeePaise || 0;
   const totalPaise = Math.max(c.minimumPaise, c.basePaise + distanceFee + weightSurchargePaise + handlingFeePaise);
-  const driverPaise = c.driverBasePaise + driverDistance + (tier?.driverPaise || 0);
+  const driverPaise = c.driverBasePaise + driverDistance + (tier?.driverPaise || 0) + perKgDriverPaise;
   const taxPaise = Math.round(totalPaise * c.taxRateBps / (10000 + c.taxRateBps));
   if (!Number.isSafeInteger(totalPaise) || totalPaise > c.maximumPaise || driverPaise > totalPaise - taxPaise) failParcel('Fare or earning exceeds approved limits', 409);
   return {
     policyVersion: p.version, policy: structuredClone(p.config), distanceMetres: metres, basePaise: c.basePaise, distancePaise: distanceFee,
-    weightSurchargePaise, handlingFeePaise, includedKm: c.includedKm || 0,
+    weightSurchargePaise, handlingFeePaise, includedKm: c.includedKm || 0, ...(chargeableKg ? { chargeableKg, perKgPaise: c.perKgPaise || 0 } : {}),
     bands: bands.map(b => ({ fromKm: b.fromKm, toKm: b.toKm, perKmPaise: b.perKmPaise })),
     totalPaise, taxPaise, driverPaise, platformPaise: totalPaise - taxPaise - driverPaise, currency: 'INR'
   };

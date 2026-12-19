@@ -14,7 +14,9 @@ import { parcelCashReturnedToWallet } from '../services/riderWallet.service.js';
 import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
 import { quoteParcel, bookParcel, parcelDTO, parcelCustomerCancel, boostParcel, parcelDriverAction, parcelVersion, parcelEvent, releaseParcelRider, touchParcel, postParcel, ownedParcel } from '../services/parcelWorkflow.service.js';
 import { parcelRiderRoute, riderRouteTo } from '../services/parcelRiderRoute.service.js';
-import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibility } from '../services/parcelAssignment.service.js';
+import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibility, parcelRiderReasonText } from '../services/parcelAssignment.service.js';
+import { riderComplianceWarnings } from '../services/vehicleCompliance.service.js';
+import { requireParcelProof, setRiderStrictChecks, proofKeptOnReassign } from '../services/parcelProof.service.js';
 import { parcelOfferFilter } from '../services/parcelOffers.js';
 import { initiateParcelPayment, verifyParcelPayment, approveParcelRefund, executeParcelRefund, refundParcelToWallet, autoRefundParcelToWallet } from '../services/parcelPayment.service.js';
 import { reconcileCreationAttempt } from '../services/paymentRecovery.service.js';
@@ -53,10 +55,11 @@ const maskParcelDtoForAdmin = async (req, dtoOrList) => {
 export const capabilities = (_req,res) => ok(res,{...parcelFlags(),productionBlocked:productionParcel()});
 const canReadFinance = req => req.userType==='admin' && (req.user.role==='superAdmin' || req.user.permissions?.includes('manage_finance'));
 async function driverSummaries(ids) {
-  const partners=await Partner.find({_id:{$in:[...new Set(ids.filter(Boolean).map(String))]}}).select('userId zones vehicleType').lean();
+  const partners=await Partner.find({_id:{$in:[...new Set(ids.filter(Boolean).map(String))]}}).select('userId zones vehicleType parcelStrictChecks').lean();
   const users=await User.find({_id:{$in:partners.map(p=>p.userId)}}).select('name').lean();
   const names=new Map(users.map(u=>[String(u._id),u.name]));
-  return partners.map(p=>({_id:p._id,name:names.get(String(p.userId))||'Delivery partner '+String(p._id).slice(-4).toUpperCase(),zones:p.zones,vehicleType:p.vehicleType}));
+  return partners.map(p=>({_id:p._id,name:names.get(String(p.userId))||'Delivery partner '+String(p._id).slice(-4).toUpperCase(),zones:p.zones,vehicleType:p.vehicleType,
+    ...(p.parcelStrictChecks?.on?{strictChecks:{on:true,reason:p.parcelStrictChecks.reason,byName:p.parcelStrictChecks.byName,at:p.parcelStrictChecks.at}}:{})}));
 }
 // The assigned rider as the customer sees them. Phone and vehicle number only while the delivery is under way.
 const TRIP_LINE_STATES=['searching_for_driver','needs_admin_assignment','driver_assigned','driver_arriving','arrived_at_pickup','picked_up','in_transit','arrived_at_dropoff'];
@@ -106,8 +109,12 @@ export async function catalogue(_req,res) {
   const p=await Policy.findById('parcel');
   return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',charges:parcelChargesSummary(p.config),ready:new Date(p.config.effectiveAt)<=new Date()}:null);
 }
-const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',status:parcelVehicleStatus(v),description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm});
-const quotePricing=x=>({policyVersion:x.policyVersion,totalPaise:x.totalPaise,basePaise:x.basePaise,distancePaise:x.distancePaise,taxPaise:x.taxPaise,weightSurchargePaise:x.weightSurchargePaise||0,handlingFeePaise:x.handlingFeePaise||0,includedKm:x.includedKm||0,bands:x.bands||[],minimumAdjustmentPaise:x.totalPaise-x.basePaise-x.distancePaise-(x.weightSurchargePaise||0)-(x.handlingFeePaise||0),distanceMetres:x.distanceMetres,currency:'INR'});
+// What customers see of a vehicle. Booking questions go without the driver's share of their charges.
+const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',status:parcelVehicleStatus(v),description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm,
+  ...(v.classification?{classification:v.classification}:{}),...(v.imageUrl?{imageUrl:v.imageUrl}:{}),...(v.intendedUsage?{intendedUsage:v.intendedUsage}:{}),
+  ...(v.perKgPaise?{perKgPaise:v.perKgPaise,includedKg:v.includedKg||0}:{}),
+  ...(v.bookingFields?.length?{bookingFields:v.bookingFields.map(f=>({key:f.key,label:f.label,type:f.type,required:Boolean(f.required),help:f.help||'',...(f.type==='checkbox'?{feePaise:f.feePaise||0}:{}),...(f.type==='select'?{options:f.options.map(o=>({value:o.value,label:o.label,feePaise:o.feePaise||0}))}:{}),...(f.type==='number'?{min:f.min,max:f.max}:{})}))}:{})});
+const quotePricing=x=>({policyVersion:x.policyVersion,totalPaise:x.totalPaise,basePaise:x.basePaise,distancePaise:x.distancePaise,taxPaise:x.taxPaise,weightSurchargePaise:x.weightSurchargePaise||0,handlingFeePaise:x.handlingFeePaise||0,includedKm:x.includedKm||0,bands:x.bands||[],minimumAdjustmentPaise:x.totalPaise-x.basePaise-x.distancePaise-(x.weightSurchargePaise||0)-(x.handlingFeePaise||0),distanceMetres:x.distanceMetres,...(x.chargeableKg?{chargeableKg:x.chargeableKg,perKgPaise:x.perKgPaise}:{}),currency:'INR'});
 export async function quote(req,res) {
   const q=await quoteParcel(req.user._id,req.body);
   const policy=q.pricing.policy, options=q.pricing.vehicleOptions;
@@ -292,6 +299,8 @@ export async function savePolicy(req,res) {
     p.version++; p.config=config; p.history.push({version:p.version,config,by:req.user._id,at:new Date()});
     await p.save({session}); return p;
   });
+  // The bike-licence switch takes effect at once in this process (other processes pick it up within a minute).
+  await import('../services/vehicleCompliance.service.js').then(m=>m.refreshRiderLicenceRule(p.config)).catch(()=>{});
   return ok(res,p);
 }
 export async function candidates(req,res) {
@@ -299,11 +308,13 @@ export async function candidates(req,res) {
   const b=await Parcel.findById(req.params.id); if(!b) failParcel('Booking not found',404);
   const rows=await Partner.find({status:'approved'});
   const summaries=await driverSummaries(rows.map(p=>p._id)),available=[],unavailableDrivers=[];
+  // Document problems (licence, RC, insurance…). Shown as a warning while checks are warn-only.
+  const warnings=await riderComplianceWarnings(rows,{vehicle:b.details?.vehicle,config:b.pricing.policy,weightKg:b.details?.weightKg});
   for(const p of rows) {
-    const reason=await parcelRiderIneligibility(p,b,null);
-    const summary={...summaries.find(row=>String(row._id)===String(p._id)),pickupDistanceKm:distanceKm(p.currentLocation,b.details.pickup)};
+    const reason=await parcelRiderIneligibility(p,b,null), warning=warnings.get(String(p._id));
+    const summary={...summaries.find(row=>String(row._id)===String(p._id)),pickupDistanceKm:distanceKm(p.currentLocation,b.details.pickup),...(warning?{complianceWarning:warning.message,complianceReasons:warning.reasons}:{})};
     if(!reason)available.push(summary);
-    else unavailableDrivers.push({...summary,reason,locationAgeSeconds:p.currentLocation?.updatedAt?Math.max(0,Math.round((Date.now()-new Date(p.currentLocation.updatedAt))/1000)):null,locationMaxAgeSeconds:b.pricing.policy.locationMaxAgeSeconds,assignmentRadiusKm:b.pricing.policy.assignmentRadiusKm});
+    else unavailableDrivers.push({...summary,reason,reasonText:parcelRiderReasonText(reason,b.pricing.policy),locationAgeSeconds:p.currentLocation?.updatedAt?Math.max(0,Math.round((Date.now()-new Date(p.currentLocation.updatedAt))/1000)):null,locationMaxAgeSeconds:b.pricing.policy.locationMaxAgeSeconds,assignmentRadiusKm:b.pricing.policy.assignmentRadiusKm});
   }
   return ok(res,available,'',{unavailableDrivers});
 }
@@ -343,7 +354,7 @@ export async function adminAction(req,res) {
       parcelEvent(b,actor,action,state,reason);
     } else if(action==='reassign') {
       if(!['driver_assigned','driver_arriving','arrived_at_pickup'].includes(b.status)) failParcel('Reassignment is allowed only before pickup',409);
-      await releaseParcelRider(b,session); const old=String(b.partnerId); b.partnerId=undefined; b.proof={};
+      await releaseParcelRider(b,session); const old=String(b.partnerId); b.partnerId=undefined; b.proof=proofKeptOnReassign(b);
       b.assignment.previousPartnerId=old; b.assignment.reason='admin_reassignment';
       parcelEvent(b,actor,action,'needs_admin_assignment',reason);
     } else if(action==='retry_exception') {
@@ -391,12 +402,42 @@ export async function adminAction(req,res) {
       // A cancelled booking flagged as a possible off-app deal.
       await decideParcelFraud(b,req.body,req.user._id,session);
       parcelEvent(b,actor,'fraud_reviewed',b.status,`${req.body.decision}: ${reason}`);
+    } else if(action==='require_proof') {
+      // Tighten this booking's checks: the pickup/delivery code and/or a delivery photo (services/parcelProof.service.js).
+      requireParcelProof(b,req.body);
+      parcelEvent(b,actor,'proof_required',b.status,reason);
     } else failParcel('Unsupported admin action');
     touchParcel(b); await b.save({session}); return b;
   });
   await notifyParcel(b);
   if(b.$locals?.fraudFlagged) await notifyParcelFraud(b);
   return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,b)));
+}
+// Admin: strict checks for a rider who looks suspicious (both codes + a delivery photo on every parcel).
+// GET shows the setting and its history; POST { on, reason } changes it. Turning it on also tightens the parcel the
+// rider is carrying now, for the steps not yet done.
+export async function riderStrictChecks(req,res) {
+  if(!mongoose.isValidObjectId(req.params.partnerId)) failParcel('Invalid rider ID');
+  await assertRecordAccess(req, 'delivery', req.params.partnerId);
+  const p=await Partner.findById(req.params.partnerId).select('parcelStrictChecks parcelReservation').lean(); if(!p) failParcel('Rider not found',404);
+  return ok(res,p.parcelStrictChecks||{on:false,history:[]});
+}
+export async function setRiderStrict(req,res) {
+  if(!mongoose.isValidObjectId(req.params.partnerId)) failParcel('Invalid rider ID');
+  await assertRecordAccess(req, 'delivery', req.params.partnerId);
+  const p=await Partner.findById(req.params.partnerId); if(!p) failParcel('Rider not found',404);
+  setRiderStrictChecks(p,req.body||{},req.user); await p.save();
+  let currentBooking=null;
+  if(req.body.on===true && p.parcelReservation?.bookingId) {
+    currentBooking=await financialTransaction(async session=>{
+      const b=await Parcel.findOne({_id:p.parcelReservation.bookingId,partnerId:p._id}).session(session);
+      if(!b || ['delivered','cancelled'].includes(b.status)) return null;
+      requireParcelProof(b,{pickupOtp:!b.proof?.pickup?.verifiedAt,deliveryOtp:true,photo:true});
+      parcelEvent(b,{id:req.user._id,type:'admin'},'proof_required',b.status,'Strict checks turned on for this rider');
+      touchParcel(b); await b.save({session}); return b.reference;
+    }).catch(()=>null);
+  }
+  return ok(res,{...p.parcelStrictChecks,...(currentBooking?{currentBooking}:{})},req.body.on?'Strict checks on for this rider':'Strict checks off for this rider');
 }
 export async function refund(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);

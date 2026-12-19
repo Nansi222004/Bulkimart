@@ -935,11 +935,13 @@ export const DeliveryProvider = ({ children }) => {
   const isLicenseExpired = useMemo(() => {
     const vType = riderProfile?.vehicleType || onboardingForm.vehicleType;
     if (vType === 'bicycle') return false;
+    // The server can clear it (a bike while the admin has made the bike licence optional); it never adds a block here.
+    if (riderProfile?.isLicenseExpired === false) return false;
     const expiryStr = riderProfile?.drivingLicense?.expiryDate || onboardingForm.dlExpiry;
     if (!expiryStr) return false;
     const expDate = new Date(expiryStr);
     return !isNaN(expDate.getTime()) && expDate < new Date();
-  }, [riderProfile?.vehicleType, riderProfile?.drivingLicense?.expiryDate, onboardingForm.vehicleType, onboardingForm.dlExpiry]);
+  }, [riderProfile, onboardingForm.vehicleType, onboardingForm.dlExpiry]);
 
   /** Attach a name to an already-verified phone. */
   const saveRiderName = async (name) => {

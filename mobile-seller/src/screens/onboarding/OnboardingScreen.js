@@ -63,6 +63,9 @@ export default function OnboardingScreen() {
   // Default delivery method for Shop All products — chosen here; after approval it can be changed from Profile (DeliveryDefaultCard).
   const [deliveryChoice, setDeliveryChoice] = useState(() => ({ method: seller?.defaultDeliveryMethod || '', fbbChargesAccepted: Boolean(seller?.fbbRegistration) }));
   const [deliveryInfo, setDeliveryInfo] = useState({ state: 'idle', data: null });
+  // Quick Commerce delivery radius (km), required when Quick Commerce is chosen; the maximum comes from the server.
+  const [quickRadius, setQuickRadius] = useState(() => (seller?.quickRadiusKm != null ? String(seller.quickRadiusKm) : ''));
+  const quickMax = Number(deliveryInfo.data?.quickMaxRadiusKm);
   const [aadhaarNo, setAadhaarNo] = useState('');
   const [biz, setBiz] = useState({ storeName: store.name || seller?.businessName || '', description: store.description || '', pickupEmail: store.email || identity?.email || '' });
   const [address, setAddress] = useState({ street: store.address || '', landmark: store.landmark || '', district: store.city || '', state: store.state || '', pincode: store.pincode || '' });
@@ -88,20 +91,21 @@ export default function OnboardingScreen() {
   const lock = useRef(false);
   const referralRef = useRef(null); // ReferralCodeCard: adds a code still in its box before Submit
 
-  const registration = { channels, deliveryChoice, aadhaarNo, biz, address, bank, docs, panNumber, gst };
+  const registration = { channels, deliveryChoice, quickRadius, quickMax, aadhaarNo, biz, address, bank, docs, panNumber, gst };
   const section = SECTIONS[index];
   const issues = section.id === 'review' ? [] : sectionIssues(section.id, registration);
   const allIssues = useMemo(() => SECTIONS.slice(0, -1).flatMap((s) => sectionIssues(s.id, registration).map((m) => `${s.title}: ${m}`)),
-    [channels, deliveryChoice, aadhaarNo, biz, address, bank, docs, panNumber, gst]); // eslint-disable-line react-hooks/exhaustive-deps
+    [channels, deliveryChoice, quickRadius, quickMax, aadhaarNo, biz, address, bank, docs, panNumber, gst]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Editing a section means its server call must be sent again, and the final submit too.
   const touch = (sectionId) => setDone((d) => ({ ...d, [SECTION_STAGE[sectionId]]: false, submit: false }));
   const edit = (sectionId, setter) => (value) => { touch(sectionId); setter(value); };
   const setDoc = (key, sectionId) => (value) => { touch(sectionId); setDocs((d) => ({ ...d, [key]: value })); };
 
-  // Delivery methods, COD rules, duties and FBB charges (server-provided), loaded once Shop All is chosen.
+  // Delivery methods, COD rules, duties and FBB charges, and the Quick Commerce radius maximum (server-provided),
+  // loaded once a channel is chosen.
   useEffect(() => {
-    if (!channels.includes('ecommerce') || deliveryInfo.state !== 'idle') return;
+    if (!channels.length || deliveryInfo.state !== 'idle') return;
     setDeliveryInfo({ state: 'loading', data: null });
     getRegistrationDeliveryMethods()
       .then((data) => setDeliveryInfo({ state: data ? 'ready' : 'error', data }))
@@ -127,7 +131,7 @@ export default function OnboardingScreen() {
 
   const runStage = async (stage) => {
     setProgress(null);
-    if (stage === 'start') return startOnboarding(startOnboardingBody(channels, deliveryChoice));
+    if (stage === 'start') return startOnboarding(startOnboardingBody(channels, deliveryChoice, quickRadius));
     if (stage === 'step1') {
       return submitBusinessStep({
         businessName: biz.storeName.trim(),
@@ -253,6 +257,16 @@ export default function OnboardingScreen() {
             );
           })}
           {seller && seller.status !== 'incomplete' ? <Text style={type.small}>Sales channels can only be chosen during initial onboarding.</Text> : null}
+        </Card>
+      ) : null}
+
+      {section.id === 'channels' && channels.includes('grocery') ? (
+        <Card title="Quick Commerce delivery radius">
+          <AppInput label="How far from your store will you deliver Quick Commerce orders? (km)" required keyboardType="decimal-pad"
+            value={quickRadius} placeholder={Number.isFinite(quickMax) && quickMax > 0 ? `Up to ${quickMax} km` : 'e.g. 5'}
+            hint={Number.isFinite(quickMax) && quickMax > 0 ? `Up to ${quickMax} km from your store pin` : undefined}
+            onChangeText={(t) => edit('channels', setQuickRadius)(t.replace(/[^0-9.]/g, ''))} />
+          <Text style={type.small}>Customers farther than this from your store do not see your Quick Commerce products. You can change it later in Business settings.</Text>
         </Card>
       ) : null}
 
@@ -413,6 +427,7 @@ export default function OnboardingScreen() {
       {section.id === 'review' ? (
         <Card title="Review & submit">
           <KeyValueRow label="Sales channels" value={channels.map((c) => (c === 'grocery' ? 'Quick Commerce' : 'Shop All')).join(' + ') || '—'} />
+          {channels.includes('grocery') ? <KeyValueRow label="Quick Commerce delivery radius" value={quickRadius ? `${quickRadius} km` : '—'} /> : null}
           {channels.includes('ecommerce') ? (
             <KeyValueRow label="Default delivery method" value={DELIVERY_LABELS[deliveryChoice.method] ? `${DELIVERY_LABELS[deliveryChoice.method]}${deliveryChoice.method === 'fbb' ? ' (awaiting Bulkimart approval)' : ''}` : '—'} />
           ) : null}

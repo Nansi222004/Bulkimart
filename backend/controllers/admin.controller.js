@@ -1130,7 +1130,9 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
 
   // Approving someone whose licence has already lapsed would put an unlicensed
   // rider on the road under our name.
-  if (partner.drivingLicense?.expiryDate && new Date(partner.drivingLicense.expiryDate) < new Date()) {
+  // (A bike rider's licence is not checked while the admin has made the bike licence optional.)
+  const { isBikeLicenceOptional } = await import('../services/riderEligibility.service.js');
+  if (partner.drivingLicense?.expiryDate && new Date(partner.drivingLicense.expiryDate) < new Date() && !(partner.vehicleType === 'bike' && isBikeLicenceOptional())) {
     throw httpError(400, 'This driving licence has expired — ask the rider to upload a current one');
   }
 

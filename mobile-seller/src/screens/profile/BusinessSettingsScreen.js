@@ -14,6 +14,7 @@ import { requestWholesaleAccess, saveQuickRadius, saveShopSameDay, updateSalesCh
 import { MediaError, pickPhotos } from '../../utils/media';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
+import { SAME_DAY_ENABLED } from '../../config/features';
 
 // Settings that already have backend endpoints. Each save re-reads /api/sellers/me so the screen shows server state.
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -116,7 +117,7 @@ export default function BusinessSettingsScreen() {
         <Text style={type.small}>Set Wholesale prices from a product's page (Products → product → Wholesale prices). New Wholesale-only listings are created on the Bulkimart seller website.</Text>
       </Card>
 
-      <Card title="Same-day delivery (shop)">
+      {SAME_DAY_ENABLED ? <Card title="Same-day delivery (shop)">
         <SwitchRow label="Offer same-day delivery from my shop" value={sameDay.enabled} disabled={!!busy} onValueChange={(v) => setSameDay((s) => ({ ...s, enabled: v }))} />
         {sameDay.enabled ? (
           <>
@@ -141,7 +142,7 @@ export default function BusinessSettingsScreen() {
         {sameDayError ? <InlineNotice tone="error">{sameDayError}</InlineNotice> : null}
         <AppButton title="Save same-day settings" loading={busy === 'sameDay'} disabled={!!busy} onPress={saveSameDay} />
         <Text style={type.small}>Individual products also need same-day switched on (Edit product, Shop All).</Text>
-      </Card>
+      </Card> : null}
 
       <SelfDeliveryAreaCard />
 

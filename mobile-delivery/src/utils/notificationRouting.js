@@ -12,6 +12,7 @@ const TAB_ROUTES = {
   refer: { name: 'Main', params: { screen: 'Refer' } },
   support: { name: 'Support' },
   parcels: { name: 'Parcels' },
+  'vehicle-documents': { name: 'VehicleDocuments' },
 };
 
 export function routeForNotification(route) {
@@ -22,7 +23,7 @@ export function routeForNotification(route) {
     return /[?&]chat=1/.test(raw) ? { name: 'SupportChat' } : TAB_ROUTES.support;
   }
   const path = raw === '/delivery' ? '/delivery/dashboard' : raw;
-  const match = path.match(/^\/delivery\/(dashboard|earnings|history|returns|profile|refer|support|parcels)(?:[/?#]|$)/);
+  const match = path.match(/^\/delivery\/(dashboard|earnings|history|returns|profile|refer|support|parcels|vehicle-documents)(?:[/?#]|$)/);
   if (!match) return { name: 'Notifications' };
   // Live chat replies (backend supportChat.service.js: /delivery/support?chat=1) open the chat.
   if (match[1] === 'support' && /[?&]chat=1/.test(path)) return { name: 'SupportChat' };

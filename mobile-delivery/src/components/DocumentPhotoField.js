@@ -22,7 +22,8 @@ export function checkPickedFile(asset) {
  * Takes or picks one KYC photo. The photo stays on the phone until the step is submitted,
  * and only this preview is shown — uploaded documents are never displayed back from the server.
  */
-export default function DocumentPhotoField({ label, value, onChange, alreadyOnFile, required, hint }) {
+// cameraOnly: no gallery button (a delivery proof photo must be taken now, not picked from old photos).
+export default function DocumentPhotoField({ label, value, onChange, alreadyOnFile, required, hint, cameraOnly = false }) {
   const [error, setError] = useState('');
   const handle = (result) => {
     if (result?.didCancel) return;
@@ -42,7 +43,7 @@ export default function DocumentPhotoField({ label, value, onChange, alreadyOnFi
         : alreadyOnFile ? <Text style={styles.onFile}>✓ Already uploaded. Add a new photo only to replace it.</Text> : null}
       <View style={styles.row}>
         <AppButton small title="Take photo" variant="outline" style={styles.flex} onPress={() => launchCameraDisclosed({ ...options, cameraType: 'back' }, handle)} />
-        <AppButton small title="Choose photo" variant="outline" style={styles.flex} onPress={() => launchImageLibrary({ ...options, selectionLimit: 1 }, handle)} />
+        {cameraOnly ? null : <AppButton small title="Choose photo" variant="outline" style={styles.flex} onPress={() => launchImageLibrary({ ...options, selectionLimit: 1 }, handle)} />}
       </View>
       {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : hint ? <Text style={type.small}>{hint}</Text> : null}
     </View>

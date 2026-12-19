@@ -28,7 +28,7 @@ export const MENU_SECTIONS = [
   {
     title: 'Store',
     items: [
-      { title: 'Business settings', route: 'BusinessSettings', icon: 'settings', hint: 'Channels, same-day, Wholesale, branding' },
+      { title: 'Business settings', route: 'BusinessSettings', icon: 'settings', hint: 'Channels, Quick radius, Wholesale, branding' },
       { title: 'Store location', route: 'StoreLocation', icon: 'mapPin', hint: 'Pin your store with GPS' },
       { title: 'Pickup registration', route: 'PickupSync', icon: 'truck', hint: 'Shiprocket pickup location' },
       { title: 'KYC & payout details', route: 'KycDetails', icon: 'shield', hint: 'Bank, GST, PAN and documents' },

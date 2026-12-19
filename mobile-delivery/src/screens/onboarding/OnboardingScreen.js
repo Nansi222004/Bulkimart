@@ -14,7 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/Toast';
 import * as deliveryApi from '../../services/delivery.api';
 import { getCurrentPoint } from '../../services/geo';
-import useVehicleTypes from '../../utils/useVehicleTypes';
+import useVehicleTypes, { vehicleNeedsLicence } from '../../utils/useVehicleTypes';
 import { drivingLicenceError, normalizeRiderDocument, parsePincodes, isValidPincodeList, vehicleNumberError } from '../../utils/riderDocuments';
 import { colors, radius, spacing, type } from '../../theme';
 
@@ -58,7 +58,7 @@ export default function OnboardingScreen({ navigation }) {
   const [feeState, setFeeState] = useState({ required: false, loaded: false, pending: true });
   const onFeeState = useCallback((s) => setFeeState({ ...s, pending: false }), []);
 
-  const needsLicence = vehicle.vehicleType && vehicle.vehicleType !== 'bicycle';
+  const needsLicence = Boolean(vehicle.vehicleType) && vehicleNeedsLicence(vehicleTypes, vehicle.vehicleType);
   const hasLocation = Boolean((area.location?.lat !== undefined && area.location?.lng !== undefined) || /^\d{6}$/.test(area.location?.pincode || ''));
 
   const step1Error = useMemo(() => {
@@ -161,6 +161,8 @@ export default function OnboardingScreen({ navigation }) {
               <DatePickerField label="Licence valid until" value={vehicle.licenseExpiry} minDate={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} onChange={(d) => setVehicle((s) => ({ ...s, licenseExpiry: d }))} hint="The expiry date printed on your licence." />
               <DocumentPhotoField label="Driving licence photo" required value={vehicle.licenseFile} alreadyOnFile={Boolean(p.drivingLicense?.url)} onChange={(f) => setVehicle((s) => ({ ...s, licenseFile: f }))} />
             </>
+          ) : vehicle.vehicleType && vehicle.vehicleType !== 'bicycle' ? (
+            <Text style={type.small}>No driving licence is needed for this vehicle. After approval, upload your vehicle's RC in Profile → Vehicle documents (it can be in someone else's name).</Text>
           ) : null}
           <AppButton title="Save and continue" loading={busy} disabled={Boolean(step1Error)} onPress={() => saveStep(1, () => deliveryApi.submitVehicleStep({
             vehicleType: vehicle.vehicleType, vehicleNo: normalizeRiderDocument(vehicle.vehicleNo),

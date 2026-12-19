@@ -8,6 +8,7 @@ import BrandLogo from '../../../components/BrandLogo';
 import { sellerTypeLabelFromModes } from '../utils/onboardingDraft';
 import { normalizePhoneInput } from '../utils/sellerAuth';
 import RegistrationDeliveryMethod from '../components/RegistrationDeliveryMethod';
+import RegistrationQuickRadius from '../components/RegistrationQuickRadius';
 import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
 import SellerJoiningFeeCard from '../components/SellerJoiningFeeCard';
 
@@ -99,6 +100,8 @@ export const OnboardingPage = ({ onSubmitted }) => {
     setSelectedTypes,
     deliveryChoice,
     setDeliveryChoice,
+    quickRadius,
+    setQuickRadius,
     activeMode,
     setActiveMode,
     userProfile,
@@ -117,7 +120,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
 
   const totalSteps = 9;
   const documentIssues = sellerDocumentIssues({ uploadedDocs, panNumber, gstDecision });
-  const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile, selectedTypes, deliveryChoice };
+  const registration = { aadhaarNo, bizForm, addressForm, bankForm, uploadedDocs, panNumber, gstDecision, userProfile, selectedTypes, deliveryChoice, quickRadius };
   const reviewIssues = [
     [3, 'Identity details'], [4, 'Business details'], [5, 'Store address'], [6, 'Bank details'],
   ].map(([step, label]) => ({ step, label, issues: sellerStepIssues(step, registration) })).filter(section => section.issues.length > 0);
@@ -454,6 +457,10 @@ export const OnboardingPage = ({ onSubmitted }) => {
               <RegistrationDeliveryMethod value={deliveryChoice} onChange={setDeliveryChoice} />
             )}
 
+            {selectedTypes.includes('quick') && (
+              <RegistrationQuickRadius value={quickRadius} onChange={setQuickRadius} showError={Boolean(attemptedSteps[4])} />
+            )}
+
             <button 
               className="primary-onboarding-btn" 
               onClick={() => continueFromStep(5)}
@@ -663,6 +670,7 @@ export const OnboardingPage = ({ onSubmitted }) => {
               </div>
               {reviewRow('Store Name', bizForm.storeName)}
               {reviewRow('Vendor Type', sellerTypeLabelFromModes(selectedTypes))}
+              {selectedTypes.includes('quick') && reviewRow('Quick Commerce Delivery Radius', quickRadius ? `${quickRadius} km` : '')}
               {selectedTypes.includes('ecommerce') && reviewRow('Default Delivery Method', DELIVERY_LABELS[deliveryChoice?.method] ? `${DELIVERY_LABELS[deliveryChoice.method]}${deliveryChoice.method === 'fbb' ? ' — awaiting Bulkimart approval' : ''}` : '')}
               {reviewRow('Category', bizForm.category)}
               {reviewRow('Store Description', bizForm.description)}
