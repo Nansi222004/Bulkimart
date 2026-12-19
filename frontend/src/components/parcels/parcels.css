@@ -363,13 +363,19 @@
 /* Vehicles tab: list of vehicle tiles, a details pop-up and a separate add/edit page */
 .parcel-vehicle-listhead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .parcel-vehicle-listhead .parcel-vehicle-help{flex:1 1 420px;margin:0}
-.parcel-vehicle-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin:16px 0 8px}
-.parcel-vehicle-tile{display:flex;align-items:center;gap:14px;border:1px solid #dae4ed;border-radius:14px;padding:14px;background:#fff;box-shadow:0 2px 10px #14364d0a}
-.parcel-vehicle-tile.is-hidden{background:#f8fafc;opacity:.85}
-.parcel-vehicle-tile-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.parcel-vehicle-tile-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.parcel-vehicle-tile-title strong{font-size:16px;color:#14364d}
-.parcel-vehicle-tile-actions{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+/* Admin Vehicles / Rider vehicle types cards: one row each (picture, details, View details), two per line.
+   Own class names: .parcel-vehicle-tile is the customer booking card and is forced into a column. */
+.parcel-admin-vehicle-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0 8px}
+@media(max-width:900px){.parcel-admin-vehicle-list{grid-template-columns:minmax(0,1fr)}}
+.parcel-admin-vehicle-tile{display:flex;flex-direction:row;align-items:center;gap:14px;min-width:0;border:1px solid #dae4ed;border-radius:14px;padding:12px 14px;background:#fff;box-shadow:0 2px 10px #14364d0a;text-align:left}
+.parcel-admin-vehicle-tile.is-hidden{background:#f8fafc;opacity:.85}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-body small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-title strong{font-size:16px;color:#14364d}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-actions{flex:none;display:flex;flex-direction:row;align-items:center;gap:6px}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-actions .parcel-mini-arrow{width:36px;min-width:36px;min-height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.parcel-admin-vehicle-tile .parcel-vehicle-tile-actions .parcel-mini{width:auto;min-width:0;white-space:nowrap;margin:0}
 .parcel-vehicle-pic{display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:12px;background:#f1f6fa;overflow:hidden}
 .parcel-vehicle-pic img{width:100%;height:100%;object-fit:contain}
 .parcel-vehicle-pic-empty{font-size:26px;line-height:1}
@@ -391,13 +397,14 @@
 .parcel-vehicle-page .parcel-back-link{background:none;border:0;padding:0;color:#0a77b8;font-weight:700;cursor:pointer;margin-bottom:10px}
 .parcel-vehicle-page-head{display:flex;gap:14px;align-items:center;margin-bottom:6px}
 .parcel-vehicle-page-head h3{margin:0 0 2px;color:#14364d}
+.parcel-vehicle-page .parcel-vehicle-page-foot .parcel-mini{flex:0 0 auto;min-width:96px;white-space:nowrap}
 .parcel-vehicle-page-foot{position:sticky;bottom:0;display:flex;gap:10px;justify-content:flex-end;padding:12px 0;margin-top:16px;background:#fff;border-top:1px solid #edf1f5}
 .parcel-vehicle-more{margin-top:16px;border:1px solid #dae4ed;border-radius:12px;padding:10px 14px}
 .parcel-vehicle-more summary{cursor:pointer;font-weight:700;color:#14364d}
 .parcel-picture-picker{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
 .parcel-picture-picker>small{flex-basis:100%}
-.parcel-picture-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:112px;min-height:96px;padding:8px;border:1.5px solid #dae4ed;border-radius:12px;background:#fff;cursor:pointer;font-size:12px;color:#14364d;text-align:center}
-.parcel-picture-tile img{width:56px;height:56px;object-fit:contain}
-.parcel-picture-tile.on{border-color:#0a77b8;background:#eef7fd;box-shadow:0 0 0 2px #0a77b833}
-.parcel-picture-tile.is-upload input{position:absolute;width:1px;height:1px;opacity:0}
-.parcel-picture-tile.is-upload{position:relative;border-style:dashed}
+.parcel-picture-picker .parcel-picture-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:112px;min-height:96px;padding:8px;border:1.5px solid #dae4ed;border-radius:12px;background:#fff;cursor:pointer;font-size:12px;color:#14364d;text-align:center}
+.parcel-picture-picker .parcel-picture-tile img{width:56px;height:56px;object-fit:contain}
+.parcel-picture-picker .parcel-picture-tile.on{border-color:#0a77b8;background:#eef7fd;box-shadow:0 0 0 2px #0a77b833}
+.parcel-picture-picker .parcel-picture-tile.is-upload input{position:absolute;width:1px;height:1px;opacity:0}
+.parcel-picture-picker .parcel-picture-tile.is-upload{position:relative;border-style:dashed}

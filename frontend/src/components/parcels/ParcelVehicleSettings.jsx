@@ -44,8 +44,8 @@ function VehicleSettings({ vehicles, setVehicles, charges, categories, areas, co
   const [editing, setEditing] = useState(null); // { key, isNew, snapshot }
   const [viewing, setViewing] = useState(null); // vehicle _key shown in the pop-up
   const index = key => vehicles.findIndex(v => v._key === key);
-  const update = (key, k, v) => setVehicles(rows => rows.map(r => (r._key === key ? { ...r, [k]: v } : r)));
   const move = (i, to) => setVehicles(rows => { const next = [...rows];[next[i], next[to]] = [next[to], next[i]]; return next; });
+  const update = (key, k, v) => setVehicles(rows => rows.map(r => (r._key === key ? { ...r, [k]: v } : r)));
   const startAdd = () => { const row = newVehicle(); setVehicles(rows => [...rows, row]); setEditing({ key: row._key, isNew: true }); setViewing(null); };
   const startEdit = key => { setEditing({ key, isNew: false, snapshot: vehicles[index(key)] }); setViewing(null); };
   const cancelEdit = () => {
@@ -69,9 +69,9 @@ function VehicleSettings({ vehicles, setVehicles, charges, categories, areas, co
       <button type="button" className="parcel-add-vehicle" disabled={vehicles.length >= 20} onClick={startAdd}>+ Add vehicle</button>
     </div>
     {vehicles.length === 0 ? <p className="parcel-vehicle-empty">No vehicles yet. Add one to show the Select vehicle screen to customers.</p>
-      : <div className="parcel-vehicle-list">{vehicles.map((r, i) => {
+      : <div className="parcel-admin-vehicle-list">{vehicles.map((r, i) => {
         const status = vehicleStatus(r);
-        return <article key={r._key} className={'parcel-vehicle-tile' + (status !== 'active' ? ' is-hidden' : '')} aria-label={r.name || `Vehicle ${i + 1}`}>
+        return <article key={r._key} className={'parcel-admin-vehicle-tile' + (status !== 'active' ? ' is-hidden' : '')} aria-label={r.name || `Vehicle ${i + 1}`}>
           <VehiclePicture r={r} />
           <div className="parcel-vehicle-tile-body">
             <div className="parcel-vehicle-tile-title"><strong>{r.name || 'New vehicle'}</strong><span className={'parcel-status-pill is-' + status}>{STATUS_SHORT[status]}</span></div>
@@ -80,8 +80,8 @@ function VehicleSettings({ vehicles, setVehicles, charges, categories, areas, co
           </div>
           <div className="parcel-vehicle-tile-actions">
             <button type="button" className="parcel-mini" onClick={() => setViewing(r._key)}>View details</button>
-            <button type="button" className="parcel-mini" disabled={i === 0} aria-label={`Move ${r.name || 'vehicle'} up`} title="Move up" onClick={() => move(i, i - 1)}>↑</button>
-            <button type="button" className="parcel-mini" disabled={i === vehicles.length - 1} aria-label={`Move ${r.name || 'vehicle'} down`} title="Move down" onClick={() => move(i, i + 1)}>↓</button>
+            <button type="button" className="parcel-mini parcel-mini-arrow" disabled={i === 0} aria-label={`Move ${r.name || 'vehicle'} up`} title="Move up" onClick={() => move(i, i - 1)}>↑</button>
+            <button type="button" className="parcel-mini parcel-mini-arrow" disabled={i === vehicles.length - 1} aria-label={`Move ${r.name || 'vehicle'} down`} title="Move down" onClick={() => move(i, i + 1)}>↓</button>
           </div>
         </article>;
       })}</div>}

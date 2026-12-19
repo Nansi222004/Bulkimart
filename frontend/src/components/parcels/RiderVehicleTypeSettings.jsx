@@ -81,9 +81,9 @@ export default function RiderVehicleTypeSettings({ rows, setRows, compliance, us
       <p className="parcel-vehicle-help">The vehicles riders can register with. The six built-in types keep their rules. Add any other vehicle (for example Tempo or E-rickshaw) with its own licence, document and shop-order rules; it appears in the rider app and the rider website straight after you save. Then tick it under a customer vehicle's "Riders who can carry it" so its riders get those parcels.</p>
       <button type="button" className="parcel-add-vehicle" disabled={rows.filter(r => !r.builtIn).length >= 30} onClick={startAdd}>+ Add rider vehicle type</button>
     </div>
-    <div className="parcel-vehicle-list">{rows.map(t => {
+    <div className="parcel-admin-vehicle-list">{rows.map(t => {
       const closed = !t.builtIn && t.status === 'closed';
-      return <article key={t._key} className={'parcel-vehicle-tile' + (closed ? ' is-hidden' : '')} aria-label={t.name || 'New rider vehicle type'}>
+      return <article key={t._key} className={'parcel-admin-vehicle-tile' + (closed ? ' is-hidden' : '')} aria-label={t.name || 'New rider vehicle type'}>
         <TypePicture t={t} />
         <div className="parcel-vehicle-tile-body">
           <div className="parcel-vehicle-tile-title"><strong>{t.name || 'New type'}</strong><span className={'parcel-status-pill is-' + (closed ? 'hidden' : 'active')}>{t.builtIn ? 'Built-in' : closed ? 'Closed' : 'Open'}</span></div>
