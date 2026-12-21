@@ -3,6 +3,7 @@ import ModalPortal from '../../../components/ModalPortal';
 import { adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { Btn } from './accessUi';
+import './FbbTab.css';
 
 /**
  * Loads open `record_delete` request IDs for a module/recordType so admin lists can display
@@ -139,15 +140,15 @@ export default function DeleteRequestModal({
 
   return (
     <ModalPortal className="admin-modal-overlay" onKeyDown={(e) => { if (e.key === 'Escape' && !busy) onClose?.(); }}>
-      <div className="admin-modal-sheet" style={{ maxWidth: 480, width: '100%' }}>
-        <div className="admin-modal-header">
-          <h3 className="admin-modal-title">
+      <div className="admin-modal-sheet fbb-ws" style={{ maxWidth: 480, width: '100%', padding: 20 }}>
+        <div className="admin-modal-header" style={{ marginBottom: 12, paddingBottom: 10, borderBottom: '1px solid #e2e8f0' }}>
+          <h3 className="admin-modal-title" style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0f172a' }}>
             {canProceedDirect ? 'Confirm Delete' : 'Request Super Admin Delete Approval'}
           </h3>
           <button type="button" className="admin-modal-close" onClick={onClose} disabled={busy} aria-label="Close">✕</button>
         </div>
 
-        <form onSubmit={submit} style={{ display: 'grid', gap: 12, paddingTop: 6 }}>
+        <form onSubmit={submit} style={{ display: 'grid', gap: 14 }}>
           <div style={{ fontSize: 13, color: '#334155' }}>
             Record: <strong>{recordLabel || recordId}</strong>
           </div>
@@ -169,8 +170,10 @@ export default function DeleteRequestModal({
             </div>
           )}
 
-          <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 700, color: '#334155' }}>
-            Reason for deletion {directPolicyOff ? '(optional)' : '(required, min 5 characters)'}
+          <label className="fbb-field">
+            <span className="fbb-field-label">
+              Reason for deletion {directPolicyOff ? '(optional)' : '(required, min 5 characters)'}
+            </span>
             <textarea
               className="fbb-input"
               rows={3}
@@ -179,13 +182,25 @@ export default function DeleteRequestModal({
               onChange={(e) => setReason(e.target.value)}
               placeholder="Explain why this record should be deleted…"
               disabled={busy || loading}
-              style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical' }}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                resize: 'vertical',
+                padding: '10px 12px',
+                borderRadius: 9,
+                border: '1px solid #cbd5e1',
+                fontSize: 13.5,
+                fontFamily: 'inherit',
+                lineHeight: 1.45,
+              }}
             />
           </label>
 
           {soleSuperAdminDirect && (
-            <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 700, color: '#991b1b' }}>
-              Type DELETE to confirm
+            <label className="fbb-field">
+              <span className="fbb-field-label" style={{ color: '#991b1b' }}>
+                Type DELETE to confirm
+              </span>
               <input
                 className="fbb-input"
                 type="text"
@@ -194,32 +209,35 @@ export default function DeleteRequestModal({
                 placeholder="DELETE"
                 autoComplete="off"
                 disabled={busy || loading}
-                style={{ width: '100%', boxSizing: 'border-box' }}
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '9px 12px',
+                  borderRadius: 9,
+                  border: '1px solid #cbd5e1',
+                  fontSize: 13.5,
+                  fontFamily: 'inherit',
+                }}
               />
             </label>
           )}
 
           {error && (
-            <div role="alert" style={{ padding: 8, borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: 12.5 }}>
+            <div role="alert" className="fbb-error" style={{ margin: 0 }}>
               {error}
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: 12, borderTop: '1px solid #eef2f7' }}>
             <Btn type="button" onClick={onClose} disabled={busy}>Cancel</Btn>
             <button
               type="submit"
               disabled={busy || loading}
+              className="fbb-btn"
               style={{
-                padding: '8px 16px',
-                borderRadius: 8,
-                border: 'none',
-                fontWeight: 700,
-                fontSize: 13,
-                cursor: busy || loading ? 'not-allowed' : 'pointer',
-                background: canProceedDirect ? '#dc2626' : '#0284c7',
+                borderColor: canProceedDirect ? '#dc2626' : '#08b9e8',
+                background: canProceedDirect ? '#dc2626' : '#08b9e8',
                 color: '#fff',
-                opacity: busy || loading ? 0.6 : 1,
               }}
             >
               {busy ? 'Please wait…' : canProceedDirect ? 'Confirm Delete' : 'Submit Delete Request'}

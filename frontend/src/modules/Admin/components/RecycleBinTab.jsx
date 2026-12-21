@@ -4,7 +4,7 @@ import { formatDateTime } from '../../../utils/dateFormat';
 import DateInput from '../../../components/DateInput';
 import ModalPortal from '../../../components/ModalPortal';
 import { downloadAdminFile, exportErrorText } from './ModuleReports';
-import { useAdmin } from '../context/AdminContext';
+import { useAdminAccess } from '../context/AdminAccessContext';
 import { Badge, Btn, CardHead, PageControls, Table } from './accessUi';
 import './FbbTab.css';
 
@@ -63,8 +63,8 @@ const statusLabel = (status) => {
 };
 
 export default function RecycleBinTab({ module: fixedModule = '', embedded = false }) {
-  const { adminUser } = useAdmin() || {};
-  const isSuperAdmin = adminUser?.role === 'superAdmin';
+  const access = useAdminAccess();
+  const isSuperAdmin = access?.model === 'owner';
 
   const [moduleFilter, setModuleFilter] = useState(fixedModule || 'all');
   const [statusFilter, setStatusFilter] = useState('deleted');
@@ -78,9 +78,10 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
 
-  // Action modal state (restore or permanent delete)
-  const [actionModal, setActionModal] = useState(null); // { mode: 'restore'|'permanent', item }
+  // Action modal state (restore, permanent delete, or bulk permanent delete)
+  const [actionModal, setActionModal] = useState(null); // { mode: 'restore'|'permanent'|'bulk_permanent', item, items }
   const [reason, setReason] = useState('');
   const [confirmText, setConfirmText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -130,6 +131,7 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
       const res = await adminGet(`/recycle-bin?${params.toString()}`);
       setRows(res?.data || []);
       setTotal(res?.pagination?.total ?? (res?.data || []).length);
+      setSelectedIds(new Set());
     } catch (err) {
       setNotice({ ok: false, text: err?.message || 'Failed to load Recycle Bin items.' });
     } finally {
@@ -141,20 +143,86 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
     load();
   }, [load]);
 
-  const openModal = (mode, item) => {
-    setActionModal({ mode, item });
+  const openModal = (mode, itemOrItems) => {
+    if (mode === 'bulk_permanent') {
+      setActionModal({ mode, items: itemOrItems });
+    } else {
+      setActionModal({ mode, item: itemOrItems });
+    }
     setReason('');
     setConfirmText('');
     setModalError('');
   };
 
+  const deletableRows = rows.filter((r) => r.status === 'deleted');
+  const selectedRows = deletableRows.filter((r) => selectedIds.has(r._id));
+  const allSelected = deletableRows.length > 0 && selectedRows.length === deletableRows.length;
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (allSelected) setSelectedIds(new Set());
+    else setSelectedIds(new Set(deletableRows.map((r) => r._id)));
+  };
+
   const handleConfirmAction = async (e) => {
     e.preventDefault();
-    if (!actionModal?.item) return;
-    const { mode, item } = actionModal;
+    if (!actionModal) return;
+    const { mode, item, items } = actionModal;
     setSubmitting(true);
     setModalError('');
     try {
+      if (mode === 'bulk_permanent') {
+        const targets = Array.isArray(items) ? items : [];
+        let deletedCount = 0;
+        let requestedCount = 0;
+        const errors = [];
+        for (const target of targets) {
+          try {
+            await adminPost(`/recycle-bin/${target.recordType}/${target.recordId}/permanent-delete`, {
+              reason: reason.trim(),
+              confirmText: confirmText.trim(),
+            });
+            deletedCount += 1;
+          } catch (err) {
+            if (err?.data?.code === 'APPROVAL_REQUIRED') {
+              if (reason.trim().length < 5) {
+                setModalError('Provide a reason (5–500 characters) to submit permanent delete requests.');
+                setSubmitting(false);
+                return;
+              }
+              await adminPost('/approvals', {
+                operation: 'record_permanent_delete',
+                recordType: target.recordType,
+                recordId: target.recordId,
+                reason: reason.trim(),
+                submit: true,
+              });
+              requestedCount += 1;
+            } else {
+              errors.push(`${target.recordName || target.recordId}: ${err?.message || 'Failed'}`);
+            }
+          }
+        }
+        const parts = [];
+        if (deletedCount) parts.push(`${deletedCount} permanently deleted`);
+        if (requestedCount) parts.push(`${requestedCount} approval request(s) submitted`);
+        if (errors.length) parts.push(`${errors.length} failed (${errors.slice(0, 2).join('; ')})`);
+        setNotice({ ok: errors.length === 0, text: parts.join(' · ') || 'No records processed.' });
+        setSelectedIds(new Set());
+        setActionModal(null);
+        await load();
+        return;
+      }
+
+      if (!item) return;
       if (mode === 'restore') {
         const res = await adminPost(`/recycle-bin/${item.recordType}/${item.recordId}/restore`, { reason: reason.trim() });
         setNotice({
@@ -232,6 +300,14 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
               <Badge tone="is-info">
                 {total} {total === 1 ? 'record' : 'records'}
               </Badge>
+              {isSuperAdmin && selectedRows.length > 0 && (
+                <Btn
+                  style={{ background: '#dc2626', borderColor: '#dc2626', color: '#fff' }}
+                  onClick={() => openModal('bulk_permanent', selectedRows)}
+                >
+                  Permanent Delete Selected ({selectedRows.length})
+                </Btn>
+              )}
               <Btn onClick={load} disabled={loading}>
                 {loading ? 'Loading…' : 'Refresh'}
               </Btn>
@@ -323,6 +399,29 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
               rows={rows}
               empty="No records found in Recycle Bin for the selected filters."
               columns={[
+                ...(isSuperAdmin
+                  ? [
+                      [
+                        <input
+                          key="select-all"
+                          type="checkbox"
+                          checked={allSelected}
+                          disabled={deletableRows.length === 0}
+                          onChange={toggleSelectAll}
+                          aria-label="Select all deleted records on this page"
+                        />,
+                        (item) =>
+                          item.status === 'deleted' ? (
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(item._id)}
+                              onChange={() => toggleSelectOne(item._id)}
+                              aria-label={`Select ${item.recordName || item.recordId}`}
+                            />
+                          ) : null,
+                      ],
+                    ]
+                  : []),
                 [
                   'Item',
                   (item) => (
@@ -406,7 +505,13 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
           className="sa-modal-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={actionModal.mode === 'restore' ? 'Restore Record' : 'Permanently Delete Record'}
+          aria-label={
+            actionModal.mode === 'restore'
+              ? 'Restore Record'
+              : actionModal.mode === 'bulk_permanent'
+                ? 'Permanently Delete Selected Records'
+                : 'Permanently Delete Record'
+          }
         >
           <form
             onSubmit={handleConfirmAction}
@@ -434,7 +539,11 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
               }}
             >
               <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
-                {actionModal.mode === 'restore' ? 'Restore Record' : 'Permanently Delete Record'}
+                {actionModal.mode === 'restore'
+                  ? 'Restore Record'
+                  : actionModal.mode === 'bulk_permanent'
+                    ? `Permanently Delete ${actionModal.items?.length || 0} Record(s)`
+                    : 'Permanently Delete Record'}
               </h3>
               <Btn onClick={() => setActionModal(null)} aria-label="Close modal">✕</Btn>
             </div>
@@ -443,27 +552,29 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
               <p style={{ margin: 0, fontSize: 13, color: '#475569', lineHeight: 1.5 }}>
                 {actionModal.mode === 'restore'
                   ? `Restore "${actionModal.item.recordName}" back to ${actionModal.item.module}? Duplicate codes, slugs, SKUs, phones, or emails will block restore.`
-                  : `Permanently delete "${actionModal.item.recordName}"? This cannot be undone and is blocked if linked to orders, payments, ledgers, payouts, or invoices.`}
+                  : actionModal.mode === 'bulk_permanent'
+                    ? `Permanently delete ${actionModal.items?.length || 0} selected record(s)? This cannot be undone and any record linked to orders, payments, ledgers, payouts, or invoices will be blocked.`
+                    : `Permanently delete "${actionModal.item.recordName}"? This cannot be undone and is blocked if linked to orders, payments, ledgers, payouts, or invoices.`}
               </p>
 
               {modalError && <p role="alert" className="fbb-error" style={{ margin: 0 }}>{modalError}</p>}
 
               <label className="fbb-field">
                 <span className="fbb-field-label">
-                  Reason {actionModal.mode === 'permanent' ? '(required, 5–500 chars)' : '(optional unless approval is enabled)'}
+                  Reason {actionModal.mode !== 'restore' ? '(required, 5–500 chars)' : '(optional unless approval is enabled)'}
                 </span>
                 <textarea
                   rows={3}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  required={actionModal.mode === 'permanent'}
-                  minLength={actionModal.mode === 'permanent' ? 5 : undefined}
+                  required={actionModal.mode !== 'restore'}
+                  minLength={actionModal.mode !== 'restore' ? 5 : undefined}
                   maxLength={500}
                   placeholder="Enter reason..."
                 />
               </label>
 
-              {actionModal.mode === 'permanent' && (
+              {actionModal.mode !== 'restore' && (
                 <label className="fbb-field">
                   <span className="fbb-field-label">
                     Type <code>DELETE</code> to confirm (required for Sole Super Admin)
@@ -494,12 +605,18 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
                 disabled={submitting}
                 className={`fbb-btn${actionModal.mode === 'restore' ? ' is-primary' : ''}`}
                 style={
-                  actionModal.mode === 'permanent'
+                  actionModal.mode !== 'restore'
                     ? { background: '#dc2626', borderColor: '#dc2626', color: '#fff' }
                     : undefined
                 }
               >
-                {submitting ? 'Processing...' : actionModal.mode === 'restore' ? 'Confirm Restore' : 'Permanently Delete'}
+                {submitting
+                  ? 'Processing...'
+                  : actionModal.mode === 'restore'
+                    ? 'Confirm Restore'
+                    : actionModal.mode === 'bulk_permanent'
+                      ? `Permanently Delete (${actionModal.items?.length || 0})`
+                      : 'Permanently Delete'}
               </button>
             </div>
           </form>
