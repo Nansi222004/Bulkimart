@@ -8,6 +8,8 @@ import { requireFinanceOperation } from '../services/financeSafety.service.js';
 import User from '../models/User.js';
 import { saveWholesaleTransition } from '../services/wholesaleLifecycle.service.js';
 import { notifySeller } from '../services/notification.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import Product from '../models/Product.js';
@@ -68,7 +70,7 @@ export const listSellers = asyncHandler(async (req, res) => {
   const { status, search } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const baseFilter = {};
+  const baseFilter = { isDeleted: { $ne: true } };
   if (status && status !== 'all') baseFilter.status = status;
 
   if (search) {
@@ -245,6 +247,7 @@ export const setSellerRadius = asyncHandler(async (req, res) => {
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
 
+  const prevRadius = seller.serviceRadiusKm;
   if (radiusKm === null) {
     seller.serviceRadiusKm = undefined;
   } else {
@@ -256,6 +259,12 @@ export const setSellerRadius = asyncHandler(async (req, res) => {
   }
 
   await seller.save();
+  await recordDomainAudit({
+    req, module: 'sellers', action: 'sellers.radius_updated', recordType: 'seller',
+    recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
+    before: { serviceRadiusKm: prevRadius ?? null }, after: { serviceRadiusKm: seller.serviceRadiusKm ?? null },
+    detail: `Updated seller service radius to ${seller.serviceRadiusKm ?? 'default'}km`,
+  });
   return ok(res, {
     sellerId: seller._id,
     serviceRadiusKm: seller.serviceRadiusKm,
@@ -280,8 +289,16 @@ export const setSellerThirdPartyFulfillment = asyncHandler(async (req, res) => {
     if (seller.status !== VENDOR_STATUS.APPROVED) throw httpError(409, 'Approve the seller before enabling Shiprocket delivery.');
     if (!synced) throw httpError(409, "The store's pickup address is not registered and verified in Shiprocket yet. Check the seller's pickup status (it may be waiting for phone verification in Shiprocket), then try again.", { code: 'PICKUP_NOT_VERIFIED' });
   }
+  const prevTpf = { enabled: Boolean(seller.thirdPartyFulfillment?.enabled), shiprocketPickupLocation: seller.thirdPartyFulfillment?.shiprocketPickupLocation || '' };
   seller.thirdPartyFulfillment = { enabled, shiprocketPickupLocation: pickupLocation || undefined };
   await seller.save();
+  const tpfDiff = diffAuditFields(prevTpf, seller.thirdPartyFulfillment, ['enabled', 'shiprocketPickupLocation']);
+  await recordDomainAudit({
+    req, module: 'sellers', action: 'sellers.third_party_fulfillment', recordType: 'seller',
+    recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
+    before: tpfDiff.before, after: tpfDiff.after,
+    detail: enabled ? 'Third-party fulfillment enabled' : 'Third-party fulfillment disabled',
+  });
   return ok(res, { sellerId: seller._id, thirdPartyFulfillment: seller.thirdPartyFulfillment }, enabled ? 'Third-party fulfillment enabled' : 'Third-party fulfillment disabled');
 });
 
@@ -295,12 +312,20 @@ export const approveSeller = asyncHandler(async (req, res) => {
   if (seller.status === VENDOR_STATUS.APPROVED) throw httpError(400, 'Seller is already approved');
   if (seller.onboardingStep < 5) throw httpError(400, 'Seller has not completed onboarding yet');
 
+  const prevSeller = { status: seller.status, commissionRate: seller.commissionRate };
   seller.status = VENDOR_STATUS.APPROVED;
   seller.approvedAt = new Date();
   seller.approvedBy = req.user._id;
   seller.rejectionReason = undefined;
   if (req.body.commissionRate !== undefined) seller.commissionRate = Number(req.body.commissionRate);
   await seller.save();
+  const sellerDiff = diffAuditFields(prevSeller, seller, ['status', 'commissionRate']);
+  await recordDomainAudit({
+    req, module: 'sellers', action: 'sellers.approved', recordType: 'seller',
+    recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
+    before: sellerDiff.before, after: sellerDiff.after,
+    detail: `Approved seller ${seller.storeDetails?.name || seller.businessName}`,
+  });
 
   // CRITICAL: grant the role on the User document. Without this the seller can log
   // in but requireRole('seller') still rejects them, so the dashboard stays locked.
@@ -440,6 +465,12 @@ export const rejectSeller = asyncHandler(async (req, res) => {
   seller.status = VENDOR_STATUS.REJECTED;
   seller.rejectionReason = reason;
   await seller.save();
+  await recordDomainAudit({
+    req, module: 'sellers', action: 'sellers.rejected', recordType: 'seller',
+    recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
+    before: { status: previousStatus }, after: { status: seller.status, rejectionReason: reason },
+    reason, detail: `Rejected seller ${seller.storeDetails?.name || seller.businessName}`,
+  });
 
   // Joining fee: paid online -> refunded automatically; not paid -> the seller chooses again when resubmitting.
   const { onSellerApplicationRejected } = await import('../services/sellerJoiningFee.service.js');
@@ -459,9 +490,16 @@ export const suspendSeller = asyncHandler(async (req, res) => {
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
 
+  const prevStatus = seller.status;
   seller.status = VENDOR_STATUS.SUSPENDED;
   seller.rejectionReason = reason || 'Suspended by admin';
   await seller.save();
+  await recordDomainAudit({
+    req, module: 'sellers', action: 'sellers.suspended', recordType: 'seller',
+    recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
+    before: { status: prevStatus }, after: { status: seller.status, rejectionReason: seller.rejectionReason },
+    reason: seller.rejectionReason, detail: `Suspended seller ${seller.storeDetails?.name || seller.businessName}`,
+  });
 
   // take their listings down, and revoke the seller role
   const { modifiedCount } = await Product.updateMany({ sellerId: seller._id }, { $set: { isActive: false } });
@@ -603,11 +641,19 @@ export const approveProduct = asyncHandler(async (req, res) => {
     }
   }
 
+  const prevProd = { status: product.status, isActive: product.isActive };
   // Both flags are required: every public query filters on status AND isActive.
   product.status = APPROVAL.APPROVED;
   product.isActive = true;
   product.rejectionReason = undefined;
   await product.save();
+  const prodDiff = diffAuditFields(prevProd, product, ['status', 'isActive']);
+  await recordDomainAudit({
+    req, module: 'products', action: 'products.approved', recordType: 'product',
+    recordId: product._id, recordName: product.name,
+    before: prodDiff.before, after: prodDiff.after,
+    detail: `Approved product ${product.name}`,
+  });
 
   return ok(res, { _id: product._id, status: product.status, isActive: true }, 'Product approved and is now live');
 });
@@ -623,10 +669,17 @@ export const rejectProduct = asyncHandler(async (req, res) => {
   const product = await Product.findById(req.params.id);
   if (!product) throw httpError(404, 'Product not found');
 
+  const prevProd = { status: product.status, isActive: product.isActive };
   product.status = APPROVAL.REJECTED;
   product.isActive = false;
   product.rejectionReason = reason;
   await product.save();
+  await recordDomainAudit({
+    req, module: 'products', action: 'products.rejected', recordType: 'product',
+    recordId: product._id, recordName: product.name,
+    before: prevProd, after: { status: product.status, isActive: false, rejectionReason: reason },
+    reason, detail: `Rejected product ${product.name}`,
+  });
 
   return ok(res, { _id: product._id, status: product.status, rejectionReason: reason }, 'Product rejected');
 });
@@ -639,8 +692,15 @@ export const featureProduct = asyncHandler(async (req, res) => {
   const product = await Product.findById(req.params.id);
   if (!product) throw httpError(404, 'Product not found');
 
+  const prevFeatured = Boolean(product.isFeatured);
   product.isFeatured = req.body.isFeatured !== undefined ? !!req.body.isFeatured : !product.isFeatured;
   await product.save();
+  await recordDomainAudit({
+    req, module: 'products', action: 'products.featured', recordType: 'product',
+    recordId: product._id, recordName: product.name,
+    before: { isFeatured: prevFeatured }, after: { isFeatured: product.isFeatured },
+    detail: `${product.isFeatured ? 'Featured' : 'Unfeatured'} product ${product.name}`,
+  });
 
   return ok(res, { _id: product._id, isFeatured: product.isFeatured }, `Product ${product.isFeatured ? 'featured' : 'unfeatured'}`);
 });
@@ -652,18 +712,9 @@ export const deleteProductAdmin = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'products', req.params.id);
   const product = await Product.findById(req.params.id);
   if (!product || product.isDeleted) throw httpError(404, 'Product not found');
-
-  // Products are snapshots in historical orders and may also be referenced by
-  // carts, reviews, returns, and financial records. Follow the catalogue's
-  // existing deletion convention instead of physically removing the document.
-  product.isDeleted = true;
-  product.isActive = false;
-  product.isFeatured = false;
-  product.isSponsored = false;
-  product.sponsoredRank = 0;
-  await product.save();
-
-  return ok(res, { _id: product._id, action: 'deleted' }, 'Product deleted from the catalogue. Historical records were preserved.');
+  const gate = await assertDirectDeleteAllowed({ recordType: 'product', recordId: product._id, req, recordName: product.name });
+  const out = await executeDirectSoftDelete({ recordType: 'product', recordId: product._id, req, gate });
+  return ok(res, out, 'Product moved to Recycle Bin. Historical records were preserved.');
 });
 
 /* ============================================================================
@@ -719,6 +770,7 @@ export const listUsers = asyncHandler(async (req, res) => {
     baseFilter._id = status === 'active' ? { $in: recentBuyerIds } : { $nin: recentBuyerIds };
   }
 
+  baseFilter.isDeleted = { $ne: true };
   const { filter } = await buildScopedMongoFilter(req, 'customers', baseFilter);
 
   const [users, total] = await Promise.all([
@@ -819,8 +871,16 @@ export const setUserStatus = asyncHandler(async (req, res) => {
   const { isActive } = req.body;
   if (isActive === undefined) throw httpError(400, 'isActive is required');
 
+  const prevUser = await User.findById(req.params.id).select('isActive name phone').lean();
+  if (!prevUser) throw httpError(404, 'User not found');
   const user = await User.findByIdAndUpdate(req.params.id, { isActive: !!isActive }, { returnDocument: 'after' }).select('phone name isActive').lean();
   if (!user) throw httpError(404, 'User not found');
+  await recordDomainAudit({
+    req, module: 'customers', action: 'customers.status_changed', recordType: 'user',
+    recordId: user._id, recordName: user.name || user.phone || String(user._id),
+    before: { isActive: prevUser.isActive }, after: { isActive: user.isActive },
+    detail: `${user.isActive ? 'Activated' : 'Deactivated'} customer ${user.name || user._id}`,
+  });
 
   return ok(res, await maskPayloadForRequest(req, 'users', user), `User ${user.isActive ? 'activated' : 'deactivated'}`);
 });
@@ -864,7 +924,7 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
   const { status, search, state, city } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
-  const baseFilter = {};
+  const baseFilter = { isDeleted: { $ne: true } };
   if (status && status !== 'all') baseFilter.status = status;
   if (state) baseFilter['baseLocation.state'] = state;
   if (city) baseFilter['baseLocation.city'] = city;
@@ -1138,11 +1198,18 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
     throw httpError(400, 'This driving licence has expired — ask the rider to upload a current one');
   }
 
+  const prevStatus = partner.status;
   partner.status = VENDOR_STATUS.APPROVED;
   partner.approvedAt = new Date();
   partner.approvedBy = req.user._id;
   partner.rejectionReason = undefined;
   await partner.save();
+  await recordDomainAudit({
+    req, module: 'delivery', action: 'delivery.approved', recordType: 'delivery_partner',
+    recordId: partner._id, recordName: partner.vehicleNo || String(partner._id),
+    before: { status: prevStatus }, after: { status: partner.status },
+    detail: `Approved delivery partner ${partner.vehicleNo || partner._id}`,
+  });
 
   // CRITICAL: the role is what actually unlocks the rider app.
   await User.findByIdAndUpdate(partner.userId, { $addToSet: { roles: ROLE.DELIVERY } });
@@ -1166,9 +1233,16 @@ export const rejectDeliveryPartner = asyncHandler(async (req, res) => {
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
 
+  const prevStatus = partner.status;
   partner.status = VENDOR_STATUS.REJECTED;
   partner.rejectionReason = reason;
   await partner.save();
+  await recordDomainAudit({
+    req, module: 'delivery', action: 'delivery.rejected', recordType: 'delivery_partner',
+    recordId: partner._id, recordName: partner.vehicleNo || String(partner._id),
+    before: { status: prevStatus }, after: { status: partner.status, rejectionReason: reason },
+    reason, detail: `Rejected delivery partner ${partner.vehicleNo || partner._id}`,
+  });
 
   await User.findByIdAndUpdate(partner.userId, { $pull: { roles: ROLE.DELIVERY } });
 
@@ -1189,11 +1263,18 @@ export const suspendDeliveryPartner = asyncHandler(async (req, res) => {
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
 
+  const prevPartner = { status: partner.status, isAvailable: partner.isAvailable };
   partner.status = VENDOR_STATUS.SUSPENDED;
   partner.rejectionReason = req.body.reason || 'Suspended by admin';
   // A suspended rider must not keep receiving assignments.
   partner.isAvailable = false;
   await partner.save();
+  await recordDomainAudit({
+    req, module: 'delivery', action: 'delivery.suspended', recordType: 'delivery_partner',
+    recordId: partner._id, recordName: partner.vehicleNo || String(partner._id),
+    before: prevPartner, after: { status: partner.status, isAvailable: false, rejectionReason: partner.rejectionReason },
+    reason: partner.rejectionReason, detail: `Suspended delivery partner ${partner.vehicleNo || partner._id}`,
+  });
 
   await User.findByIdAndUpdate(partner.userId, { $pull: { roles: ROLE.DELIVERY } });
 
@@ -1312,6 +1393,7 @@ export const setDeliveryRate = asyncHandler(async (req, res) => {
   if (Math.abs(Math.round(min * 100) - min * 100) > 0.00001 || max !== undefined && Math.abs(Math.round(max * 100) - max * 100) > 0.00001) throw httpError(400, 'Payout limits support at most two decimal places');
   if (max !== undefined && max < min) throw httpError(400, 'Maximum payout cannot be below the minimum');
 
+  const prevRadius = await RadiusSetting.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
   const session = await mongoose.startSession();
   let created;
   try {
@@ -1390,6 +1472,7 @@ export const setDeliveryChargeSettingForAdmin = asyncHandler(async (req, res) =>
   // same reasoning as the rider-rate typo guard above.
   if (fee > 500) throw httpError(400, 'That delivery charge looks like a typo — must be under ₹500.');
 
+  const prevRadius = await RadiusSetting.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
   const session = await mongoose.startSession();
   let created;
   try {
@@ -1475,6 +1558,7 @@ export const setRadiusSettingForAdmin = asyncHandler(async (req, res) => {
   const sellerKm = parse('Seller service maximum radius', sellerServiceMaxRadiusKm);
   const partnerKm = parse('Delivery partner maximum radius', deliveryPartnerMaxRadiusKm);
 
+  const prevRadius = await RadiusSetting.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
   const session = await mongoose.startSession();
   let createdRow;
   try {
@@ -1498,6 +1582,17 @@ export const setRadiusSettingForAdmin = asyncHandler(async (req, res) => {
   // The very next Same-Day check / radius write must see the new ceiling,
   // not whatever the TTL happened to be holding.
   await loadRadiusSetting();
+  const radDiff = diffAuditFields(prevRadius, createdRow, ['sameDayMaxRadiusKm', 'sellerServiceMaxRadiusKm', 'deliveryPartnerMaxRadiusKm']);
+  await recordDomainAudit({
+    req, module: 'settings', action: 'settings.radius_updated', recordType: 'radius_setting',
+    recordId: createdRow?._id || 'radius', recordName: 'Radius Settings',
+    before: prevRadius ? radDiff.before : null, after: prevRadius ? radDiff.after : {
+      sameDayMaxRadiusKm: createdRow.sameDayMaxRadiusKm,
+      sellerServiceMaxRadiusKm: createdRow.sellerServiceMaxRadiusKm,
+      deliveryPartnerMaxRadiusKm: createdRow.deliveryPartnerMaxRadiusKm,
+    },
+    reason: note, detail: 'Updated platform radius ceilings',
+  });
 
   return ok(res, createdRow, 'Radius settings updated');
 });
@@ -1929,6 +2024,7 @@ export const getCustomerReviews = asyncHandler(async (req, res) => {
   const pipeline = [
     { $match: { 'ratings.reviews.0': { $exists: true } } },
     { $unwind: '$ratings.reviews' },
+    { $match: { 'ratings.reviews.isDeleted': { $ne: true } } },
     { $lookup: { from: 'users', localField: 'ratings.reviews.userId', foreignField: '_id', as: 'reviewer' } },
     { $unwind: { path: '$reviewer', preserveNullAndEmptyArrays: true } },
     { $project: {
@@ -2006,6 +2102,7 @@ export const updateReviewStatus = asyncHandler(async (req, res) => {
   // Record scope: a staff admin may moderate only reviews written by customers assigned to them.
   await assertRecordAccess(req, 'customers', review.userId);
 
+  const prevReview = { status: review.status, rejectionReason: review.rejectionReason };
   review.status = status;
 
   const isRejection = status === 'rejected';
@@ -2044,6 +2141,14 @@ export const updateReviewStatus = asyncHandler(async (req, res) => {
   }
 
   await Product.updateOne({ _id: product._id, 'ratings.reviews._id': id }, update);
+  const reviewDiff = diffAuditFields(prevReview, review, ['status', 'rejectionReason']);
+  await recordDomainAudit({
+    req, module: 'customers', action: 'customers.review_moderated', recordType: 'review',
+    recordId: id, recordName: `Review on ${product.name}`,
+    before: reviewDiff.before, after: reviewDiff.after,
+    reason: isRejection ? review.rejectionReason : undefined,
+    detail: `Moderated review on ${product.name} to ${review.status}`,
+  });
 
   return ok(res, {
     reviewId: id,
@@ -2063,28 +2168,9 @@ export const deleteCustomerReview = asyncHandler(async (req, res) => {
   const owner = await Product.findOne({ 'ratings.reviews._id': id }, { 'ratings.reviews.$': 1 }).lean();
   if (!owner) throw httpError(404, 'Review not found');
   await assertRecordAccess(req, 'customers', owner.ratings?.reviews?.[0]?.userId);
-
-  const product = await Product.findOneAndUpdate(
-    { 'ratings.reviews._id': id },
-    { $pull: { 'ratings.reviews': { _id: id } } },
-    { returnDocument: 'after' }
-  ).select('ratings');
-  if (!product) throw httpError(404, 'Review not found');
-
-  /**
-   * `ratings.average`/`count` are a cached rollup of the APPROVED reviews —
-   * recomputed by the shared helper now that one entry is gone, so deleting
-   * a pending or rejected review correctly leaves the score alone. A
-   * targeted update rather than a full `.save()`, so the product's own
-   * validation hooks don't run over an edit that never touched pricing.
-   */
-  const rollup = applyApprovedRatings(product);
-  await Product.updateOne(
-    { _id: product._id },
-    { $set: { 'ratings.count': rollup.count, 'ratings.average': rollup.average } }
-  );
-
-  return ok(res, { productId: product._id, ratings: rollup }, 'Review removed');
+  const gate = await assertDirectDeleteAllowed({ recordType: 'review', recordId: id, req });
+  const out = await executeDirectSoftDelete({ recordType: 'review', recordId: id, req, gate });
+  return ok(res, out, 'Review moved to Recycle Bin');
 });
 
 /* ============================================================================

@@ -103,6 +103,8 @@ export const startOrderSweeper = () => {
     // job pattern as the two above: its own try/catch, so a broadcast bug
     // can never block order cancellation.
     sweepScheduledBroadcastsOnce().catch((err) => console.error('[BROADCAST SWEEPER] failed:', err.message));
+    // Recycle Bin entries left mid-operation by an interrupted delete/restore are settled from the record's state.
+    import('./recycleBinConsistency.service.js').then((m) => m.reconcileRecycleBinOnce()).catch((err) => console.error('[RECYCLE BIN RECONCILE] failed:', err.message));
     // Finance automation throttles itself and only runs once the finance
     // release flags are on; its own catch keeps it from blocking the others.
     sweepFinanceAutomation().catch((err) => console.error('[FINANCE SWEEPER] failed:', err.message));

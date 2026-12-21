@@ -5,8 +5,10 @@ import { executeAccountAction } from '../services/accountLifecycle.service.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import Seller from '../models/Seller.js';
 import { assertRecordAccess } from '../services/recordAccess.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 
 const SCOPE_MODULE = { customer: 'customers', seller: 'sellers', delivery: 'delivery' };
+const RECORD_TYPE_FOR = { customer: 'user', seller: 'seller', delivery: 'delivery_partner' };
 
 const messages = {
   deleted: 'Account permanently deleted because no historical or financial references were found.',
@@ -16,20 +18,9 @@ const messages = {
 const handler = (category) => asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, `Invalid ${category} account identifier`);
   await assertRecordAccess(req, SCOPE_MODULE[category], req.params.id);
-
-  const result = await executeAccountAction({
-    category,
-    targetId: req.params.id,
-    actorAdminId: req.user._id,
-    source: 'admin',
-  });
-  if (!result) throw httpError(404, `${category === 'delivery' ? 'Delivery partner' : category} account not found`);
-  if (result.outcome === 'skipped') {
-    throw httpError(409, 'Account cannot be removed while active fulfillment or unresolved financial obligations exist.', {
-      action: 'blocked', reasonCodes: result.reasonCodes,
-    });
-  }
-  return ok(res, { action: result.outcome, reasonCodes: result.reasonCodes }, messages[result.outcome]);
+  const gate = await assertDirectDeleteAllowed({ recordType: RECORD_TYPE_FOR[category], recordId: req.params.id, req });
+  const result = await executeDirectSoftDelete({ recordType: RECORD_TYPE_FOR[category], recordId: req.params.id, req, gate });
+  return ok(res, result, 'Account moved to Recycle Bin.');
 });
 
 export const deleteCustomerAccount = handler('customer');

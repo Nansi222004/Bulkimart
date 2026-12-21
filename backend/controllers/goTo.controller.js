@@ -1,6 +1,7 @@
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok } from '../utils/response.js';
 import GoToSetting from '../models/GoToSetting.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import { getGoToSetting, loadGoToSetting, validateGoToSetting, goToView, startGoTo, stopGoTo } from '../services/goTo.service.js';
 
@@ -29,9 +30,18 @@ export const getGoToSettingForAdmin = asyncHandler(async (_req, res) => {
 });
 
 export const setGoToSettingForAdmin = asyncHandler(async (req, res) => {
+  const prevGoTo = await GoToSetting.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
   const values = validateGoToSetting(req.body);
   await GoToSetting.updateMany({ isActive: true }, { $set: { isActive: false } });
   const row = await GoToSetting.create({ ...values, isActive: true, updatedBy: req.user?._id });
   await loadGoToSetting();
+  const goToFields = ['isEnabled', 'corridorKm', 'maxDetourKm', 'maxPickupKm', 'dailyLimit', 'maxDurationMinutes'];
+  const diff = diffAuditFields(prevGoTo, row, goToFields);
+  await recordDomainAudit({
+    req, module: 'settings', action: 'settings.go_to_updated', recordType: 'go_to_setting',
+    recordId: row._id, recordName: 'Rider Go-To Settings',
+    before: prevGoTo ? diff.before : null, after: prevGoTo ? diff.after : values,
+    detail: 'Updated rider Go-To mode settings',
+  });
   return ok(res, row, 'Go To settings saved');
 });

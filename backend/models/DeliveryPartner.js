@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { VENDOR_STATUSES, VENDOR_STATUS } from "../constants/enums.js";
+import { softDeleteFields } from "./_softDeleteFields.js";
 import { RADIUS_HARD_SAFETY_CEILING_KM } from "./RadiusSetting.js";
 import geoPointSchema from "./geoPoint.schema.js";
 import { RIDER_VEHICLE_KEY } from "../utils/riderVehicles.js";
@@ -211,6 +212,7 @@ const deliveryPartnerSchema = new Schema(
     rating:          { type: Number, default: 0 },
     ratingCount:     { type: Number, default: 0 },
     ratingTotal:     { type: Number, default: 0 },
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );

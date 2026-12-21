@@ -484,7 +484,7 @@ export const getProductById = asyncHandler(async (req, res) => {
 
   const data = product.toObject();
   // Only moderated content is public: approved reviews (as the rating rollup counts them) and answered questions.
-  if (data.ratings?.reviews) data.ratings.reviews = data.ratings.reviews.filter((r) => r.status === 'approved');
+  if (data.ratings?.reviews) data.ratings.reviews = data.ratings.reviews.filter((r) => r.status === 'approved' && !r.isDeleted);
   if (data.faqs) data.faqs = data.faqs.filter((f) => f.status === 'answered');
 
   const deal = await resolveCampaignPriceForProduct(product._id);
@@ -1567,6 +1567,8 @@ export const adjustProductStock = asyncHandler(async (req, res) => {
 // @route   DELETE /api/products/:id
 // @access  Private
 export const deleteProduct = asyncHandler(async (req, res) => {
+  // Sellers only. Admin deletes must go through the approval + Recycle Bin flow (deleteProductAdmin); never here.
+  if (req.userType === 'admin') throw httpError(403, 'Admins delete products through the approval workflow (DELETE /api/admin/products/:id).');
   const product = await Product.findById(req.params.id);
   if (!product) {
     res.status(404);

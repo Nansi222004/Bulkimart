@@ -9,10 +9,12 @@ const uploadArtwork = async file => {
   return uploadToCloudinary(buffer, 'banners', { resource_type: 'image' });
 };
 import Banner from '../models/Banner.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import Category from '../models/Category.js';
 import Product from '../models/Product.js';
 import Campaign from '../models/Campaign.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { httpError } from '../utils/response.js';
 import { isCampaignEffectivelyActive } from '../services/campaign.service.js';
@@ -77,7 +79,7 @@ const validateAction = async ({ actionType, targetCategory, targetProduct, targe
 export const getBanners = asyncHandler(async (req, res) => {
   const { type, category, all } = req.query;
 
-  const filter = { actionType: { $ne: 'SELLER_PROMOTION' }, targetPromotion: null };
+  const filter = { actionType: { $ne: 'SELLER_PROMOTION' }, targetPromotion: null, isDeleted: { $ne: true } };
 
   if (all !== 'true') {
     const now = new Date();
@@ -217,6 +219,14 @@ export const createBanner = asyncHandler(async (req, res) => {
     updatedBy: req.user?._id,
   });
 
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.banner_created', recordType: 'banner',
+    recordId: banner._id, recordName: banner.title || String(banner._id),
+    after: banner,
+    allowedFields: ['title', 'type', 'category', 'placement', 'actionType', 'priority', 'isActive', 'isDraft', 'startDate', 'endDate'],
+    detail: `Created banner ${banner.title || banner._id}`,
+  });
+
   res.status(201).json(banner);
 });
 
@@ -228,6 +238,7 @@ export const createBanner = asyncHandler(async (req, res) => {
 export const updateBanner = asyncHandler(async (req, res) => {
   const banner = await Banner.findById(req.params.id);
   if (!banner) throw httpError(404, 'Banner not found');
+  const beforeBanner = banner.toObject();
   Object.assign(banner, bannerPresentation(req.body));
   if (banner.actionType === 'SELLER_PROMOTION' || banner.targetPromotion || req.body.actionType === 'SELLER_PROMOTION' || req.body.targetPromotion) throw httpError(410, 'Seller promotions have been removed.');
 
@@ -285,6 +296,13 @@ export const updateBanner = asyncHandler(async (req, res) => {
 
   validateVideo(banner);
   const updatedBanner = await banner.save();
+  const bannerDiff = diffAuditFields(beforeBanner, updatedBanner, ['title', 'type', 'category', 'placement', 'actionType', 'priority', 'isActive', 'isDraft', 'startDate', 'endDate']);
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.banner_updated', recordType: 'banner',
+    recordId: updatedBanner._id, recordName: updatedBanner.title || String(updatedBanner._id),
+    before: bannerDiff.before, after: bannerDiff.after,
+    detail: `Updated banner ${updatedBanner.title || updatedBanner._id}`,
+  });
   res.status(200).json(updatedBanner);
 });
 
@@ -301,11 +319,10 @@ export const updateBanner = asyncHandler(async (req, res) => {
 export const deleteBanner = asyncHandler(async (req, res) => {
   const banner = await Banner.findById(req.params.id);
   if (!banner) throw httpError(404, 'Banner not found');
-
-  banner.isArchived = true;
-  banner.isActive = false;
-  await banner.save();
-  res.status(200).json({ message: 'Banner archived successfully' });
+  const beforeBanner = banner.toObject();
+  const gate = await assertDirectDeleteAllowed({ recordType: 'banner', recordId: banner._id, req, recordName: banner.title });
+  await executeDirectSoftDelete({ recordType: 'banner', recordId: banner._id, req, gate });
+  res.status(200).json({ message: 'Banner moved to Recycle Bin' });
 });
 
 function bannerPresentation(body) {

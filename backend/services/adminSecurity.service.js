@@ -163,9 +163,11 @@ export const enforceAdminRequest = async (req, res, decoded) => {
   const path = String(req.originalUrl || '').split('?')[0];
   const declaration = path.startsWith('/api/') ? resolveRouteDeclaration(req.method, path) : { audience: 'admin', module: 'unmapped', action: 'view', key: 'unmapped' };
   const meta = requestMeta(req);
+  const requestId = String(req.requestId || req.headers?.['x-request-id'] || '').trim().slice(0, 128) || undefined;
+  const actorName = String(admin.name || admin.email || '').slice(0, 160) || undefined;
   const { route, recordId } = routeShape(path);
   if (!declaration || declaration.audience !== 'admin') {
-    void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'request', action: 'route.refused', method: req.method, route, recordId, status: 403, outcome: 'denied',
+    void writeAudit({ actorId: admin._id, actorName, actorRole: admin.role, source: 'request', category: 'request', action: 'route.refused', method: req.method, route, recordId, requestId, status: 403, outcome: 'denied',
       coverage: 'none', detail: declaration ? 'Customer / seller / rider route' : 'Route not declared for admins', ...meta });
     throw authFailure(req, 'ADMIN_ROUTE_NOT_ALLOWED', declaration ? 'Forbidden — this endpoint is not part of the admin panel' : 'Forbidden — this endpoint is not declared for admin access', 403);
   }
@@ -178,7 +180,7 @@ export const enforceAdminRequest = async (req, res, decoded) => {
     req.adminPermissions = access;
     coverage = 'explicit';
     if (declaration.module !== 'unmapped' && !canDo(access, declaration.key)) {
-      void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'request', action: declaration.key, method: req.method, route, module: declaration.module, recordId,
+      void writeAudit({ actorId: admin._id, actorName, actorRole: admin.role, source: 'request', category: 'request', action: declaration.key, method: req.method, route, module: declaration.module, recordId, requestId,
         status: 403, outcome: 'denied', coverage: 'none', detail: 'Not granted by the role or an extra permission', ...meta });
       throw authFailure(req, 'ADMIN_PERMISSION_DENIED', `Forbidden — your role does not allow this (${permissionLabel(declaration.key)}). Ask the Super Admin for access.`, 403);
     }
@@ -190,8 +192,9 @@ export const enforceAdminRequest = async (req, res, decoded) => {
   const logged = req.method !== 'GET' || declaration.action === 'export' || declaration.module === 'access';
   if (logged && typeof res?.on === 'function') {
     res.on('finish', () => {
-      void writeAudit({ actorId: admin._id, actorRole: admin.role, category: 'request', action: declaration.key, method: req.method, route, module: declaration.module,
-        recordId, status: res.statusCode, outcome: res.statusCode < 400 ? 'success' : res.statusCode === 401 || res.statusCode === 403 ? 'denied' : 'failed', coverage, ...meta });
+      if (req._domainAuditRecorded && res.statusCode < 400) return;
+      void writeAudit({ actorId: admin._id, actorName, actorRole: admin.role, source: 'request', category: 'request', action: declaration.key, method: req.method, route, module: declaration.module,
+        recordId, requestId, status: res.statusCode, outcome: res.statusCode < 400 ? 'success' : res.statusCode === 401 || res.statusCode === 403 ? 'denied' : 'failed', coverage, ...meta });
     });
   }
 };

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
+import { softDeleteFields } from './_softDeleteFields.js';
 const schema = new mongoose.Schema({
-  name: { type: String, required: true }, slug: { type: String, required: true, unique: true },
+  name: { type: String, required: true }, slug: { type: String, required: true },
   description: String, instructions: String,
   audiences: { type: [String], enum: ['vendor', 'customer'], default: ['vendor'] },
   legalCategory: String,
@@ -18,6 +19,11 @@ const schema = new mongoose.Schema({
   submissionCount: { type: Number, default: 0 },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' }, publishedAt: Date,
+  ...softDeleteFields(),
 }, { timestamps: true, optimisticConcurrency: true });
 schema.set('autoIndex', process.env.NODE_ENV === 'test');
+schema.index(
+  { slug: 1 },
+  { unique: true, name: 'slug_1_active_unique', partialFilterExpression: { isDeleted: false } },
+);
 export default mongoose.model('Service', schema);

@@ -7,6 +7,7 @@ import { rupeesFromPaise as money } from './financeText';
 import { DashboardBars } from './DashboardCharts';
 import { orderStatusLabel, statusWords } from '../utils/adminOrderText';
 import DateInput from '../../../components/DateInput';
+import ModuleReports from './ModuleReports';
 import './ReportsTab.css';
 import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
@@ -19,7 +20,10 @@ export const REPORT_TABS = [
   { id: 'vendors', label: 'General Vendors', icon: '🏬' },
   { id: 'delivery', label: 'Delivery Fleet', icon: '🛵' },
   { id: 'orders', label: 'Order Payments', icon: '🧾' },
+  { id: 'modules', label: 'Module reports', icon: '📁' },
 ];
+// Finance reports need reports.view; module reports are open to anyone who can view a module (the server filters).
+const FINANCE_TABS = REPORT_TABS.filter(t => t.id !== 'modules').map(t => t.id);
 const PRESETS = [{ id: 'today', label: 'Today' }, { id: 'last7', label: 'Last 7 days' }, { id: 'last30', label: 'Last 30 days' }, { id: 'month', label: 'This month' }, { id: 'custom', label: 'Custom range' }];
 const TABLE_DEFAULTS = { customers: { sort: 'spend', status: 'all' }, vendors: { sort: 'sales', status: 'all' }, delivery: { sort: 'delivered', status: 'all' }, orders: { sort: 'placed', status: 'all' } };
 const STATUS_OPTIONS = {
@@ -408,7 +412,12 @@ export default function ReportsTab() {
 }
 
 function ReportsMain() {
-  const [tab, setTab] = useUrlState('report', 'overview');
+  const access = useAdminAccess();
+  const financeAllowed = canDo(access, 'reports.view');
+  const tabs = financeAllowed ? REPORT_TABS : REPORT_TABS.filter(t => t.id === 'modules');
+  const [urlTab, setTab] = useUrlState('report', financeAllowed ? 'overview' : 'modules', REPORT_TABS.map(t => t.id));
+  const tab = financeAllowed || !FINANCE_TABS.includes(urlTab) ? urlTab : 'modules';
+  const isModules = tab === 'modules';
   const [preset, setPreset] = useState('last30');
   const [draft, setDraft] = useState(() => ({ from: '', to: istToday() })), [custom, setCustom] = useState(null), [rangeError, setRangeError] = useState('');
   const [tables, setTables] = useState(() => Object.fromEntries(Object.entries(TABLE_DEFAULTS).map(([key, value]) => [key, { search: '', dir: 'desc', page: 1, limit: 20, ...value }])));
@@ -417,7 +426,7 @@ function ReportsMain() {
   const [reload, setReload] = useState(0);
   const generation = useRef(0);
   const params = tables[tab];
-  const rangeQuery = preset === 'custom' ? (custom ? { range: 'custom', from: custom.from, to: custom.to } : null) : { range: preset };
+  const rangeQuery = isModules ? null : preset === 'custom' ? (custom ? { range: 'custom', from: custom.from, to: custom.to } : null) : { range: preset };
   const tableQuery = params ? { search: params.search, status: params.status, sort: params.sort, dir: params.dir, page: params.page, limit: params.limit } : {};
   // Paging/sorting/filtering may keep the visible figures while loading; a new
   // report, period or Refresh clears them so stale numbers never pass as current.
@@ -482,17 +491,17 @@ function ReportsMain() {
     }
     finally { setExporting(false); }
   };
-  const access = useAdminAccess();
   const canExport = canDo(access, 'reports.export');
   const tableProps = { params, onChange: changeTable, loading };
   const current = data && data.report === tab ? data : null;
 
   return <div className="sa-reports">
     <div className="sa-report-tabs" role="tablist" aria-label="Report"><span className="sa-report-tabs-label" aria-hidden="true">Report</span>
-      {REPORT_TABS.map(item => <button key={item.id} type="button" role="tab" id={`report-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="report-panel"
+      {tabs.map(item => <button key={item.id} type="button" role="tab" id={`report-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="report-panel"
         className={tab === item.id ? 'is-active' : ''} onClick={() => { setTab(item.id); setExportMessage(null); }}><span aria-hidden="true">{item.icon}</span> {item.label}</button>)}
     </div>
 
+    {isModules ? <div id="report-panel" role="tabpanel" aria-labelledby="report-tab-modules"><ModuleReports /></div> : <>
     <div className="sa-report-toolbar">
       <div className="sa-report-presets" role="group" aria-label="Date range">
         {PRESETS.map(item => <button key={item.id} type="button" aria-pressed={preset === item.id} className={preset === item.id ? 'is-active' : ''} onClick={() => choosePreset(item.id)}>{item.label}</button>)}
@@ -526,5 +535,6 @@ function ReportsMain() {
         : tab === 'orders' ? <OrderPayments data={current} {...tableProps} />
         : <Delivery data={current} {...tableProps} />}
     </div>
+    </>}
   </div>;
 }

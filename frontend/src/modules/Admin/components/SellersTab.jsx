@@ -1,3 +1,4 @@
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import React, { useEffect, useState } from 'react';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { useAdmin } from '../context/AdminContext';
@@ -129,7 +130,7 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
   }, [d?._id, d?.serviceRadiusKm]);
 
   return (
-    <>
+    <ModuleRecycleBinView module="sellers" label="Sellers">
       {/* Action Row */}
       <div className="admin-action-row">
         <div className="admin-search-wrapper">
@@ -253,7 +254,7 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
           onRefresh={() => fetchSellerDetail(d._id)}
         />
       )}
-    </>
+    </ModuleRecycleBinView>
   );
 };
 

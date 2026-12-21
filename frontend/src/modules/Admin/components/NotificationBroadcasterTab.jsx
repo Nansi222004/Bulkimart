@@ -1,4 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import DateTimeInput from '../../../components/DateTimeInput';
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
@@ -45,7 +46,7 @@ const STATUS_BADGE = {
 const emptyForm = { title: '', message: '', targetAudience: 'ALL_CUSTOMERS', channels: ['PUSH', 'SOCKET'], deepLink: '', scheduledAt: '', mediaFile: null, mediaPreview: '' };
 
 export const NotificationBroadcasterTab = () => {
-  const { triggerToast } = useAdmin();
+  const { triggerToast, openDeleteDialog } = useAdmin();
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -123,15 +124,17 @@ export const NotificationBroadcasterTab = () => {
     }
   };
 
-  const deleteDraft = async (id) => {
-    try {
-      const { message } = await adminDelete(`/broadcasts/${id}`);
+  const deleteDraft = (id, title) => openDeleteDialog({
+    recordType: 'broadcast',
+    recordId: id,
+    recordLabel: title || `Broadcast ${id}`,
+    moduleKey: 'marketing',
+    onDirectDelete: async (payload) => {
+      const { message } = await adminDelete(`/broadcasts/${id}`, payload);
       triggerToast(message || 'Deleted');
       await load();
-    } catch (err) {
-      triggerToast(err.message || 'Could not delete', {type:'error'});
-    }
-  };
+    },
+  });
 
   const exportCsv = async () => {
     try {
@@ -152,6 +155,7 @@ export const NotificationBroadcasterTab = () => {
   };
 
   return (
+    <ModuleRecycleBinView module="marketing" label="Broadcasts">
     <div style={{ padding: 24, fontFamily: "'Outfit', sans-serif" }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
         <div>
@@ -219,7 +223,7 @@ export const NotificationBroadcasterTab = () => {
                       <button onClick={() => cancelBroadcast(b._id)} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 10, fontWeight: 800, cursor: 'pointer', marginRight: 6 }}>Cancel</button>
                     )}
                     {b.status === 'DRAFT' && (
-                      <button onClick={() => deleteDraft(b._id)} style={{ border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', borderRadius: 8, padding: '4px 10px', fontSize: 10, fontWeight: 800, cursor: 'pointer' }}>Delete</button>
+                      <button onClick={() => deleteDraft(b._id, b.title)} style={{ border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', borderRadius: 8, padding: '4px 10px', fontSize: 10, fontWeight: 800, cursor: 'pointer' }}>Delete</button>
                     )}
                   </td>
                 </tr>
@@ -310,6 +314,7 @@ export const NotificationBroadcasterTab = () => {
         </ModalPortal>
       )}
     </div>
+    </ModuleRecycleBinView>
   );
 };
 

@@ -17,6 +17,8 @@ import path from 'node:path';
 import { providerFor } from '../config/storage.js';
 import { mediaContext, storeUpload } from '../services/media.service.js';
 import { tempDirectory } from '../services/mediaStorage.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 export const storefrontRouter = express.Router();
 storefrontRouter.get('/experience', asyncHandler(async (req, res) => {
   const { scope = 'quick', device = 'desktop', category = '' } = req.query;
@@ -31,7 +33,7 @@ storefrontAdminRouter.use(protect, requireAdmin, marketingPermission);
 storefrontAdminRouter.get('/presets', (_req, res) => ok(res, PRESETS));
 storefrontAdminRouter.get('/', asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
-  const query = {};
+  const query = { isDeleted: { $ne: true } };
   if (req.query.kind) { if (!['theme', 'campaign', 'section'].includes(req.query.kind)) throw httpError(400, 'Invalid kind'); query.kind = req.query.kind; }
   if (req.query.search) query.name = { $regex: String(req.query.search).slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
   const rows = await Experience.find(query).select('+history').sort({ order: 1, updatedAt: -1 }).lean();
@@ -45,17 +47,58 @@ storefrontAdminRouter.get('/:id', asyncHandler(async (req, res) => {
   if (!row) throw httpError(404, 'Configuration not found');
   return ok(res, adminDTO(row));
 }));
-storefrontAdminRouter.post('/', asyncHandler(async (req, res) => created(res, adminDTO(await saveExperience(null, req.body, req.user._id)))));
+const STOREFRONT_AUDIT_FIELDS = ['kind', 'name', 'status', 'scope', 'device', 'priority', 'order', 'startAt', 'endAt', 'revision'];
+storefrontAdminRouter.post('/', asyncHandler(async (req, res) => {
+  const row = await saveExperience(null, req.body, req.user._id);
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.storefront_created', recordType: 'storefront_experience',
+    recordId: row._id, recordName: row.name, before: null, after: row, allowedFields: STOREFRONT_AUDIT_FIELDS,
+    detail: `Created storefront ${row.kind} "${row.name}"`,
+  });
+  return created(res, adminDTO(row));
+}));
 storefrontAdminRouter.patch('/:id', asyncHandler(async (req, res) => {
   if (!objectId(req.params.id)) throw httpError(400, 'Invalid configuration ID');
-  return ok(res, adminDTO(await saveExperience(req.params.id, req.body, req.user._id)));
+  const before = await Experience.findById(req.params.id).select(STOREFRONT_AUDIT_FIELDS.join(' ')).lean();
+  const row = await saveExperience(req.params.id, req.body, req.user._id);
+  const diff = diffAuditFields(before, row, STOREFRONT_AUDIT_FIELDS);
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.storefront_updated', recordType: 'storefront_experience',
+    recordId: row._id, recordName: row.name, before: diff.before, after: diff.after,
+    detail: `Updated storefront ${row.kind} "${row.name}"`,
+  });
+  return ok(res, adminDTO(row));
 }));
-storefrontAdminRouter.post('/:id/actions/:action', asyncHandler(async (req, res) => ok(res, adminDTO(await transitionExperience(req.params.id, req.params.action, req.body.revision, req.user._id, req.body.draftRevision)))));
+storefrontAdminRouter.post('/:id/actions/:action', asyncHandler(async (req, res) => {
+  if (!objectId(req.params.id)) throw httpError(400, 'Invalid configuration ID');
+  const before = await Experience.findById(req.params.id).select(STOREFRONT_AUDIT_FIELDS.join(' ')).lean();
+  try {
+    const row = await transitionExperience(req.params.id, req.params.action, req.body.revision, req.user._id, req.body.draftRevision);
+    const diff = diffAuditFields(before, row, STOREFRONT_AUDIT_FIELDS);
+    await recordDomainAudit({
+      req, module: 'marketing', action: `marketing.storefront_${String(req.params.action).replace(/-/g, '_')}`, recordType: 'storefront_experience',
+      recordId: row._id, recordName: row.name, before: diff.before, after: diff.after,
+      detail: `Storefront ${req.params.action} on "${row.name}"`,
+    });
+    return ok(res, adminDTO(row));
+  } catch (err) {
+    await recordDomainAudit({
+      req, module: 'marketing', action: `marketing.storefront_${String(req.params.action).replace(/-/g, '_')}_failed`, recordType: 'storefront_experience',
+      recordId: req.params.id, recordName: before?.name || String(req.params.id),
+      before: before ? { status: before.status, revision: before.revision } : undefined,
+      outcome: 'failed', status: err?.status || 500, errorMessage: err?.message,
+      detail: `Failed storefront ${req.params.action} on ${before?.name || req.params.id}`,
+    });
+    throw err;
+  }
+}));
 storefrontAdminRouter.delete('/:id', asyncHandler(async (req, res) => {
   if (!objectId(req.params.id)) throw httpError(400, 'Invalid configuration ID');
-  const deleted = await Experience.findByIdAndDelete(req.params.id);
-  if (!deleted) throw httpError(404, 'Configuration not found');
-  return ok(res, { message: 'Deleted successfully', id: req.params.id });
+  const existing = await Experience.findById(req.params.id).select('name').lean();
+  if (!existing) throw httpError(404, 'Configuration not found');
+  const gate = await assertDirectDeleteAllowed({ recordType: 'storefront_experience', recordId: existing._id, req, recordName: existing.name });
+  await executeDirectSoftDelete({ recordType: 'storefront_experience', recordId: existing._id, req, gate });
+  return ok(res, { message: 'Moved to Recycle Bin', id: req.params.id });
 }));
 const mediaLimits = { fileSize: 15 * 1024 * 1024, files: 1 };
 const mediaFilter = (_req, file, cb) => {

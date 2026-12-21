@@ -1,4 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -256,7 +257,7 @@ export const CategoryImagePicker = ({ file, existingUrl = '', onPick }) => {
 
 export const CategoriesTab = ({ subTab }) => {
   const ui = useFeedback();
-  const { triggerToast } = useAdmin();
+  const { triggerToast, openDeleteDialog } = useAdmin();
   
   // Search query states
   const [searchQuery, setSearchQuery] = useState('');
@@ -672,18 +673,17 @@ export const CategoriesTab = ({ subTab }) => {
   // DELETE — DELETE /api/categories/:id (server soft-deletes: isActive = false,
   // so products already pointing at the category are not orphaned).
   // ==========================================================================
-  const removeCategory = async (id, name, label) => {
-    return ui.perform(`Delete ${label} "${name}"?`, async () => {
-    try {
-      await authDelete(`/api/categories/${id}`);
+  const removeCategory = (id, name, label) => openDeleteDialog({
+    recordType: 'category',
+    recordId: id,
+    recordLabel: `${label}: ${name}`,
+    moduleKey: 'catalog',
+    onDirectDelete: async (payload) => {
+      await authDelete(`/api/categories/${id}`, payload);
       triggerToast(`${label} "${name}" deleted.`);
       await loadTree();
-    } catch (err) {
-      triggerToast(err.message, {type:'error'});
-    }
-
-});
-};
+    },
+  });
 
   const handleDeleteHeader = (id, name) => removeCategory(id, name, 'Header category');
   const handleDeleteCategory = (id, name) => removeCategory(id, name, 'Category');
@@ -691,6 +691,7 @@ export const CategoriesTab = ({ subTab }) => {
 
 
   return (
+    <ModuleRecycleBinView module="catalog" label="Categories">
     <div style={{ padding: '24px', boxSizing: 'border-box' }}>
 
       {/* ── SECTION SWITCH: supported customer category trees ──────────── */}
@@ -821,7 +822,7 @@ export const CategoriesTab = ({ subTab }) => {
               </div>
 
               {/* Search Category */}
-              <div style={{ 
+              <div className="sa-inline-search" style={{ 
                 display: 'flex', 
                 alignItems: 'center', 
                 gap: 8, 
@@ -1020,7 +1021,7 @@ export const CategoriesTab = ({ subTab }) => {
           </div>
 
           {/* Search Header Bar */}
-          <div style={{ 
+          <div className="sa-inline-search" style={{ 
             backgroundColor: '#ffffff', 
             border: '1.5px solid #f1f5f9', 
             borderRadius: 12, 
@@ -1168,7 +1169,7 @@ export const CategoriesTab = ({ subTab }) => {
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             
             {/* Search Input */}
-            <div style={{ 
+            <div className="sa-inline-search" style={{ 
               backgroundColor: '#ffffff', 
               border: '1.5px solid #f1f5f9', 
               borderRadius: 12, 
@@ -1178,7 +1179,7 @@ export const CategoriesTab = ({ subTab }) => {
               gap: 10,
               boxShadow: '0 1px 2px rgba(0,0,0,0.01)',
               flex: 2,
-              minWidth: '240px'
+              minWidth: 0
             }}>
               <span style={{ fontSize: 14, color: '#94a3b8' }}>🔍</span>
               <input 
@@ -1397,7 +1398,7 @@ export const CategoriesTab = ({ subTab }) => {
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             
             {/* Search Input */}
-            <div style={{ 
+            <div className="sa-inline-search" style={{ 
               backgroundColor: '#ffffff', 
               border: '1.5px solid #f1f5f9', 
               borderRadius: 12, 
@@ -1407,7 +1408,7 @@ export const CategoriesTab = ({ subTab }) => {
               gap: 10,
               boxShadow: '0 1px 2px rgba(0,0,0,0.01)',
               flex: 2,
-              minWidth: '240px'
+              minWidth: 0
             }}>
               <span style={{ fontSize: 14, color: '#94a3b8' }}>🔍</span>
               <input 
@@ -2467,6 +2468,7 @@ export const CategoriesTab = ({ subTab }) => {
       )}
 
     </div>
+    </ModuleRecycleBinView>
   );
 };
 

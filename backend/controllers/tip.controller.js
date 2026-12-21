@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import TipSetting from '../models/TipSetting.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import { getTipSetting, loadTipSetting, invalidateTipSetting } from '../services/tip.service.js';
 
 /**
@@ -46,6 +47,7 @@ export const getTipSettingForAdmin = asyncHandler(async (req, res) => {
  * @access  Private (Admin)
  */
 export const setTipSettingForAdmin = asyncHandler(async (req, res) => {
+  const prevTip = await TipSetting.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
   const {
     isEnabled,
     title,
@@ -107,6 +109,18 @@ export const setTipSettingForAdmin = asyncHandler(async (req, res) => {
   // Refresh service cache immediately
   invalidateTipSetting();
   const updatedSetting = await loadTipSetting();
+  const tipFields = ['isEnabled', 'title', 'subtitle', 'options', 'allowCustom', 'minCustomAmount', 'maxCustomAmount'];
+  const tipDiff = diffAuditFields(prevTip, updatedSetting, tipFields);
+  await recordDomainAudit({
+    req, module: 'settings', action: 'settings.tip_updated', recordType: 'tip_setting',
+    recordId: updatedSetting?._id || 'tip', recordName: 'Rider Tip Settings',
+    before: prevTip ? tipDiff.before : null, after: prevTip ? tipDiff.after : {
+      isEnabled: updatedSetting.isEnabled,
+      allowCustom: updatedSetting.allowCustom,
+      options: updatedSetting.options,
+    },
+    detail: 'Updated rider tip settings',
+  });
 
   try {
     const { getIO } = await import('../socket/socket.js');

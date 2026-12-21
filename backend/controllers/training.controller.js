@@ -8,6 +8,8 @@ import User from '../models/User.js';
 import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import { keyFromPublicUrl, mediaContext, removeByReference, storeUpload } from '../services/media.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 
 /**
  * Training videos ("how to use the app") for sellers and delivery partners.
@@ -130,7 +132,7 @@ export const uploadTrainingVideo = asyncHandler(async (req, res) => {
 
 // GET /api/admin/training-videos?audience=seller|delivery
 export const adminListTrainingVideos = asyncHandler(async (req, res) => {
-  const filter = TRAINING_AUDIENCES.includes(req.query.audience) ? { audience: req.query.audience } : {};
+  const filter = { isDeleted: { $ne: true }, ...(TRAINING_AUDIENCES.includes(req.query.audience) ? { audience: req.query.audience } : {}) };
   const rows = await TrainingVideo.find(filter).sort({ audience: 1, topic: 1, sortOrder: 1, createdAt: 1 }).lean();
   return ok(res, rows.map(view));
 });
@@ -139,6 +141,12 @@ export const adminListTrainingVideos = asyncHandler(async (req, res) => {
 export const createTrainingVideo = asyncHandler(async (req, res) => {
   const fields = await fieldsFrom(req.body);
   const row = await TrainingVideo.create({ ...fields, createdBy: req.user?._id });
+  await recordDomainAudit({
+    req, module: 'content', action: 'content.training_video_created', recordType: 'training_video',
+    recordId: row._id, recordName: row.title,
+    after: row, allowedFields: ['title', 'audience', 'topic', 'source', 'isPublished', 'required', 'sortOrder'],
+    detail: `Created training video ${row.title}`,
+  });
   return created(res, view(row), 'Training video saved');
 });
 
@@ -146,19 +154,29 @@ export const createTrainingVideo = asyncHandler(async (req, res) => {
 export const updateTrainingVideo = asyncHandler(async (req, res) => {
   const row = await TrainingVideo.findById(validId(req.params.id));
   if (!row) throw httpError(404, 'Training video not found');
+  const beforeRow = row.toObject();
   const previousUrl = row.source === 'upload' ? row.videoUrl : '';
   Object.assign(row, await fieldsFrom(req.body, row));
   await row.save();
+  const diff = diffAuditFields(beforeRow, row, ['title', 'audience', 'topic', 'source', 'isPublished', 'required', 'sortOrder']);
+  await recordDomainAudit({
+    req, module: 'content', action: 'content.training_video_updated', recordType: 'training_video',
+    recordId: row._id, recordName: row.title,
+    before: diff.before, after: diff.after,
+    detail: `Updated training video ${row.title}`,
+  });
   if (previousUrl && previousUrl !== row.videoUrl) await removeByReference(previousUrl).catch(() => {});
   return ok(res, view(row), 'Training video updated');
 });
 
 // DELETE /api/admin/training-videos/:id — also removes an uploaded file from our server.
 export const deleteTrainingVideo = asyncHandler(async (req, res) => {
-  const row = await TrainingVideo.findByIdAndDelete(validId(req.params.id));
-  if (!row) throw httpError(404, 'Training video not found');
-  if (row.source === 'upload' && row.videoUrl) await removeByReference(row.videoUrl).catch(() => {});
-  return ok(res, null, 'Training video deleted');
+  const targetId = validId(req.params.id);
+  const existing = await TrainingVideo.findById(targetId).select('title').lean();
+  if (!existing) throw httpError(404, 'Training video not found');
+  const gate = await assertDirectDeleteAllowed({ recordType: 'training_video', recordId: targetId, req, recordName: existing.title });
+  await executeDirectSoftDelete({ recordType: 'training_video', recordId: targetId, req, gate });
+  return ok(res, null, 'Training video moved to Recycle Bin');
 });
 
 // ---- Seller and rider apps ---------------------------------------------------------------------
@@ -207,7 +225,7 @@ async function trainingStatus(userId, audience, profile, videos) {
   };
 }
 
-const published = (audience) => TrainingVideo.find({ audience, isPublished: true }).sort({ required: -1, topic: 1, sortOrder: 1, createdAt: 1 }).lean();
+const published = (audience) => TrainingVideo.find({ audience, isPublished: true, isDeleted: { $ne: true } }).sort({ required: -1, topic: 1, sortOrder: 1, createdAt: 1 }).lean();
 
 // GET /api/training/:audience — published videos for the signed-in seller ('seller') or rider ('delivery'),
 // compulsory ones first, each with whether this account watched it.

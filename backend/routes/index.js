@@ -1,4 +1,5 @@
 import express from "express";
+import { attachAuditWarning } from '../services/auditDiff.service.js';
 import { renderInvoicePrintPage } from '../controllers/taxInvoice.controller.js';
 import { downloadSellerReport } from '../controllers/sellerFinance.controller.js';
 import { renderPicklistPrintPage } from '../controllers/sellerBulkOrders.controller.js';
@@ -43,6 +44,8 @@ import { catalogPublicRouter, catalogAdminRouter } from './catalog.routes.js';
 import { trainingRouter, adminTrainingRouter } from './training.routes.js';
 
 const router = express.Router();
+// A failed audit write during a request is reported back to the admin (meta.auditWarning) and to server logs.
+router.use(attachAuditWarning);
 // Printable seller invoice for the seller app; reachable only through a signed, 10-minute link.
 router.get('/invoice-print/:token', renderInvoicePrintPage);
 // Seller report downloads (CSV), through a signed 10-minute link (POST /api/sellers/reports/:kind/link).

@@ -25,7 +25,12 @@ const OP_LABEL = {
   rider_payout: 'Rider Payout',
   financial_adjustment: 'Financial Adjustment',
   sensitive_export: 'Sensitive Export',
+  record_delete: 'Record Delete',
+  record_restore: 'Record Restore',
+  record_permanent_delete: 'Permanent Delete',
 };
+
+const RECORD_OPS = new Set(['record_delete', 'record_restore', 'record_permanent_delete']);
 
 const money = (v) => (v == null ? '—' : `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
@@ -178,12 +183,13 @@ export default function ApprovalsTab() {
   const { triggerToast } = useAdmin();
   const [view, setView] = useState('pending'); // pending | mine | history
   const [statusFilter, setStatusFilter] = useState('all');
+  const [moduleFilter, setModuleFilter] = useState('all');
   const [showNew, setShowNew] = useState(false);
 
   const policy = useLoad('/approvals/policy');
   const pending = useLoad(view === 'pending' ? '/approvals/pending' : null);
   const mine = useLoad(view === 'mine' ? `/approvals/my-requests${qs({ status: statusFilter })}` : null);
-  const history = useLoad(view === 'history' ? `/approvals/history${qs({ status: statusFilter })}` : null);
+  const history = useLoad(view === 'history' ? `/approvals/history${qs({ status: statusFilter, module: moduleFilter })}` : null);
 
   const reloadCurrent = async () => {
     setShowNew(false);
@@ -209,22 +215,46 @@ export default function ApprovalsTab() {
     },
   });
 
-  const approveReq = async (r) => {
-    const ok = await ui.ask({
+  const approveReq = (r) => ui.collect(
+    `${OP_LABEL[r.operation] || r.operation} · ${r.recordName || r.recordRef || r.recordId || 'Export'}${r.amount != null ? ` · ${money(r.amount)}` : ''}. Requested by ${who(r.requestedBy)}. Reason: ${r.reason}`,
+    {
       title: `Approve & execute ${r.requestNo}?`,
-      message: `${OP_LABEL[r.operation] || r.operation} · ${r.recordRef || r.recordId || 'Export'} · ${money(r.amount)}. Requested by ${who(r.requestedBy)}. Reason: ${r.reason}`,
+      inputLabel: 'Approval comment (optional)',
+      required: false,
       confirmLabel: 'Approve & Execute',
-    });
-    if (!ok) return;
-    try {
-      const res = await adminPost(`/approvals/${r._id}/approve`, { executeNow: true });
-      triggerToast(res.message || 'Approved');
-      await reloadCurrent();
-    } catch (e) {
-      triggerToast(e.message, { type: 'error' });
-      await reloadCurrent();
-    }
-  };
+      action: async (comment) => {
+        try {
+          const res = await adminPost(`/approvals/${r._id}/approve`, { reason: comment || '', executeNow: true });
+          triggerToast(res.message || 'Approved');
+          await reloadCurrent();
+          return true;
+        } catch (e) {
+          triggerToast(e.message, { type: 'error' });
+          await reloadCurrent();
+          return false;
+        }
+      },
+    },
+  );
+
+  const cancelReq = (r) => ui.collect(`Cancel ${r.requestNo} (${OP_LABEL[r.operation] || r.operation})?`, {
+    title: 'Cancel request',
+    inputLabel: 'Cancellation reason (optional)',
+    required: false,
+    destructive: true,
+    confirmLabel: 'Cancel request',
+    action: async (reason) => {
+      try {
+        const res = await adminPost(`/approvals/${r._id}/cancel`, { reason: reason || 'Cancelled by requester' });
+        triggerToast(res.message || 'Request cancelled');
+        await reloadCurrent();
+        return true;
+      } catch (e) {
+        triggerToast(e.message, { type: 'error' });
+        return false;
+      }
+    },
+  });
 
   const rejectReq = (r) => ui.collect(`Reject ${r.requestNo} (${OP_LABEL[r.operation] || r.operation}). A rejection reason is required.`, {
     title: 'Reject request',
@@ -313,7 +343,7 @@ export default function ApprovalsTab() {
         {showNew && <NewApprovalForm onDone={reloadCurrent} onCancel={() => setShowNew(false)} />}
 
         {(view === 'mine' || view === 'history') && (
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
             <select className="fbb-input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
               <option value="all">All statuses</option>
               {view === 'mine' && <option value="draft">Draft</option>}
@@ -322,7 +352,19 @@ export default function ApprovalsTab() {
               <option value="rejected">Rejected</option>
               <option value="executed">Executed</option>
               <option value="execution_failed">Execution failed</option>
+              <option value="cancelled">Cancelled</option>
             </select>
+            {view === 'history' && (
+              <select className="fbb-input" value={moduleFilter} onChange={(e) => setModuleFilter(e.target.value)} aria-label="Filter by module">
+                <option value="all">All modules</option>
+                {(policy.data?.recordModules || []).map((m) => (
+                  <option key={m.key} value={m.key}>{m.label}</option>
+                ))}
+                <option value="finance">Finance</option>
+                <option value="returns">Returns</option>
+                <option value="reports">Reports</option>
+              </select>
+            )}
           </div>
         )}
 
@@ -332,10 +374,10 @@ export default function ApprovalsTab() {
           rows={(view === 'pending' ? pending.data : view === 'mine' ? mine.data : history.data) || []}
           empty={view === 'pending' ? 'No requests awaiting your approval.' : 'No approval requests found.'}
           columns={[
-            ['Request', (r) => <><strong>{r.requestNo}</strong><div className="fbb-sub">{OP_LABEL[r.operation] || r.operation}</div></>],
-            ['Record', (r) => <>{r.recordRef || r.recordId || '—'}{r.amount != null ? <div className="fbb-sub">{money(r.amount)}</div> : null}</>],
-            ['Requester', (r) => <>{who(r.requestedBy)}<div className="fbb-sub">{when(r.submittedAt || r.createdAt)}</div></>],
-            ['Reason', (r) => <div style={{ maxWidth: 260 }}>{r.reason || '—'}{r.decisionReason ? <div className="fbb-sub">Decision: {r.decisionReason}</div> : null}{r.executionError ? <div className="fbb-sub" style={{ color: '#b42318' }}>Error: {r.executionError}</div> : null}</div>],
+            ['Request', (r) => <><strong>{r.requestNo}</strong><div className="fbb-sub">{OP_LABEL[r.operation] || r.operation}{r.module ? ` · ${r.module}` : ''}</div></>],
+            ['Record', (r) => <>{r.recordName || r.recordRef || r.recordId || '—'}{r.recordType ? <div className="fbb-sub">{r.recordType.replace(/_/g, ' ')}</div> : null}{r.amount != null ? <div className="fbb-sub">{money(r.amount)}</div> : null}</>],
+            ['Requester', (r) => <>{who(r.requestedBy)}{r.requesterRole ? <div className="fbb-sub">{r.requesterRole}</div> : null}<div className="fbb-sub">{when(r.submittedAt || r.createdAt)}</div></>],
+            ['Reason', (r) => <div style={{ maxWidth: 260 }}>{r.reason || '—'}{r.decisionReason ? <div className="fbb-sub">Decision: {r.decisionReason}</div> : null}{r.cancelReason ? <div className="fbb-sub">Cancelled: {r.cancelReason}</div> : null}{r.executionError ? <div className="fbb-sub" style={{ color: '#b42318' }}>Error: {r.executionError}</div> : null}</div>],
             ['Status', (r) => <Badge tone={STATUS_TONE[r.status] || ''}>{String(r.status || '').replace(/_/g, ' ')}</Badge>],
             ['Approver / Executed', (r) => <>{r.decidedBy ? who(r.decidedBy) : '—'}{r.executedAt ? <div className="fbb-sub">Executed {when(r.executedAt)}</div> : null}</>],
             ['Actions', (r) => (
@@ -347,7 +389,11 @@ export default function ApprovalsTab() {
                   </>
                 )}
                 {view === 'mine' && r.status === 'draft' && <Btn primary onClick={() => submitDraft(r)}>Submit</Btn>}
-                {(r.status === 'approved' || r.status === 'execution_failed') && <Btn primary onClick={() => retryExecute(r)}>Execute</Btn>}
+                {view === 'mine' && ['draft', 'pending_approval', 'submitted'].includes(r.status) && (
+                  <Btn onClick={() => cancelReq(r)}>Cancel</Btn>
+                )}
+                {(r.status === 'approved' || r.status === 'execution_failed') && !RECORD_OPS.has(r.operation) && <Btn primary onClick={() => retryExecute(r)}>Execute</Btn>}
+                {(r.status === 'approved' || r.status === 'execution_failed') && r.operation === 'record_delete' && <Btn primary onClick={() => retryExecute(r)}>Execute</Btn>}
                 {r.operation === 'sensitive_export' && r.status === 'executed' && (
                   <Btn primary onClick={() => downloadExport(r)}>Download CSV</Btn>
                 )}

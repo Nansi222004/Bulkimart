@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import ModuleRecycleBinView from '../../modules/Admin/components/ModuleRecycleBinView';
 import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import { advertisingApi, advertisingMoney, blankPackageForm, campaignLabel, campaignStatusClass, packageFormFromRow, packagePayload, plainStatus } from './advertisingApi';
 import './advertising.css';
@@ -11,6 +12,7 @@ import CampaignBuilder from './CampaignBuilder';
 import DateTimeInput from '../DateTimeInput';
 import { formatDateTime } from '../../utils/dateFormat';
 import { TERM_LABELS, earliestStart, localInput, packageCoversCategory } from './campaignGroups';
+import DeleteRequestModal from '../../modules/Admin/components/DeleteRequestModal';
 
 const reviews = { DRAFT: 'Draft', PENDING_REVIEW: 'Waiting for review', CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected' };
 const STOREFRONT = { ECOMMERCE: 'Shop All', QUICK: 'Quick Commerce' };
@@ -160,12 +162,8 @@ export default function AdvertisingWorkspace({ admin = false }) {
     showUpdate(b.data);
   });
 
-  const handleDeletePackage = async (id, name) => {
-    if (!await dialog.ask({ title: `Delete package “${name}”?`, message: 'Sellers can no longer choose it. This cannot be undone.', confirmLabel: 'Delete package', destructive: true })) return;
-    perform(async () => {
-      await advertisingApi(true, `/packages/${id}`, { method: 'DELETE' });
-    });
-  };
+  const [deletePkg, setDeletePkg] = useState(null);
+  const handleDeletePackage = (id, name) => setDeletePkg({ id, name });
 
   const offered = packages.filter(p => p.module === draft?.module && p.isActive && !p.archivedAt);
   const pickedIds = [...new Set((draft?.items || []).map(i => i.productId))];
@@ -191,8 +189,22 @@ export default function AdvertisingWorkspace({ admin = false }) {
     if (next !== draft.categoryId) setDraft(d => d && ({ ...d, categoryId: next, packageId: '' }));
   }, [categoryKey, !!draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
+  const content = (
     <section className="advertising-workspace" aria-label={admin ? 'Admin advertising' : 'Seller advertising'}>
+      {admin && (
+        <DeleteRequestModal
+          open={Boolean(deletePkg)}
+          recordType="advertising_package"
+          recordId={deletePkg?.id}
+          recordLabel={deletePkg?.name}
+          moduleKey="advertising"
+          onDirectDelete={async (payload) => {
+            await advertisingApi(true, `/packages/${deletePkg.id}`, { method: 'DELETE', body: payload });
+            await load();
+          }}
+          onClose={() => setDeletePkg(null)}
+        />
+      )}
       <header className="ad-header">
         <div className="ad-header-main">
           {admin && <div className="ad-header-badge">
@@ -739,4 +751,6 @@ export default function AdvertisingWorkspace({ admin = false }) {
       )}
     </section>
   );
+
+  return admin ? <ModuleRecycleBinView module="advertising" label="Advertising">{content}</ModuleRecycleBinView> : content;
 }

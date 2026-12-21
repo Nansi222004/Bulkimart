@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { softDeleteFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -51,6 +52,7 @@ const campaignSchema = new Schema(
 
     createdBy: { type: ObjectId, ref: 'Admin' },
     updatedBy: { type: ObjectId, ref: 'Admin' },
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );

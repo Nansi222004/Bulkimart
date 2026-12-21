@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { BANNER_TYPES } from "../constants/enums.js";
+import { softDeleteFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -82,6 +83,7 @@ const bannerSchema = new Schema(
 
     createdBy: { type: ObjectId, ref: 'Admin' },
     updatedBy: { type: ObjectId, ref: 'Admin' },
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );

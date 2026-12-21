@@ -9,6 +9,8 @@ import {
 } from '../services/broadcast.service.js';
 import { assertRecordAccess, getRecordScopeContext } from '../services/recordAccess.service.js';
 import { assertDirectExecutionAllowed } from '../services/approval.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 
 /**
  * Admin Push Notifications Broadcaster — thin controller; the actual
@@ -31,6 +33,14 @@ export const createBroadcastAdmin = asyncHandler(async (req, res) => {
 
   const broadcast = await createBroadcast({
     title, message, media, targetAudience, channels: parsedChannels, deepLink, scheduledAt, adminId: req.user._id,
+  });
+
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.broadcast_created', recordType: 'broadcast',
+    recordId: broadcast._id, recordName: broadcast.title,
+    before: null, after: broadcast,
+    allowedFields: ['title', 'targetAudience', 'channels', 'deepLink', 'status', 'scheduledAt'],
+    detail: `Created broadcast "${broadcast.title}" (${broadcast.status})`,
   });
 
   return created(res, broadcast, broadcast.status === 'SCHEDULED' ? 'Broadcast scheduled' : 'Broadcast is being sent');
@@ -64,11 +74,29 @@ export const getBroadcastAdmin = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const sendBroadcastAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid broadcast id');
-  const existing = await NotificationBroadcast.findById(req.params.id).select('_id createdBy').lean();
+  const existing = await NotificationBroadcast.findById(req.params.id).select('_id createdBy title status recipientCount deliveredCount failedCount').lean();
   if (!existing) throw httpError(404, 'Broadcast not found');
   await assertRecordAccess(req, 'marketing', existing._id, { recordDoc: existing, supportsCreatedBy: true });
-  const broadcast = await sendBroadcastNow(req.params.id);
-  return ok(res, broadcast, `Broadcast is now ${broadcast.status}`);
+  try {
+    const broadcast = await sendBroadcastNow(req.params.id);
+    const diff = diffAuditFields(existing, broadcast, ['status', 'recipientCount', 'deliveredCount', 'failedCount']);
+    await recordDomainAudit({
+      req, module: 'marketing', action: 'marketing.broadcast_sent', recordType: 'broadcast',
+      recordId: broadcast._id, recordName: existing.title,
+      before: diff.before, after: diff.after,
+      detail: `Sent broadcast "${existing.title}" (${broadcast.status})`,
+    });
+    return ok(res, broadcast, `Broadcast is now ${broadcast.status}`);
+  } catch (err) {
+    await recordDomainAudit({
+      req, module: 'marketing', action: 'marketing.broadcast_send_failed', recordType: 'broadcast',
+      recordId: existing._id, recordName: existing.title,
+      before: { status: existing.status },
+      outcome: 'failed', status: err?.status || 500, errorMessage: err?.message,
+      detail: `Failed to send broadcast "${existing.title}"`,
+    });
+    throw err;
+  }
 });
 
 // @desc    Cancel a Draft/Scheduled broadcast before it sends
@@ -76,11 +104,28 @@ export const sendBroadcastAdmin = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const cancelBroadcastAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid broadcast id');
-  const existing = await NotificationBroadcast.findById(req.params.id).select('_id createdBy').lean();
+  const existing = await NotificationBroadcast.findById(req.params.id).select('_id createdBy title status').lean();
   if (!existing) throw httpError(404, 'Broadcast not found');
   await assertRecordAccess(req, 'marketing', existing._id, { recordDoc: existing, supportsCreatedBy: true });
-  const broadcast = await cancelScheduledBroadcast(req.params.id);
-  return ok(res, broadcast, 'Broadcast cancelled');
+  try {
+    const broadcast = await cancelScheduledBroadcast(req.params.id);
+    await recordDomainAudit({
+      req, module: 'marketing', action: 'marketing.broadcast_cancelled', recordType: 'broadcast',
+      recordId: broadcast._id, recordName: existing.title,
+      before: { status: existing.status }, after: { status: broadcast.status },
+      detail: `Cancelled broadcast "${existing.title}"`,
+    });
+    return ok(res, broadcast, 'Broadcast cancelled');
+  } catch (err) {
+    await recordDomainAudit({
+      req, module: 'marketing', action: 'marketing.broadcast_cancel_failed', recordType: 'broadcast',
+      recordId: existing._id, recordName: existing.title,
+      before: { status: existing.status },
+      outcome: 'failed', status: err?.status || 500, errorMessage: err?.message,
+      detail: `Failed to cancel broadcast "${existing.title}"`,
+    });
+    throw err;
+  }
 });
 
 // @desc    Delete a Draft broadcast
@@ -91,8 +136,9 @@ export const deleteBroadcastAdmin = asyncHandler(async (req, res) => {
   const existing = await NotificationBroadcast.findById(req.params.id).select('_id createdBy').lean();
   if (!existing) throw httpError(404, 'Broadcast not found');
   await assertRecordAccess(req, 'marketing', existing._id, { recordDoc: existing, supportsCreatedBy: true });
-  await deleteDraftBroadcast(req.params.id);
-  return ok(res, {}, 'Draft deleted');
+  const gate = await assertDirectDeleteAllowed({ recordType: 'broadcast', recordId: existing._id, req });
+  await executeDirectSoftDelete({ recordType: 'broadcast', recordId: existing._id, req, gate });
+  return ok(res, {}, 'Broadcast moved to Recycle Bin');
 });
 
 // @desc    CSV export of broadcast records (backend-owned dataset, not

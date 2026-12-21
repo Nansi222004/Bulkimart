@@ -10,6 +10,7 @@ import QuickCommerceFinancialSnapshot from '../models/QuickCommerceFinancialSnap
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, httpError, paginated } from '../utils/response.js';
 import { postLedgerEntry, sellerBalances } from '../services/sellerLedger.service.js';
+import { recordDomainAudit } from '../services/auditDiff.service.js';
 import { requireFinanceOperation, financeFlags, financialTransaction } from '../services/financeSafety.service.js';
 import { getFinancePolicy, BANK_VERIFICATION_PROCESS_ID } from '../services/financePolicy.service.js';
 import { sellerDashboardMetrics } from '../services/sellerDashboard.service.js';
@@ -134,7 +135,7 @@ export const listSellerPayoutsLedgerAdmin = asyncHandler(async (req, res) => {
 
 export const settleSellerPayoutLedgerAdmin = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'finance', req.params.id);
-  const existingPayout = await SellerPayout.findById(req.params.id).select('amount').lean();
+  const existingPayout = await SellerPayout.findById(req.params.id).select('amount status payoutNo').lean();
   if (existingPayout) {
     await assertDirectExecutionAllowed({ operation: 'seller_payout', amount: existingPayout.amount, req });
   } else {
@@ -146,6 +147,13 @@ export const settleSellerPayoutLedgerAdmin = asyncHandler(async (req, res) => {
     transactionRef: req.body?.transactionRef,
     reason: req.body?.reason,
     verified: req.body?.verified,
+  });
+  await recordDomainAudit({
+    req, module: 'finance', action: 'finance.seller_payout_settled', recordType: 'seller_payout',
+    recordId: settled?._id || req.params.id, recordName: existingPayout?.payoutNo || String(req.params.id),
+    before: existingPayout ? { status: existingPayout.status } : undefined,
+    after: { status: settled?.status || 'SETTLED', transactionRef: req.body?.transactionRef },
+    reason: req.body?.reason, detail: `Settled seller payout ${existingPayout?.payoutNo || req.params.id}`,
   });
   return ok(res, settled, 'External transfer evidence reconciled; no transfer initiated by this application');
 });
@@ -176,6 +184,12 @@ export const rejectSellerPayoutLedgerAdmin = asyncHandler(async (req, res) => {
   });
 
   if (payout?.status === 'REJECTED') {
+    await recordDomainAudit({
+      req, module: 'finance', action: 'finance.seller_payout_rejected', recordType: 'seller_payout',
+      recordId: payout._id, recordName: payout.payoutNo || String(payout._id),
+      before: { status: 'PENDING' }, after: { status: 'REJECTED', rejectionReason: reason },
+      reason, detail: `Rejected seller payout ${payout.payoutNo || payout._id}`,
+    });
     const amountText = `₹${Number(payout.amount).toFixed(2)}`;
     notifySeller(payout.sellerId, {
       event: NOTIFICATION_EVENT.PAYOUT_REJECTED,

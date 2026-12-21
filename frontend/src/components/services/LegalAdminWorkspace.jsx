@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import useUrlState from '../../utils/useUrlState';
 import ServicesPanel from './ServicesPanel';
+import RecycleBinTab from '../../modules/Admin/components/RecycleBinTab';
+import AuditLogTab from '../../modules/Admin/components/AuditLogTab';
 import { BriefcaseBusiness, Users } from 'lucide-react';
 import './adminServices.css';
 
@@ -25,5 +27,7 @@ export default function AdminServicesWorkspace() {
   return <section className="admin-services-workspace"><nav className="admin-services-sections" aria-label="Service workspaces">
     <button type="button" onClick={() => choose('catalogue')} aria-pressed={section === 'catalogue'}><BriefcaseBusiness size={22} aria-hidden="true" /><span><strong>Services and seller applications</strong><small>Create services and handle seller applications.</small></span></button>
     <button type="button" onClick={() => choose('customers')} aria-pressed={section === 'customers'}><Users size={22} aria-hidden="true" /><span><strong>Customer requests</strong><small>Review and complete requests from customers.</small></span></button>
-  </nav>{section === 'customers' ? <ServicesPanel key="customers" admin applicant="customer" /> : <ServicesPanel key="catalogue" admin />}</section>;
+    <button type="button" onClick={() => choose('recycle-bin')} aria-pressed={section === 'recycle-bin'}><span><strong>🗑️ Recycle Bin</strong><small>Restore or permanently delete archived services.</small></span></button>
+    <button type="button" onClick={() => choose('audit-log')} aria-pressed={section === 'audit-log'}><span><strong>📜 Activity Log</strong><small>View read-only service and application changes.</small></span></button>
+  </nav>{section === 'recycle-bin' ? <RecycleBinTab module="services" embedded /> : section === 'audit-log' ? <AuditLogTab module="services" embedded /> : section === 'customers' ? <ServicesPanel key="customers" admin applicant="customer" /> : <ServicesPanel key="catalogue" admin />}</section>;
 }

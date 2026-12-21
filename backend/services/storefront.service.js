@@ -153,9 +153,9 @@ const populatedBanners = query => Banner.find(query).select('title subtitle imag
 export async function resolveExperience(scope, device, category = '', now = Date.now()) {
   const type = scope === 'quick' ? 'grocery' : 'ecommerce';
   const [rows, headerCategories] = await Promise.all([
-    Experience.find({ status: 'published', scope: { $in: ['global', scope] }, device: { $in: ['all', device] } })
+    Experience.find({ status: 'published', isDeleted: { $ne: true }, scope: { $in: ['global', scope] }, device: { $in: ['all', device] } })
       .select('kind name description status scope device priority order startAt endAt timezone config revision').lean(),
-    Category.find({ type, parent: null, isActive: true, showInNav: true, isSystem: { $ne: true } })
+    Category.find({ type, parent: null, isActive: true, isDeleted: { $ne: true }, showInNav: true, isSystem: { $ne: true } })
       .select('name slug image icon type sortOrder').sort({ sortOrder: 1, name: 1, _id: 1 }).lean(),
   ]);
   const active = rows.flatMap(row => {
@@ -173,9 +173,9 @@ export async function resolveExperience(scope, device, category = '', now = Date
   // Fetch all candidate tile categories in one batch; theme priority resolves below.
   const categoryIds = [...new Set(sections.filter(s => s.config.source === 'category').map(s => s.config.categoryId).concat(themes.flatMap(t => t.config.categoryTiles.map(tile => tile.categoryId))).filter(Boolean))];
   const [bannerRows, deals, categories] = await Promise.all([
-    populatedBanners({ type: { $in: ['general', type] }, isActive: true, isDraft: { $ne: true }, isArchived: { $ne: true }, $or: [{ _id: { $in: refs } }, { placement: 'HOME_HERO' }, { placement: null }] }),
-    dealIds.length ? Campaign.find({ _id: { $in: dealIds }, isEnabled: true, isDraft: { $ne: true }, startAt: { $lte: new Date(now) }, endAt: { $gt: new Date(now) } }).select('name description discountValue discountType targetCategory endAt').lean() : [],
-    categoryIds.length ? Category.find({ _id: { $in: categoryIds }, isActive: true, type }).select('_id').lean() : [],
+    populatedBanners({ type: { $in: ['general', type] }, isActive: true, isDraft: { $ne: true }, isArchived: { $ne: true }, isDeleted: { $ne: true }, $or: [{ _id: { $in: refs } }, { placement: 'HOME_HERO' }, { placement: null }] }),
+    dealIds.length ? Campaign.find({ _id: { $in: dealIds }, isEnabled: true, isDraft: { $ne: true }, isDeleted: { $ne: true }, startAt: { $lte: new Date(now) }, endAt: { $gt: new Date(now) } }).select('name description discountValue discountType targetCategory endAt').lean() : [],
+    categoryIds.length ? Category.find({ _id: { $in: categoryIds }, isActive: true, isDeleted: { $ne: true }, type }).select('_id').lean() : [],
   ]);
   const bannerMap = new Map(bannerRows.map(b => [String(b._id), publicBanner(b, now, type)]));
   const dto = r => ({ id: String(r._id), revision: r.revision, name: r.name, description: r.description || r.config?.description || '', order: r.order, priority: r.priority, startAt: r.startAt, endAt: r.endAt, config: { ...r.config, description: r.config?.description || r.description || '', animation: effectActive(r.config.animation, now) ? r.config.animation : null } });

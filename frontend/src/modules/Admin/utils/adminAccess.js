@@ -9,7 +9,7 @@
  *   rbac    only tabs whose module it can view. Unknown tabs are hidden (deny by default).
  */
 const MODULE_TABS = {
-  self: ['approvals', 'my-sessions', 'record-assignments'],
+  self: ['approvals', 'my-sessions', 'record-assignments', 'audit-log', 'recycle-bin'],
   dashboard: ['overview', 'dashboard'],
   reports: ['reports'],
   customers: ['users', 'users-all', 'users-active', 'users-inactive', 'users-blocked', 'user-dashboard', 'user-activity', 'user-orders', 'user-reviews', 'vendor-ratings-reviews'],
@@ -57,13 +57,18 @@ export const canOpenTab = (tab, access) => {
   const module = TAB_MODULE[tab] || (String(tab).startsWith('categories-') ? 'catalog' : null);
   if (module === 'self') {
     if (tab === 'record-assignments') return (access.permissions || []).some((p) => p.endsWith('.assign'));
+    // Both lists are filtered per module on the server, so anyone who can view one module may open them.
+    if (tab === 'audit-log' || tab === 'recycle-bin') return (access.permissions || []).some((p) => p.endsWith('.view') || p === '*');
     return true;
   }
+  // Module reports (inside Reports) are filtered per module on the server, so any module viewer may open the tab.
+  if (tab === 'reports') return (access.permissions || []).some((p) => p.endsWith('.view'));
   return Boolean(module) && (access.permissions || []).includes(`${module}.view`);
 };
 
-/** Where a role account lands when its default tab (the dashboard) is not allowed; null when nothing is. */
-export const firstAllowedTab = (access, order = Object.keys(TAB_MODULE).filter((t) => TAB_MODULE[t] !== 'self')) => order.find((tab) => canOpenTab(tab, access)) || null;
+/** Where a role account lands when its default tab (the dashboard) is not allowed; null when nothing is.
+ *  Reports is a landing page only for finance-report viewers (others open it just for module reports). */
+export const firstAllowedTab = (access, order = Object.keys(TAB_MODULE).filter((t) => TAB_MODULE[t] !== 'self')) => order.find((tab) => canOpenTab(tab, access) && (tab !== 'reports' || canDo(access, 'reports.view'))) || null;
 
 /** Sidebar groups with only the links this account may open; empty groups dropped. */
 export const visibleNavGroups = (groups, access) => groups

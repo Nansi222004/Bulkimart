@@ -35,6 +35,11 @@ import { protect, requireRole, requireCustomerSession, requireSellerSession } fr
 import { requireApprovedSeller } from '../middlewares/vendor.middleware.js';
 import { downloadBulkTemplate, downloadBulkTemplateWithLink, getBulkTemplateLink, processBulkUpload } from '../controllers/bulkProduct.controller.js';
 import { uploadProductVideo } from '../controllers/product.controller.js';
+import { deleteProductAdmin } from '../controllers/admin.controller.js';
+
+// An admin token on the shared product delete goes through the same Super Admin approval, Recycle Bin and audit
+// flow as DELETE /api/admin/products/:id. Only sellers reach the seller delete below.
+const adminDeleteGoesThroughApproval = (req, res, next) => (req.userType === 'admin' ? deleteProductAdmin(req, res, next) : next());
 import { uploadProductImages, uploadBulkFiles, uploadReviewImages, uploadProductVideoFile } from '../middlewares/upload.middleware.js';
 import { uploadEbookFile } from '../middlewares/ebookUpload.middleware.js';
 
@@ -120,7 +125,7 @@ router.put('/:id', protect, requireRole('seller', 'admin'), requireSellerSession
 router.patch('/:id/channels', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, updateProductChannelStatus);
 router.patch('/:id/stock', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, adjustProductStock);
 router.get('/:id/stock-history', protect, requireRole('seller', 'admin'), requireSellerSession, getProductStockHistory);
-router.delete('/:id', protect, requireRole('seller', 'admin'), requireSellerSession, requireApprovedSeller, deleteProduct);
+router.delete('/:id', protect, adminDeleteGoesThroughApproval, requireRole('seller'), requireSellerSession, requireApprovedSeller, deleteProduct);
 
 router.post('/:id/reviews', protect, uploadReviewImages, addProductReview);
 router.post('/:id/faqs', protect, askProductQuestion);

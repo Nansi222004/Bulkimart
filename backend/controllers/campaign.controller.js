@@ -6,6 +6,8 @@ import Product from '../models/Product.js';
 import Banner from '../models/Banner.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, created, httpError } from '../utils/response.js';
 import { escapeRegex } from "../utils/regex.js";
@@ -142,7 +144,7 @@ const cancelStaleParticipation = async (campaign) => {
 /** @route GET /api/admin/campaigns */
 export const listCampaignsForAdmin = asyncHandler(async (req, res) => {
   const { search, status } = req.query;
-  const baseFilter = {};
+  const baseFilter = { isDeleted: { $ne: true } };
   if (search) baseFilter.name = new RegExp(escapeRegex(search), 'i');
 
   const { filter } = await buildScopedMongoFilter(req, 'marketing', baseFilter, { supportsCreatedBy: true });
@@ -250,6 +252,14 @@ export const createCampaign = asyncHandler(async (req, res) => {
     await syncLinkedBanner(campaign, bannerImage, autoCreateBanner);
   }
 
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.campaign_created', recordType: 'campaign',
+    recordId: campaign._id, recordName: campaign.name,
+    after: campaign,
+    allowedFields: ['name', 'targetType', 'discountType', 'discountValue', 'startAt', 'endAt', 'isEnabled', 'isDraft'],
+    detail: `${draft ? 'Saved draft' : 'Published'} campaign ${campaign.name}`,
+  });
+
   return created(res, campaign, draft ? 'Campaign saved as draft' : 'Campaign published');
 });
 
@@ -258,6 +268,7 @@ export const updateCampaign = asyncHandler(async (req, res) => {
   const campaign = await Campaign.findById(req.params.id);
   if (!campaign) throw httpError(404, 'Campaign not found');
   await assertRecordAccess(req, 'marketing', campaign._id, { recordDoc: campaign, supportsCreatedBy: true });
+  const beforeCampaign = campaign.toObject();
 
   const lifecycle = campaignLifecycle(campaign);
   let {
@@ -324,6 +335,13 @@ export const updateCampaign = asyncHandler(async (req, res) => {
   campaign.updatedBy = req.user?._id;
 
   await campaign.save();
+  const campDiff = diffAuditFields(beforeCampaign, campaign, ['name', 'targetType', 'discountValue', 'startAt', 'endAt', 'isEnabled', 'isDraft']);
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.campaign_updated', recordType: 'campaign',
+    recordId: campaign._id, recordName: campaign.name,
+    before: campDiff.before, after: campDiff.after,
+    detail: `Updated campaign ${campaign.name}`,
+  });
 
   if (!draft) {
     if (targetChanged) await cancelStaleParticipation(campaign);
@@ -346,14 +364,15 @@ export const deleteCampaign = asyncHandler(async (req, res) => {
   const campaign = await Campaign.findById(req.params.id);
   if (!campaign) throw httpError(404, 'Campaign not found');
   await assertRecordAccess(req, 'marketing', campaign._id, { recordDoc: campaign, supportsCreatedBy: true });
+  const beforeCampaign = campaign.toObject();
 
   const anyParticipation = await CampaignParticipation.exists({ campaignId: campaign._id });
   if (anyParticipation) {
     throw httpError(400, 'This campaign already has seller participation history — disable it instead of deleting.');
   }
-
-  await campaign.deleteOne();
-  return ok(res, null, 'Campaign deleted');
+  const gate = await assertDirectDeleteAllowed({ recordType: 'campaign', recordId: campaign._id, req, recordName: campaign.name });
+  await executeDirectSoftDelete({ recordType: 'campaign', recordId: campaign._id, req, gate });
+  return ok(res, null, 'Campaign moved to Recycle Bin');
 });
 
 // ============================================================
@@ -364,7 +383,7 @@ export const deleteCampaign = asyncHandler(async (req, res) => {
 export const getActiveCampaignsPublic = asyncHandler(async (req, res) => {
   const now = new Date();
   const campaigns = await Campaign.find({
-    isDraft: { $ne: true }, isEnabled: true, startAt: { $lte: now }, endAt: { $gt: now },
+    isDeleted: { $ne: true }, isDraft: { $ne: true }, isEnabled: true, startAt: { $lte: now }, endAt: { $gt: now },
   }).populate('targetCategory', 'name slug type').sort({ startAt: -1 }).lean();
 
   return ok(res, campaigns.map((c) => ({
@@ -379,7 +398,7 @@ export const getActiveCampaignsPublic = asyncHandler(async (req, res) => {
 /** @route GET /api/campaigns/:id */
 export const getCampaignPublic = asyncHandler(async (req, res) => {
   const c = await Campaign.findById(req.params.id).populate('targetCategory', 'name slug type').lean();
-  if (!c || !isCampaignEffectivelyActive(c)) throw httpError(404, 'This campaign is not available');
+  if (!c || c.isDeleted || !isCampaignEffectivelyActive(c)) throw httpError(404, 'This campaign is not available');
 
   return ok(res, {
     id: c._id,

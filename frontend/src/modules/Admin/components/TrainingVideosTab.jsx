@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import { apiUrl } from '../../../utils/api';
 import { adminDelete, adminGet, adminPatch, adminPost } from '../../../utils/adminApi';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import DeleteRequestModal from './DeleteRequestModal';
 
 /**
  * Training & coaching videos for the seller app and the delivery (rider) app.
@@ -103,16 +105,27 @@ export default function TrainingVideosTab() {
     try { await adminPatch(`/training-videos/${v._id}`, { isPublished: !v.isPublished }); load(); }
     catch (e) { ui.notify(e.message || 'Could not update', { type: 'error' }); }
   };
-  const remove = async (v) => {
-    if (!await ui.ask({ title: `Delete “${v.title}”?`, message: v.source === 'upload' ? 'The video file is removed from the server too.' : 'This cannot be undone.', confirmLabel: 'Delete video', destructive: true })) return;
-    try { await adminDelete(`/training-videos/${v._id}`); ui.notify('Deleted.', { type: 'success' }); load(); }
-    catch (e) { ui.notify(e.message || 'Could not delete', { type: 'error' }); }
-  };
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const remove = (v) => setDeleteTarget(v);
 
   const topics = [...new Set(rows.map((r) => r.topic || 'General'))];
 
   return (
+    <ModuleRecycleBinView module="content" label="Training Videos">
     <div style={{ padding: 24, maxWidth: 1100, margin: '0 auto' }}>
+      <DeleteRequestModal
+        open={Boolean(deleteTarget)}
+        recordType="training_video"
+        recordId={deleteTarget?._id}
+        recordLabel={deleteTarget?.title}
+        moduleKey="content"
+        onDirectDelete={async (payload) => {
+          await adminDelete(`/training-videos/${deleteTarget._id}`, payload);
+          ui.notify('Deleted.', { type: 'success' });
+          load();
+        }}
+        onClose={() => setDeleteTarget(null)}
+      />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: 'var(--sa-text-primary)' }}>Training & Coaching Videos</h2>
@@ -211,5 +224,6 @@ export default function TrainingVideosTab() {
             ))}
       </div>
     </div>
+    </ModuleRecycleBinView>
   );
 }

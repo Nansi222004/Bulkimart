@@ -5,11 +5,13 @@ import {
   updateApprovalPolicyAdmin,
   listMyRequestsAdmin,
   listPendingApprovalsAdmin,
+  listPendingRecordDeletesAdmin,
   listApprovalHistoryAdmin,
   createApprovalRequestAdmin,
   submitApprovalRequestAdmin,
   approveApprovalRequestAdmin,
   rejectApprovalRequestAdmin,
+  cancelApprovalRequestAdmin,
   executeApprovalRequestAdmin,
   downloadApprovedExportAdmin,
 } from '../controllers/adminApproval.controller.js';
@@ -22,11 +24,13 @@ router.put('/config', requireSuperAdmin, updateApprovalPolicyAdmin);
 
 router.get('/my-requests', listMyRequestsAdmin);
 router.get('/pending', listPendingApprovalsAdmin);
+router.get('/pending-records', listPendingRecordDeletesAdmin);
 router.get('/history', listApprovalHistoryAdmin);
 router.post('/', createApprovalRequestAdmin);
 router.post('/:id/submit', submitApprovalRequestAdmin);
 router.post('/:id/approve', approveApprovalRequestAdmin);
 router.post('/:id/reject', rejectApprovalRequestAdmin);
+router.post('/:id/cancel', cancelApprovalRequestAdmin);
 router.post('/:id/execute', executeApprovalRequestAdmin);
 router.get('/:id/export', downloadApprovedExportAdmin);
 

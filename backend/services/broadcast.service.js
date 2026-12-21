@@ -141,6 +141,7 @@ const claimForSending = async (broadcastId) => {
   return NotificationBroadcast.findOneAndUpdate(
     {
       _id: broadcastId,
+      isDeleted: { $ne: true }, // a broadcast in the Recycle Bin is never sent, by any path
       status: { $in: ['DRAFT', 'SCHEDULED', 'FAILED', 'PARTIALLY_SENT'] },
       $or: [{ processingLockedAt: null }, { processingLockedAt: { $exists: false } }, { processingLockedAt: { $lt: staleCutoff } }],
     },
@@ -161,7 +162,7 @@ export const sendBroadcastNow = async (broadcastId) => {
   const claimed = await claimForSending(broadcastId);
   if (!claimed) {
     const existing = await NotificationBroadcast.findById(broadcastId).lean();
-    if (!existing) throw httpError(404, 'Broadcast not found');
+    if (!existing || existing.isDeleted) throw httpError(404, 'Broadcast not found');
     if (['SENT', 'CANCELLED'].includes(existing.status)) return existing; // idempotent no-op
     throw httpError(409, 'This broadcast is already being sent', { code: 'BROADCAST_IN_PROGRESS' });
   }
@@ -253,7 +254,7 @@ export const sendBroadcastNow = async (broadcastId) => {
  * ========================================================================== */
 
 export const sweepScheduledBroadcastsOnce = async () => {
-  const due = await NotificationBroadcast.find({ status: 'SCHEDULED', scheduledAt: { $lte: new Date() } })
+  const due = await NotificationBroadcast.find({ status: 'SCHEDULED', isDeleted: { $ne: true }, scheduledAt: { $lte: new Date() } })
     .select('_id').limit(20).lean();
   for (const b of due) {
     await sendBroadcastNow(b._id).catch((e) => console.error('[BROADCAST SWEEP] send failed:', e.message));
@@ -282,7 +283,7 @@ export const getBroadcastStats = async (broadcastId) => {
  * ========================================================================== */
 
 export const listBroadcasts = async ({ page = 1, limit = 20, status, audience, channel, search, scopeCtx }) => {
-  const filter = {};
+  const filter = { isDeleted: { $ne: true } };
   if (status) filter.status = status;
   if (audience) filter.targetAudience = audience;
   if (channel) filter.channels = channel;

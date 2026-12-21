@@ -34,8 +34,16 @@ const rememberSignedOutReason = (message) => {
   try { sessionStorage.setItem('adminSignedOutReason', text.charAt(0).toUpperCase() + text.slice(1)); } catch { /* storage unavailable */ }
 };
 
+/** Event raised when the server could not save an action's audit entry (shown to the admin as a warning). */
+export const ADMIN_AUDIT_WARNING_EVENT = 'bulkimart:admin-audit-warning';
+const reportAuditWarning = (body) => {
+  const warning = body?.meta?.auditWarning;
+  if (warning?.message && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_WARNING_EVENT, { detail: warning }));
+};
+
 const handle = async (response) => {
   const body = await response.json().catch(() => ({}));
+  reportAuditWarning(body);
 
   if (response.status === 401) {
     void disablePushSession('admin');
@@ -121,8 +129,12 @@ export const adminPut = async (path, payload = {}) =>
     })
   );
 
-export const adminDelete = async (path) =>
-  handle(await fetch(apiUrl(`/api/admin${path}`), { method: 'DELETE', headers: authHeaders(false) }));
+export const adminDelete = async (path, payload) =>
+  handle(await fetch(apiUrl(`/api/admin${path}`), {
+    method: 'DELETE',
+    headers: authHeaders(payload !== undefined),
+    ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+  }));
 
 /** Build a query string, dropping empty/undefined values. */
 export const qs = (params = {}) => {
@@ -160,5 +172,9 @@ export const authPut = async (path, payload = {}) =>
     })
   );
 
-export const authDelete = async (path) =>
-  handle(await fetch(apiUrl(path), { method: 'DELETE', headers: authHeaders(false) }));
+export const authDelete = async (path, payload) =>
+  handle(await fetch(apiUrl(path), {
+    method: 'DELETE',
+    headers: authHeaders(payload !== undefined),
+    ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+  }));

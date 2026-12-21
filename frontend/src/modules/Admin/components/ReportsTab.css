@@ -149,3 +149,20 @@
 .sa-order-page-card .sa-order-figures { margin-left: 20px; margin-right: 20px; }
 .sa-order-page-card .sa-order-breakdown { padding: 0 20px 20px; }
 @media (max-width: 640px) { .sa-order-view { width: 100%; justify-content: center; } }
+
+/* Phase 4 — module reports */
+.sa-module-reports { display: flex; flex-direction: column; gap: 12px; }
+.sa-module-pickers { display: flex; flex-wrap: wrap; gap: 12px; }
+.sa-module-pickers label, .sa-module-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--sa-text-secondary, #64748b); }
+.sa-module-pickers label { flex: 1 1 220px; }
+.sa-module-pickers select, .sa-module-filters select, .sa-module-filters input[type="search"] { min-height: 40px; padding: 0 10px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; background: #fff; font-size: 14px; color: inherit; }
+.sa-module-search { flex: 1 1 220px; }
+.sa-module-filters .sa-report-actions { flex-wrap: wrap; }
+.sa-module-reports .sa-report-table th, .sa-module-reports .sa-report-table td { white-space: nowrap; }
+.sa-module-reports .is-number { text-align: right; }
+.sa-module-reports .sa-report-pagination label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+@media (max-width: 640px) {
+  .sa-module-filters label, .sa-module-pickers label { flex: 1 1 100%; }
+  .sa-module-filters .sa-report-actions { width: 100%; }
+  .sa-module-filters .sa-report-actions button { flex: 1 1 auto; }
+}

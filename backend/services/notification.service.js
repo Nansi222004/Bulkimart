@@ -87,6 +87,8 @@ export const NOTIFICATION_EVENT = {
   // Admin Push Notifications Broadcaster — a marketing/informational
   // message an admin composed, never a business event.
   ADMIN_BROADCAST: 'ADMIN_BROADCAST',
+  // Super Admin approval alerts for delete/restore/permanent-delete requests.
+  APPROVAL_REQUEST: 'APPROVAL_REQUEST',
 };
 
 // Maps a fine-grained event to the model's existing (pre-established) coarse
@@ -152,6 +154,7 @@ const EVENT_CATEGORY = {
   COD_HANDOVER_REPORTED: 'delivery',
   COD_CASH_SETTLED: 'delivery',
   ADMIN_BROADCAST: 'broadcast',
+  APPROVAL_REQUEST: 'system',
 };
 
 const INVALID_TOKEN_CODES = new Set([
@@ -401,6 +404,35 @@ export const notifyAllAdmins = async (opts = {}) => {
   });
 
   return records;
+};
+
+/**
+ * Notify all active genuine Super Admins (role === 'superAdmin'), optionally excluding
+ * the requesting admin so makers never receive alerts for their own requests.
+ */
+export const notifySuperAdmins = async (opts = {}) => {
+  const { event = NOTIFICATION_EVENT.APPROVAL_REQUEST, title, message, metadata = {}, route = '/admin/approvals', dedupeKey, excludeAdminId } = opts;
+  if (!title || !message) return [];
+  try {
+    const query = { isActive: true, role: 'superAdmin' };
+    if (excludeAdminId) query._id = { $ne: excludeAdminId };
+    const admins = await Admin.find(query).select('_id').lean();
+    if (!admins.length) return [];
+    const results = await Promise.all(
+      admins.map((a) => notifyAdmin(a._id, {
+        event,
+        title,
+        message,
+        metadata,
+        route,
+        ...(dedupeKey ? { dedupeKey: `${dedupeKey}:${a._id}` } : {}),
+      })),
+    );
+    return results.filter(Boolean);
+  } catch (err) {
+    console.error('[NOTIFICATION] notifySuperAdmins failed:', err.message);
+    return [];
+  }
 };
 
 /**

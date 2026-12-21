@@ -5,6 +5,8 @@ import { ok } from '../utils/response.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import { auditCategoryChange } from './catalogAttribute.controller.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 
 
 /**
@@ -36,7 +38,7 @@ const buildUniqueSlug = async (name, parentId, ignoreId = null, channel = null) 
   let slug = base;
   let n = 2;
   // eslint-disable-next-line no-await-in-loop
-  while (await Category.exists({ slug, ...(ignoreId ? { _id: { $ne: ignoreId } } : {}) })) {
+  while (await Category.exists({ slug, isDeleted: { $ne: true }, ...(ignoreId ? { _id: { $ne: ignoreId } } : {}) })) {
     slug = `${base}-${n}`;
     n += 1;
   }
@@ -48,7 +50,7 @@ const buildUniqueSlug = async (name, parentId, ignoreId = null, channel = null) 
 // @access  Public
 export const getCategories = asyncHandler(async (req, res) => {
   const { type, parent, isPopular, showOnHome, showInNav } = req.query;
-  const filter = { isActive: true, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
+  const filter = { isActive: true, isDeleted: { $ne: true }, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
 
   if (type) {
     if (![CHANNEL.GROCERY, CHANNEL.ECOM].includes(type)) return res.status(200).json([]);
@@ -76,7 +78,7 @@ export const getCategories = asyncHandler(async (req, res) => {
 // @access  Public
 export const getCategoryTree = asyncHandler(async (req, res) => {
   const { type } = req.query;
-  const filter = { isActive: true, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
+  const filter = { isActive: true, isDeleted: { $ne: true }, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
   if (type) {
     if (![CHANNEL.GROCERY, CHANNEL.ECOM].includes(type)) return res.status(200).json([]);
     filter.type = type;
@@ -110,7 +112,7 @@ export const getCategoryTree = asyncHandler(async (req, res) => {
 // @route   GET /api/categories/grocery
 // @access  Public
 export const getGroceryCategories = asyncHandler(async (req, res) => {
-  const categories = await Category.find({ type: CHANNEL.GROCERY, isActive: true }).sort({ sortOrder: 1, name: 1 });
+  const categories = await Category.find({ type: CHANNEL.GROCERY, isActive: true, isDeleted: { $ne: true } }).sort({ sortOrder: 1, name: 1 });
   res.status(200).json(categories);
 });
 
@@ -299,7 +301,13 @@ export const createCategory = asyncHandler(async (req, res) => {
   }
 
   const category = await Category.create(categoryData);
-  auditCategoryChange(req, 'category.create', category, `Created ${category.name}${category.parent ? ' (subcategory)' : ''}`);
+  await recordDomainAudit({
+    req, module: 'catalog', action: 'catalog.category_created', recordType: 'category',
+    recordId: category._id, recordName: category.name,
+    after: category,
+    allowedFields: ['name', 'slug', 'type', 'parent', 'isActive', 'sortOrder', 'showInNav', 'showOnHome', 'isPopular'],
+    detail: `Created category ${category.name}${category.parent ? ' (subcategory)' : ''}`,
+  });
   res.status(201).json({
     success: true,
     category
@@ -316,6 +324,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
     throw new Error('Category not found');
   }
 
+  const beforeCat = category.toObject();
   const { name, type, parent, sortOrder, description, isActive } = req.body;
 
   // Re-parenting must stay inside the same section. Moving a category under a
@@ -377,7 +386,13 @@ export const updateCategory = asyncHandler(async (req, res) => {
   }
 
   const updatedCategory = await category.save();
-  auditCategoryChange(req, 'category.update', updatedCategory, `Updated ${updatedCategory.name}${updatedCategory.isActive ? '' : ' (inactive)'}`);
+  const catDiff = diffAuditFields(beforeCat, updatedCategory, ['name', 'slug', 'parent', 'sortOrder', 'description', 'isActive', 'isPopular', 'showOnHome', 'showInNav']);
+  await recordDomainAudit({
+    req, module: 'catalog', action: 'catalog.category_updated', recordType: 'category',
+    recordId: updatedCategory._id, recordName: updatedCategory.name,
+    before: catDiff.before, after: catDiff.after,
+    detail: `Updated category ${updatedCategory.name}${updatedCategory.isActive ? '' : ' (inactive)'}`,
+  });
   res.status(200).json({
     success: true,
     category: updatedCategory
@@ -398,13 +413,12 @@ export const deleteCategory = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('System-reserved categories cannot be deleted');
   }
-
-  category.isActive = false;
-  await category.save();
+  const gate = await assertDirectDeleteAllowed({ recordType: 'category', recordId: category._id, req, recordName: category.name });
+  await executeDirectSoftDelete({ recordType: 'category', recordId: category._id, req, gate });
   auditCategoryChange(req, 'category.archive', category, `Deactivated ${category.name}`);
 
   res.status(200).json({
     success: true,
-    message: 'Category soft-deleted successfully'
+    message: 'Category moved to Recycle Bin'
   });
 });

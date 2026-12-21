@@ -55,6 +55,8 @@ import ShipmentExceptionsTab from '../components/ShipmentExceptionsTab';
 import FbbTab from '../components/FbbTab';
 import AccessSecurityTab from '../components/AccessSecurityTab';
 import ApprovalsTab from '../components/ApprovalsTab';
+import AuditLogTab from '../components/AuditLogTab';
+import RecycleBinTab from '../components/RecycleBinTab';
 import RecordAssignmentsTab from '../components/RecordAssignmentsTab';
 import SellerBrandsTab from '../components/SellerBrandsTab';
 import MySessionsTab from '../components/MySessionsTab';
@@ -155,6 +157,8 @@ const AdminRoutesContent = ({ onLogout }) => {
       // RBAC Phase 0 — Super Admin only (the server refuses everyone else).
       case 'access-security':    return <PageErrorBoundary name="admin-access-security"><AccessSecurityTab /></PageErrorBoundary>;
       case 'approvals':          return <PageErrorBoundary name="admin-approvals"><ApprovalsTab /></PageErrorBoundary>;
+      case 'audit-log':          return <PageErrorBoundary name="admin-audit-log"><AuditLogTab /></PageErrorBoundary>;
+      case 'recycle-bin':        return <PageErrorBoundary name="admin-recycle-bin"><RecycleBinTab /></PageErrorBoundary>;
       case 'record-assignments': return <PageErrorBoundary name="admin-assignments"><RecordAssignmentsTab /></PageErrorBoundary>;
       case 'my-sessions':        return <PageErrorBoundary name="admin-my-sessions"><MySessionsTab onLogout={onLogout} /></PageErrorBoundary>;
       case 'return-policies':    return <ReturnPolicySettingsTab />;

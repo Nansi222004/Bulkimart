@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { adminGet, adminPost, adminPatch, adminDelete, authGet, authPost } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
+import RecycleBinTab from './RecycleBinTab';
+import AuditLogTab from './AuditLogTab';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import ModalPortal from '../../../components/ModalPortal';
 import { PRESETS, PRESET_EFFECTS, DECORATIONS, FESTIVE_TRIMS, DEFAULT_TOKENS, DEFAULT_HEADER, COLOR_KEYS, resolveTokens, themeStyle, SPLASH_DURATION, SPLASH_SKIP_AFTER, splashDurationText } from '../../../utils/storefront';
@@ -66,7 +68,7 @@ export function SplashDurationField({ value, onChange }) {
   </div>;
 }
 export default function StorefrontStudio() {
-  const { triggerToast } = useAdmin(), ui = useFeedback();
+  const { triggerToast, openDeleteDialog } = useAdmin(), ui = useFeedback();
   const [kind, setKind] = useState(initialView), [rows, setRows] = useState([]), [search, setSearch] = useState(''), [status, setStatus] = useState(''), [page, setPage] = useState(1), [pages, setPages] = useState(0);
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [reload, setReload] = useState(0);
   const [form, setForm] = useState(null), [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false), [formError, setFormError] = useState(''), [preview, setPreview] = useState('mobile');
@@ -267,21 +269,21 @@ export default function StorefrontStudio() {
     try { await adminPost(`/storefront/${row._id}/actions/${name}`, { revision: row.revision, draftRevision: row.draftRevision ?? row.draft?.revision }); setReload(r => r + 1); triggerToast(name === 'discard' ? 'Draft discarded. The live version is unchanged.' : 'Configuration updated.'); return true; } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
 
-  const deleteRecord = async (row) => {
+  const deleteRecord = (row) => {
     if (busy) return;
     const kindLabel = row.kind === 'theme' ? 'Theme' : row.kind === 'section' ? 'Section' : 'Campaign';
-    if (!await ui.ask(`Permanently delete ${kindLabel} “${row.name}”? This cannot be undone.`)) return;
-    setBusy(true); setError('');
-    try {
-      await adminDelete(`/storefront/${row._id}`);
-      setReload(r => r + 1);
-      triggerToast(`${kindLabel} deleted successfully.`);
-      if (form?._id === row._id) { setForm(null); writeStudioQuery({ edit: null }); }
-    } catch (err) {
-      setError(err.message || 'Failed to delete');
-    } finally {
-      setBusy(false);
-    }
+    openDeleteDialog({
+      recordType: 'storefront_experience',
+      recordId: row._id,
+      recordLabel: `${kindLabel}: ${row.name}`,
+      moduleKey: 'marketing',
+      onDirectDelete: async (payload) => {
+        await adminDelete(`/storefront/${row._id}`, payload);
+        setReload(r => r + 1);
+        triggerToast(`${kindLabel} deleted successfully.`);
+        if (form?._id === row._id) { setForm(null); writeStudioQuery({ edit: null }); }
+      },
+    });
   };
 
   const tokens = form?.kind === 'theme' ? resolveTokens(form.config.tokens) : themes.find(t => t._id === form?.config.themeId)?.config.tokens || DEFAULT_TOKENS;
@@ -337,7 +339,9 @@ export default function StorefrontStudio() {
 
   return <div className="studio-workspace">
     <header className="studio-header"><div><span className="studio-kicker">MARKETING & CMS</span><h1>Storefront Studio</h1><p>Design your everyday storefront and campaigns. Preview, schedule and publish.</p></div>{kind in names && <button className="sa-btn-primary" onClick={() => open(null)}>+ Create {kind}</button>}</header>
-    <nav className="studio-tabs" aria-label="Studio sections">{Object.entries({ ...names, ...embedded }).map(([key, label]) => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setPage(1); setError(''); writeStudioQuery({ view: key, edit: null }); }}>{label}</button>)}</nav>
+    <nav className="studio-tabs" aria-label="Studio sections">{Object.entries({ ...names, ...embedded, 'recycle-bin': '🗑️ Recycle Bin', 'audit-log': '📜 Activity Log' }).map(([key, label]) => <button key={key} aria-pressed={kind === key} onClick={() => { setKind(key); setPage(1); setError(''); writeStudioQuery({ view: key, edit: null }); }}>{label}</button>)}</nav>
+    {kind === 'recycle-bin' && <div className="studio-embedded"><RecycleBinTab module="marketing" embedded /></div>}
+    {kind === 'audit-log' && <div className="studio-embedded"><AuditLogTab module="marketing" embedded /></div>}
     {kind === 'banners' && <div className="studio-embedded"><BannersTab /></div>}
     {kind === 'deals' && <div className="studio-embedded"><CampaignsTab /></div>}
     {kind in names && <>

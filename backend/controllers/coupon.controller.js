@@ -10,6 +10,8 @@ import { CHANNEL, CHANNELS } from '../constants/enums.js';
 import { escapeRegex } from "../utils/regex.js";
 import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
 import { maskPayloadForRequest } from '../services/masking.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 
 /* ==========================================================================
    SHOPPER SIDE
@@ -74,6 +76,7 @@ export const getAvailableCoupons = asyncHandler(async (req, res) => {
   const now = new Date();
   const coupons = await Coupon.find({
     isActive: true,
+    isDeleted: { $ne: true },
     channel: { $in: [channel, 'all'] },
     $and: [
       { $or: [{ startsAt: { $lte: now } }, { startsAt: null }] },
@@ -227,6 +230,7 @@ export const listCoupons = asyncHandler(async (req, res) => {
   if (status === 'expired') Object.assign(baseFilter, { expiresAt: { $lt: now } });
   if (status === 'inactive') baseFilter.isActive = false;
 
+  baseFilter.isDeleted = { $ne: true };
   const { filter } = await buildScopedMongoFilter(req, 'marketing', baseFilter, { supportsCreatedBy: true });
 
   const [rows, total] = await Promise.all([
@@ -256,6 +260,13 @@ export const createCoupon = asyncHandler(async (req, res) => {
 
   doc.createdBy = req.user._id;
   const coupon = await Coupon.create(doc);
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.coupon_created', recordType: 'coupon',
+    recordId: coupon._id, recordName: coupon.code,
+    after: coupon,
+    allowedFields: ['code', 'title', 'discountType', 'value', 'maxDiscount', 'minOrderValue', 'channel', 'isActive', 'startsAt', 'expiresAt'],
+    detail: `Created coupon ${coupon.code}`,
+  });
   return created(res, couponDto(coupon), `Coupon "${coupon.code}" created`);
 });
 
@@ -274,9 +285,17 @@ export const updateCoupon = asyncHandler(async (req, res) => {
     }
   }
 
+  const beforeCoupon = coupon.toObject();
   Object.assign(coupon, patch);
   validateCouponDoc(coupon);
   await coupon.save();
+  const couponDiff = diffAuditFields(beforeCoupon, coupon, ['code', 'title', 'discountType', 'value', 'maxDiscount', 'minOrderValue', 'channel', 'isActive', 'startsAt', 'expiresAt']);
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.coupon_updated', recordType: 'coupon',
+    recordId: coupon._id, recordName: coupon.code,
+    before: couponDiff.before, after: couponDiff.after,
+    detail: `Updated coupon ${coupon.code}`,
+  });
 
   return ok(res, couponDto(coupon), 'Coupon updated');
 });
@@ -289,8 +308,15 @@ export const toggleCoupon = asyncHandler(async (req, res) => {
   if (!coupon) throw httpError(404, 'Coupon not found');
   await assertRecordAccess(req, 'marketing', coupon._id, { recordDoc: coupon, supportsCreatedBy: true });
 
+  const prevActive = Boolean(coupon.isActive);
   coupon.isActive = req.body.isActive !== undefined ? !!req.body.isActive : !coupon.isActive;
   await coupon.save();
+  await recordDomainAudit({
+    req, module: 'marketing', action: 'marketing.coupon_toggled', recordType: 'coupon',
+    recordId: coupon._id, recordName: coupon.code,
+    before: { isActive: prevActive }, after: { isActive: coupon.isActive },
+    detail: `${coupon.isActive ? 'Activated' : 'Deactivated'} coupon ${coupon.code}`,
+  });
 
   return ok(res, { _id: coupon._id, code: coupon.code, isActive: coupon.isActive },
     `Coupon ${coupon.isActive ? 'activated' : 'deactivated'}`);
@@ -303,18 +329,9 @@ export const deleteCoupon = asyncHandler(async (req, res) => {
   const coupon = await Coupon.findById(req.params.id);
   if (!coupon) throw httpError(404, 'Coupon not found');
   await assertRecordAccess(req, 'marketing', coupon._id, { recordDoc: coupon, supportsCreatedBy: true });
-
-  // A used coupon is part of order history — deactivate instead of erasing it.
-  const uses = await CouponRedemption.countDocuments({ couponId: coupon._id });
-  if (uses > 0) {
-    coupon.isActive = false;
-    await coupon.save();
-    return ok(res, { _id: coupon._id, isActive: false },
-      `"${coupon.code}" has been used ${uses} time(s), so it was deactivated instead of deleted`);
-  }
-
-  await coupon.deleteOne();
-  return ok(res, { _id: req.params.id }, `Coupon "${coupon.code}" deleted`);
+  const gate = await assertDirectDeleteAllowed({ recordType: 'coupon', recordId: coupon._id, req, recordName: coupon.code });
+  await executeDirectSoftDelete({ recordType: 'coupon', recordId: coupon._id, req, gate });
+  return ok(res, { _id: coupon._id }, `Coupon "${coupon.code}" moved to Recycle Bin`);
 });
 
 // @desc    Who used this coupon, and what it cost

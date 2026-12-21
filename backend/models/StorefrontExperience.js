@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { softDeleteFields } from './_softDeleteFields.js';
 const { Schema } = mongoose;
 // Presentation configuration only. Banner remains media/navigation; Campaign remains deal pricing.
 const schema = new Schema({
@@ -17,6 +18,7 @@ const schema = new Schema({
   // The live fields above stay authoritative until the draft is published. Never public.
   draft: { type: Schema.Types.Mixed, default: undefined },
   createdBy: { type: Schema.Types.ObjectId, ref: 'Admin' }, updatedBy: { type: Schema.Types.ObjectId, ref: 'Admin' },
+  ...softDeleteFields(),
 }, { timestamps: true, optimisticConcurrency: true });
 schema.index({ kind: 1, status: 1, scope: 1, startAt: 1, endAt: 1 });
 export default mongoose.model('StorefrontExperience', schema);

@@ -14,6 +14,8 @@ import { advertisingCampaign, campaignDTO, createAdvertisingCampaign, changeAdve
 import * as billing from '../services/advertisingBilling.service.js';
 import { advertisingEventSummary, campaignRun } from '../services/advertisingTelemetry.service.js';
 import { assertRecordAccess, getRecordScopeContext } from '../services/recordAccess.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 
 export function advertisingRouter(admin = false) {
   const router = express.Router();
@@ -64,39 +66,77 @@ export function advertisingRouter(admin = false) {
   }));
   router.get('/packages', ...config, asyncHandler(async (req, res) => {
     const { page, limit, skip } = advertisingPagination(req.query);
-    const filter = { advertisingVersion: 2, ...(!admin ? { isActive: true, 'advertising.archivedAt': null } : {}) };
+    const filter = { advertisingVersion: 2, isDeleted: { $ne: true }, ...(!admin ? { isActive: true, 'advertising.archivedAt': null } : {}) };
     const [rows, total] = await Promise.all([PromotionPackage.find(filter).sort({ _id: -1 }).skip(skip).limit(limit), PromotionPackage.countDocuments(filter)]);
     return paginated(res, rows.map(packageDTO), { page, limit, total });
   }));
   router.get('/packages/:id', ...config, asyncHandler(async (req, res) => {
-    const row = await PromotionPackage.findOne({ _id: advertisingId(req.params.id), advertisingVersion: 2,
+    const row = await PromotionPackage.findOne({ _id: advertisingId(req.params.id), advertisingVersion: 2, isDeleted: { $ne: true },
       ...(!admin ? { isActive: true, 'advertising.archivedAt': null } : {}) });
     if (!row) throw httpError(404, 'Advertising package not found');
     return ok(res, packageDTO(row));
   }));
   // Rate limits are an additional process-local control, never a financial lock.
   if (admin) {
-    router.post('/campaigns/:id/request-payment', advertisingPermission('advertising_review'), ...guardCampaignAccess, asyncHandler(async(req,res)=>ok(res, await requestAdvertisingPayment(req.params.id, req.body))));
-    router.post('/campaigns/:id/billing-authorize',advertisingPermission('advertising_finance'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.authorizeAdvertisingBilling(req.params.id,req.user._id,req.body))));
-    router.post('/campaigns/:id/recognize',advertisingPermission('advertising_finance'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.recognizeAdvertisingRevenue(req.params.id,req.user._id,req.body))));
-    router.post('/campaigns/:id/cancel',advertisingPermission('advertising_review'),...guardCampaignAccess,asyncHandler(async(req,res)=>ok(res,await billing.cancelAdvertisingCampaign(req.params.id,undefined,req.user._id,req.body))));
-    router.post('/packages', ...config, asyncHandler(async (req, res) => created(res, await saveAdvertisingPackage(req.user._id, req.body))));
-    router.patch('/packages/:id', ...config, asyncHandler(async (req, res) => ok(res, await saveAdvertisingPackage(req.user._id, req.body, req.params.id))));
+    const AD_PKG_FIELDS = ['name', 'module', 'durationDays', 'amountPaise', 'placement', 'maxProducts', 'isActive'];
+    const AD_CAMP_FIELDS = ['title', 'module', 'status', 'advertising.review', 'advertising.funding', 'advertising.delivery', 'advertising.amountPaise'];
+    const auditCampaignOp = async (req, opAction, fn) => {
+      const before = await SellerPromotion.findById(req.params.id).select('title module status advertising.review advertising.funding advertising.delivery advertising.amountPaise').lean();
+      try {
+        const result = await fn();
+        const after = await SellerPromotion.findById(req.params.id).select('title module status advertising.review advertising.funding advertising.delivery advertising.amountPaise').lean();
+        const diff = diffAuditFields(before, after, AD_CAMP_FIELDS);
+        await recordDomainAudit({
+          req, module: 'advertising', action: opAction, recordType: 'advertising_campaign',
+          recordId: req.params.id, recordName: after?.title || before?.title || String(req.params.id),
+          before: diff.before, after: diff.after,
+          reason: req.body?.reason,
+          detail: `${opAction} for advertising campaign ${after?.title || req.params.id}`,
+        });
+        return result;
+      } catch (err) {
+        await recordDomainAudit({
+          req, module: 'advertising', action: `${opAction}_failed`, recordType: 'advertising_campaign',
+          recordId: req.params.id, recordName: before?.title || String(req.params.id),
+          before: before ? { status: before.status, review: before.advertising?.review, funding: before.advertising?.funding } : undefined,
+          outcome: 'failed', status: err?.status || 500, errorMessage: err?.message,
+          reason: req.body?.reason, detail: `Failed ${opAction} for advertising campaign ${req.params.id}`,
+        });
+        throw err;
+      }
+    };
+    router.post('/campaigns/:id/request-payment', advertisingPermission('advertising_review'), ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await auditCampaignOp(req, 'advertising.payment_requested', () => requestAdvertisingPayment(req.params.id, req.body)))));
+    router.post('/campaigns/:id/billing-authorize', advertisingPermission('advertising_finance'), ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await auditCampaignOp(req, 'advertising.billing_authorized', () => billing.authorizeAdvertisingBilling(req.params.id, req.user._id, req.body)))));
+    router.post('/campaigns/:id/recognize', advertisingPermission('advertising_finance'), ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await auditCampaignOp(req, 'advertising.revenue_recognized', () => billing.recognizeAdvertisingRevenue(req.params.id, req.user._id, req.body)))));
+    router.post('/campaigns/:id/cancel', advertisingPermission('advertising_review'), ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await auditCampaignOp(req, 'advertising.campaign_cancelled', () => billing.cancelAdvertisingCampaign(req.params.id, undefined, req.user._id, req.body)))));
+    router.post('/packages', ...config, asyncHandler(async (req, res) => {
+      const dto = await saveAdvertisingPackage(req.user._id, req.body);
+      await recordDomainAudit({
+        req, module: 'advertising', action: 'advertising.package_created', recordType: 'advertising_package',
+        recordId: dto.id, recordName: dto.name, before: null, after: dto, allowedFields: AD_PKG_FIELDS,
+        detail: `Created advertising package "${dto.name}"`,
+      });
+      return created(res, dto);
+    }));
+    router.patch('/packages/:id', ...config, asyncHandler(async (req, res) => {
+      const before = await PromotionPackage.findOne({ _id: advertisingId(req.params.id), advertisingVersion: 2 });
+      const dto = await saveAdvertisingPackage(req.user._id, req.body, req.params.id);
+      const diff = diffAuditFields(before ? packageDTO(before) : null, dto, AD_PKG_FIELDS);
+      await recordDomainAudit({
+        req, module: 'advertising', action: 'advertising.package_updated', recordType: 'advertising_package',
+        recordId: dto.id, recordName: dto.name, before: diff.before, after: diff.after,
+        detail: `Updated advertising package "${dto.name}"`,
+      });
+      return ok(res, dto);
+    }));
     router.delete('/packages/:id', ...config, asyncHandler(async (req, res) => {
       const row = await PromotionPackage.findOne({ _id: advertisingId(req.params.id), advertisingVersion: 2 });
       if (!row) throw httpError(404, 'Advertising package not found');
-      const inUse = await SellerPromotion.countDocuments({ packageId: row._id });
-      if (inUse > 0) {
-        row.advertising = row.advertising || {};
-        row.advertising.archivedAt = new Date();
-        row.isActive = false;
-        await row.save();
-        return ok(res, { action: 'archived' }, 'Package archived because historical campaigns reference it.');
-      }
-      await PromotionPackage.deleteOne({ _id: row._id });
-      return ok(res, { action: 'deleted' }, 'Package permanently deleted.');
+      const gate = await assertDirectDeleteAllowed({ recordType: 'advertising_package', recordId: row._id, req, recordName: row.name });
+      const out = await executeDirectSoftDelete({ recordType: 'advertising_package', recordId: row._id, req, gate });
+      return ok(res, out, 'Advertising package moved to Recycle Bin.');
     }));
-    for (const action of ['approve', 'request-changes', 'reject', 'suspend', 'pilot']) router.post(`/campaigns/:id/${action}`, ...review, ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await changeAdvertisingCampaign({ id: req.params.id, actorId: req.user._id, admin: true, input: req.body, action }))));
+    for (const action of ['approve', 'request-changes', 'reject', 'suspend', 'pilot']) router.post(`/campaigns/:id/${action}`, ...review, ...guardCampaignAccess, asyncHandler(async (req, res) => ok(res, await auditCampaignOp(req, `advertising.campaign_${action.replace(/-/g, '_')}`, () => changeAdvertisingCampaign({ id: req.params.id, actorId: req.user._id, admin: true, input: req.body, action })))));
   } else {
     router.post('/payment-verification',asyncHandler(async(req,res)=>{
       if(!advertisingCapabilities().paymentsEnabled)advertisingUnavailable();

@@ -10,6 +10,7 @@ import DeliveryPartner from '../models/DeliveryPartner.js';
 import RiderDocument from '../models/RiderDocument.js';
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
+import { recordDomainAudit } from '../services/auditDiff.service.js';
 import { maskPayloadForRequest } from '../services/masking.service.js';
 import { notifyRider } from '../services/notification.service.js';
 import {
@@ -116,12 +117,19 @@ const REVIEW_TEXT = {
 
 export const reviewRiderDocumentAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.docId)) throw httpError(400, 'Invalid document');
-  const existing = await RiderDocument.findById(req.params.docId).select('partnerId').lean();
+  const existing = await RiderDocument.findById(req.params.docId).select('partnerId code status expiryDate').lean();
   if (!existing) throw httpError(404, 'Document not found');
   await assertRecordAccess(req, 'delivery', existing.partnerId);
   const config = await policyConfig();
   const doc = await reviewRiderDocument(req.params.docId, req.body || {}, req.user);
   const name = documentTypeFor(config, doc.code)?.name || doc.code;
+  await recordDomainAudit({
+    req, module: 'delivery', action: 'delivery.vehicle_document_reviewed', recordType: 'rider_document',
+    recordId: doc._id, recordName: name,
+    before: { status: existing.status, expiryDate: existing.expiryDate },
+    after: { status: doc.status, expiryDate: doc.expiryDate, reviewAction: req.body?.action },
+    reason: req.body?.reason, detail: `Reviewed rider document ${name} (${req.body?.action || doc.status})`,
+  });
   const text = REVIEW_TEXT[req.body?.action];
   if (text) {
     let [title, message] = text(name, String(req.body?.reason || '').trim());

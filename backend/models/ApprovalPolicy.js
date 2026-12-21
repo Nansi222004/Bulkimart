@@ -15,6 +15,15 @@ export const APPROVAL_OPERATIONS = [
   'rider_payout',
   'financial_adjustment',
   'sensitive_export',
+  'record_delete',
+  'record_restore',
+  'record_permanent_delete',
+];
+
+export const RECORD_APPROVAL_OPERATIONS = [
+  'record_delete',
+  'record_restore',
+  'record_permanent_delete',
 ];
 
 const ruleSchema = new Schema({
@@ -33,7 +42,13 @@ const approvalPolicySchema = new Schema({
     rider_payout: { type: ruleSchema, default: () => ({ required: false, minAmount: 0 }) },
     financial_adjustment: { type: ruleSchema, default: () => ({ required: true, minAmount: 0 }) },
     sensitive_export: { type: ruleSchema, default: () => ({ required: false, minAmount: 0 }) },
+    record_delete: { type: ruleSchema, default: () => ({ required: true, minAmount: 0 }) },
+    record_restore: { type: ruleSchema, default: () => ({ required: false, minAmount: 0 }) },
+    record_permanent_delete: { type: ruleSchema, default: () => ({ required: true, minAmount: 0 }) },
   },
+  // Per-module overrides for record_delete / record_restore / record_permanent_delete.
+  // Shape: { [moduleKey]: { record_delete?: boolean, record_restore?: boolean, record_permanent_delete?: boolean } }
+  moduleRules: { type: Schema.Types.Mixed, default: {} },
   revision: { type: Number, default: 1 },
   note: { type: String, maxlength: 500, default: '' },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'Admin' },

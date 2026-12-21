@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { CHANNELS, SAME_DAY_MAX_PROCESSING_MINUTES, DELIVERY_METHODS } from "../constants/enums.js";
+import { softDeleteFields, softDeleteMetadataFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -149,6 +150,7 @@ const reviewSchema = new Schema({
   status: { type: String, enum: ["pending", "approved", "rejected"], default: "approved" },
   rejectionReason: String,
   createdAt: { type: Date, default: Date.now },
+  ...softDeleteFields(),
 });
 
 /**
@@ -270,6 +272,7 @@ const productSchema = new Schema(
 
     isActive: { type: Boolean, default: true }, // goes live immediately upon creation (no admin pre-verification)
     isDeleted: { type: Boolean, default: false }, // soft delete — kept separate from isActive
+    ...softDeleteMetadataFields(),
     isFeatured: { type: Boolean, default: false },
     isSponsored: { type: Boolean, default: false },
     sponsoredRank: { type: Number, default: 0 },

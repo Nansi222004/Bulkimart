@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Admin from '../models/Admin.js';
-import ApprovalPolicy, { APPROVAL_OPERATIONS } from '../models/ApprovalPolicy.js';
+import ApprovalPolicy, { APPROVAL_OPERATIONS, RECORD_APPROVAL_OPERATIONS } from '../models/ApprovalPolicy.js';
 import ApprovalRequest from '../models/ApprovalRequest.js';
 import Return from '../models/Return.js';
 import SellerPayout from '../models/SellerPayout.js';
@@ -13,6 +13,11 @@ import { isSuperAdmin } from '../constants/adminPermissions.js';
 import { canDo, effectiveAccess, isRoleAccount } from './adminRbac.service.js';
 import { assertRecordAccess, getRecordScopeContext } from './recordAccess.service.js';
 import { writeAudit } from './adminSecurity.service.js';
+import * as notificationService from './notification.service.js';
+import { RECORD_TYPES, RECORD_DELETE_MODULES, countActiveSuperAdmins, runSoftDelete } from './recordDeleteApproval.service.js';
+import RecycleBinItem from '../models/RecycleBinItem.js';
+import { checkPermanentDeleteDependencies, executePermanentDeleteRecord, executeRestoreRecord } from './recycleBin.service.js';
+import { ADMIN_MODULES } from '../constants/adminPermissions.js';
 import { processReturnRefund, markCodRefundSettled, settleRazorpayRefundWebhook, assertReturnRefundable } from './return.service.js';
 import { processRefundObligation } from './paymentRecovery.service.js';
 import { executeSellerPayoutSettlement } from './sellerPayoutAdmin.service.js';
@@ -45,6 +50,18 @@ export const OPERATION_META = {
   rider_payout: { module: 'finance', requiredPermission: 'finance.approve', requesterPermission: 'finance.view', label: 'Rider Payout Settlement' },
   financial_adjustment: { module: 'finance', requiredPermission: 'finance.approve', requesterPermission: 'finance.create', label: 'Seller Financial Adjustment' },
   sensitive_export: { module: 'reports', requiredPermission: 'reports.export', requesterPermission: 'reports.view', label: 'Sensitive Data Export' },
+  record_delete: { module: 'access', requiredPermission: 'superAdmin', requesterPermission: null, label: 'Record Delete' },
+  record_restore: { module: 'access', requiredPermission: 'superAdmin', requesterPermission: null, label: 'Record Restore' },
+  record_permanent_delete: { module: 'access', requiredPermission: 'superAdmin', requesterPermission: null, label: 'Permanent Delete' },
+};
+
+const isRecordOp = (op) => RECORD_APPROVAL_OPERATIONS.includes(op);
+
+const assertGenuineSuperAdminApprover = (actor) => {
+  if (!actor || !actor.isActive) throw httpError(403, 'Disabled accounts cannot perform approval actions');
+  if (!isSuperAdmin(actor)) {
+    throw httpError(403, 'Only a genuine Super Admin can approve or reject delete, restore, or permanent-delete requests. Deputy Super Admins and staff cannot approve.');
+  }
 };
 
 const DEFAULT_RULES = {
@@ -55,34 +72,61 @@ const DEFAULT_RULES = {
   rider_payout: { required: false, minAmount: 0 },
   financial_adjustment: { required: true, minAmount: 0 },
   sensitive_export: { required: false, minAmount: 0 },
+  record_delete: { required: true, minAmount: 0 },
+  record_restore: { required: false, minAmount: 0 },
+  record_permanent_delete: { required: true, minAmount: 0 },
 };
+
+const normalizeModuleRules = (saved = {}) => Object.fromEntries(
+  RECORD_DELETE_MODULES.map((mod) => [
+    mod,
+    {
+      record_delete: typeof saved?.[mod]?.record_delete === 'boolean' ? saved[mod].record_delete : DEFAULT_RULES.record_delete.required,
+      record_restore: typeof saved?.[mod]?.record_restore === 'boolean' ? saved[mod].record_restore : DEFAULT_RULES.record_restore.required,
+      record_permanent_delete: typeof saved?.[mod]?.record_permanent_delete === 'boolean' ? saved[mod].record_permanent_delete : DEFAULT_RULES.record_permanent_delete.required,
+    },
+  ]),
+);
 
 let policyCache = { doc: null, at: 0 };
 const CACHE_TTL_MS = 5000;
 export const invalidateApprovalPolicyCache = () => { policyCache = { doc: null, at: 0 }; };
 
-export const getApprovalPolicy = async ({ fresh = false } = {}) => {
-  if (!fresh && policyCache.doc && Date.now() - policyCache.at < CACHE_TTL_MS) return policyCache.doc;
-  const saved = await ApprovalPolicy.findById('current').lean().catch(() => null);
-  const doc = {
-    _id: 'current',
-    enabled: saved?.enabled ?? true,
-    rules: Object.fromEntries(
-      APPROVAL_OPERATIONS.map((op) => [
-        op,
-        {
-          required: saved?.rules?.[op]?.required ?? DEFAULT_RULES[op].required,
-          minAmount: Number(saved?.rules?.[op]?.minAmount ?? DEFAULT_RULES[op].minAmount) || 0,
-        },
-      ]),
-    ),
-    operations: APPROVAL_OPERATIONS.map((op) => ({ key: op, label: OPERATION_META[op].label, module: OPERATION_META[op].module, requiredPermission: OPERATION_META[op].requiredPermission })),
-    revision: saved?.revision || 1,
-    note: saved?.note || '',
-    updatedAt: saved?.updatedAt || null,
+export const getApprovalPolicy = async ({ fresh = false, actor = null } = {}) => {
+  let doc;
+  if (!fresh && policyCache.doc && Date.now() - policyCache.at < CACHE_TTL_MS) {
+    doc = policyCache.doc;
+  } else {
+    const saved = await ApprovalPolicy.findById('current').lean().catch(() => null);
+    doc = {
+      _id: 'current',
+      enabled: saved?.enabled ?? true,
+      rules: Object.fromEntries(
+        APPROVAL_OPERATIONS.map((op) => [
+          op,
+          {
+            required: saved?.rules?.[op]?.required ?? DEFAULT_RULES[op].required,
+            minAmount: Number(saved?.rules?.[op]?.minAmount ?? DEFAULT_RULES[op].minAmount) || 0,
+          },
+        ]),
+      ),
+      moduleRules: normalizeModuleRules(saved?.moduleRules),
+      recordModules: RECORD_DELETE_MODULES.map((key) => ({ key, label: ADMIN_MODULES[key]?.label || key })),
+      operations: APPROVAL_OPERATIONS.map((op) => ({ key: op, label: OPERATION_META[op].label, module: OPERATION_META[op].module, requiredPermission: OPERATION_META[op].requiredPermission })),
+      revision: saved?.revision || 1,
+      note: saved?.note || '',
+      updatedAt: saved?.updatedAt || null,
+    };
+    policyCache = { doc, at: Date.now() };
+  }
+  const activeSuperAdminCount = await countActiveSuperAdmins();
+  const isGenuineSuperAdmin = Boolean(actor && actor.isActive && isSuperAdmin(actor));
+  return {
+    ...doc,
+    activeSuperAdminCount,
+    isGenuineSuperAdmin,
+    canDirectDeleteAsSoleSuperAdmin: isGenuineSuperAdmin && activeSuperAdminCount <= 1,
   };
-  policyCache = { doc, at: Date.now() };
-  return doc;
 };
 
 export const updateApprovalPolicy = async ({ input, actor, meta }) => {
@@ -102,11 +146,21 @@ export const updateApprovalPolicy = async ({ input, actor, meta }) => {
       minAmount,
     };
   }
-  const before = { enabled: current.enabled, rules: current.rules };
+  const nextModuleRules = normalizeModuleRules(current.moduleRules);
+  if (input?.moduleRules && typeof input.moduleRules === 'object') {
+    for (const mod of RECORD_DELETE_MODULES) {
+      const incomingMod = input.moduleRules[mod];
+      if (!incomingMod || typeof incomingMod !== 'object') continue;
+      for (const op of RECORD_APPROVAL_OPERATIONS) {
+        if (incomingMod[op] !== undefined) nextModuleRules[mod][op] = Boolean(incomingMod[op]);
+      }
+    }
+  }
+  const before = { enabled: current.enabled, rules: current.rules, moduleRules: current.moduleRules };
   const updated = await ApprovalPolicy.findByIdAndUpdate(
     'current',
     {
-      $set: { enabled: nextEnabled, rules: nextRules, note, updatedBy: actor._id, revision: (current.revision || 1) + 1 },
+      $set: { enabled: nextEnabled, rules: nextRules, moduleRules: nextModuleRules, note, updatedBy: actor._id, revision: (current.revision || 1) + 1 },
       $push: { history: { $each: [{ revision: current.revision || 1, changedAt: new Date(), changedBy: actor._id, note, before }], $slice: -50 } },
     },
     { upsert: true, returnDocument: 'after', runValidators: true },
@@ -122,10 +176,10 @@ export const updateApprovalPolicy = async ({ input, actor, meta }) => {
     detail: `Approval policy updated (rev ${updated.revision}): ${note}`.slice(0, 500),
     reason: note,
     before,
-    after: { enabled: nextEnabled, rules: nextRules },
+    after: { enabled: nextEnabled, rules: nextRules, moduleRules: nextModuleRules },
     ...(meta || {}),
   });
-  return getApprovalPolicy({ fresh: true });
+  return getApprovalPolicy({ fresh: true, actor });
 };
 
 export const isApprovalRequired = async (operation, amount = 0) => {
@@ -251,6 +305,41 @@ const loadTargetContext = async ({ operation, recordId, payload = {} }) => {
       beforeSnapshot: { exportType, report: payload.report || null, query: payload.query || {} },
     };
   }
+  if (isRecordOp(operation)) {
+    const recordType = String(payload?.recordType || '').trim();
+    const def = RECORD_TYPES[recordType];
+    if (!def) throw httpError(400, `Unsupported record type: ${recordType || '(missing)'}`);
+    if (operation === 'record_restore' || operation === 'record_permanent_delete') {
+      const targetId = oid(recordId, recordType);
+      const bin = await RecycleBinItem.findOne({ recordType, recordId: targetId, status: 'deleted' }).lean();
+      if (!bin) throw httpError(404, 'Deleted record not found in Recycle Bin');
+      if (operation === 'record_permanent_delete') {
+        await checkPermanentDeleteDependencies(recordType, targetId);
+      }
+      return {
+        moduleOverride: def.module,
+        recordType,
+        recordName: bin.recordName,
+        recordRef: bin.recordRef,
+        requesterPermissionOverride: operation === 'record_permanent_delete' ? 'superAdmin' : `${def.module}.edit`,
+        requiredPermissionOverride: 'superAdmin',
+        amount: null,
+        beforeSnapshot: bin.snapshot || { status: bin.status, deletedAt: bin.deletedAt },
+      };
+    }
+    const snap = await def.loadSnapshot(recordId);
+    return {
+      moduleOverride: def.module,
+      recordType,
+      recordName: snap.recordName,
+      recordRef: snap.recordRef,
+      ownerUserId: snap.ownerUserId,
+      requesterPermissionOverride: def.requesterPermission,
+      requiredPermissionOverride: 'superAdmin',
+      amount: null,
+      beforeSnapshot: snap.beforeSnapshot,
+    };
+  }
   throw httpError(400, `Unsupported approval operation: ${operation}`);
 };
 
@@ -259,22 +348,29 @@ const loadTargetContext = async ({ operation, recordId, payload = {} }) => {
 export const createApprovalRequest = async ({ input, req, meta }) => {
   const operation = String(input?.operation || '').trim();
   if (!APPROVAL_OPERATIONS.includes(operation)) throw httpError(400, 'Invalid approval operation');
-  const opMeta = operation === 'sensitive_export' ? resolveExportMeta(input?.payload) : OPERATION_META[operation];
+  const mergedPayload = { ...(input?.payload || {}), ...(input?.recordType ? { recordType: input.recordType } : {}) };
   const reason = String(input?.reason || '').trim().slice(0, 500);
   const submitNow = input?.submit === true;
   if (submitNow && reason.length < 5) throw httpError(400, 'Provide a reason of 5–500 characters before submitting');
 
-  const ctx = await loadTargetContext({ operation, recordId: input?.recordId, payload: input?.payload });
+  const ctx = await loadTargetContext({ operation, recordId: input?.recordId, payload: mergedPayload });
+  const opMeta = isRecordOp(operation)
+    ? { module: ctx.moduleOverride, requiredPermission: ctx.requiredPermissionOverride, requesterPermission: ctx.requesterPermissionOverride }
+    : (operation === 'sensitive_export' ? resolveExportMeta(mergedPayload) : OPERATION_META[operation]);
   const targetRecordId = ctx.recordIdOverride || (input?.recordId ? oid(input.recordId, 'recordId') : null);
-  await assertActorPermission(req.user, req, opMeta.requesterPermission, opMeta.module, targetRecordId);
+  const scopeRecordId = ctx.recordType === 'review' ? ctx.ownerUserId : targetRecordId;
+  if (isRecordOp(operation) && operation === 'record_permanent_delete' && !isSuperAdmin(req.user)) {
+    throw httpError(403, 'Only a genuine Super Admin can request permanent deletion.');
+  }
+  await assertActorPermission(req.user, req, opMeta.requesterPermission, opMeta.module, scopeRecordId);
 
-  // One open request per record: a second click (or a second admin) must not queue the same refund / payout twice.
-  // Adjustments and exports are not tied to one record, so several can legitimately be open together.
-  if (targetRecordId && SINGLE_REQUEST_OPERATIONS.includes(operation)) {
-    const open = await ApprovalRequest.findOne({ operation, recordId: targetRecordId, status: { $in: OPEN_REQUEST_STATUSES } })
-      .select('requestNo status').lean();
+  // One open request per record: prevent duplicate delete/restore/permanent-delete or money requests.
+  if (targetRecordId && (SINGLE_REQUEST_OPERATIONS.includes(operation) || isRecordOp(operation))) {
+    const dupFilter = { operation, recordId: targetRecordId, status: { $in: OPEN_REQUEST_STATUSES } };
+    if (ctx.recordType) dupFilter.recordType = ctx.recordType;
+    const open = await ApprovalRequest.findOne(dupFilter).select('requestNo status').lean();
     if (open) {
-      throw httpError(409, `${open.requestNo} is already open for ${ctx.recordRef} (${open.status.replace(/_/g, ' ')}). Finish or reject it before raising another.`,
+      throw httpError(409, `${open.requestNo} is already open for ${ctx.recordName || ctx.recordRef} (${open.status.replace(/_/g, ' ')}). Finish, cancel, or reject it before raising another.`,
         { code: 'APPROVAL_ALREADY_OPEN', requestNo: open.requestNo });
     }
   }
@@ -286,7 +382,7 @@ export const createApprovalRequest = async ({ input, req, meta }) => {
   const history = [{ status: 'draft', by: req.user._id, at: now, note: reason || 'Draft created' }];
   if (submitNow) {
     history.push({ status: 'submitted', by: req.user._id, at: now, note: reason });
-    history.push({ status: 'pending_approval', by: req.user._id, at: now, note: 'Awaiting independent approver' });
+    history.push({ status: 'pending_approval', by: req.user._id, at: now, note: isRecordOp(operation) ? 'Awaiting Super Admin approval' : 'Awaiting independent approver' });
   }
 
   const doc = await ApprovalRequest.create({
@@ -295,11 +391,14 @@ export const createApprovalRequest = async ({ input, req, meta }) => {
     module: opMeta.module,
     requiredPermission: opMeta.requiredPermission,
     recordId: targetRecordId,
-    recordRef: ctx.recordRef,
+    recordType: ctx.recordType || '',
+    recordRef: String(ctx.recordRef ?? '').slice(0, 120),
+    recordName: String(ctx.recordName || ctx.recordRef || '').slice(0, 200),
     amount: ctx.amount,
     reason,
-    payload: input?.payload || {},
+    payload: mergedPayload,
     requestedBy: req.user._id,
+    requesterRole: req.user.role || '',
     status: initialStatus,
     submittedAt: submitNow ? now : null,
     beforeSnapshot: ctx.beforeSnapshot,
@@ -312,14 +411,26 @@ export const createApprovalRequest = async ({ input, req, meta }) => {
     category: 'approval',
     action: submitNow ? 'approval.submitted' : 'approval.draft_created',
     module: opMeta.module,
-    recordId: String(doc._id),
+    recordId: String(targetRecordId || doc._id),
     outcome: 'success',
     status: 200,
-    detail: `${doc.requestNo} (${operation}) ${submitNow ? 'submitted for approval' : 'saved as draft'}`,
+    detail: `${doc.requestNo} (${operation}${doc.recordType ? `:${doc.recordType}` : ''}) ${submitNow ? 'submitted for approval' : 'saved as draft'} — ${doc.recordName || doc.recordRef}`,
     reason: reason || undefined,
-    after: { status: initialStatus, operation, recordRef: doc.recordRef, amount: doc.amount },
+    after: { status: initialStatus, operation, recordType: doc.recordType, recordRef: doc.recordRef, recordName: doc.recordName, amount: doc.amount },
     ...(meta || {}),
   });
+
+  if (submitNow && isRecordOp(operation)) {
+    void notificationService.notifySuperAdmins?.({
+      event: notificationService.NOTIFICATION_EVENT?.APPROVAL_REQUEST || 'APPROVAL_REQUEST',
+      title: `${OPERATION_META[operation]?.label || operation} request (${doc.requestNo})`,
+      message: `${req.user.name || 'Staff'} requested ${OPERATION_META[operation]?.label?.toLowerCase() || operation} for ${doc.recordName || doc.recordRef}. Reason: ${reason}`.slice(0, 240),
+      metadata: { approvalRequestId: doc._id, requestNo: doc.requestNo, operation, module: opMeta.module, recordType: doc.recordType, recordId: targetRecordId },
+      route: '/admin/approvals',
+      dedupeKey: `APR_SUBMIT:${doc._id}`,
+      excludeAdminId: req.user._id,
+    });
+  }
 
   return doc.toObject();
 };
@@ -334,12 +445,18 @@ export const submitApprovalRequest = async ({ requestId, reason, req, meta }) =>
   const cleanReason = String(reason ?? doc.reason ?? '').trim().slice(0, 500);
   if (cleanReason.length < 5) throw httpError(400, 'Provide a reason of 5–500 characters');
 
-  const opMeta = doc.operation === 'sensitive_export' ? resolveExportMeta(doc.payload) : OPERATION_META[doc.operation];
-  await assertActorPermission(req.user, req, opMeta.requesterPermission, doc.module, doc.recordId);
-  if (doc.recordId && SINGLE_REQUEST_OPERATIONS.includes(doc.operation)) {
-    const open = await ApprovalRequest.findOne({ _id: { $ne: doc._id }, operation: doc.operation, recordId: doc.recordId, status: { $in: OPEN_REQUEST_STATUSES } })
-      .select('requestNo status').lean();
-    if (open) throw httpError(409, `${open.requestNo} is already open for ${doc.recordRef} (${open.status.replace(/_/g, ' ')}).`, { code: 'APPROVAL_ALREADY_OPEN', requestNo: open.requestNo });
+  const opMeta = isRecordOp(doc.operation)
+    ? { module: doc.module, requiredPermission: doc.requiredPermission, requesterPermission: doc.operation === 'record_permanent_delete' ? 'superAdmin' : (doc.operation === 'record_restore' ? `${doc.module}.edit` : RECORD_TYPES[doc.recordType]?.requesterPermission) }
+    : (doc.operation === 'sensitive_export' ? resolveExportMeta(doc.payload) : OPERATION_META[doc.operation]);
+  if (doc.operation === 'record_permanent_delete' && !isSuperAdmin(req.user)) {
+    throw httpError(403, 'Only a genuine Super Admin can submit permanent deletion requests.');
+  }
+  await assertActorPermission(req.user, req, opMeta.requesterPermission, doc.module, doc.recordType === 'review' ? null : doc.recordId);
+  if (doc.recordId && (SINGLE_REQUEST_OPERATIONS.includes(doc.operation) || isRecordOp(doc.operation))) {
+    const dupFilter = { _id: { $ne: doc._id }, operation: doc.operation, recordId: doc.recordId, status: { $in: OPEN_REQUEST_STATUSES } };
+    if (doc.recordType) dupFilter.recordType = doc.recordType;
+    const open = await ApprovalRequest.findOne(dupFilter).select('requestNo status').lean();
+    if (open) throw httpError(409, `${open.requestNo} is already open for ${doc.recordName || doc.recordRef} (${open.status.replace(/_/g, ' ')}).`, { code: 'APPROVAL_ALREADY_OPEN', requestNo: open.requestNo });
   }
   if (doc.operation === 'customer_refund') await assertReturnRefundable(doc.recordId);
 
@@ -349,7 +466,7 @@ export const submitApprovalRequest = async ({ requestId, reason, req, meta }) =>
   doc.status = 'pending_approval';
   doc.history.push(
     { status: 'submitted', by: req.user._id, at: now, note: cleanReason },
-    { status: 'pending_approval', by: req.user._id, at: now, note: 'Awaiting independent approver' },
+    { status: 'pending_approval', by: req.user._id, at: now, note: isRecordOp(doc.operation) ? 'Awaiting Super Admin approval' : 'Awaiting independent approver' },
   );
   await doc.save();
 
@@ -359,7 +476,7 @@ export const submitApprovalRequest = async ({ requestId, reason, req, meta }) =>
     category: 'approval',
     action: 'approval.submitted',
     module: doc.module,
-    recordId: String(doc._id),
+    recordId: String(doc.recordId || doc._id),
     outcome: 'success',
     status: 200,
     detail: `${doc.requestNo} submitted for approval`,
@@ -368,6 +485,18 @@ export const submitApprovalRequest = async ({ requestId, reason, req, meta }) =>
     after: { status: 'pending_approval' },
     ...(meta || {}),
   });
+
+  if (isRecordOp(doc.operation)) {
+    void notificationService.notifySuperAdmins?.({
+      event: notificationService.NOTIFICATION_EVENT?.APPROVAL_REQUEST || 'APPROVAL_REQUEST',
+      title: `${OPERATION_META[doc.operation]?.label || doc.operation} request (${doc.requestNo})`,
+      message: `${req.user.name || 'Staff'} requested ${OPERATION_META[doc.operation]?.label?.toLowerCase() || doc.operation} for ${doc.recordName || doc.recordRef}. Reason: ${cleanReason}`.slice(0, 240),
+      metadata: { approvalRequestId: doc._id, requestNo: doc.requestNo, operation: doc.operation, module: doc.module, recordType: doc.recordType, recordId: doc.recordId },
+      route: '/admin/approvals',
+      dedupeKey: `APR_SUBMIT:${doc._id}`,
+      excludeAdminId: req.user._id,
+    });
+  }
 
   return doc.toObject();
 };
@@ -509,6 +638,47 @@ const runApprovedExecution = async ({ doc, executor, meta }) => {
       };
     }
   }
+  if (doc.operation === 'record_delete') {
+    const def = RECORD_TYPES[doc.recordType];
+    if (!def) throw httpError(400, `Unsupported record type: ${doc.recordType}`);
+    // Same reserve -> delete -> finalise flow as direct deletes, so the record and its Recycle Bin entry stay together.
+    const res = await runSoftDelete(doc.recordType, {
+      recordId: doc.recordId,
+      actorId: executorId,
+      reason: doc.reason,
+      requestId: doc._id,
+      approvedBy: doc.decidedBy || executorId,
+      approvedAt: doc.decidedAt || new Date(),
+      soleSuperAdmin: Boolean(doc.soleSuperAdmin),
+      payload: doc.payload,
+    });
+    return {
+      afterSnapshot: { deleted: true, recordType: doc.recordType, ...res },
+      result: res,
+    };
+  }
+  if (doc.operation === 'record_restore') {
+    const res = await executeRestoreRecord({
+      recordType: doc.recordType,
+      recordId: doc.recordId,
+      actorId: executorId,
+      actorRole: executor?.role || '',
+      reason: doc.reason,
+      requestId: doc._id,
+    });
+    return { afterSnapshot: { restored: true, recordType: doc.recordType, ...res }, result: res };
+  }
+  if (doc.operation === 'record_permanent_delete') {
+    const res = await executePermanentDeleteRecord({
+      recordType: doc.recordType,
+      recordId: doc.recordId,
+      actorId: executorId,
+      actorRole: executor?.role || '',
+      reason: doc.reason,
+      requestId: doc._id,
+    });
+    return { afterSnapshot: { permanentlyDeleted: true, recordType: doc.recordType, ...res }, result: res };
+  }
   void executor;
   void meta;
   throw httpError(400, 'Unsupported approval execution operation');
@@ -523,7 +693,8 @@ export const executeApprovalRequest = async ({ requestId, req, meta }) => {
   if (existing.status === 'executed') {
     throw httpError(409, 'This approval request has already been executed');
   }
-  await assertActorPermission(req.user, req, existing.requiredPermission, existing.module, existing.recordId);
+  if (isRecordOp(existing.operation)) assertGenuineSuperAdminApprover(req.user);
+  else await assertActorPermission(req.user, req, existing.requiredPermission, existing.module, existing.recordId);
 
   const claimed = await ApprovalRequest.findOneAndUpdate(
     { _id: existing._id, status: { $in: ['approved', 'execution_failed'] } },
@@ -593,7 +764,8 @@ export const approveApprovalRequest = async ({ requestId, reason = '', executeNo
   if (String(existing.requestedBy) === String(req.user._id)) {
     throw httpError(403, 'Maker-Checker violation: you cannot approve your own request');
   }
-  await assertActorPermission(req.user, req, existing.requiredPermission, existing.module, existing.recordId);
+  if (isRecordOp(existing.operation)) assertGenuineSuperAdminApprover(req.user);
+  else await assertActorPermission(req.user, req, existing.requiredPermission, existing.module, existing.recordId);
 
   const cleanReason = String(reason || '').trim().slice(0, 500);
   const now = new Date();
@@ -624,6 +796,17 @@ export const approveApprovalRequest = async ({ requestId, reason = '', executeNo
     ...(meta || {}),
   });
 
+  if (isRecordOp(updated.operation)) {
+    void notificationService.notifyAdmin?.(updated.requestedBy, {
+      event: notificationService.NOTIFICATION_EVENT?.APPROVAL_REQUEST || 'APPROVAL_REQUEST',
+      title: `Approved: ${updated.requestNo}`,
+      message: `Your ${OPERATION_META[updated.operation]?.label?.toLowerCase() || updated.operation} request for ${updated.recordName || updated.recordRef} was approved by ${req.user.name || 'Super Admin'}.${cleanReason ? ` Comment: ${cleanReason}` : ''}`.slice(0, 240),
+      metadata: { approvalRequestId: updated._id, requestNo: updated.requestNo, operation: updated.operation, status: 'approved' },
+      route: '/admin/approvals',
+      dedupeKey: `APR_APPROVED:${updated._id}`,
+    });
+  }
+
   if (executeNow) {
     return executeApprovalRequest({ requestId: updated._id, req, meta });
   }
@@ -639,7 +822,8 @@ export const rejectApprovalRequest = async ({ requestId, reason, req, meta }) =>
   if (String(existing.requestedBy) === String(req.user._id)) {
     throw httpError(403, 'Maker-Checker violation: you cannot reject your own request');
   }
-  await assertActorPermission(req.user, req, existing.requiredPermission, existing.module, existing.recordId);
+  if (isRecordOp(existing.operation)) assertGenuineSuperAdminApprover(req.user);
+  else await assertActorPermission(req.user, req, existing.requiredPermission, existing.module, existing.recordId);
 
   const now = new Date();
   const updated = await ApprovalRequest.findOneAndUpdate(
@@ -669,7 +853,70 @@ export const rejectApprovalRequest = async ({ requestId, reason, req, meta }) =>
     ...(meta || {}),
   });
 
+  if (isRecordOp(updated.operation)) {
+    void notificationService.notifyAdmin?.(updated.requestedBy, {
+      event: notificationService.NOTIFICATION_EVENT?.APPROVAL_REQUEST || 'APPROVAL_REQUEST',
+      title: `Rejected: ${updated.requestNo}`,
+      message: `Your ${OPERATION_META[updated.operation]?.label?.toLowerCase() || updated.operation} request for ${updated.recordName || updated.recordRef} was rejected: ${cleanReason}`.slice(0, 240),
+      metadata: { approvalRequestId: updated._id, requestNo: updated.requestNo, operation: updated.operation, status: 'rejected' },
+      route: '/admin/approvals',
+      dedupeKey: `APR_REJECTED:${updated._id}`,
+    });
+  }
+
   return updated.toObject();
+};
+
+export const cancelApprovalRequest = async ({ requestId, reason = '', req, meta }) => {
+  const existing = await ApprovalRequest.findById(oid(requestId, 'approval request')).lean();
+  if (!existing) throw httpError(404, 'Approval request not found');
+  const isOwner = String(existing.requestedBy) === String(req.user._id);
+  if (!isOwner && !isSuperAdmin(req.user)) {
+    throw httpError(403, 'Only the requester or a Super Admin can cancel this request');
+  }
+  if (!['draft', 'pending_approval', 'submitted'].includes(existing.status)) {
+    throw httpError(409, `Cannot cancel a request in status "${existing.status}"`);
+  }
+  const cleanReason = String(reason || '').trim().slice(0, 500) || 'Cancelled by requester';
+  const now = new Date();
+  const updated = await ApprovalRequest.findOneAndUpdate(
+    { _id: existing._id, status: { $in: ['draft', 'pending_approval', 'submitted'] } },
+    {
+      $set: { status: 'cancelled', cancelledAt: now, cancelReason: cleanReason },
+      $push: { history: { status: 'cancelled', by: req.user._id, at: now, note: cleanReason } },
+    },
+    { returnDocument: 'after' },
+  );
+  if (!updated) throw httpError(409, 'Request can no longer be cancelled');
+
+  void writeAudit({
+    actorId: req.user._id,
+    actorRole: req.user.role,
+    category: 'approval',
+    action: 'approval.cancelled',
+    module: updated.module,
+    recordId: String(updated.recordId || updated._id),
+    outcome: 'success',
+    status: 200,
+    detail: `${updated.requestNo} (${updated.operation}) cancelled`,
+    reason: cleanReason,
+    before: { status: existing.status },
+    after: { status: 'cancelled' },
+    ...(meta || {}),
+  });
+
+  return updated.toObject();
+};
+
+export const listPendingRecordDeletes = async ({ module: moduleFilter, recordType } = {}) => {
+  const filter = { operation: 'record_delete', status: { $in: OPEN_REQUEST_STATUSES } };
+  if (moduleFilter) filter.module = moduleFilter;
+  if (recordType) filter.recordType = recordType;
+  return ApprovalRequest.find(filter)
+    .select('requestNo operation module recordType recordId recordName recordRef status requestedBy submittedAt reason')
+    .sort({ submittedAt: -1 })
+    .limit(500)
+    .lean();
 };
 
 export const downloadApprovedExport = async ({ requestId, req, meta }) => {
@@ -718,12 +965,14 @@ export const listPendingForMyApproval = async ({ req }) => {
   const rows = await ApprovalRequest.find({ status: 'pending_approval', requestedBy: { $ne: req.user._id } })
     .sort({ submittedAt: 1, createdAt: 1 })
     .limit(100)
-    .populate('requestedBy', 'name email')
+    .populate('requestedBy', 'name email role')
     .lean();
-  if (isSuperAdmin(req.user) || !isRoleAccount(req.user)) return rows;
+  if (isSuperAdmin(req.user)) return rows;
+  const eligible = rows.filter((r) => !isRecordOp(r.operation));
+  if (!isRoleAccount(req.user)) return eligible;
   const access = req.adminPermissions || (await effectiveAccess(req.user));
   const out = [];
-  for (const r of rows) {
+  for (const r of eligible) {
     if (!canDo(access, r.requiredPermission)) continue;
     if (r.recordId) {
       const scope = await getRecordScopeContext(req, r.module);
@@ -734,18 +983,19 @@ export const listPendingForMyApproval = async ({ req }) => {
   return out;
 };
 
-export const listApprovalHistory = async ({ req, status, operation }) => {
+export const listApprovalHistory = async ({ req, status, operation, module: moduleFilter }) => {
   const filter = { status: { $in: ['approved', 'rejected', 'executed', 'execution_failed', 'cancelled'] } };
   if (status && status !== 'all') filter.status = status;
   if (operation && operation !== 'all') filter.operation = operation;
+  if (moduleFilter && moduleFilter !== 'all') filter.module = moduleFilter;
   if (!isSuperAdmin(req.user)) {
     filter.$or = [{ requestedBy: req.user._id }, { decidedBy: req.user._id }, { executedBy: req.user._id }];
   }
   return ApprovalRequest.find(filter)
     .sort({ updatedAt: -1 })
     .limit(150)
-    .populate('requestedBy', 'name email')
-    .populate('decidedBy', 'name email')
-    .populate('executedBy', 'name email')
+    .populate('requestedBy', 'name email role')
+    .populate('decidedBy', 'name email role')
+    .populate('executedBy', 'name email role')
     .lean();
 };

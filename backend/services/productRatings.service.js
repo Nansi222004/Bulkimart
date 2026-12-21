@@ -15,7 +15,7 @@
 
 /** Approved reviews only — what the public sees and what the score is built from. */
 export const approvedReviewsOf = (product) =>
-  (product?.ratings?.reviews || []).filter((r) => r.status === 'approved');
+  (product?.ratings?.reviews || []).filter((r) => r.status === 'approved' && !r.isDeleted);
 
 /**
  * Recompute `ratings.average`/`ratings.count` in place from approved reviews.

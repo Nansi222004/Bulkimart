@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { CHANNELS } from "../constants/enums.js";
+import { softDeleteFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -7,7 +8,7 @@ const ObjectId = Schema.Types.ObjectId;
 const categorySchema = new Schema(
   {
     name:        { type: String, required: true },
-    slug:        { type: String, unique: true, lowercase: true },
+    slug:        { type: String, lowercase: true },
     image:       String,
     icon:        String,
     type:        { type: String, enum: CHANNELS, required: true },
@@ -59,11 +60,16 @@ const categorySchema = new Schema(
     isPopular:       { type: Boolean, default: false },
     showOnHome:      { type: Boolean, default: false },
     isSystem:        { type: Boolean, default: false },
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );
 
 categorySchema.index({ type: 1, parent: 1 });
+categorySchema.index(
+  { slug: 1 },
+  { unique: true, name: 'slug_1_active_unique', partialFilterExpression: { isDeleted: false } },
+);
 
 // Auto-generate slug from name before save.
 // Mongoose 9 middleware is promise-based — see the note in models/Product.js.

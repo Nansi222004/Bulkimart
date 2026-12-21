@@ -1,5 +1,6 @@
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useState, useCallback } from 'react';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet } from '../../../utils/adminApi';
 import { productView } from '../utils/productView';
@@ -108,7 +109,7 @@ export const ProductsTab = ({ detailPage = false }) => {
   }, [load, search]);
 
   return (
-    <>
+    <ModuleRecycleBinView module="products" label="Products">
       {!detailPage && <>
       <div className="admin-action-row">
         <div className="admin-search-wrapper">
@@ -437,7 +438,7 @@ export const ProductsTab = ({ detailPage = false }) => {
           </div>
         </section>
       )}
-    </>
+    </ModuleRecycleBinView>
   );
 };
 

@@ -1,4 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
@@ -81,7 +82,7 @@ export const UsersTab = ({ defaultStatusFilter }) => {
   const totalCount = usersPagination?.total || 0;
 
   return (
-    <>
+    <ModuleRecycleBinView module="customers" label="Customers">
       {/* Action filters bar */}
       <div className="admin-action-row">
         <div className="admin-search-wrapper" style={{ flex: '0 1 400px' }}>
@@ -340,7 +341,7 @@ export const UsersTab = ({ defaultStatusFilter }) => {
           </div>
         </ModalPortal>
       )}
-    </>
+    </ModuleRecycleBinView>
   );
 };
 

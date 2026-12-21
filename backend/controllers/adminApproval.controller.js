@@ -3,8 +3,8 @@ import { ok, created } from '../utils/response.js';
 import { requestMeta } from '../services/adminSecurity.service.js';
 import * as approval from '../services/approval.service.js';
 
-export const getApprovalPolicyAdmin = asyncHandler(async (_req, res) => {
-  return ok(res, await approval.getApprovalPolicy({ fresh: true }));
+export const getApprovalPolicyAdmin = asyncHandler(async (req, res) => {
+  return ok(res, await approval.getApprovalPolicy({ fresh: true, actor: req.user }));
 });
 
 export const updateApprovalPolicyAdmin = asyncHandler(async (req, res) => {
@@ -23,7 +23,15 @@ export const listPendingApprovalsAdmin = asyncHandler(async (req, res) => {
 });
 
 export const listApprovalHistoryAdmin = asyncHandler(async (req, res) => {
-  const rows = await approval.listApprovalHistory({ req, status: req.query.status, operation: req.query.operation });
+  const rows = await approval.listApprovalHistory({ req, status: req.query.status, operation: req.query.operation, module: req.query.module });
+  return ok(res, rows);
+});
+
+export const listPendingRecordDeletesAdmin = asyncHandler(async (req, res) => {
+  const rows = await approval.listPendingRecordDeletes({
+    module: typeof req.query.module === 'string' ? req.query.module : undefined,
+    recordType: typeof req.query.recordType === 'string' ? req.query.recordType : undefined,
+  });
   return ok(res, rows);
 });
 
@@ -51,6 +59,11 @@ export const approveApprovalRequestAdmin = asyncHandler(async (req, res) => {
 export const rejectApprovalRequestAdmin = asyncHandler(async (req, res) => {
   const doc = await approval.rejectApprovalRequest({ requestId: req.params.id, reason: req.body?.reason, req, meta: requestMeta(req) });
   return ok(res, doc, 'Request rejected.');
+});
+
+export const cancelApprovalRequestAdmin = asyncHandler(async (req, res) => {
+  const doc = await approval.cancelApprovalRequest({ requestId: req.params.id, reason: req.body?.reason, req, meta: requestMeta(req) });
+  return ok(res, doc, 'Request cancelled.');
 });
 
 export const executeApprovalRequestAdmin = asyncHandler(async (req, res) => {

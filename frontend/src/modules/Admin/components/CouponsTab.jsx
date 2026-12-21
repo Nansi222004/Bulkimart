@@ -1,3 +1,4 @@
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -75,7 +76,7 @@ const Field = ({ label, hint, children, style = {} }) => (
 
 export const CouponsTab = () => {
   const ui = useFeedback();
-  const { triggerToast } = useAdmin();
+  const { triggerToast, openDeleteDialog } = useAdmin();
 
   const [coupons, setCoupons] = useState([]);
   const [meta, setMeta] = useState({ total: 0 });
@@ -200,18 +201,17 @@ export const CouponsTab = () => {
     } catch (err) { triggerToast(err.message, {type:'error'}); }
   };
 
-  const remove = async (c) => {
-    return ui.perform(`Delete coupon "${c.code}"?`, async () => {
-    try {
-      // A coupon that has been used is deactivated instead of erased — it is
-      // part of order history. The server decides which happens.
-      const { message } = await authDelete(`/api/admin/coupons/${c._id}`);
+  const remove = (c) => openDeleteDialog({
+    recordType: 'coupon',
+    recordId: c._id,
+    recordLabel: c.code,
+    moduleKey: 'marketing',
+    onDirectDelete: async (payload) => {
+      const { message } = await authDelete(`/api/admin/coupons/${c._id}`, payload);
       triggerToast(message);
       await load();
-    } catch (err) { triggerToast(err.message, {type:'error'}); }
-
-});
-};
+    },
+  });
 
   const viewUses = async (c) => {
     try {
@@ -231,6 +231,7 @@ export const CouponsTab = () => {
   const isShip = form.discountType === 'free_shipping';
 
   return (
+    <ModuleRecycleBinView module="marketing" label="Coupons">
     <div style={{ padding: 24 }}>
       {/* ---- summary ---- */}
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', marginBottom: 20 }}>
@@ -577,6 +578,7 @@ export const CouponsTab = () => {
         </ModalPortal>
       )}
     </div>
+    </ModuleRecycleBinView>
   );
 };
 

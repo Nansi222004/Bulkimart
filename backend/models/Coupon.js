@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { CHANNELS } from "../constants/enums.js";
+import { softDeleteFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -30,7 +31,6 @@ const couponSchema = new Schema(
     code: {
       type: String,
       required: true,
-      unique: true,
       uppercase: true,
       trim: true,
     },
@@ -77,12 +77,17 @@ const couponSchema = new Schema(
     isPublic: { type: Boolean, default: true },
 
     createdBy: { type: ObjectId, ref: 'Admin' },
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );
 
 couponSchema.index({ isActive: 1, expiresAt: 1 });
 couponSchema.index({ channel: 1, isActive: 1 });
+couponSchema.index(
+  { code: 1 },
+  { unique: true, name: 'code_1_active_unique', partialFilterExpression: { isDeleted: false } },
+);
 
 /** True when the code itself is live — before any cart-specific checks. */
 couponSchema.methods.isLive = function () {

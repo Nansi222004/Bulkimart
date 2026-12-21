@@ -85,6 +85,13 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/security(\/|$)/, module: 'self' },
   { match: /^\/api\/admin\/approvals\/config(\/|$)/, module: 'access' },
   { match: /^\/api\/admin\/approvals(\/|$)/, module: 'self' },
+  // Exports first so they are recorded as exports; each handler re-checks module permissions itself.
+  { match: /^\/api\/admin\/recycle-bin\/export$/, methods: ['GET'], module: 'self', action: 'export' },
+  { match: /^\/api\/admin\/audit-logs\/export$/, methods: ['GET'], module: 'self', action: 'export' },
+  { match: /^\/api\/admin\/module-reports\/[^/]+\/[^/]+\/export$/, methods: ['GET'], module: 'self', action: 'export' },
+  { match: /^\/api\/admin\/module-reports(\/|$)/, methods: ['GET'], module: 'self', action: 'view' },
+  { match: /^\/api\/admin\/recycle-bin(\/|$)/, module: 'self' },
+  { match: /^\/api\/admin\/audit-logs(\/|$)/, module: 'self', action: 'view' },
   { match: /^\/api\/admin\/assignments\/orders(\/|$)/, module: 'orders', methods: ['GET'], action: 'view' },
   { match: /^\/api\/admin\/assignments\/orders(\/|$)/, module: 'orders', methods: ['POST', 'DELETE'], action: 'assign' },
   { match: /^\/api\/admin\/assignments\/customers(\/|$)/, module: 'customers', methods: ['GET'], action: 'view' },

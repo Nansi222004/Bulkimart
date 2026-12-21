@@ -3,9 +3,10 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { productView } from '../utils/productView';
 import { isRetiredAdminTab } from '../utils/retiredFeatures';
 import React, { createContext, useState, useContext, useEffect, useCallback, useRef } from 'react';
-import { adminGet, adminPatch, adminPost, adminDelete, qs } from '../../../utils/adminApi';
+import { adminGet, adminPatch, adminPost, adminDelete, qs, ADMIN_AUDIT_WARNING_EVENT } from '../../../utils/adminApi';
 import useAdminNotifications from '../hooks/useAdminNotifications';
 import { formatDate, formatTime12h } from '../../../utils/dateFormat';
+import DeleteRequestModal from '../components/DeleteRequestModal';
 
 const AdminContext = createContext();
 
@@ -104,6 +105,13 @@ export const AdminProvider = ({ children }) => {
 
   // Toast Trigger Helper
   const triggerToast = (message, options) => ui.notify(message, options);
+
+  // The server could not save an action's audit entry: tell the admin (the action's own result is shown as usual).
+  useEffect(() => {
+    const onAuditWarning = (event) => { if (event.detail?.message) ui.notify(event.detail.message, { type: 'warning' }); };
+    window.addEventListener(ADMIN_AUDIT_WARNING_EVENT, onAuditWarning);
+    return () => window.removeEventListener(ADMIN_AUDIT_WARNING_EVENT, onAuditWarning);
+  }, [ui]);
 
   // Recent Activity System Logs
   /**
@@ -430,19 +438,27 @@ export const AdminProvider = ({ children }) => {
     }
   };
 
-  const removeProduct = async (id) => {
-    try {
-      const { message } = await adminDelete(`/products/${id}`);
-      triggerToast(message || 'Product deleted from the catalogue.');
-      addLog(`Product ${id} deleted from the catalogue.`);
-      setSelectedProduct(null);
-      setProductRevision(value => value + 1); await fetchAdminProducts(productFilters);
-      return true;
-    } catch (err) {
-      triggerToast(err.message, {type:'error'});
-      return false;
-    }
-  };
+  const [deleteDialog, setDeleteDialog] = useState(null);
+  const openDeleteDialog = useCallback((config) => setDeleteDialog(config), []);
+
+  const removeProduct = (id, label) => new Promise((resolve) => {
+    openDeleteDialog({
+      recordType: 'product',
+      recordId: id,
+      recordLabel: label || `Product ${id}`,
+      moduleKey: 'products',
+      onDirectDelete: async (payload) => {
+        const { message } = await adminDelete(`/products/${id}`, payload);
+        triggerToast(message || 'Product deleted from the catalogue.');
+        addLog(`Product ${id} deleted from the catalogue.`);
+        setSelectedProduct(null);
+        setProductRevision(value => value + 1); await fetchAdminProducts(productFilters);
+        resolve(true);
+      },
+      onRequested: () => { setProductRevision(value => value + 1); resolve(false); },
+      onCancel: () => resolve(false),
+    });
+  });
   // 3. PAYOUTS STATE
   // Seller payouts: no backend endpoint yet (Day 3). Empty, not fabricated.
   const [payouts, setPayouts] = useState([]);
@@ -702,43 +718,58 @@ export const AdminProvider = ({ children }) => {
     });
   };
 
-  const removeCustomerAccount = async (id) => {
-    try {
-      const { data, message } = await adminDelete(`/users/${id}`);
-      triggerToast(message || (data?.action === 'deleted' ? 'Customer permanently deleted.' : 'Customer deactivated; history was preserved.'));
-      await fetchUsers(...lastUsersQuery.current);
-      return { ok: true, action: data?.action };
-    } catch (err) {
-      triggerToast(err.message, {type:'error'});
-      return { ok: false, message: err.message };
-    }
-  };
+  const removeCustomerAccount = (id, label) => new Promise((resolve) => {
+    openDeleteDialog({
+      recordType: 'user',
+      recordId: id,
+      recordLabel: label || `Customer ${id}`,
+      moduleKey: 'customers',
+      onDirectDelete: async (payload) => {
+        const { data, message } = await adminDelete(`/users/${id}`, payload);
+        triggerToast(message || (data?.action === 'deleted' ? 'Customer permanently deleted.' : 'Customer deactivated; history was preserved.'));
+        await fetchUsers(...lastUsersQuery.current);
+        resolve({ ok: true, action: data?.action });
+      },
+      onRequested: () => resolve({ ok: false, requested: true }),
+      onCancel: () => resolve({ ok: false }),
+    });
+  });
 
-  const removeSellerAccount = async (id) => {
-    try {
-      const { data, message } = await adminDelete(`/sellers/${id}`);
-      triggerToast(message || (data?.action === 'deleted' ? 'Seller permanently deleted.' : 'Seller deactivated; history was preserved.'));
-      setSellerDetail(null);
-      await Promise.all([fetchSellers(sellerStatusFilter), fetchSellerCounts()]);
-      return { ok: true, action: data?.action };
-    } catch (err) {
-      triggerToast(err.message, {type:'error'});
-      return { ok: false, message: err.message };
-    }
-  };
+  const removeSellerAccount = (id, label) => new Promise((resolve) => {
+    openDeleteDialog({
+      recordType: 'seller',
+      recordId: id,
+      recordLabel: label || `Seller ${id}`,
+      moduleKey: 'sellers',
+      onDirectDelete: async (payload) => {
+        const { data, message } = await adminDelete(`/sellers/${id}`, payload);
+        triggerToast(message || (data?.action === 'deleted' ? 'Seller permanently deleted.' : 'Seller deactivated; history was preserved.'));
+        setSellerDetail(null);
+        await Promise.all([fetchSellers(sellerStatusFilter), fetchSellerCounts()]);
+        resolve({ ok: true, action: data?.action });
+      },
+      onRequested: () => resolve({ ok: false, requested: true }),
+      onCancel: () => resolve({ ok: false }),
+    });
+  });
 
-  const removeDeliveryAccount = async (id) => {
-    try {
-      const { data, message } = await adminDelete(`/delivery-partners/${id}`);
-      triggerToast(message || (data?.action === 'deleted' ? 'Delivery partner permanently deleted.' : 'Delivery partner deactivated; history was preserved.'));
-      setRiderDetail(null);
-      await Promise.all([refreshRiders(), fetchRiderCounts()]);
-      return { ok: true, action: data?.action };
-    } catch (err) {
-      triggerToast(err.message, {type:'error'});
-      return { ok: false, message: err.message };
-    }
-  };
+  const removeDeliveryAccount = (id, label) => new Promise((resolve) => {
+    openDeleteDialog({
+      recordType: 'delivery_partner',
+      recordId: id,
+      recordLabel: label || `Delivery partner ${id}`,
+      moduleKey: 'delivery',
+      onDirectDelete: async (payload) => {
+        const { data, message } = await adminDelete(`/delivery-partners/${id}`, payload);
+        triggerToast(message || (data?.action === 'deleted' ? 'Delivery partner permanently deleted.' : 'Delivery partner deactivated; history was preserved.'));
+        setRiderDetail(null);
+        await Promise.all([refreshRiders(), fetchRiderCounts()]);
+        resolve({ ok: true, action: data?.action });
+      },
+      onRequested: () => resolve({ ok: false, requested: true }),
+      onCancel: () => resolve({ ok: false }),
+    });
+  });
 
   // Consumer directory summary counts — total/active/inactive/blocked buyers,
   // plus new-signup counts. Powers both the Consumer Users header chips and
@@ -869,16 +900,18 @@ export const AdminProvider = ({ children }) => {
     }
   };
 
-  const deleteCustomerReview = async (id) => {
-    try {
-      await adminDelete(`/consumers/reviews/${id}`);
+  const deleteCustomerReview = (id, label) => openDeleteDialog({
+    recordType: 'review',
+    recordId: id,
+    recordLabel: label || `Review ${id}`,
+    moduleKey: 'customers',
+    onDirectDelete: async (payload) => {
+      await adminDelete(`/consumers/reviews/${id}`, payload);
       triggerToast('Review removed.');
       addLog(`Review ${id} removed by admin.`);
       await fetchCustomerReviews(searchQuery, reviewStatusFilter);
-    } catch (err) {
-      triggerToast(err.message, {type:'error'});
-    }
-  };
+    },
+  });
 
   // Vendor ecosystem health — General Vendors › Dashboard.
   const [vendorDashboard, setVendorDashboard] = useState(null);
@@ -1270,9 +1303,20 @@ export const AdminProvider = ({ children }) => {
       selectedTicket,
       setSelectedTicket,
       ticketReply,
-      setTicketReply
+      setTicketReply,
+      openDeleteDialog,
     }}>
       {children}
+      <DeleteRequestModal
+        open={Boolean(deleteDialog)}
+        recordType={deleteDialog?.recordType}
+        recordId={deleteDialog?.recordId}
+        recordLabel={deleteDialog?.recordLabel}
+        moduleKey={deleteDialog?.moduleKey}
+        onDirectDelete={deleteDialog?.onDirectDelete}
+        onRequested={deleteDialog?.onRequested}
+        onClose={() => { deleteDialog?.onCancel?.(); setDeleteDialog(null); }}
+      />
     </AdminContext.Provider>
   );
 };

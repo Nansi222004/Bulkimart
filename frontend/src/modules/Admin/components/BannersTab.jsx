@@ -1,4 +1,5 @@
 import StorefrontMediaFields from './StorefrontMediaFields';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import StorefrontEffectFields from './StorefrontEffectFields';
 import StorefrontMedia from '../../User/components/StorefrontMedia';
 import Celebration from '../../User/components/Celebration';
@@ -76,7 +77,7 @@ const LIFECYCLE_CLASS = {
 
 export const BannersTab = () => {
   const ui = useFeedback();
-  const { triggerToast } = useAdmin();
+  const { triggerToast, openDeleteDialog } = useAdmin();
 
   const [banners, setBanners] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -249,20 +250,20 @@ export const BannersTab = () => {
     catch (err) { triggerToast(err.message, { type: 'error' }); }
   };
 
-  const remove = async (b) => {
-    return ui.perform(`Archive "${b.title}"? Its media and history will be preserved.`, async () => {
-    try {
-      await authDelete(`/api/banners/${b._id}`);
+  const remove = (b) => openDeleteDialog({
+    recordType: 'banner',
+    recordId: b._id,
+    recordLabel: b.title || b._id,
+    moduleKey: 'marketing',
+    onDirectDelete: async (payload) => {
+      await authDelete(`/api/banners/${b._id}`, payload);
       triggerToast('Banner archived.');
       fetchBanners();
-    } catch (err) {
-      triggerToast(err.message || 'Could not delete the banner', {type:'error'});
-    }
-
-});
-};
+    },
+  });
 
   return (
+    <ModuleRecycleBinView module="marketing" label="Banners">
     <div style={{ padding: '20px 24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
         <div>
@@ -507,6 +508,7 @@ export const BannersTab = () => {
         </ModalPortal>
       )}
     </div>
+    </ModuleRecycleBinView>
   );
 };
 

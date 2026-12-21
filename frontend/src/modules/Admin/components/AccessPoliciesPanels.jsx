@@ -97,6 +97,7 @@ export function ApprovalConfigAndDashboardPanel() {
   const { data, error, reload } = useLoad('/approvals/config');
   const [enabled, setEnabled] = useState(true);
   const [rules, setRules] = useState({});
+  const [moduleRules, setModuleRules] = useState({});
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -104,9 +105,14 @@ export function ApprovalConfigAndDashboardPanel() {
     if (!data) return;
     setEnabled(Boolean(data.enabled));
     setRules(data.rules || {});
+    setModuleRules(data.moduleRules || {});
   }, [data]);
 
   const setRule = (op, patch) => setRules((prev) => ({ ...prev, [op]: { ...(prev[op] || {}), ...patch } }));
+  const setModuleRule = (mod, op, val) => setModuleRules((prev) => ({
+    ...prev,
+    [mod]: { ...(prev[mod] || {}), [op]: val },
+  }));
 
   const save = async () => {
     if (note.trim().length < 5) {
@@ -115,7 +121,7 @@ export function ApprovalConfigAndDashboardPanel() {
     }
     setBusy(true);
     try {
-      const res = await adminPut('/approvals/config', { enabled, rules, note: note.trim() });
+      const res = await adminPut('/approvals/config', { enabled, rules, moduleRules, note: note.trim() });
       triggerToast(res.message || 'Approval policy saved');
       setNote('');
       await reload();
@@ -126,21 +132,24 @@ export function ApprovalConfigAndDashboardPanel() {
     }
   };
 
+  const financialOps = (data?.operations || []).filter((op) => !['record_delete', 'record_restore', 'record_permanent_delete'].includes(op.key));
+
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <section className="fbb-card">
         <CardHead title="Maker-Checker Approval Configuration">
-          Configure which sensitive operations require two-person approval before execution. Requesters can never approve their own requests.
+          Configure which sensitive operations require approval before execution. Only genuine Super Admins can approve delete, restore, and permanent-delete requests (Deputy Super Admins and staff cannot approve).
+          {data?.activeSuperAdminCount != null ? ` Active Super Admins: ${data.activeSuperAdminCount}.` : ''}
         </CardHead>
         <Refused error={error} />
         {data && (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'grid', gap: 16 }}>
             <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontWeight: 600, fontSize: 13 }}>
               <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} disabled={busy} />
               Enable Maker-Checker approvals globally (revision {data.revision})
             </label>
             <Table
-              rows={data.operations || []}
+              rows={financialOps}
               columns={[
                 ['Operation', (op) => <><strong>{op.label}</strong><div className="fbb-sub">Required approver permission: {op.requiredPermission}</div></>],
                 ['Require 2-person approval', (op) => (
@@ -167,6 +176,45 @@ export function ApprovalConfigAndDashboardPanel() {
                 )],
               ]}
             />
+            <div>
+              <h4 style={{ margin: '0 0 8px', fontSize: 14 }}>Per-Module Delete / Restore / Permanent Delete Policies</h4>
+              <p className="fbb-sub" style={{ margin: '0 0 10px' }}>
+                Defaults: Delete approval ON · Restore approval OFF · Permanent delete approval ON (Super Admin only).
+              </p>
+              <Table
+                rows={data.recordModules || []}
+                columns={[
+                  ['Module', (m) => <><strong>{m.label}</strong><div className="fbb-sub">{m.key}</div></>],
+                  ['Delete approval', (m) => (
+                    <input
+                      type="checkbox"
+                      checked={Boolean(moduleRules[m.key]?.record_delete ?? true)}
+                      onChange={(e) => setModuleRule(m.key, 'record_delete', e.target.checked)}
+                      disabled={busy || !enabled}
+                      aria-label={`Require delete approval for ${m.label}`}
+                    />
+                  )],
+                  ['Restore approval', (m) => (
+                    <input
+                      type="checkbox"
+                      checked={Boolean(moduleRules[m.key]?.record_restore ?? false)}
+                      onChange={(e) => setModuleRule(m.key, 'record_restore', e.target.checked)}
+                      disabled={busy || !enabled}
+                      aria-label={`Require restore approval for ${m.label}`}
+                    />
+                  )],
+                  ['Permanent delete approval', (m) => (
+                    <input
+                      type="checkbox"
+                      checked={Boolean(moduleRules[m.key]?.record_permanent_delete ?? true)}
+                      onChange={(e) => setModuleRule(m.key, 'record_permanent_delete', e.target.checked)}
+                      disabled={busy || !enabled}
+                      aria-label={`Require permanent delete approval for ${m.label}`}
+                    />
+                  )],
+                ]}
+              />
+            </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
               <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 600, flex: '1 1 260px' }}>
                 Change reason (required)

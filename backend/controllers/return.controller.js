@@ -2,6 +2,7 @@ import { allowedReturnReasonsFor } from '../services/easyReturns.service.js';
 import { itemGrossPaise } from '../services/productGst.service.js';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
+import { recordDomainAudit } from '../services/auditDiff.service.js';
 import Return from '../models/Return.js';
 import Seller from '../models/Seller.js';
 import Delivery from '../models/Delivery.js';
@@ -484,10 +485,17 @@ export const sendExchangeReplacementAdmin = asyncHandler(async (req, res) => {
 export const processReturnRefundAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
   await assertRecordAccess(req, 'returns', req.params.id);
-  const existing = await Return.findById(req.params.id).select('refundAmount refundBreakdown.refundAmount').lean();
+  const existing = await Return.findById(req.params.id).select('refundAmount refundBreakdown.refundAmount status refundStatus returnNumber').lean();
   if (!existing) throw httpError(404, 'Return not found');
   await assertDirectExecutionAllowed({ operation: 'customer_refund', amount: existing.refundAmount ?? existing.refundBreakdown?.refundAmount ?? 0, req });
   const ret = await processReturnRefund({ returnId: req.params.id, adminId: req.user._id });
+  await recordDomainAudit({
+    req, module: 'returns', action: 'returns.refund_processed', recordType: 'return',
+    recordId: ret._id, recordName: ret.returnNumber || String(ret._id),
+    before: { status: existing.status, refundStatus: existing.refundStatus },
+    after: { status: ret.status, refundStatus: ret.refundStatus },
+    detail: `Processed refund for Return ${ret.returnNumber}`,
+  });
   // Re-read through the shared builder so the panel keeps its customer,
   // seller and order context instead of blanking out after the action.
   return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(ret._id)), `Return ${ret.returnNumber} refund is now ${ret.refundStatus || ret.status}`);
@@ -499,10 +507,17 @@ export const processReturnRefundAdmin = asyncHandler(async (req, res) => {
 export const codSettleReturnAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
   await assertRecordAccess(req, 'returns', req.params.id);
-  const existing = await Return.findById(req.params.id).select('refundAmount refundBreakdown.refundAmount').lean();
+  const existing = await Return.findById(req.params.id).select('refundAmount refundBreakdown.refundAmount status refundStatus returnNumber').lean();
   if (!existing) throw httpError(404, 'Return not found');
   await assertDirectExecutionAllowed({ operation: 'cod_settlement', amount: existing.refundAmount ?? existing.refundBreakdown?.refundAmount ?? 0, req });
   const ret = await markCodRefundSettled({ returnId: req.params.id, adminId: req.user._id, note: req.body.note });
+  await recordDomainAudit({
+    req, module: 'returns', action: 'returns.cod_settled', recordType: 'return',
+    recordId: ret._id, recordName: ret.returnNumber || String(ret._id),
+    before: { status: existing.status, refundStatus: existing.refundStatus },
+    after: { status: ret.status, refundStatus: ret.refundStatus },
+    reason: req.body?.note, detail: `Marked COD refund settled for Return ${ret.returnNumber}`,
+  });
   return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(ret._id)), `Return ${ret.returnNumber} marked as manually refunded`);
 });
 
@@ -514,8 +529,16 @@ export const updateReturnStatusAdmin = asyncHandler(async (req, res) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) throw httpError(400, 'Invalid return id');
   await assertRecordAccess(req, 'returns', req.params.id);
 
+  const prevReturn = await Return.findById(req.params.id).select('status returnNumber').lean();
   const ret = await transitionReturnStatus({
     returnId: req.params.id, toStatus: status, adminId: req.user._id, comment, rejectionReason, restockDecision,
+  });
+  await recordDomainAudit({
+    req, module: 'returns', action: 'returns.status_updated', recordType: 'return',
+    recordId: ret._id, recordName: ret.returnNumber || String(ret._id),
+    before: prevReturn ? { status: prevReturn.status } : undefined,
+    after: { status: ret.status, ...(rejectionReason ? { rejectionReason } : {}) },
+    reason: comment || rejectionReason, detail: `Updated Return ${ret.returnNumber} to ${ret.status}`,
   });
 
   return ok(res, await maskPayloadForRequest(req, 'returns', await buildReturnDetail(ret._id)), `Return ${ret.returnNumber} is now ${ret.status}`);

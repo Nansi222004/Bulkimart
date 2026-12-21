@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { softDeleteFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -101,6 +102,7 @@ const notificationBroadcastSchema = new Schema(
      * other. Reclaimable after 5 minutes if a process died mid-send.
      */
     processingLockedAt: Date,
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );

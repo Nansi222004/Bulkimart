@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { CHANNEL, DELIVERY_METHODS, SELLER_SALES_CHANNELS, WHOLESALE_REQUEST_STATUSES } from "../constants/enums.js";
+import { softDeleteFields } from "./_softDeleteFields.js";
 import { RADIUS_HARD_SAFETY_CEILING_KM } from "./RadiusSetting.js";
 import geoPointSchema from "./geoPoint.schema.js";
 
@@ -326,6 +327,7 @@ const sellerSchema = new Schema(
     // Promotion / Brand
     brandRequests: [brandRequestSchema],
     promoRequests: [promoRequestSchema],
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );

@@ -10,6 +10,8 @@ import { notifyAllAdmins, notifySeller, notifyUser } from '../services/notificat
 import { initiateServicePayment, verifyServicePayment, serviceFeeBilling } from '../services/servicePayment.service.js';
 import { normalizeDateInput } from '../utils/dateFormat.js';
 import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAccess.service.js';
+import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 const oid = id => { if (!mongoose.isObjectIdOrHexString(id)) fail('Invalid identifier'); return id; };
 const send = (res, data, meta = {}) => res.json({ success: true, data, meta });
 const admin = req => req.userType === 'admin';
@@ -57,10 +59,26 @@ export async function saveService(req, res) {
     if (!service) fail('Service not found', 404);
     if (service.status === 'archived') fail('This service was deleted and can no longer be edited.', 410);
     if (req.body.version !== service.__v) fail('Service changed. Reload before saving.', 409);
+    const beforeService = service.toObject();
     if (JSON.stringify(service.fields) !== JSON.stringify(definition.fields)) service.formVersion++;
     Object.assign(service, definition, { updatedBy: req.user._id });
     await service.save();
-  } else service = await Service.create({ ...definition, createdBy: req.user._id, updatedBy: req.user._id });
+    const svcDiff = diffAuditFields(beforeService, service, ['name', 'slug', 'status', 'audiences', 'formVersion']);
+    await recordDomainAudit({
+      req, module: 'services', action: 'services.updated', recordType: 'service',
+      recordId: service._id, recordName: service.name,
+      before: svcDiff.before, after: svcDiff.after,
+      detail: `Updated service ${service.name}`,
+    });
+  } else {
+    service = await Service.create({ ...definition, createdBy: req.user._id, updatedBy: req.user._id });
+    await recordDomainAudit({
+      req, module: 'services', action: 'services.created', recordType: 'service',
+      recordId: service._id, recordName: service.name,
+      after: service, allowedFields: ['name', 'slug', 'status', 'audiences'],
+      detail: `Created service ${service.name}`,
+    });
+  }
   send(res.status(req.params.id ? 200 : 201), service);
 }
 /**
@@ -79,22 +97,9 @@ export async function deleteService(req, res) {
   const service = await Service.findById(id).select('name slug status __v submissionCount').lean();
   if (!service || service.status === 'archived') fail('Service not found', 404);
   if (service.__v !== version) fail('Service changed. Reload before deleting.', 409);
-  const used = await Application.countDocuments({ service: id });
-  const log = action => console.info(JSON.stringify({ event: `service_${action}`, serviceId: String(id), name: service.name, requests: used, adminId: String(req.user._id) }));
-  if (used === 0) {
-    // The submission count and version in the filter stop a request submitted at this
-    // moment (which increments the count) from being left without its service.
-    const removed = await Service.deleteOne({ _id: id, __v: version, $or: [{ submissionCount: 0 }, { submissionCount: { $exists: false } }] });
-    if (removed.deletedCount) { log('deleted'); return send(res, { deleted: true, archived: false, _id: id }); }
-    // A request arrived meanwhile: fall through and archive instead.
-  }
-  const archived = await Service.updateOne({ _id: id, status: { $ne: 'archived' } }, {
-    $set: { status: 'archived', archivedAt: new Date(), archivedBy: req.user._id, updatedBy: req.user._id, slug: `${service.slug}-deleted-${String(id).slice(-6)}` },
-    $inc: { __v: 1 },
-  });
-  if (!archived.modifiedCount) fail('Service not found', 404);
-  log('archived');
-  send(res, { deleted: true, archived: true, requests: used, _id: id });
+  const gate = await assertDirectDeleteAllowed({ recordType: 'service', recordId: id, req, recordName: service.name });
+  const out = await executeDirectSoftDelete({ recordType: 'service', recordId: id, req, gate, payload: { version } });
+  send(res, out);
 }
 export async function publishService(req, res) {
   const service = await Service.findById(oid(req.params.id));

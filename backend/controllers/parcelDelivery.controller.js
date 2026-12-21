@@ -11,6 +11,7 @@ import Payment from '../models/Payment.js';
 import Ledger from '../models/SellerLedgerEntry.js';
 import { ok, created, paginated, getPagination } from '../utils/response.js';
 import { financialTransaction } from '../services/financeSafety.service.js';
+import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import { parcelCashReturnedToWallet } from '../services/riderWallet.service.js';
 import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
 import { quoteParcel, bookParcel, parcelDTO, parcelCustomerCancel, boostParcel, parcelDriverAction, parcelVersion, parcelEvent, releaseParcelRider, touchParcel, postParcel, ownedParcel } from '../services/parcelWorkflow.service.js';
@@ -285,6 +286,11 @@ export async function decideRiderCancellation(req,res) {
   if(!mongoose.isValidObjectId(req.params.partnerId)) failParcel('Invalid rider ID');
   if(!['waive','confirm','lift_suspension'].includes(req.body.action)) failParcel('Choose waive, confirm or lift suspension');
   await decideRiderStrike(req.params.partnerId,req.body,req.user._id);
+  await recordDomainAudit({
+    req, module: 'parcels', action: `parcels.rider_cancellation_${req.body.action}`, recordType: 'delivery_partner',
+    recordId: req.params.partnerId, before: null, after: { action: req.body.action, strikeId: req.body.strikeId },
+    reason: req.body.reason, detail: `Parcel rider cancellation decision: ${req.body.action}`,
+  });
   return ok(res,await riderCancellationsOverview());
 }
 // The rider's one-time UPI QR for a cash parcel's fare (POST shows or reuses it; GET is polled until paid).
@@ -293,9 +299,20 @@ export async function upiQrStatus(req,res) { return ok(res,await refreshParcelUp
 export async function policies(_req,res) { return ok(res,await Policy.findById('parcel')); }
 export async function savePolicy(req,res) {
   const config=validateParcelPolicy(req.body.config);
+  let prevSummary = null;
   const p=await financialTransaction(async session=>{
     let p=await Policy.findById('parcel').session(session);
     if(req.body.version !== (p?.version || 0)) failParcel('Policy changed; reload',409);
+    if (p) {
+      prevSummary = {
+        version: p.version,
+        enabled: p.config?.enabled,
+        commissionPercent: p.config?.commissionPercent,
+        vehicleCount: p.config?.vehicles?.length || 0,
+        riderVehicleTypeCount: p.config?.riderVehicleTypes?.length || 0,
+        documentTypeCount: p.config?.documentTypes?.length || 0,
+      };
+    }
     // An added rider vehicle type a rider is registered with can be closed for new registrations, never deleted.
     const kept=new Set(config.riderVehicleTypes.map(t=>t.key));
     const removed=(p?.config?.riderVehicleTypes||[]).filter(t=>!t.builtIn && !kept.has(t.key));
@@ -309,6 +326,20 @@ export async function savePolicy(req,res) {
   });
   // The bike-licence switch takes effect at once in this process (other processes pick it up within a minute).
   await import('../services/vehicleCompliance.service.js').then(m=>m.refreshRiderLicenceRule(p.config)).catch(()=>{});
+  const nextSummary = {
+    version: p.version,
+    enabled: p.config?.enabled,
+    commissionPercent: p.config?.commissionPercent,
+    vehicleCount: p.config?.vehicles?.length || 0,
+    riderVehicleTypeCount: p.config?.riderVehicleTypes?.length || 0,
+    documentTypeCount: p.config?.documentTypes?.length || 0,
+  };
+  await recordDomainAudit({
+    req, module: 'parcels', action: 'parcels.policy_updated', recordType: 'parcel_policy',
+    recordId: 'parcel', recordName: 'Parcel Policy',
+    before: prevSummary, after: nextSummary,
+    detail: `Updated parcel policy to version ${p.version}`,
+  });
   return ok(res,p);
 }
 export async function candidates(req,res) {
@@ -329,7 +360,16 @@ export async function candidates(req,res) {
 export async function assign(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);
   if(!mongoose.isValidObjectId(req.body.partnerId)) failParcel('Valid partner ID required');
-  return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,await assignParcel(req.params.id,{partnerId:req.body.partnerId,actor:{id:req.user._id,type:'admin'},version:req.body.version,reason:boundedText(req.body.reason,'Assignment reason')}))));
+  const before = await Parcel.findById(req.params.id).select('status partnerId reference').lean();
+  const updated = await assignParcel(req.params.id,{partnerId:req.body.partnerId,actor:{id:req.user._id,type:'admin'},version:req.body.version,reason:boundedText(req.body.reason,'Assignment reason')});
+  const diff = diffAuditFields(before, updated, ['status', 'partnerId']);
+  await recordDomainAudit({
+    req, module: 'parcels', action: 'parcels.booking_assigned', recordType: 'parcel_delivery',
+    recordId: updated._id, recordName: updated.reference || String(updated._id),
+    before: diff.before, after: diff.after, reason: req.body?.reason,
+    detail: `Assigned parcel ${updated.reference || updated._id} to partner ${req.body.partnerId}`,
+  });
+  return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,updated)));
 }
 export async function adminAction(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);
@@ -337,6 +377,7 @@ export async function adminAction(req,res) {
   const action=req.body.action;
   const financial=['reconcile_cash','bank_reconciled','approve_refund','cash_refund_evidence','allocate_cancelled_capture','refund_to_wallet'];
   if(financial.includes(action)) parcelPermission(req,'manage_finance');
+  const beforeParcel = await Parcel.findById(req.params.id).select('status paymentStatus partnerId reference finance.refundStatus cash.status').lean();
   const b=await financialTransaction(async session=>{
     const b=await Parcel.findById(req.params.id).session(session); if(!b) failParcel('Booking not found',404);
     parcelVersion(b,req.body.version);
@@ -419,6 +460,13 @@ export async function adminAction(req,res) {
   });
   await notifyParcel(b);
   if(b.$locals?.fraudFlagged) await notifyParcelFraud(b);
+  const parcelDiff = diffAuditFields(beforeParcel, b, ['status', 'paymentStatus', 'partnerId', 'finance.refundStatus', 'cash.status']);
+  await recordDomainAudit({
+    req, module: 'parcels', action: `parcels.action_${action}`, recordType: 'parcel_delivery',
+    recordId: b._id, recordName: b.reference || String(b._id),
+    before: parcelDiff.before, after: parcelDiff.after, reason: req.body?.reason,
+    detail: `Parcel action ${action} on ${b.reference || b._id}`,
+  });
   return ok(res,await maskParcelDtoForAdmin(req, dtoFor(req,b)));
 }
 // Admin: strict checks for a rider who looks suspicious (both codes + a delivery photo on every parcel).
@@ -434,7 +482,14 @@ export async function setRiderStrict(req,res) {
   if(!mongoose.isValidObjectId(req.params.partnerId)) failParcel('Invalid rider ID');
   await assertRecordAccess(req, 'delivery', req.params.partnerId);
   const p=await Partner.findById(req.params.partnerId); if(!p) failParcel('Rider not found',404);
+  const prevOn = Boolean(p.parcelStrictChecks?.on);
   setRiderStrictChecks(p,req.body||{},req.user); await p.save();
+  await recordDomainAudit({
+    req, module: 'delivery', action: 'delivery.rider_strict_checks', recordType: 'delivery_partner',
+    recordId: p._id, recordName: p.vehicleNo || String(p._id),
+    before: { on: prevOn }, after: { on: Boolean(p.parcelStrictChecks?.on) },
+    reason: req.body?.reason, detail: `${p.parcelStrictChecks?.on ? 'Enabled' : 'Disabled'} parcel strict checks`,
+  });
   let currentBooking=null;
   if(req.body.on===true && p.parcelReservation?.bookingId) {
     currentBooking=await financialTransaction(async session=>{
@@ -450,10 +505,25 @@ export async function setRiderStrict(req,res) {
 export async function refund(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);
   const b=await Parcel.findById(req.params.id); if(!b) failParcel('Booking not found',404);
-  return ok(res,await maskParcelDtoForAdmin(req, parcelDTO(await executeParcelRefund(b,req.body.key,req.user._id,req.body.reconcile===true,req.body.providerRefundId),'admin')));
+  const prevRefund = { paymentStatus: b.paymentStatus, refundStatus: b.finance?.refundStatus };
+  const updated = await executeParcelRefund(b,req.body.key,req.user._id,req.body.reconcile===true,req.body.providerRefundId);
+  await recordDomainAudit({
+    req, module: 'parcels', action: 'parcels.refund_executed', recordType: 'parcel_delivery',
+    recordId: updated._id, recordName: updated.reference || String(updated._id),
+    before: prevRefund, after: { paymentStatus: updated.paymentStatus, refundStatus: updated.finance?.refundStatus },
+    detail: `Parcel refund executed for ${updated.reference || updated._id}`,
+  });
+  return ok(res,await maskParcelDtoForAdmin(req, parcelDTO(updated,'admin')));
 }
 export async function recover(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);
   const b=await Parcel.findById(req.params.id); if(!b?.paymentId) failParcel('Payment not found',404);
-  return ok(res,await reconcileCreationAttempt({paymentId:String(b.paymentId),key:req.body.key,actor:req.user._id,gatewayOrderId:req.body.gatewayOrderId}));
+  const out = await reconcileCreationAttempt({paymentId:String(b.paymentId),key:req.body.key,actor:req.user._id,gatewayOrderId:req.body.gatewayOrderId});
+  await recordDomainAudit({
+    req, module: 'parcels', action: 'parcels.payment_recovered', recordType: 'parcel_delivery',
+    recordId: b._id, recordName: b.reference || String(b._id),
+    before: { paymentStatus: b.paymentStatus }, after: { recovered: true },
+    detail: `Parcel payment recovery reconciled for ${b.reference || b._id}`,
+  });
+  return ok(res,out);
 }

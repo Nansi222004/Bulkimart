@@ -82,6 +82,9 @@ import { protect, requireAdmin } from '../middlewares/auth.middleware.js';
 import adminAccessRoutes from './adminAccess.routes.js';
 import adminAssignmentRoutes from './adminAssignment.routes.js';
 import adminApprovalRoutes from './adminApproval.routes.js';
+import recycleBinRoutes from './recycleBin.routes.js';
+import adminAuditRoutes from './adminAudit.routes.js';
+import moduleReportsRoutes from './moduleReports.routes.js';
 import adminSelfSecurityRoutes from './adminSelfSecurity.routes.js';
 import { uploadSingle, uploadMultiple } from '../middlewares/upload.middleware.js';
 import {
@@ -107,6 +110,9 @@ router.use('/access', adminAccessRoutes);
 router.use('/security', adminSelfSecurityRoutes);
 router.use('/assignments', adminAssignmentRoutes);
 router.use('/approvals', adminApprovalRoutes);
+router.use('/recycle-bin', recycleBinRoutes);
+router.use('/audit-logs', adminAuditRoutes);
+router.use('/module-reports', moduleReportsRoutes);
 router.use('/campaigns', marketingPermission);
 // Fulfilled by Bulkimart: warehouse (manage_warehouse) and FBB charges (manage_finance). See routes/adminFbb.routes.js.
 router.use('/fbb', adminFbbRoutes);

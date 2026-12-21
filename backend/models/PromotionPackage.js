@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { advertisingPackageSchema } from './advertising.schema.js';
+import { softDeleteFields } from './_softDeleteFields.js';
 
 const { Schema, model } = mongoose;
 
@@ -31,6 +32,7 @@ const promotionPackageSchema = new Schema(
     placement:    { type: String, enum: ['HOME_HERO', 'CATEGORY_SPONSORED'], default: 'HOME_HERO' },
     maxProducts:  { type: Number, required: true, min: 1 },
     isActive:     { type: Boolean, default: true },
+    ...softDeleteFields(),
   },
   { timestamps: true }
 );

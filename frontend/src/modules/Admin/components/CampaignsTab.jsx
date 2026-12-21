@@ -1,4 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import DateTimeInput from '../../../components/DateTimeInput';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -36,7 +37,7 @@ const LIFECYCLE_CLASS = { DRAFT: 'pending', DISABLED: 'rejected', SCHEDULED: 'pr
 
 export const CampaignsTab = () => {
   const ui = useFeedback();
-  const { triggerToast } = useAdmin();
+  const { triggerToast, openDeleteDialog } = useAdmin();
 
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -177,18 +178,17 @@ export const CampaignsTab = () => {
     }
   };
 
-  const remove = async (c) => {
-    return ui.perform(`Delete "${c.name}"? This only works if no seller has responded yet.`, async () => {
-    try {
-      await adminDelete(`/campaigns/${c._id}`);
+  const remove = (c) => openDeleteDialog({
+    recordType: 'campaign',
+    recordId: c._id,
+    recordLabel: c.name,
+    moduleKey: 'marketing',
+    onDirectDelete: async (payload) => {
+      await adminDelete(`/campaigns/${c._id}`, payload);
       triggerToast('Campaign deleted.');
       load();
-    } catch (err) {
-      triggerToast(err.message || 'Could not delete the campaign', {type:'error'});
-    }
-
-});
-};
+    },
+  });
 
   const toggleProduct = (id) => setForm((f) => ({
     ...f,
@@ -196,6 +196,7 @@ export const CampaignsTab = () => {
   }));
 
   return (
+    <ModuleRecycleBinView module="marketing" label="Campaigns">
     <div style={{ padding: 'clamp(12px, 3vw, 20px) clamp(12px, 3vw, 24px)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
@@ -424,6 +425,7 @@ export const CampaignsTab = () => {
         </ModalPortal>
       )}
     </div>
+    </ModuleRecycleBinView>
   );
 };
 

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { softDeleteFields } from './_softDeleteFields.js';
 
 const { Schema, model } = mongoose;
 
@@ -28,6 +29,7 @@ const trainingVideoSchema = new Schema(
     // Compulsory for new sellers / riders (training.controller.js trainingStatus).
     required: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: 'Admin' },
+    ...softDeleteFields(),
   },
   { timestamps: true },
 );

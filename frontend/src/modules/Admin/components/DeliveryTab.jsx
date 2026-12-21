@@ -1,4 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
+import ModuleRecycleBinView from './ModuleRecycleBinView';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
@@ -155,7 +156,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
   };
 
   return (
-    <>
+    <ModuleRecycleBinView module="delivery" label="Delivery Partners">
       <div className="admin-action-row">
         <div className="admin-search-wrapper">
           <input
@@ -1083,7 +1084,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
           </div>
         </ModalPortal>
       )}
-    </>
+    </ModuleRecycleBinView>
   );
 };
 

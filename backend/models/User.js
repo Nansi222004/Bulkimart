@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { PUSH_CAPABILITIES } from "../constants/pushCapabilities.js";
+import { softDeleteFields } from "./_softDeleteFields.js";
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -44,7 +45,7 @@ const walletTransactionSchema = new Schema({
 const userSchema = new Schema(
   {
     // Primary identity — phone-based, OTP auth, no password
-    phone:    { type: String, required: true, unique: true, index: true },
+    phone:    { type: String, required: true, index: true },
     name:     String,
     email:    String,
     avatar:   String,
@@ -123,8 +124,14 @@ const userSchema = new Schema(
     // them, and no database cleanup is performed by this removal.
     referralCode: { type: String, unique: true, sparse: true, index: true, uppercase: true, trim: true, select: false, immutable: true },
     referredBy: { type: ObjectId, ref: "User", select: false, immutable: true },
+    ...softDeleteFields(),
   },
   { timestamps: true }
+);
+
+userSchema.index(
+  { phone: 1 },
+  { unique: true, name: 'phone_1_active_unique', partialFilterExpression: { isDeleted: false } },
 );
 
 const User = model("User", userSchema);
