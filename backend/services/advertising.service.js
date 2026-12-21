@@ -146,7 +146,21 @@ async function commercialTerms(row, session) {
   const p = row.packageId && await PromotionPackage.findOne({ _id: row.packageId, advertisingVersion: 2, isActive: true, module: row.module, placement: a.placement }).session(session);
   if (!p?.advertising || p.advertising.archivedAt) throw httpError(409, 'Select a current enabled advertising package');
   if (a.items.length > p.maxProducts) throw productLimitError(p.maxProducts);
-  if (p.advertising.categories.length && !p.advertising.categories.some(id => String(id) === String(a.categoryId))) throw httpError(400, 'Package does not support this category');
+  if (p.advertising.categories.length) {
+    const allowed = new Set(p.advertising.categories.map(String));
+    let matched = allowed.has(String(a.categoryId));
+    if (!matched) {
+      let node = await Category.findById(a.categoryId).select('parent').session(session).lean();
+      const seen = new Set();
+      while (node?.parent && !seen.has(String(node.parent)) && seen.size < 20) {
+        const parentId = String(node.parent);
+        seen.add(parentId);
+        if (allowed.has(parentId)) { matched = true; break; }
+        node = await Category.findById(node.parent).select('parent').session(session).lean();
+      }
+    }
+    if (!matched) throw httpError(400, 'Package does not support this category');
+  }
   return { packageId: p._id, packageVersion: p.advertising.version, name: p.name,
     amountPaise: p.advertising.amountPaise, durationDays: p.durationDays,
     maxProducts: p.maxProducts, currency: 'INR', billingMode: 'FIXED_DURATION',

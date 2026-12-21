@@ -5,6 +5,7 @@ import { useAdminAccess } from '../context/AdminAccessContext';
 import { canDo } from '../utils/adminAccess';
 import { FinancialOverviewChart, OrderAnalyticsCharts } from '../components/DashboardCharts';
 import './RecentOrders.css';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 export const SuperAdminDashboard = () => {
   const { setActiveTab, setProductFilters, dashboardOverviewLoading, dashboardOverviewError, dashboardFinance, dashboardFinanceError, dashboardOverview, fetchDashboardOverview } = useAdmin();
@@ -45,7 +46,7 @@ export const SuperAdminDashboard = () => {
     name: s.businessName || s.name || 'Unnamed Seller',
     type: 'Seller',
     status: s.status || 'Pending',
-    date: s.createdAt ? new Date(s.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—',
+    date: s.createdAt ? formatDate(s.createdAt) : '—',
   }));
   const ecomCategories = ov?.ecommerceCategories || [];
   const qcomCategories = ov?.quickCommerceCategories || [];
@@ -60,7 +61,7 @@ export const SuperAdminDashboard = () => {
         <div>
           <h2 className="sa-section-title">Platform at a glance</h2>
           <p className="sa-overview-meta">All-time overview · INR
-            {dashboardFinance && <> · Updated {new Date(dashboardFinance.asOf).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</>}
+            {dashboardFinance && <> · Updated {formatDateTime(dashboardFinance.asOf)} IST</>}
           </p>
         </div>
         <button className="sa-refresh-button" onClick={fetchDashboardOverview}>
@@ -174,7 +175,7 @@ export const SuperAdminDashboard = () => {
                   <span className="sa-recent-order-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z"/><path d="m3 8 9 5 9-5M12 13v8M7.5 5.5l9 5"/></svg></span>
                   <div className="sa-recent-order-info">
                     <span className="sa-recent-order-number">{order.orderNo}</span>
-                    <div className="sa-recent-order-meta"><span>{order.type}</span>{order.createdAt && <time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST</time>}</div>
+                    <div className="sa-recent-order-meta"><span>{order.type}</span>{order.createdAt && <time dateTime={order.createdAt}>{formatDateTime(order.createdAt)} IST</time>}</div>
                     {order.customer !== 'Customer' && <span className="sa-recent-order-customer">{order.customer}</span>}
                   </div>
                 </div>

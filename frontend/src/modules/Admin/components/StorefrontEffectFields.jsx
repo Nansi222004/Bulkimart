@@ -1,4 +1,5 @@
 import React from 'react';
+import DateTimeInput from '../../../components/DateTimeInput';
 import { DEFAULT_EFFECT, EFFECT_PRESETS, EFFECT_COLORS, DRIFTING_PRESETS, INTENSITY, MAX_COMBINED, MAX_CUSTOM, DEFAULT_CUSTOM, CUSTOM_MOTIONS, CUSTOM_SHAPES, effectPresets, effectLabel } from '../../../../../backend/shared/celebration.mjs';
 const local = value => value ? new Date(Date.parse(value) + 330 * 60000).toISOString().slice(0, 16) : '';
 // Quantity means different things per preset; only relevant settings are shown.
@@ -88,7 +89,7 @@ export default function StorefrontEffectFields({ value, onChange, bannerOnly = f
         {number('duration', 'Stop after (seconds) · 0 = keep playing', 0, 120, 1)}
         {drifting && <label className="studio-field">Drift direction<select value={e.direction} onChange={event => change({ direction: event.target.value })}><option value="down">Straight down</option><option value="left">Drift left</option><option value="right">Drift right</option></select></label>}
         <label className="studio-field">Reduced-motion fallback<select value={e.reducedMotion} onChange={event => change({ reducedMotion: event.target.value })}><option value="hide">Hide animation</option><option value="static">Show a still frame</option></select></label>
-        {['startAt', 'endAt'].map(key => <label className="studio-field" key={key}>{key === 'startAt' ? 'Effect start · IST' : 'Effect end · IST'}<input type="datetime-local" value={local(e[key])} onChange={event => change({ [key]: event.target.value ? new Date(`${event.target.value}:00+05:30`).toISOString() : null })} /></label>)}
+        {['startAt', 'endAt'].map(key => <label className="studio-field" key={key}>{key === 'startAt' ? 'Effect start · IST' : 'Effect end · IST'}<DateTimeInput aria-label={key === 'startAt' ? 'Effect start' : 'Effect end'} value={local(e[key])} onChange={event => change({ [key]: event.target.value ? new Date(`${event.target.value}:00+05:30`).toISOString() : null })} /></label>)}
       </div>
     </div>}
     <p className="studio-help">The animation is drawn only inside the festive header (or the top storefront header when no festive header is set) and never over the rest of the page. Effect dates are optional and stay within the parent publication schedule. Reduced motion and customer opt-out are respected.</p>

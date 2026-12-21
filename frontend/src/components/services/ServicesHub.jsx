@@ -13,6 +13,7 @@ import { parcelCustomerStatus } from '../parcels/ParcelCustomerStatus';
 import { ParcelVehicleIcon } from '../parcels/ParcelBookingFlow';
 import { useLegalApi } from './LegalServices';
 import './ServicesHub.css';
+import { formatDate } from '../../utils/dateFormat';
 
 const ID = /^[a-f\d]{24}$/i;
 const ACTIVE = ['payment_pending', 'searching_for_driver', 'needs_admin_assignment', 'driver_assigned', 'driver_arriving', 'arrived_at_pickup', 'picked_up', 'in_transit', 'arrived_at_dropoff'];
@@ -171,7 +172,7 @@ export function ParcelPanel() {
         <ParcelVehicleIcon icon={b.service?.icon || 'parcel'} size={26} />
         <span className="services-hub-grow">
           <strong>{b.service?.name || 'Parcel'} · {parcelMoney(b.feePaise)}</strong>
-          <small className="services-hub-muted">{parcelCustomerStatus(b.status)} · {new Date(b.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</small>
+          <small className="services-hub-muted">{parcelCustomerStatus(b.status)} · {formatDate(b.createdAt)}</small>
         </span>
         <ChevronRight size={18} aria-hidden="true" />
       </button>)

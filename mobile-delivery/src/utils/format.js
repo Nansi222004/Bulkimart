@@ -1,11 +1,8 @@
-const asDate = (value) => {
-  const d = value ? new Date(value) : null;
-  return d && !Number.isNaN(d.getTime()) ? d : null;
-};
+import { formatDate as formatDmy, formatDateTime as formatDmyTime, formatTime12h } from './dateFormat';
 
-export const formatDateTime = (value) => asDate(value)?.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) || '—';
-export const formatTime = (value) => asDate(value)?.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) || '—';
-export const formatDate = (value) => asDate(value)?.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) || '—';
+export const formatDateTime = (value) => formatDmyTime(value);
+export const formatTime = (value) => formatTime12h(value);
+export const formatDate = (value) => formatDmy(value);
 
 /** Last four digits only. Bank account numbers are never shown in full. */
 export const maskAccount = (value) => (value ? `•••• ${String(value).slice(-4)}` : 'Not added');

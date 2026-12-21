@@ -6,6 +6,7 @@ import Card from '../../components/Card';
 import { ErrorView, LoadingView } from '../../components/StateViews';
 import { api } from '../../services/apiClient';
 import { colors, type } from '../../theme';
+import { formatDate } from '../../utils/dateFormat';
 
 // GET /api/privacy-policy/delivery-policy — public, admin-managed (backend/controllers/privacyPolicyController.js).
 async function getDeliveryPrivacyPolicy() {
@@ -32,13 +33,13 @@ export default function PrivacyPolicyScreen() {
   if (loading) return <LoadingView message="Loading privacy policy…" />;
   if (error && !policy) return <ErrorView message={error} onRetry={() => load()} />;
 
-  const updated = new Date(policy.effectiveDate || policy.updatedAt);
+  const updated = formatDate(policy.effectiveDate || policy.updatedAt, { fallback: '' });
   return (
     <Screen refreshing={refreshing} onRefresh={() => load(true)}>
       <Card>
         <Text style={type.heading} accessibilityRole="header">{policy.roleTitle || 'Delivery partner privacy policy'}</Text>
         <Text style={type.small}>
-          Version {policy.version || '1.0.0'}{Number.isNaN(updated.getTime()) ? '' : ` • Updated ${updated.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`}
+          Version {policy.version || '1.0.0'}{updated ? ` • Updated ${updated}` : ''}
         </Text>
         {policy.summary ? <Text style={styles.body}>{policy.summary}</Text> : null}
       </Card>

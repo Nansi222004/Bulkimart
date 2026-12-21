@@ -13,9 +13,10 @@ import { bookAgainDraft } from './parcelJourney';
 import { loadParcelCatalogue, savedParcelCatalogue } from './parcelCatalogue';
 import { Share2, Headset } from 'lucide-react';
 import ParcelCustomerCharges from './ParcelCustomerCharges';
+import { formatDateTime } from '../../utils/dateFormat';
 export const PARCEL_CANCEL_REASONS = ['Driver was not allocated', 'Changed my mind', 'My reason is not listed'];
 const statusChip = s => s === 'delivered' ? ['done', 'Completed'] : s === 'cancelled' ? ['cancelled', 'Cancelled'] : s === 'cancellation_review' ? ['review', 'Cancellation requested'] : ['active', parcelCustomerStatus(s)];
-const parcelDate = d => d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const parcelDate = d => d ? formatDateTime(d) : '';
 /** One booking in Orders: vehicle, time, fare, both stops, status and Book Again. */
 export function ParcelOrderCard({ booking: b, onOpen, onBookAgain }) {
   const [tone, label] = statusChip(b.status);

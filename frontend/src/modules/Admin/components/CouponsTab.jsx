@@ -5,6 +5,7 @@ import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch, qs } from '../../../utils/adminApi';
 import { authPut, authDelete } from '../../../utils/adminApi';
 import DateInput from '../../../components/DateInput';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Coupon management.
@@ -35,7 +36,7 @@ const BLANK = {
   startsAt: '', expiresAt: '',
 };
 
-const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—');
+const fmtDate = (d) => (d ? formatDate(d) : '—');
 
 /** Human summary of what a coupon actually gives. */
 const rewardLabel = (c) => {

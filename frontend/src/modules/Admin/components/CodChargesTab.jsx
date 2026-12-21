@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { adminGet, adminPost } from '../../../utils/adminApi';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 // Admin → Settings → Payment Settings → COD Charges (backend: services/codCharge.service.js).
 // Saving creates a new version; existing orders keep the fee they were charged.
@@ -127,7 +128,7 @@ export default function CodChargesTab() {
         <h3 style={{ marginTop: 0 }}>Change history</h3>
         {history.length ? history.map((row) => (
           <p key={row._id} style={{ margin: '6px 0', fontSize: 13 }}>
-            <strong>{new Date(row.createdAt).toLocaleString('en-IN')}</strong> · {describe(row)}{row.isActive ? ' · current' : ''}{row.updatedBy?.name ? ` · ${row.updatedBy.name}` : ''}{row.note ? ` · "${row.note}"` : ''}
+            <strong>{formatDateTime(row.createdAt)}</strong> · {describe(row)}{row.isActive ? ' · current' : ''}{row.updatedBy?.name ? ` · ${row.updatedBy.name}` : ''}{row.note ? ` · "${row.note}"` : ''}
           </p>
         )) : <p style={{ margin: 0 }}>No changes yet. COD charges are off.</p>}
       </section>

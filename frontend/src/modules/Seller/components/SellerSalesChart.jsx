@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatDate } from '../../../utils/dateFormat';
 
 const money = amount => `₹${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 export default function SellerSalesChart({ data = [] }) {
@@ -17,7 +18,7 @@ export default function SellerSalesChart({ data = [] }) {
       </div>
     </div>
     <div className="seller-chart-tooltip" role="status">
-      {selected ? `${new Date(`${selected.date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}: ${money(selected.revenue)}` : 'Hover, tap or focus a day to see completed sales'}
+      {selected ? `${formatDate(`${selected.date}T00:00:00+05:30`)}: ${money(selected.revenue)}` : 'Hover, tap or focus a day to see completed sales'}
     </div>
     <div className="chart-svg-container">
       <svg viewBox="0 0 350 120" role="group" aria-label="Daily completed product sales" onMouseLeave={() => setHovered(null)}>

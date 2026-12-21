@@ -13,9 +13,11 @@ import Celebration from '../../User/components/Celebration';
 import { FestiveHeader, normalizeHeader } from '../../User/components/FestiveHeader';
 import StorefrontSplashPreview from './StorefrontSplashPreview';
 import BannersTab from './BannersTab';
+import DateTimeInput from '../../../components/DateTimeInput';
 import CampaignsTab from './CampaignsTab';
 import '../../User/Storefront.css';
 import './StorefrontStudio.css';
+import { formatDate } from '../../../utils/dateFormat';
 const names = { theme: 'Themes', campaign: 'Promotional campaigns', section: 'Homepage sections' };
 // The banner library and deal pricing open inside the Studio, so its tab bar stays on screen.
 const embedded = { banners: 'Banner library', deals: 'Deal pricing' };
@@ -309,7 +311,7 @@ export default function StorefrontStudio() {
   // A saved choice that no longer qualifies stays visible, marked, so the admin can see and replace it.
   const bannerUsable = b => b.isActive !== false && !b.isDraft && !b.isArchived && b.actionType !== 'SELLER_PROMOTION' && !b.targetPromotion
     && (b.type === 'general' || b.type === (form?.scope === 'quick' ? 'grocery' : form?.scope === 'shop-all' ? 'ecommerce' : 'general'));
-  const shortDate = d => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+  const shortDate = d => d ? formatDate(d) : '';
   const bannerLabel = r => {
     const until = r.endDate ? ` · until ${shortDate(r.endDate)}` : '';
     return `${r.title || r.name || r._id} [${bannerStorefrontLabel(r.type)}]${until}`;
@@ -372,7 +374,7 @@ export default function StorefrontStudio() {
         <Field label="Name"><input required maxLength={100} value={form.name} onChange={e => change({ name: e.target.value })} /></Field><Field label="Internal description"><textarea maxLength={2000} value={form.description} onChange={e => change({ description: e.target.value })} /></Field>
         <div className="studio-pair">{select('Storefront', form.scope, ['global', 'quick', 'shop-all'], scope => change({ scope }))}{splashPlacement ? select('Device', 'mobile', [{ value: 'mobile', label: 'Mobile (phones only)' }], () => {}) : select('Device', form.device, ['all', 'mobile', 'desktop'], device => change({ device }))}</div>
         {splashPlacement && <p className="studio-help">The splash screen shows only when the app opens on a phone. The website on a computer opens directly.</p>}
-        <div className="studio-pair"><Field label="Start · IST"><input type="datetime-local" value={form.startAt} onChange={e => change({ startAt: e.target.value })} /></Field><Field label="End · IST"><input type="datetime-local" value={form.endAt} onChange={e => change({ endAt: e.target.value })} /></Field></div>
+        <div className="studio-pair"><Field label="Start · IST"><DateTimeInput aria-label="Start" value={form.startAt} onChange={e => change({ startAt: e.target.value })} /></Field><Field label="End · IST"><DateTimeInput aria-label="End" value={form.endAt} onChange={e => change({ endAt: e.target.value })} /></Field></div>
         <Field label="Priority (higher wins)"><input type="number" min="0" max="1000" value={form.priority} onChange={e => change({ priority: Number(e.target.value) })} /></Field>
         {form.kind === 'theme' && isSubheaderTheme && <StorefrontHeaderFields subheaderOnly value={form.config.header} onChange={header => config({ header })} deals={deals} onBusy={setUploadingBanner} />}
         {form.kind === 'theme' && !isSubheaderTheme && <>{select('Apply theme', form.config.application || 'storefront', [{ value: 'storefront', label: 'Storefront default for this scope' }, { value: 'campaign', label: 'Only while a linked campaign is active' }], application => config({ application }))}{select('Theme preset', form.config.preset, Object.keys(PRESETS), applyPreset)}<div className="studio-colors">{COLOR_KEYS.map(key => <Field key={key} label={key.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase())}><input type="color" value={tokens[key]} onChange={e => config({ tokens: { ...tokens, [key]: e.target.value } })} /></Field>)}</div>

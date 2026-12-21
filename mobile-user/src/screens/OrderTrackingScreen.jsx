@@ -28,6 +28,7 @@ import OrderInvoices from '../components/OrderInvoices';
 import AttachmentUploader from '../components/AttachmentUploader';
 import SelectField from '../components/SelectField';
 import { ProductGstBreakdown } from '../components/cart/CartUI';
+import { formatDate as formatDmyDate, formatDateTime, formatTime12h } from '../utils/dateFormat';
 
 /**
  * The road the rider is on now. The server's rider route (rider -> next stop) when it has one; otherwise the trip's
@@ -73,8 +74,8 @@ const returnTimelineKeyFor = ret => {
   if (['APPROVED', 'AWAITING_RETURN'].includes(ret.status) && ret.pickup?.status && ret.pickup.status !== 'NOT_ASSIGNED' && ret.pickup.status !== 'CANCELLED') return ret.pickup.status;
   return ret.status;
 };
-const formatTime = iso => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }) : '');
-const formatDate = iso => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
+const formatTime = iso => (iso ? formatTime12h(iso) : '');
+const formatDate = iso => (iso ? formatDmyDate(iso) : '');
 const newKey = () => globalThis.crypto?.randomUUID?.() || `rt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** Refund or Exchange, and for an exchange which option (same product, same price) to receive. */
@@ -346,7 +347,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
           </Text>
         </View>
         <Text style={{ fontSize: 18, fontWeight: '700' }}>{selectedOrder.orderNo || selectedOrder._id}</Text>
-        <Text style={{ fontSize: 12, color: '#94a3b8' }}>Placed on {formatDate(selectedOrder.createdAt)} at {formatTime(selectedOrder.createdAt)}</Text>
+        <Text style={{ fontSize: 12, color: '#94a3b8' }}>Placed on {formatDmyDate(selectedOrder.createdAt)} at {formatTime(selectedOrder.createdAt)}</Text>
       </Card>
 
       {liveRider && ['confirmed', 'preparing', 'dispatched', 'out_for_delivery'].includes(currentStatus) && <View>
@@ -375,7 +376,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
       {track?.fbb?.stages?.length > 0 && !track.fbb.stages[track.fbb.stages.length - 1].done ? <View style={styles.packing} accessibilityLabel="Bulkimart warehouse progress">
         <Text style={{ fontSize: 12, fontWeight: '800', marginBottom: 6 }}>Packed and shipped by Bulkimart</Text>
         {track.fbb.stages.map(stage => <Text key={stage.key} style={{ fontSize: 12, fontWeight: '600', color: stage.done ? '#0f172a' : '#94a3b8', paddingVertical: 2 }}>
-          {stage.done ? '✓ ' : '○ '}{stage.label}{stage.at ? ` · ${new Date(stage.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}
+          {stage.done ? '✓ ' : '○ '}{stage.label}{stage.at ? ` · ${formatDateTime(stage.at)}` : ''}
         </Text>)}
       </View> : null}
       {track?.externalShipment ? <ExternalNotReceived orderId={orderId} shipment={track.externalShipment} color={primary}
@@ -458,7 +459,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
                 <Text style={{ fontSize: 11, fontWeight: '700', color: ret.status === 'REJECTED' ? '#b91c1c' : ['REFUNDED', 'EXCHANGED'].includes(ret.status) ? '#16a34a' : '#92400e' }}>{returnLabel(ret)} ({ret.quantity}) ›</Text>
               </Pressable>)}
               {eligibility?.eligible && eligibility.maxReturnableQuantity > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={{ fontSize: 10.5, color: '#94a3b8', flexShrink: 1 }}>Return available until {formatDate(eligibility.returnEligibleUntil)}</Text>
+                <Text style={{ fontSize: 10.5, color: '#94a3b8', flexShrink: 1 }}>Return available until {formatDmyDate(eligibility.returnEligibleUntil)}</Text>
                 <Pressable onPress={() => openReturnModal(item)} style={[styles.smallBtn, { borderColor: '#b45309' }]}><Text style={{ color: '#b45309', fontSize: 11, fontWeight: '800' }}>{eligibility.exchangeOptions?.length ? '↩ Return / Exchange' : '↩ Return Item'}</Text></Pressable>
               </View>}
               {eligibility && !eligibility.eligible && existing.length === 0 && <Text style={{ fontSize: 10.5, color: '#94a3b8' }}>{eligibility.code === 'RETURN_WINDOW_EXPIRED' ? 'Return window expired' : 'Non-returnable'}</Text>}
@@ -539,7 +540,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
           <Text style={styles.retLine}><Text style={{ fontWeight: '700' }}>Reason:</Text> {reasonLabel(viewingReturn.reason)}</Text>
           {viewingReturn.customerDescription ? <Text style={styles.retLine}><Text style={{ fontWeight: '700' }}>Description:</Text> {viewingReturn.customerDescription}</Text> : null}
           {viewingReturn.rejectionReason ? <Text style={[styles.retLine, { color: '#b91c1c' }]}><Text style={{ fontWeight: '700', color: '#b91c1c' }}>Rejection reason:</Text> {viewingReturn.rejectionReason}</Text> : null}
-          {viewingReturn.resolution !== 'EXCHANGE' && viewingReturn.refundAmount !== undefined && viewingReturn.refundAmount !== null && <Text style={styles.retLine}><Text style={{ fontWeight: '700' }}>Refund:</Text> {money(viewingReturn.refundAmount)} · {viewingReturn.refundDestination === 'wallet' ? 'Bulkimart Wallet' : viewingReturn.refundDestination === 'original_source' ? 'Original payment source' : 'Destination pending'}{viewingReturn.status === 'REFUNDED' ? ` — completed${viewingReturn.refundedAt ? ` on ${new Date(viewingReturn.refundedAt).toLocaleDateString('en-IN')}` : ''}${viewingReturn.refundReference ? ` (Ref: ${viewingReturn.refundReference})` : ''}` : ` — ${viewingReturn.refundStatus || 'pending'}`}</Text>}
+          {viewingReturn.resolution !== 'EXCHANGE' && viewingReturn.refundAmount !== undefined && viewingReturn.refundAmount !== null && <Text style={styles.retLine}><Text style={{ fontWeight: '700' }}>Refund:</Text> {money(viewingReturn.refundAmount)} · {viewingReturn.refundDestination === 'wallet' ? 'Bulkimart Wallet' : viewingReturn.refundDestination === 'original_source' ? 'Original payment source' : 'Destination pending'}{viewingReturn.status === 'REFUNDED' ? ` — completed${viewingReturn.refundedAt ? ` on ${formatDmyDate(viewingReturn.refundedAt)}` : ''}${viewingReturn.refundReference ? ` (Ref: ${viewingReturn.refundReference})` : ''}` : ` — ${viewingReturn.refundStatus || 'pending'}`}</Text>}
           {viewingReturn.pickupMethod === 'SHIPROCKET' ? <Text style={styles.retLine}>Shiprocket pickup: {viewingReturn.reverseBooking?.trackingState || viewingReturn.reverseBooking?.state}{viewingReturn.awbNumber ? ` · AWB ${viewingReturn.awbNumber}` : ''}</Text> : null}
           {viewingReturn.attachments?.length > 0 && <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginVertical: 10 }}>
             {viewingReturn.attachments.map((att, i) => <Pressable key={i} onPress={() => Linking.openURL(mediaUrl(att.url)).catch(() => {})}><Image source={{ uri: mediaUrl(att.url) }} style={{ width: 56, height: 56, borderRadius: 8, borderWidth: 1, borderColor: '#e2e8f0' }} contentFit="cover" /></Pressable>)}
@@ -548,7 +549,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
             <Text style={[styles.label, { marginBottom: 8 }]}>TIMELINE</Text>
             {(viewingReturn.history || []).map((h, i) => <View key={i} style={{ marginBottom: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: '#e2e8f0' }}>
               <Text style={{ fontWeight: '700', fontSize: 12 }}>{returnLabel(viewingReturn, h.toStatus)}</Text>
-              <Text style={{ color: '#94a3b8', fontSize: 11 }}>{formatDate(h.timestamp)} · {formatTime(h.timestamp)}</Text>
+              <Text style={{ color: '#94a3b8', fontSize: 11 }}>{formatDmyDate(h.timestamp)} · {formatTime(h.timestamp)}</Text>
               {h.comment ? <Text style={{ color: '#475569', fontSize: 11.5 }}>{h.comment}</Text> : null}
             </View>)}
           </View>

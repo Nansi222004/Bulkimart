@@ -4,6 +4,7 @@ import { useAdmin } from '../context/AdminContext';
 import { useAdminAccess } from '../context/AdminAccessContext';
 import { canDo } from '../utils/adminAccess';
 import { SellerDetailModal } from './SellerDetailModal';
+import { formatDate } from '../../../utils/dateFormat';
 
 /** Backend statuses are lowercase; the filter dropdown uses Title Case labels. */
 const STATUS_OPTIONS = [
@@ -17,7 +18,7 @@ const STATUS_OPTIONS = [
 ];
 
 const prettyStatus = (s) => (s || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+const fmtDate = (d) => (d ? formatDate(d) : '—');
 
 const Row = ({ label, value, mono }) => (
   <div className="admin-item-row">

@@ -11,6 +11,7 @@ import { apiUrl } from '../../../utils/api';
 import ProductWholesaleOffer from '../components/ProductWholesaleOffer';
 import { useProductWholesale } from '../hooks/useProductWholesale';
 import EasyReturnsSheet from '../components/EasyReturnsSheet';
+import { formatDate, formatTime12h } from '../../../utils/dateFormat';
 
 // Star component
 const Stars = ({ rating, size = 14 }) => {
@@ -684,7 +685,7 @@ const ProductDetailPage = () => {
                       Same-day delivery
                     </div>
                     <div style={{ fontSize: 10.5, color: '#166534', marginTop: 1 }}>
-                      Arrives by {new Date(sameDay.promisedBy).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}
+                      Arrives by {formatTime12h(sameDay.promisedBy)}
                       {/* The premium, not the whole delivery line — same reason
                           the checkout writes it with a plus. */}
                       {' · +₹'}{sameDay.customerDeliveryCharge} for same-day
@@ -942,7 +943,7 @@ const ProductDetailPage = () => {
                   </div>
                   <span className="pd-review-date">
                     {rev.createdAt
-                      ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                      ? formatDate(rev.createdAt)
                       : ''}
                   </span>
                 </div>
@@ -1047,7 +1048,7 @@ const ProductDetailPage = () => {
                 {coupon.title && <p style={{ margin: '6px 0 0', fontSize: 13, fontWeight: 700, color: '#172B4D' }}>{coupon.title}</p>}
                 <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#475569' }}>{describeCoupon(coupon)}</p>
                 {!coupon.applicable && offers.cartSubtotal !== 0 && coupon.reason && <p style={{ margin: '4px 0 0', fontSize: 11.5, color: '#64748B' }}>{coupon.reason}</p>}
-                {coupon.expiresAt && <p style={{ margin: '4px 0 0', fontSize: 11, color: '#94A3B8' }}>Valid till {new Date(coupon.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>}
+                {coupon.expiresAt && <p style={{ margin: '4px 0 0', fontSize: 11, color: '#94A3B8' }}>Valid till {formatDate(coupon.expiresAt)}</p>}
               </div>
             ))}
             <p style={{ margin: '6px 0 0', fontSize: 11.5, color: '#64748B' }}>{offers.cartSubtotal === 0 ? 'Add this product to your cart to check coupon eligibility. The best eligible offer is applied automatically.' : 'Offers are checked against your current cart. The best eligible offer is applied automatically; you can change or remove it at checkout.'}</p>

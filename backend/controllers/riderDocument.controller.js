@@ -61,20 +61,32 @@ export const uploadParcelVehicleImage = asyncHandler(async (req, res) => {
   const url = await uploadToCloudinary(req.file.buffer, 'parcel-vehicles', mediaContext(req, req.file));
   return ok(res, { url }, 'Picture uploaded. Save parcel settings to use it.');
 });
-/** Review queue: documents waiting for review first (or filter by status / document type). */
+/** Review queue: all uploaded documents or filter by status / document type. */
 export const listRiderDocumentsAdmin = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
-  const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
-  const filter = { 'submission.status': status };
-  if (typeof req.query.code === 'string' && req.query.code) filter.code = req.query.code;
+  const statusParam = String(req.query.status || '').toLowerCase();
+  const status = ['all', 'pending', 'approved', 'rejected'].includes(statusParam) ? statusParam : 'pending';
+  const baseFilter = {};
+  if (typeof req.query.code === 'string' && req.query.code) baseFilter.code = req.query.code;
   // Staff limited to some riders see only those riders' documents.
   const { filter: partnerScope } = await buildScopedMongoFilter(req, 'delivery', {});
-  if (Object.keys(partnerScope).length) filter.partnerId = { $in: await DeliveryPartner.distinct('_id', partnerScope) };
-  const [rows, total, config] = await Promise.all([
-    RiderDocument.find(filter).sort({ 'submission.submittedAt': status === 'pending' ? 1 : -1 }).skip(skip).limit(limit).lean(),
+  if (Object.keys(partnerScope).length) baseFilter.partnerId = { $in: await DeliveryPartner.distinct('_id', partnerScope) };
+  const filter = status === 'all' ? { ...baseFilter } : { ...baseFilter, 'submission.status': status };
+  const sortOrder = status === 'pending' ? { 'submission.submittedAt': 1 } : { 'submission.submittedAt': -1, updatedAt: -1 };
+  const [rows, total, config, countRows] = await Promise.all([
+    RiderDocument.find(filter).sort(sortOrder).skip(skip).limit(limit).lean(),
     RiderDocument.countDocuments(filter),
     policyConfig(),
+    RiderDocument.aggregate([
+      { $match: baseFilter },
+      { $group: { _id: { $ifNull: ['$submission.status', 'pending'] }, count: { $sum: 1 } } },
+    ]),
   ]);
+  const counts = { all: 0, pending: 0, approved: 0, rejected: 0 };
+  for (const row of countRows) {
+    if (row._id in counts) counts[row._id] = row.count;
+    counts.all += row.count;
+  }
   const partners = await DeliveryPartner.find({ _id: { $in: rows.map((r) => r.partnerId) } })
     .select('userId vehicleType vehicleNo status').populate('userId', 'name phone').lean();
   const byId = new Map(partners.map((p) => [String(p._id), p]));
@@ -82,7 +94,7 @@ export const listRiderDocumentsAdmin = asyncHandler(async (req, res) => {
     const p = byId.get(String(r.partnerId));
     return { ...riderDocumentDTO(r, config), partner: p ? { _id: p._id, name: p.userId?.name, phone: p.userId?.phone, vehicleType: p.vehicleType, vehicleNo: p.vehicleNo, status: p.status } : null };
   });
-  return paginated(res, await maskPayloadForRequest(req, 'delivery', items), { page, limit, total });
+  return paginated(res, await maskPayloadForRequest(req, 'delivery', items), { page, limit, total, counts });
 });
 
 /** One rider's documents, what their vehicle needs, and whether they qualify (with the full history). */

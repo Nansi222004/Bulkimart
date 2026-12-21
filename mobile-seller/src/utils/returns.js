@@ -1,3 +1,4 @@
+import { formatDateTime } from './dateFormat';
 // Labels and guidance copied from frontend/src/modules/Seller/components/SellerReturnsTab.jsx.
 
 export const RETURN_STATUS_LABEL = {
@@ -77,4 +78,4 @@ export const humanize = (value) => String(value || '').replace(/_/g, ' ');
 // Return reasons as sellers read them ("Damaged item", not the stored code "DAMAGED").
 const RETURN_REASON_LABEL = { DAMAGED: 'Damaged item', DEFECTIVE: 'Defective / not working', WRONG_PRODUCT: 'Wrong product received', WRONG_SIZE: 'Wrong size', NOT_AS_DESCRIBED: 'Not as described', MISSING_PARTS: 'Missing parts', QUALITY_ISSUE: 'Quality issue', OTHER: 'Other' };
 export const reasonLabel = (code) => RETURN_REASON_LABEL[code] || humanize(code);
-export const formatDate = (value) => (value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+export const formatDate = (value) => (value ? formatDateTime(value) : '—');

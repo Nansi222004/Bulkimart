@@ -30,15 +30,4 @@ export const isEditable = (c) => ['DRAFT', 'CHANGES_REQUESTED'].includes(c?.revi
 export const canCancelUnpaid = (c) => c?.funding === 'UNPAID' && c?.delivery === 'NOT_SCHEDULED';
 export const canCancelPaid = (c) => !canCancelUnpaid(c) && !['COMPLETED', 'CANCELLED', 'ADMIN_SUSPENDED'].includes(c?.delivery);
 
-// IST date + time typed by the seller → ISO string with an offset (the backend requires a timezone).
-export function istToIso(date, time) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time || '')) return null;
-  const iso = `${date}T${time}:00+05:30`;
-  return Number.isFinite(new Date(iso).getTime()) ? iso : null;
-}
-export function isoToIstParts(iso) {
-  if (!iso) return { date: '', time: '' };
-  const d = new Date(new Date(iso).getTime() + 330 * 60000); // shift to IST, then read as UTC
-  return { date: d.toISOString().slice(0, 10), time: d.toISOString().slice(11, 16) };
-}
-export const fmtDateTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }) : '—');
+export { istToIso, isoToIstParts, formatDateTime as fmtDateTime } from './dateFormat';

@@ -4,6 +4,7 @@ import { apiUrl } from '../../../utils/api';
 import { boundedFetch } from '../../../utils/portalRequests';
 import { openRazorpayCheckout } from '../../../utils/razorpayCheckout';
 import { useDelivery } from '../context/DeliveryContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Deposit to Bulkimart (same as the rider app's DepositScreen; backend services/riderDeposit.service.js).
@@ -153,7 +154,7 @@ export const DepositModal = ({ isOpen, onClose }) => {
           const counted = ['paid', 'confirmed'].includes(d.status);
           return <div key={d._id} style={{ borderTop: '1px solid #e2e8f0', paddingTop: 6, fontSize: 13 }}>
             <div style={row}><span>{d.method === 'cash' ? 'Cash' : 'UPI'} · {rupees(counted ? d.receivedPaise : d.amountPaise)}</span><strong>{STATUS[d.status] || d.status}</strong></div>
-            <div style={{ color: '#64748b' }}>{new Date(d.createdAt).toLocaleString('en-IN')}{d.method === 'cash' && d.cash?.location ? ` · ${d.cash.location}` : ''}</div>
+            <div style={{ color: '#64748b' }}>{formatDateTime(d.createdAt)}{d.method === 'cash' && d.cash?.location ? ` · ${d.cash.location}` : ''}</div>
             {d.allocations?.length ? <div style={{ color: '#64748b' }}>Applied to {d.allocations.map((a) => (a.kind === 'shop_cod' ? a.orderNo : 'parcel debt')).join(', ')}</div> : null}
             {d.status === 'rejected' && d.rejectReason ? <div style={{ color: '#b91c1c' }}>{d.rejectReason}</div> : null}
           </div>;

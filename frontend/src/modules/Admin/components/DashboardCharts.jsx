@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { adminGet } from '../../../utils/adminApi';
 import { dashboardMoney, readDashboardFinance, readDashboardOrderAnalytics, dashboardStatusLabels, dashboardChannelLabels, dashboardSalesLabels } from '../utils/dashboardRead';
 import './DashboardCharts.css';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 // Text labels and exact values remain available without color, hover or SVG support.
 export function DashboardBars({title, rows, formatValue = value => value.toLocaleString('en-IN')}) {
@@ -42,7 +43,7 @@ export function FinancialOverviewChart({finance, error, loading, onRetry}) {
       <p>{data.platformRevenue.basis || 'Net posted merchandise commission subtotal only'}: {dashboardMoney(data.platformRevenue.verifiedSubtotalPaise/100)}.
         {' '}{data.platformRevenue.incompleteRecords} evidence issues.</p>
       <p>{data.orderValue.excludedRecords} order-value exclusions; {data.collections.excludedRecords} collection exclusions. Historical time series unavailable: event attribution and historical coverage are not approved.</p>
-      <small>Financial snapshot observed {new Date(data.asOf).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · Asia/Kolkata</small>
+      <small>Financial snapshot observed {formatDateTime(data.asOf)} · Asia/Kolkata</small>
     </>}
   </section>;
 }
@@ -77,7 +78,7 @@ export function OrderAnalyticsCharts() {
       <p>All-time · {data.totalOrders.toLocaleString('en-IN')} distinct fulfilment Orders</p>
       {data.totalOrders===0 ? <p role="status">No fulfilment Orders found.</p> : DashboardBars({title:`${title} · order counts`,rows:data[key].map(row=>({...row,label:labels[row.key],value:row.count}))})}
       {key==='channels' && <p>Separate sales classification: {data.salesChannels.length ? data.salesChannels.map(row=>`${dashboardSalesLabels[row.key]}: ${row.count.toLocaleString('en-IN')}`).join(' · ') : 'No Orders'}.</p>}
-      <small>Operational observation {new Date(data.asOf).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · Asia/Kolkata; separate from financial snapshot.</small>
+      <small>Operational observation {formatDateTime(data.asOf)} · Asia/Kolkata; separate from financial snapshot.</small>
       <button onClick={load}>Refresh order analytics</button>
     </>}
   </section>)}</>;

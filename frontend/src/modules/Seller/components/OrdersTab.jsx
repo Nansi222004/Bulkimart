@@ -15,6 +15,7 @@ import { sellerOrderTotal } from '../utils/sellerOrderAmounts';
 import ExternalCourierPanel from './ExternalCourierPanel';
 import ExternalShipmentActions from './ExternalShipmentActions';
 import BulkOrderToolbar, { bulkSelectable, canBulkAccept } from './BulkOrderToolbar';
+import { formatDateTime, formatTime12h } from '../../../utils/dateFormat';
 
 /**
  * Orders — live from GET /api/sellers/orders, and now actionable.
@@ -105,7 +106,7 @@ const LABEL = {
 
 const money = (n) => (Number.isFinite(Number(n)) && n !== null && n !== '' ? rupees(Number(n)) : '—');
 const fmt = (d) =>
-  d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+  d ? formatDateTime(d) : '—';
 
 export const OrdersTab = ({ detailPage = false }) => {
   const ui = useFeedback();
@@ -636,7 +637,7 @@ export const OrdersTab = ({ detailPage = false }) => {
                     <p style={{ fontSize: 11, color: '#166534', fontWeight: 800 }}>
                       ⚡ Same-day — a rider collects this
                       {order.promisedBy
-                        ? ` · by ${new Date(order.promisedBy).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
+                        ? ` · by ${formatTime12h(order.promisedBy)}`
                         : ''}
                     </p>
                   </div>

@@ -8,6 +8,7 @@ import { parcelRequest, parcelMoney, validParcelLocation, saveParcelPickup } fro
 import { useFeedback } from '../feedback/FeedbackProvider';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCustomerCharges';
 import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, PARCEL_STEPS } from './parcelJourney';
+import { formatDateTime, formatTime12h } from '../../utils/dateFormat';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
 // The vehicle's booking questions (e.g. "Need loading help?"): answers go with the booking; the backend checks them
@@ -253,7 +254,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         <span className="parcel-tile-art"><ParcelVehicleIcon icon={v.icon} imageUrl={v.imageUrl} size={58}/></span><strong>{v.name}</strong><small>{v.classification ? v.classification + ' · ' : ''}Up to {v.maxWeightKg} kg</small><ChevronRight size={18} aria-hidden="true"/></button>)}</div>
       {recent.length > 0 && <section className="parcel-home-section"><div className="parcel-home-head"><h3 className="parcel-home-title">Your recent trips</h3>{onOpenHistory && <button type="button" className="parcel-text-button" onClick={onOpenHistory}>View all <ChevronRight size={14} aria-hidden="true"/></button>}</div>
         {recent.map(b => <article key={b._id} className="parcel-order-card">
-          <button type="button" className="parcel-order-head" onClick={() => onOpenTrip?.(b._id)}><ParcelVehicleIcon icon={b.service?.icon} size={28}/><span><strong>{b.service?.name || 'Parcel delivery'}</strong><small>{b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</small></span><strong className="parcel-order-fare">{parcelRupees(b.feePaise)} ›</strong></button>
+          <button type="button" className="parcel-order-head" onClick={() => onOpenTrip?.(b._id)}><ParcelVehicleIcon icon={b.service?.icon} size={28}/><span><strong>{b.service?.name || 'Parcel delivery'}</strong><small>{b.createdAt ? formatDateTime(b.createdAt) : ''}</small></span><strong className="parcel-order-fare">{parcelRupees(b.feePaise)} ›</strong></button>
           <div className="parcel-trip-stops">{[['pickup', b.details?.pickup], ['dropoff', b.details?.dropoff]].map(([kind, a]) => a && <div key={kind} className={'parcel-stop ' + kind}><span className="parcel-stop-dot" aria-hidden="true"/><div><strong>{[a.name, a.phone].filter(Boolean).join(' · ')}</strong><small>{a.address}</small></div></div>)}</div>
           {['delivered', 'cancelled'].includes(b.status) && b.details?.pickup && b.details?.dropoff ? <div className="parcel-order-foot"><span className={'parcel-status-chip ' + (b.status === 'delivered' ? 'done' : 'cancelled')}>{b.status === 'delivered' ? 'Completed' : 'Cancelled'}</span><button type="button" className="parcel-primary parcel-book-again" onClick={() => again(b)}>Book Again</button></div>
             : <div className="parcel-order-foot"><span className="parcel-status-chip">In progress</span><button type="button" className="parcel-text-button" onClick={() => onOpenTrip?.(b._id)}>Track <ChevronRight size={14} aria-hidden="true"/></button></div>}
@@ -332,7 +333,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         </button>
         {o.vehicle.dimensionsCm && <button type="button" className="parcel-icon-button parcel-vehicle-info" aria-label={'About ' + o.vehicle.name} onClick={() => setSheet({ type: 'vehicle', id: o.vehicle.id })}><Info size={16}/></button>}
       </li>; })}</ul>
-      {quote && !expired && <p className="parcel-quote-status">Fare valid until {new Date(quote.expiresAt).toLocaleTimeString()}.</p>}
+      {quote && !expired && <p className="parcel-quote-status">Fare valid until {formatTime12h(quote.expiresAt)}.</p>}
       {expired && <p className="parcel-quote-status" role="status">These prices have expired. <button type="button" className="parcel-text-button" disabled={busy} onClick={() => change({})}>Refresh prices</button></p>}
       <div className="parcel-sticky-action"><button type="button" className="parcel-primary" disabled={busy || !fare || expired} onClick={() => go('review')}>{fare ? `Proceed with ${vehicleName}` : busy ? 'Loading prices…' : 'Choose a vehicle'}</button></div>
       {info && <ParcelSheet label={info.name} onClose={() => setSheet(null)} footer={<button type="button" className="parcel-primary" onClick={() => setSheet(null)}>Done</button>}>

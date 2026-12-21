@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { authGet, authPut } from '../../../utils/adminApi';
 import FinanceReview from './FinanceReview';
 import { hint, WEEKDAYS } from './financeText';
+import DateInput from '../../../components/DateInput';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const empty = { tcsRatePercent: '', tdsRatePercent: '', sellerMinPayout: '', riderMinPayout: '', riderParcelDebtLimit: '', payoutSchedule: 'on_request', payoutWeekday: 1, requireIndependentPayoutReviewer: true, bankVerificationMethod: '', note: '' };
 const emptyCa = { caName: '', caMembershipNumber: '', reference: '', confirmedOn: '' };
@@ -73,7 +75,7 @@ export default function FinancePolicySettings() {
         <label>Chartered Accountant’s name<input value={ca.caName} maxLength={100} onChange={e => editCa('caName', e.target.value)} />{hint('The CA who confirmed these rates for Bulkimart.')}</label>
         <label>ICAI membership number<input value={ca.caMembershipNumber} inputMode="numeric" maxLength={6} onChange={e => editCa('caMembershipNumber', e.target.value.replace(/[^0-9]/g, ''))} />{hint('6 digits.')}</label>
         <label>Confirmation reference<input value={ca.reference} maxLength={200} onChange={e => editCa('reference', e.target.value)} />{hint('Letter or email reference, so it can be found later.', 'CA letter BKM/TAX/2026/014')}</label>
-        <label>Confirmed on<input type="date" value={ca.confirmedOn} max={new Date().toISOString().slice(0, 10)} onChange={e => editCa('confirmedOn', e.target.value)} /></label>
+        <label>Confirmed on<DateInput aria-label="Confirmed on" value={ca.confirmedOn} max={new Date().toISOString().slice(0, 10)} onChange={e => editCa('confirmedOn', e.target.value)} /></label>
       </div>}
       <h3>Payout safety</h3>
       <label>How you check a bank account belongs to the seller<input value={draft.bankVerificationMethod} maxLength={500} onChange={e => edit('bankVerificationMethod', e.target.value)} />{hint('Required before any seller payout can be marked paid. Changing it asks admins to re-check pending payouts.', 'Penny-drop test – account holder name must match the GST certificate')}</label>
@@ -82,7 +84,7 @@ export default function FinancePolicySettings() {
       <label>Change reason<input minLength={5} maxLength={500} value={draft.note} onChange={e => edit('note', e.target.value)} placeholder="Optional note for change history" />{hint('Reason shown in change history.', 'Standard policy update')}</label>
       <button disabled={busy} type="submit">Review changes</button>
     </form>}
-    {policy?.history?.length > 0 && <section className="finance-panel"><h3>Change history</h3>{[...policy.history].reverse().map(row => <details key={row.revision}><summary>Version {row.revision} · {row.changedAt ? new Date(row.changedAt).toLocaleString() : ''} · {row.note}</summary>
+    {policy?.history?.length > 0 && <section className="finance-panel"><h3>Change history</h3>{[...policy.history].reverse().map(row => <details key={row.revision}><summary>Version {row.revision} · {row.changedAt ? formatDateTime(row.changedAt) : ''} · {row.note}</summary>
       <p>TCS {row.values?.tcsRatePercent}% · TDS {row.values?.tdsRatePercent}% · Seller minimum ₹{row.values?.sellerMinPayout} · Rider minimum ₹{row.values?.riderMinPayout}{row.values?.riderParcelDebtLimit != null ? ` · COD parcel debt limit ₹${row.values.riderParcelDebtLimit}` : ''} · {row.values?.payoutSchedule === 'weekly' ? `Weekly (${WEEKDAYS[row.values.payoutWeekday]})` : 'On request'}</p></details>)}</section>}
   </section>;
 }

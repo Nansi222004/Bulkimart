@@ -4,6 +4,7 @@ import ModalPortal from '../../../components/ModalPortal';
 import NotificationPopup from '../../../components/NotificationPopup';
 import { useNotifications } from '../../../utils/useNotifications';
 import { socket } from '../../../utils/socket';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 // One inbox owner per rider shell; each screen's own header renders the bell,
 // so the trigger always sits inside the header instead of a detached row above it.
@@ -42,7 +43,7 @@ export default function DeliveryNotifications({ onNavigate, children }) {
         {visible.map(notification => <button type="button" className="delivery-notification-item" key={notification._id} disabled={actionPending}
           onClick={async () => { if (!notification.isRead) { const result = await markRead(notification._id); if (!result?.ok) return; } navigate(notification.route); }}>
           <strong>{!notification.isRead && <span aria-label="Unread">● </span>}{notification.title}</strong>
-          <span>{notification.message}</span><time>{new Date(notification.createdAt).toLocaleString('en-IN')}</time>
+          <span>{notification.message}</span><time>{formatDateTime(notification.createdAt)}</time>
         </button>)}
       </section>
     </ModalPortal>}

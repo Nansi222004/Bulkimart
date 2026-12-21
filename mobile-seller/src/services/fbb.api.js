@@ -1,5 +1,6 @@
 import { api } from './apiClient';
 import { UPLOAD_TIMEOUT_MS } from '../config/env';
+import { formatDate } from '../utils/dateFormat';
 
 // Fulfilled by Bulkimart. Contracts: backend/routes/seller.routes.js (/api/sellers/fbb…) and
 // backend/routes/product.routes.js (/api/products/seller/fbb-charges, /api/products/:id/fbb-conversion).
@@ -33,7 +34,7 @@ export const describeFbbRates = (preview) => {
     `Storage: ${rupee(r.storage.amount)} ${BASIS[r.storage.basis]} (once, when the warehouse accepts each unit)`,
     `Packaging: ${rupee(r.packaging.amount)} ${BASIS[r.packaging.basis]} (when the order is packed)`,
     `Fulfilment: ${rupee(r.fulfillment.amount)} ${BASIS[r.fulfillment.basis]} (when the order leaves the warehouse)`,
-    preview.upcoming ? `New rates (version ${preview.upcoming.version}) apply from ${new Date(preview.upcoming.effectiveFrom).toLocaleDateString('en-IN')}.` : null,
+    preview.upcoming ? `New rates (version ${preview.upcoming.version}) apply from ${formatDate(preview.upcoming.effectiveFrom)}.` : null,
     'Charges are taken from your earnings before payout.',
     preview.taxNote,
   ].filter(Boolean).join('\n');

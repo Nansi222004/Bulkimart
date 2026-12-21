@@ -12,6 +12,7 @@ import { activeExtraGrants, derivedLegacyTags, permissionSetFor } from './adminR
 import { endAllAdminSessions, writeAudit } from './adminSecurity.service.js';
 import { sendAdminPasswordEmail } from './adminAccessEmail.service.js';
 import { getSecurityConfig, sendAdminSecurityAlert } from './adminSecurityAlert.service.js';
+import { storeUpload, removeByReference } from './media.service.js';
 
 /**
  * RBAC Phase 1 — departments, roles and staff accounts. Every function here is reached only through
@@ -497,6 +498,67 @@ export const sendPasswordLink = async ({ adminId, actor, meta }) => {
   void audit(actor, meta, purpose === 'invite' ? 'access.invite_resent' : 'access.password_reset_sent', { target: target._id,
     detail: `${purpose === 'invite' ? 'Set-password' : 'Password reset'} link ${link.emailSent ? 'emailed' : 'NOT emailed'} to ${target.name}` });
   return { purpose, ...link };
+};
+
+export const updateAdminAvatar = async ({ adminId, file, actor, meta, self = false }) => {
+  if (!file?.buffer) throw httpError(400, 'Choose a JPEG, PNG or WebP image to upload');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+    throw httpError(400, 'Profile picture must be a JPEG, PNG or WebP image.');
+  }
+  const id = oid(adminId, 'account');
+  if (self && String(id) !== String(actor._id)) {
+    throw httpError(403, 'You can only change your own profile picture here');
+  }
+  const target = await Admin.findById(id).select('name email role avatar isActive').lean();
+  if (!target) throw httpError(404, 'Account not found');
+  if (!self && !isSuperAdmin(actor)) {
+    throw httpError(403, 'Only the Super Admin can change another staff member’s profile picture');
+  }
+  if (!self && isSuperAdmin(target) && String(target._id) !== String(actor._id)) {
+    throw httpError(403, 'Super Admin accounts are not managed here');
+  }
+  const { reference } = await storeUpload({
+    source: { buffer: file.buffer },
+    category: 'admin.avatar',
+    owner: { id: actor._id, role: 'admin' },
+    originalName: file.originalname,
+    declaredMime: file.mimetype,
+  });
+  await Admin.updateOne({ _id: target._id }, { $set: { avatar: reference } });
+  if (target.avatar && target.avatar !== reference) {
+    await removeByReference(target.avatar).catch(() => {});
+  }
+  void audit(actor, meta, 'access.staff_avatar_updated', {
+    target: target._id,
+    detail: `Profile picture updated for ${target.name}`,
+    after: { hasAvatar: true },
+  });
+  return { _id: target._id, avatar: reference };
+};
+
+export const removeAdminAvatar = async ({ adminId, actor, meta, self = false }) => {
+  const id = oid(adminId, 'account');
+  if (self && String(id) !== String(actor._id)) {
+    throw httpError(403, 'You can only remove your own profile picture here');
+  }
+  const target = await Admin.findById(id).select('name role avatar').lean();
+  if (!target) throw httpError(404, 'Account not found');
+  if (!self && !isSuperAdmin(actor)) {
+    throw httpError(403, 'Only the Super Admin can remove another staff member’s profile picture');
+  }
+  if (!self && isSuperAdmin(target) && String(target._id) !== String(actor._id)) {
+    throw httpError(403, 'Super Admin accounts are not managed here');
+  }
+  await Admin.updateOne({ _id: target._id }, { $unset: { avatar: 1 } });
+  if (target.avatar) {
+    await removeByReference(target.avatar).catch(() => {});
+  }
+  void audit(actor, meta, 'access.staff_avatar_removed', {
+    target: target._id,
+    detail: `Profile picture removed for ${target.name}`,
+    after: { hasAvatar: false },
+  });
+  return { _id: target._id, avatar: null };
 };
 
 /* ------------------------------------------------------------------ legacy → role migration ------------------- */

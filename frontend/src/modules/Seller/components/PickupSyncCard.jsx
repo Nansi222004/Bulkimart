@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { formatDateTime } from '../../../utils/dateFormat';
 const pickupDraft = seller => ({ name: seller.storeDetails?.name || seller.businessName || '', ...Object.fromEntries(['email','phone','address','city','state','pincode'].map(key => [key, seller.storeDetails?.[key] || ''])) });
 
 export default function PickupSyncCard({ seller, refreshSeller }) {
@@ -40,10 +41,10 @@ export default function PickupSyncCard({ seller, refreshSeller }) {
     <p role="status">{!status ? error ? 'Registration status unavailable' : 'Checking registration…' : state === 'registered' ? 'Registered' : pending ? 'Pending — automatic synchronization scheduled' : 'Needs attention'}</p>
     {status?.message && <p>{status.message}</p>}
     {status?.locationName && <p>Pickup reference: {status.locationName}</p>}
-    {status?.registeredAt && <p>Last confirmed: {new Date(status.registeredAt).toLocaleString()}</p>}
+    {status?.registeredAt && <p>Last confirmed: {formatDateTime(status.registeredAt)}</p>}
     {state === 'registered' && !status.shippingApproved && <p>Pickup is registered. Shiprocket shipping still requires platform approval.</p>}
     {pending && <p>Refresh status to check progress. Manual Bulkimart delivery remains available.</p>}
-    {status?.nextAttemptAt && state !== 'registered' && <p>Next retry window: {new Date(status.nextAttemptAt).toLocaleString()}</p>}
+    {status?.nextAttemptAt && state !== 'registered' && <p>Next retry window: {formatDateTime(status.nextAttemptAt)}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="seller-pickup-actions">
       <button type="button" disabled={busy} onClick={load}>Refresh pickup status</button>

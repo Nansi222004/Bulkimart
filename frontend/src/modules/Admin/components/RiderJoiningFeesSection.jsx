@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet, adminPost, adminPut, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Rider joining fee (backend services/riderJoiningFee.service.js). New riders choose at registration to pay online
@@ -8,7 +9,7 @@ import { useAdmin } from '../context/AdminContext';
  * approved before the fee was switched on never pay. A rejected application refunds what was paid online.
  */
 const rupees = (paise) => '₹' + ((Number(paise) || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const when = (d) => (d ? formatDateTime(d) : '—');
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' };
 const input = { padding: '7px 9px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, minWidth: 0 };
 const btn = (kind) => ({ padding: '7px 12px', borderRadius: 8, fontWeight: 700, fontSize: 12.5, cursor: 'pointer',

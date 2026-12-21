@@ -5,7 +5,9 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminGet, adminPost, adminPut, qs } from '../../../utils/adminApi';
 import { apiUrl } from '../../../utils/api';
 import DateInput from '../../../components/DateInput';
+import DateTimeInput from '../../../components/DateTimeInput';
 import './FbbTab.css';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Fulfilled by Bulkimart — admin workspace (/api/admin/fbb).
@@ -24,7 +26,7 @@ const sectionFromUrl = () => {
   return SECTION_IDS.includes(s) ? s : null;
 };
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const when = (d) => (d ? formatDateTime(d) : '—');
 const key = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `rcpt-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const sellerName = (s) => s?.businessName || s?.storeName || '—';
 
@@ -628,7 +630,7 @@ function Receiving() {
           ['Brought by', (s) => (s.pickupMode === 'bulkimart_pickup'
             ? <>{s.pickupDispatch?.method === 'courier' ? s.pickupDispatch.courierName : s.pickupDispatch?.driverName || 'Bulkimart pickup'}{s.pickupDispatch?.awbNumber && <div className="fbb-sub">AWB {s.pickupDispatch.awbNumber}</div>}<div className="fbb-sub">collected {when(s.pickedUpAt)}</div></>
             : <>{s.courier || '—'}{s.trackingNo && <div className="fbb-sub">{s.trackingNo}</div>}<div className="fbb-sub">seller’s own courier (older shipment)</div></>)],
-          ['Invoice / note', (s) => <>{s.invoiceNo || '—'}{s.expectedBy && <div className="fbb-sub">expected {new Date(s.expectedBy).toLocaleDateString('en-IN')}</div>}{s.note && <div className="fbb-sub">{s.note}</div>}</>],
+          ['Invoice / note', (s) => <>{s.invoiceNo || '—'}{s.expectedBy && <div className="fbb-sub">expected {formatDate(s.expectedBy)}</div>}{s.note && <div className="fbb-sub">{s.note}</div>}</>],
           ['', (s) => (s.receiptId
             ? <Badge value="draft" label={`Counting · ${s.receiptId.receiptNo || 'draft'}`} />
             : <Btn primary onClick={() => setDraft(draftFromShipment(s))}>Count this delivery</Btn>)],
@@ -1166,7 +1168,7 @@ function Charges() {
               <Field label="Storage" hint="₹ per unit, charged when stock is received">{amount('storage')}</Field>
               <Field label="Packaging" hint="₹, charged when the order is packed"><div className="fbb-input-group">{amount('packaging')}{basis('packagingBasis')}</div></Field>
               <Field label="Fulfilment" hint="₹, charged when the parcel leaves the warehouse"><div className="fbb-input-group">{amount('fulfillment')}{basis('fulfillmentBasis')}</div></Field>
-              <Field label="Effective from" hint="Leave empty to start now"><input type="datetime-local" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></Field>
+              <Field label="Effective from" hint="Leave empty to start now"><DateTimeInput aria-label="Effective from" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></Field>
               <Field label="Reason for the change" span={2} hint="At least 5 characters"><input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="e.g. Revised warehouse costs from 1 Dec" /></Field>
             </div>
             <div className="fbb-actions">
@@ -1210,7 +1212,7 @@ const SLOT_LABEL = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-1
 const PICKUP_STATUS = { pickup_requested: 'Requested', pickup_scheduled: 'Scheduled', in_transit: 'In transit', received: 'Received', cancelled: 'Cancelled' };
 const PICKUP_FILTERS = [['pickup_requested', 'Requested'], ['pickup_scheduled', 'Scheduled'], ['in_transit', 'In transit'], ['received', 'Received'], ['cancelled', 'Cancelled'], ['', 'All']];
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const dayLabel = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const dayLabel = (iso) => (iso ? formatDate(`${iso}T00:00:00Z`) : '—');
 const unitTotal = (s) => (s.lines || []).reduce((sum, l) => sum + l.qty, 0);
 const addressText = (a) => [a?.line, a?.city, a?.state, a?.pincode].filter(Boolean).join(', ');
 

@@ -5,6 +5,7 @@ import TicketDetailModal from '../../../components/support/TicketDetailModal';
 import LiveChatPanel from '../../../components/support/LiveChatPanel';
 import { AttachmentPreview, AttachmentUploader } from '../../../components/common/AttachmentPreview';
 import { apiUrl } from '../../../utils/api';
+import { formatDate } from '../../../utils/dateFormat';
 
 const faqs = [
   { q: 'How to add products?', a: 'Go to the Products tab, tap "Add Product", fill in name, price, stock, and tap Save.' },
@@ -199,7 +200,7 @@ export const SupportTab = () => {
             </div>
             <div className="review-item-row" style={{ marginTop: 4 }}>
               <span className="review-item-key">{t.subject}</span>
-              <span className="review-item-val">{new Date(t.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>
+              <span className="review-item-val">{formatDate(t.createdAt)}</span>
             </div>
           </div>
         ))}

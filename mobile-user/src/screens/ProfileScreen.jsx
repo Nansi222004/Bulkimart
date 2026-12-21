@@ -26,6 +26,7 @@ import useCustomerWallet from '../hooks/useCustomerWallet';
 import { CustomerPage, useNavPadding } from '../components/Shell';
 import { Text, TextInput, money } from '../components/ui';
 import LandmarkImagePicker from '../components/LandmarkImagePicker';
+import { formatDateTime } from '../utils/dateFormat';
 
 const avatarSvg = (bg, fg) => `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%23${bg}"/><circle cx="50" cy="38" r="20" fill="%23${fg}"/><path d="M50 64c-20 0-34 12-34 26h68c0-14-14-26-34-26z" fill="%23${fg}"/></svg>`;
 const DEFAULT_NEUTRAL_AVATAR = avatarSvg('1e293b', '94a3b8');
@@ -274,7 +275,7 @@ export default function ProfileScreen() {
               return <View key={tx._id || tx.transactionId} style={styles.txRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#0f172a' }}>{tx.description || tx.type}</Text>
-                  <Text style={{ fontSize: 11, color: '#64748b' }}>{tx.createdAt ? new Date(tx.createdAt).toLocaleString('en-IN') : '—'}{tx.referenceId ? ` • Ref: ${tx.referenceId}` : ''}</Text>
+                  <Text style={{ fontSize: 11, color: '#64748b' }}>{tx.createdAt ? formatDateTime(tx.createdAt) : '—'}{tx.referenceId ? ` • Ref: ${tx.referenceId}` : ''}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={{ fontSize: 14.5, fontWeight: '800', color: isCredit ? '#16a34a' : '#ef4444' }}>{isCredit ? '+' : '-'} {money(tx.amount || 0)}</Text>

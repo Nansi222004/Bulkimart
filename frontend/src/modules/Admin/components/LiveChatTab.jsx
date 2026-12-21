@@ -6,6 +6,7 @@ import { mergeMessages, newClientMessageId, deliveryState } from '../../../utils
 import { useAdmin } from '../context/AdminContext';
 import DateInput from '../../../components/DateInput';
 import './LiveChatTab.css';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Support agent dashboard for live chat (customers, sellers, delivery partners).
@@ -31,7 +32,7 @@ const ago = (d) => {
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
 };
-const time = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const time = (d) => formatDateTime(d);
 // The open conversation and queue tab survive a refresh: the URL carries the
 // conversation id, and this tab's session storage backs it up in case the URL
 // was reset to /admin/live-chat.
@@ -432,7 +433,7 @@ export default function LiveChatTab() {
                   <dt>Role</dt><dd>{ROLE_LABEL[conversation.userRole]}</dd>
                   {context.user?.phone ? <><dt>Phone</dt><dd>{context.user.phone}</dd></> : null}
                   {context.user?.email ? <><dt>Email</dt><dd>{context.user.email}</dd></> : null}
-                  {context.user?.memberSince ? <><dt>Member since</dt><dd>{new Date(context.user.memberSince).toLocaleDateString('en-IN')}</dd></> : null}
+                  {context.user?.memberSince ? <><dt>Member since</dt><dd>{formatDate(context.user.memberSince)}</dd></> : null}
                   {context.seller ? <><dt>Store</dt><dd>{context.seller.businessName || '—'}</dd><dt>Seller status</dt><dd>{context.seller.status}</dd></> : null}
                   {context.deliveryPartner ? <><dt>Partner status</dt><dd>{context.deliveryPartner.status}</dd><dt>Vehicle</dt><dd>{context.deliveryPartner.vehicleType || '—'}</dd></> : null}
                 </dl>

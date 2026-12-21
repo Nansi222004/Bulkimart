@@ -2,10 +2,11 @@ import express from 'express';
 import {
   requireSuperAdmin, listAccounts, reviewAccount, endAccountSessions, listSessions, revokeSession, loginHistory, activityLog, permissionCatalogue,
   listDepartments, createDepartment, updateDepartment, listRoles, createRole, updateRole,
-  createStaff, updateStaff, disableStaff, enableStaff, sendStaffPasswordLink, previewMigration, applyMigration, revertMigration,
+  createStaff, updateStaff, uploadStaffAvatar, deleteStaffAvatar, disableStaff, enableStaff, sendStaffPasswordLink, previewMigration, applyMigration, revertMigration,
   getMaskingPolicy, updateMaskingPolicy,
   securityActivity, getSecurityConfig, updateSecurityConfig,
 } from '../controllers/adminAccess.controller.js';
+import { uploadAdminAvatar } from '../middlewares/upload.middleware.js';
 
 // Access & Security (RBAC Phase 0 + Phase 1). Mounted under /api/admin (protect + requireAdmin already applied); Super Admin only.
 // In Phase 1 only the Super Admin creates staff, assigns roles, changes permissions and manages departments.
@@ -28,6 +29,8 @@ router.post('/roles', createRole);
 router.put('/roles/:roleId', updateRole);
 router.post('/staff', createStaff);
 router.put('/staff/:adminId', updateStaff);
+router.post('/staff/:adminId/avatar', uploadAdminAvatar, uploadStaffAvatar);
+router.delete('/staff/:adminId/avatar', deleteStaffAvatar);
 router.post('/staff/:adminId/disable', disableStaff);
 router.post('/staff/:adminId/enable', enableStaff);
 router.post('/staff/:adminId/password-link', sendStaffPasswordLink);

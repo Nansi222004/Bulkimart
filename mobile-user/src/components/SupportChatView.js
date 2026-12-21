@@ -15,10 +15,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, FlatList, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput as RNTextInput, View } from 'react-native';
 import { deliveryState, STATUS_LABEL } from '../utils/supportChatCore';
 import { feedback } from '../lib/feedback';
+import { formatDate, formatTime12h } from '../utils/dateFormat';
 
 const OPEN = ['WAITING', 'ACTIVE'];
-const time = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const time = (d) => formatTime12h(d);
+const day = (d) => formatDate(d);
 const TICK = { sending: '…', sent: '✓', delivered: '✓✓', read: '✓✓', failed: '!' };
 const TICK_LABEL = { sending: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent' };
 

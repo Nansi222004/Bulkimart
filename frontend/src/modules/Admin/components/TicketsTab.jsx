@@ -9,6 +9,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import './TicketsTab.css';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 const CATEGORY_OPTIONS = [
   'Order', 'Payment', 'Payment / Payout', 'Delivery', 'Product', 'Refund / Cancellation',
@@ -102,7 +103,7 @@ export const TicketsTab = () => {
     category: ticketDetail?.category || selectedTicket.category || 'General',
     subject: ticketDetail?.subject || selectedTicket.subject || 'Support Request',
     status: ticketDetail?.status || selectedTicket.status || 'OPEN',
-    date: selectedTicket.date || (ticketDetail?.createdAt ? new Date(ticketDetail.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'),
+    date: selectedTicket.date || (ticketDetail?.createdAt ? formatDate(ticketDetail.createdAt) : '—'),
   } : null;
 
   const handleSubmitReply = (e) => {
@@ -445,7 +446,7 @@ export const TicketsTab = () => {
                                 )}
                               </div>
                               <span className="ticket-message-time">
-                                {m.createdAt ? new Date(m.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                                {m.createdAt ? formatDateTime(m.createdAt) : ''}
                               </span>
                             </div>
 

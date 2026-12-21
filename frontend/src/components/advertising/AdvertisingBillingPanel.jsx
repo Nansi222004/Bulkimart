@@ -1,8 +1,9 @@
 import React, {useEffect,useRef,useState} from 'react';
 import {advertisingApi,advertisingMoney,plainStatus,GST_CHOICES} from './advertisingApi';
+import { formatDateTime } from '../../utils/dateFormat';
 const STOREFRONT={ECOMMERCE:'Shop All',QUICK:'Quick Commerce'};
 import {openRazorpayCheckout} from '../../utils/razorpayCheckout';
-const when=d=>new Date(d).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
+const when=d=>formatDateTime(d);
 // One sentence telling the seller where the campaign stands and what happens next.
 export function sellerPaymentStatus(c,data,p){
   if(c.pilot?.enabled) return 'A free test run is active. Payment is available after Bulkimart stops the test.';
@@ -112,7 +113,7 @@ export default function AdvertisingBillingPanel({id,admin=false,permissions=[],c
         {p.gatewayFeePaise!==undefined&&<p>Razorpay fee: {advertisingMoney(p.gatewayFeePaise)} (tax on the fee: {advertisingMoney(p.gatewayFeeTaxPaise)}). The bank payout is checked separately.</p>}
         {p.invoiceReference&&<p>Invoice number: {p.invoiceReference}</p>}
         {p.refunds.map(r=><div key={r.key}><p>Refund {advertisingMoney(r.amountPaise)}: {r.status} · {r.reason}{r.creditNoteReference?` · Credit note ${r.creditNoteReference}`:''}</p>{reconcile&&['UNKNOWN','PENDING','DISPATCHING'].includes(r.status)&&<button disabled={busy} onClick={()=>act('refund-reconcile',{key:r.key})}>Check this refund with Razorpay</button>}</div>)}
-        {data.journal&&<details className="ad-fold"><summary>Accounting entries (cannot be changed)</summary><ul>{data.journal.map(e=><li key={e.id}>{e.entryNo} · {e.account} · {e.direction} · {advertisingMoney(e.amountPaise)} · {new Date(e.at).toLocaleString()}</li>)}</ul>{data.journalTruncated&&<p>Only the latest entries are shown. Ask finance for a full export.</p>}</details>}
+        {data.journal&&<details className="ad-fold"><summary>Accounting entries (cannot be changed)</summary><ul>{data.journal.map(e=><li key={e.id}>{e.entryNo} · {e.account} · {e.direction} · {advertisingMoney(e.amountPaise)} · {formatDateTime(e.at)}</li>)}</ul>{data.journalTruncated&&<p>Only the latest entries are shown. Ask finance for a full export.</p>}</details>}
       </details>}
 
       {(canRequestPayment||canCheck||canRefund||canEarn)&&<div className="ad-billing-tools">

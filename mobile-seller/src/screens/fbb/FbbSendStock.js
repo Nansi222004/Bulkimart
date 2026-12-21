@@ -13,6 +13,7 @@ import { openRazorpayCheckout } from '../../services/razorpay';
 import { money } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
+import { formatDate } from '../../utils/dateFormat';
 
 // Native port of the Bulkimart Pickup part of frontend/src/modules/Seller/components/FbbTab.jsx.
 // Data: GET /api/sellers/fbb → products (stage, variantOptions), warehouses, shipments, sellerName and `pickup`
@@ -39,8 +40,8 @@ const STEPS = [
   ['On sale', 'Accepted units go on sale. Bulkimart packs and ships every order for you.'],
 ];
 const SLOT = { '09-12': '9 AM – 12 PM', '12-15': '12 PM – 3 PM', '15-18': '3 PM – 6 PM', '18-21': '6 PM – 9 PM' };
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
-const isoDay = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = (d) => (d ? formatDate(d) : '—');
+const isoDay = (iso) => (iso ? formatDate(`${iso}T00:00:00Z`) : '—');
 const istPlusDays = (n) => new Date(Date.now() + 330 * 60000 + n * 86400000).toISOString().slice(0, 10);
 const newKey = () => `fbb-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 const lineText = (l) => `${l.qty} × ${l.productName}${l.variantName && l.variantName !== 'Default' ? ` (${l.variantName})` : ''}`;

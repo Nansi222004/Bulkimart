@@ -3,9 +3,10 @@ import ModalPortal from '../../../components/ModalPortal';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { apiUrl } from '../../../utils/api';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const prettyStatus = (s) => (s || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmtDate = (d) => formatDateTime(d);
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
 const DELIVERY_METHOD_LABELS = { easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart' };
@@ -114,13 +115,13 @@ export const VendorOrdersTab = ({ defaultMode = 'active' }) => {
   const currentOptions = mode === 'active' ? activeStatusOptions : historyStatusOptions;
 
   return (
-    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 24px)', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       
       {/* Header Banner */}
       <div style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12,
         background: mode === 'active' ? 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)' : 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        padding: '24px', borderRadius: '16px', color: '#ffffff', boxShadow: '0 4px 14px rgba(0,0,0,0.1)'
+        padding: 'clamp(16px, 3vw, 24px)', borderRadius: '16px', color: '#ffffff', boxShadow: '0 4px 14px rgba(0,0,0,0.1)'
       }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -134,7 +135,7 @@ export const VendorOrdersTab = ({ defaultMode = 'active' }) => {
               : 'Complete historical log of fulfilled, delivered, cancelled, and refunded vendor orders.'}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             onClick={() => setMode(mode === 'active' ? 'history' : 'active')}
             style={{

@@ -450,7 +450,8 @@ export const adminLogin = asyncHandler(async (req, res) => {
         _id: admin._id,
         name: admin.name,
         email: admin.email,
-        role: admin.role
+        role: admin.role,
+        avatar: admin.avatar || null,
       },
       // RBAC Phase 1: what this account may open (the server checks every request regardless).
       access: await accessSummary(admin)

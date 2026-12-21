@@ -11,6 +11,7 @@ import useCustomerWallet from '../hooks/useCustomerWallet';
 import { useRefreshHandler } from '../../../utils/refreshRegistry';
 import { formatCurrency } from '../utils/helpers';
 import ReferEarnPanel from '../../../components/referral/ReferEarnPanel';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const DEFAULT_NEUTRAL_AVATAR = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%231e293b"/><circle cx="50" cy="38" r="20" fill="%2394a3b8"/><path d="M50 64c-20 0-34 12-34 26h68c0-14-14-26-34-26z" fill="%2394a3b8"/></svg>`;
 
@@ -958,7 +959,7 @@ const ProfilePage = () => {
                       <div>
                         <span style={{ fontSize: '13.5px', fontWeight: '700', display: 'block', color: '#0f172a' }}>{tx.description || tx.type}</span>
                         <span style={{ fontSize: '11px', color: '#64748b' }}>
-                          {tx.createdAt ? new Date(tx.createdAt).toLocaleString('en-IN') : '—'}
+                          {tx.createdAt ? formatDateTime(tx.createdAt) : '—'}
                           {tx.referenceId ? ` • Ref: ${tx.referenceId}` : ''}
                         </span>
                       </div>

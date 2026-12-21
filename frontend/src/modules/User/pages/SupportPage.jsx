@@ -6,6 +6,7 @@ import TicketDetailModal from '../../../components/support/TicketDetailModal';
 import LiveChatPanel from '../../../components/support/LiveChatPanel';
 import { AttachmentUploader } from '../../../components/common/AttachmentPreview';
 import AccountPageHeader from '../components/AccountPageHeader';
+import { formatDate } from '../../../utils/dateFormat';
 
 const readChatParams = () => {
   const params = new URLSearchParams(window.location.search);
@@ -58,7 +59,7 @@ const SupportPage = () => {
     fetchMyTickets();
   }, [currentUser?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const chatOrders = (userOrders || []).slice(0, 30).map((o) => ({ id: o._id, label: `${o.orderNo || o._id} · ${new Date(o.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}` }));
+  const chatOrders = (userOrders || []).slice(0, 30).map((o) => ({ id: o._id, label: `${o.orderNo || o._id} · ${formatDate(o.createdAt)}` }));
 
   const handleSubmit = async (e) => {
     e.preventDefault();

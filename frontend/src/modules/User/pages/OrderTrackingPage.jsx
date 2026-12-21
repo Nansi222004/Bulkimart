@@ -13,6 +13,7 @@ import { AttachmentUploader } from '../../../components/common/AttachmentPreview
 import { deliveryLabelFor, hasLiveRider, goesByCourier } from '../utils/deliveryLabel';
 import { formatCurrency } from '../utils/helpers';
 import ExternalNotReceived from '../components/ExternalNotReceived';
+import { formatDate as formatDmyDate, formatDateTime, formatTime12h } from '../../../utils/dateFormat';
 
 // Return reasons as customers and sellers read them ("Damaged item", not the stored code "DAMAGED").
 const RETURN_REASON_LABEL = { DAMAGED: 'Damaged item', DEFECTIVE: 'Defective / not working', WRONG_PRODUCT: 'Wrong product received', WRONG_SIZE: 'Wrong size', NOT_AS_DESCRIBED: 'Not as described', MISSING_PARTS: 'Missing parts', QUALITY_ISSUE: 'Quality issue', OTHER: 'Other' };
@@ -547,12 +548,12 @@ export const OrderTrackingPage = () => {
 
   const formatTime = (isoString) => {
     if (!isoString) return '';
-    return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    return formatTime12h(isoString);
   };
 
   const formatDate = (isoString) => {
     if (!isoString) return '';
-    return new Date(isoString).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    return formatDmyDate(isoString);
   };
 
   return (
@@ -743,7 +744,7 @@ export const OrderTrackingPage = () => {
               {track.fbb.stages.map(stage => (
                 <li key={stage.key} style={{ display: 'flex', gap: 8, fontSize: 12.5, padding: '3px 0', color: stage.done ? '#0f172a' : '#94a3b8' }}>
                   <span aria-hidden="true">{stage.done ? '✓' : '○'}</span>
-                  <span>{stage.label}{stage.at ? ` · ${new Date(stage.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}</span>
+                  <span>{stage.label}{stage.at ? ` · ${formatDateTime(stage.at)}` : ''}</span>
                 </li>
               ))}
             </ol>
@@ -1507,7 +1508,7 @@ export const OrderTrackingPage = () => {
               <p style={{ fontSize: 12.5, margin: '0 0 6px' }}>
                 <b>Refund:</b> {formatCurrency(viewingReturn.refundAmount)} · {viewingReturn.refundDestination === 'wallet' ? 'Bulkimart Wallet' : viewingReturn.refundDestination === 'original_source' ? 'Original payment source' : 'Destination pending'}
                 {viewingReturn.status === 'REFUNDED'
-                  ? ` — completed${viewingReturn.refundedAt ? ` on ${new Date(viewingReturn.refundedAt).toLocaleDateString('en-IN')}` : ''}${viewingReturn.refundReference ? ` (Ref: ${viewingReturn.refundReference})` : ''}`
+                  ? ` — completed${viewingReturn.refundedAt ? ` on ${formatDate(viewingReturn.refundedAt)}` : ''}${viewingReturn.refundReference ? ` (Ref: ${viewingReturn.refundReference})` : ''}`
                   : ` — ${viewingReturn.refundStatus || 'pending'}`}
               </p>
             )}

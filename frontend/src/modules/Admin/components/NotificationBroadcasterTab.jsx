@@ -1,8 +1,10 @@
 import ModalPortal from '../../../components/ModalPortal';
+import DateTimeInput from '../../../components/DateTimeInput';
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch, adminDelete, qs } from '../../../utils/adminApi';
 import { apiUrl } from '../../../utils/api';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Admin — Push Notifications Broadcaster. A real, backend-owned campaign
@@ -207,7 +209,7 @@ export const NotificationBroadcasterTab = () => {
                   </td>
                   <td style={{ padding: '12px 16px' }}>{AUDIENCES.find((a) => a.value === b.targetAudience)?.label || b.targetAudience}</td>
                   <td style={{ padding: '12px 16px' }}>{(b.channels || []).join(', ')}</td>
-                  <td style={{ padding: '12px 16px' }}>{b.sentAt ? new Date(b.sentAt).toLocaleString('en-IN') : (b.scheduledAt ? `Scheduled: ${new Date(b.scheduledAt).toLocaleString('en-IN')}` : '—')}</td>
+                  <td style={{ padding: '12px 16px' }}>{b.sentAt ? formatDateTime(b.sentAt) : (b.scheduledAt ? `Scheduled: ${formatDateTime(b.scheduledAt)}` : '—')}</td>
                   <td style={{ padding: '12px 16px' }}>{b.deliveredCount > 0 ? `${b.openRate}%` : '—'}</td>
                   <td style={{ padding: '12px 16px' }}>
                     <span style={{ fontSize: 10, fontWeight: 800, padding: '3px 10px', borderRadius: 999, background: badge.bg, color: badge.fg }}>{b.status.replace(/_/g, ' ')}</span>
@@ -293,8 +295,7 @@ export const NotificationBroadcasterTab = () => {
 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Schedule for later (optional)</label>
-                <input type="datetime-local" value={form.scheduledAt} onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))}
-                  style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: 8, padding: '9px 10px', fontSize: 12.5, marginTop: 4, boxSizing: 'border-box' }} />
+                <DateTimeInput aria-label="Schedule for later" value={form.scheduledAt} onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))} style={{ marginTop: 4 }} />
                 <span style={{ fontSize: 10.5, color: '#94a3b8' }}>Leave blank to send immediately.</span>
               </div>
             </div>

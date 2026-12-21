@@ -45,7 +45,7 @@ export default function ComplianceSettings({ value, onChange }) {
     </fieldset>
     <fieldset className="parcel-settings-group"><legend>Driving licence classes</legend>
       <p>The classes riders can choose when they upload their licence classes, and that a vehicle can require.</p>
-      <div className="parcel-rows" role="table" aria-label="Licence classes">
+      <div className="parcel-rows is-classes" role="table" aria-label="Licence classes">
         <div className="parcel-rows-head" role="row"><span>#</span><span>Code</span><span>Name</span><span /></div>
         {value.licenceClasses.map((x, i) => <div className="parcel-rows-row" role="row" key={x._key}><span className="parcel-rows-num">{i + 1}</span>
           <input aria-label={`Class ${i + 1} code`} required maxLength={20} pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" value={x.code || ''} onChange={e => setClass(i, 'code', e.target.value)} />

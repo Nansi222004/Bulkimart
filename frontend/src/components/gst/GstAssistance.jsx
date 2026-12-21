@@ -6,6 +6,7 @@ import GstIntakeStatus from './GstIntakeStatus';
 import ModalPortal from '../ModalPortal';
 import { isTopModal } from '../../utils/modalLayer';
 import './gstPayments.css';
+import { formatDate, formatDateTime } from '../../utils/dateFormat';
 
 // Plain-language history. Entries from the retired reviewer assignment are not shown.
 function eventText(event, admin) {
@@ -93,7 +94,7 @@ export default function GstAssistance({ admin = false, compact = false, onlyWhen
       const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = file.name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setError(e.message); }
   }
-  const detail = row && <div className="gst-request-detail"><h3>{gstLabels[row.status]}</h3><p>{row.details.businessName} · {row.details.contactName} {row.details.contactPhone} · Submitted {new Date(row.submittedAt).toLocaleDateString()}</p>
+  const detail = row && <div className="gst-request-detail"><h3>{gstLabels[row.status]}</h3><p>{row.details.businessName} · {row.details.contactName} {row.details.contactPhone} · Submitted {formatDate(row.submittedAt)}</p>
       <p>{row.details.state} {row.details.pincode}</p><p>{row.details.message}</p>
       <p>Assistance does not grant permission to sell or represent government approval. Vendor onboarding is reviewed separately.</p>
       <GstPaymentPanel key={`${row._id}:${row.billing?.version || 0}`} row={row} admin={admin} onUpdated={load}/>
@@ -105,7 +106,7 @@ export default function GstAssistance({ admin = false, compact = false, onlyWhen
       {!!row.files.length && <ul>{row.files.map(f => <li key={f.fileId}><button type="button" onClick={() => download(f)}>Download {f.name}</button>{f.kind === 'verification_evidence' && <small>{admin ? ' · seller can see this' : ' · from Bulkimart'}</small>}</li>)}</ul>}
       {admin && !(gstTransitions[row.status] || []).length && <section className="gst-admin-form gst-final-summary" aria-label="Request closed">
         <h4>{row.status === 'completed' ? '✔ Completed' : gstLabels[row.status]}</h4>
-        {row.status === 'completed' && row.verification && <p>GSTIN verified: <strong>{row.verification.gstin}</strong>{row.verification.verifiedAt ? ` · ${new Date(row.verification.verifiedAt).toLocaleDateString('en-IN')}` : ''}</p>}
+        {row.status === 'completed' && row.verification && <p>GSTIN verified: <strong>{row.verification.gstin}</strong>{row.verification.verifiedAt ? ` · ${formatDate(row.verification.verifiedAt)}` : ''}</p>}
         <p>This request is closed. No further action is needed.</p>
       </section>}
       {admin && !!(gstTransitions[row.status] || []).length && <section className="gst-admin-form" aria-label="Update this request">
@@ -136,7 +137,7 @@ export default function GstAssistance({ admin = false, compact = false, onlyWhen
         <button type="button" disabled={busy || !message.trim()} onClick={() => action('respond')}>Send additional information</button>
       </section>}
       {!admin && row.status === 'pending' && <button disabled={busy || ['pending','paid','failed','refunded','partial_refund'].includes(row.billing?.status)} onClick={() => action('cancel')}>Cancel pending assistance request</button>}
-      <h4>What happened</h4><ol className="gst-history">{row.events.map(event => ({ event, text: eventText(event, admin) })).filter(item => item.text).map(({ event, text }, i) => <li key={i}><strong>{text}</strong> <time>{new Date(event.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</time>{event.vendorMessage && <p>{event.vendorMessage}</p>}</li>)}</ol>
+      <h4>What happened</h4><ol className="gst-history">{row.events.map(event => ({ event, text: eventText(event, admin) })).filter(item => item.text).map(({ event, text }, i) => <li key={i}><strong>{text}</strong> <time>{formatDateTime(event.at)}</time>{event.vendorMessage && <p>{event.vendorMessage}</p>}</li>)}</ol>
     </div>;
   if (!admin && !row && !error) return null;
   // On the dashboard the banner appears only while the seller owes something: the fee, or the information a reviewer asked for.

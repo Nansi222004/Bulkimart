@@ -96,8 +96,8 @@ export function DynamicFields({ fields = [], answers = {}, setAnswers, files = {
     </View>;
     else control = <TextInput value={String(value)} editable={!disabled} multiline={f.type === 'textarea'} accessibilityLabel={f.label}
       keyboardType={f.type === 'number' ? 'decimal-pad' : f.type === 'phone' ? 'phone-pad' : f.type === 'email' ? 'email-address' : 'default'}
-      autoCapitalize={f.type === 'email' ? 'none' : 'sentences'} placeholder={f.type === 'date' ? 'YYYY-MM-DD' : undefined} placeholderTextColor="#94a3b8"
-      maxLength={f.type === 'date' ? 10 : f.maxLength ?? SERVICE_TEXT_CHARS}
+      autoCapitalize={f.type === 'email' ? 'none' : 'sentences'} placeholderTextColor="#94a3b8"
+      maxLength={f.maxLength ?? SERVICE_TEXT_CHARS}
       onChangeText={t => {
         if (f.type !== 'number') { set(t); return; }
         let cleaned = t.replace(/[^0-9.-]/g, '');

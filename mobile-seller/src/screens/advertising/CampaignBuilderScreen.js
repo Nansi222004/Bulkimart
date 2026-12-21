@@ -8,6 +8,9 @@ import AppInput from '../../components/AppInput';
 import AppButton from '../../components/AppButton';
 import ChipRow from '../../components/ChipRow';
 import OptionPicker from '../../components/OptionPicker';
+import DatePickerField from '../../components/DatePickerField';
+import TimePickerField from '../../components/TimePickerField';
+import { todayIso } from '../../utils/dateFormat';
 import { InlineNotice, LoadingView } from '../../components/StateViews';
 import { createCampaign, listAdvertisingPackages, listAdvertisingProducts, updateCampaign } from '../../services/advertising.api';
 import { MODULE_LABEL, adMoney, istToIso, isoToIstParts } from '../../utils/advertising';
@@ -55,14 +58,24 @@ export default function CampaignBuilderScreen({ route, navigation }) {
   const modulePackages = useMemo(() => (packages || []).filter((p) => p.module === module), [packages, module]);
   const pkg = modulePackages.find((p) => String(p.id) === packageId) || null;
   const chosen = useMemo(() => (products || []).filter((p) => selected.includes(String(p.id))), [products, selected]);
-  // Categories every selected product can advertise in (server-provided adCategories), limited to the package's categories if it has any.
+  // Categories every selected product can advertise in (server-provided adCategories).
+  // Keep every shared category visible in the Sponsored category picker even when a package
+  // targets a parent category (or restricts categories) so the picker never goes blank or hidden.
   const categoryOptions = useMemo(() => {
     if (!chosen.length) return [];
     let common = chosen[0].adCategories || [];
     for (const p of chosen.slice(1)) { const ids = new Set((p.adCategories || []).map((c) => String(c.id))); common = common.filter((c) => ids.has(String(c.id))); }
-    if (pkg?.categories?.length) { const allowed = new Set(pkg.categories.map(String)); common = common.filter((c) => allowed.has(String(c.id))); }
-    return common.map((c) => ({ value: String(c.id), label: c.parentName ? `${c.parentName} › ${c.name}` : c.name }));
-  }, [chosen, pkg]);
+    return common.map((c) => ({
+      value: String(c.id),
+      parentId: c.parentId ? String(c.parentId) : null,
+      label: c.parentName ? `${c.parentName} › ${c.name}` : c.name,
+    }));
+  }, [chosen]);
+  const selectedCategoryOption = categoryOptions.find((o) => o.value === categoryId) || null;
+  const packageSupportsCategory = !pkg?.categories?.length || !selectedCategoryOption || (() => {
+    const allowed = new Set(pkg.categories.map(String));
+    return allowed.has(selectedCategoryOption.value) || (selectedCategoryOption.parentId && allowed.has(selectedCategoryOption.parentId));
+  })();
   useEffect(() => { if (categoryId && !categoryOptions.some((o) => o.value === categoryId)) setCategoryId(''); }, [categoryOptions, categoryId]);
 
   const toggle = (p) => {
@@ -84,7 +97,8 @@ export default function CampaignBuilderScreen({ route, navigation }) {
       !pkg && 'Choose an advertising package.',
       !selected.length && 'Select at least one product.',
       !categoryId && 'Choose the category to sponsor.',
-      !iso && 'Enter the start date (YYYY-MM-DD) and time (HH:MM, IST).',
+      !packageSupportsCategory && 'The selected package does not cover this category. Choose another package or category.',
+      !iso && 'Choose a start date and time (IST).',
       iso && new Date(iso) <= new Date() && 'Choose a start date and time in the future.',
     ].filter(Boolean);
     if (issues.length) { setError(issues.join('\n')); return; }
@@ -179,9 +193,10 @@ export default function CampaignBuilderScreen({ route, navigation }) {
       <Card title="Category and start">
         <OptionPicker label="Sponsored category" required value={categoryId} options={categoryOptions} disabled={busy || !categoryOptions.length}
           placeholder={chosen.length ? (categoryOptions.length ? 'Choose a category' : 'The selected products share no category') : 'Select products first'} onChange={setCategoryId} />
+        {!packageSupportsCategory ? <InlineNotice tone="warning">The chosen package does not cover this category. Pick a package that covers it or choose its parent category.</InlineNotice> : null}
         <View style={styles.searchRow}>
-          <AppInput style={styles.flex} label="Start date (IST)" placeholder="YYYY-MM-DD" maxLength={10} keyboardType="numbers-and-punctuation" value={date} onChangeText={setDate} />
-          <AppInput style={styles.flex} label="Start time" placeholder="HH:MM" maxLength={5} keyboardType="numbers-and-punctuation" value={time} onChangeText={setTime} />
+          <DatePickerField style={styles.flex} label="Start date (IST)" value={date} minDate={todayIso()} disabled={busy} onChange={setDate} required />
+          <TimePickerField style={styles.flex} label="Start time (IST)" value={time} disabled={busy} onChange={setTime} required />
         </View>
         <Text style={type.small}>This is the start you request. Bulkimart sets the actual run after approval and payment.</Text>
       </Card>

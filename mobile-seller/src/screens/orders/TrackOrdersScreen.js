@@ -10,6 +10,7 @@ import useSellerChannel, { CHANNEL_LABEL } from '../../hooks/useSellerChannel';
 import { sellerTimeline } from '../../utils/orderAmounts';
 import { orderMoney } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
+import { formatDateTime } from '../../utils/dateFormat';
 
 // Port of TrackOrderTab.jsx. Everything shown comes from the seller orders list; the only
 // delivery estimate the backend sends sellers is `promisedBy` (same-day), so no ETA is invented.
@@ -19,7 +20,7 @@ const STATUS_LABEL = {
   returned: 'Returned', refunded: 'Refunded',
 };
 const FILTERS = [{ value: 'ACTIVE', label: 'Active' }, { value: 'COMPLETED', label: 'Completed' }, { value: 'ALL', label: 'All' }];
-const fmt = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const fmt = (d) => (d ? formatDateTime(d) : '');
 const deliveredAtOf = (o) => o.deliveryAssignment?.completedAt || [...(o.timeline || [])].reverse().find((t) => t.status === 'delivered')?.timestamp;
 const isToday = (d) => Boolean(d) && new Date(d).toDateString() === new Date().toDateString();
 const partnerName = (o) => o.deliveryPartner?.name || o.deliveryAssignment?.rider?.name || o.shiprocket?.courier

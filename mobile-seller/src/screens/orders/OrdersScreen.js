@@ -15,6 +15,7 @@ import { bulkUpdateOrderStatus, getPicklist, getPicklistPrintLink } from '../../
 import { API_BASE_URL } from '../../config/env';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
+import { formatTime12h } from '../../utils/dateFormat';
 
 // Port of frontend/src/modules/Seller/components/OrdersTab.jsx (list part).
 // The server returns only this seller's lines from each order.
@@ -58,7 +59,7 @@ function OrderCard({ order, onPress, selecting, selected, selectable }) {
         </View>
       </View>
       {order.deliveryMode === 'same_day' ? (
-        <Text style={styles.sameDay}>⚡ Same-day — a rider collects this{order.promisedBy ? ` · by ${new Date(order.promisedBy).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}</Text>
+        <Text style={styles.sameDay}>⚡ Same-day — a rider collects this{order.promisedBy ? ` · by ${formatTime12h(order.promisedBy)}` : ''}</Text>
       ) : null}
       {order.shiprocket?.awb ? <Text style={type.small}>📦 {order.shiprocket.courier} • {order.shiprocket.awb}</Text> : null}
       {(returnReason || order.returnDescription || order.returnRequest) ? (

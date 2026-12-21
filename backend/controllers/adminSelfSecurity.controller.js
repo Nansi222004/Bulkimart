@@ -8,6 +8,7 @@ import {
   revokeOwnAdminSession,
   writeAudit,
 } from '../services/adminSecurity.service.js';
+import { removeAdminAvatar, updateAdminAvatar } from '../services/adminStaff.service.js';
 
 export const listMySessions = asyncHandler(async (req, res) => {
   const rows = await listOwnAdminSessions({
@@ -63,4 +64,25 @@ export const listMyLoginHistory = asyncHandler(async (req, res) => {
     .limit(limit)
     .lean();
   return ok(res, rows);
+});
+
+export const uploadMyAvatar = asyncHandler(async (req, res) => {
+  const result = await updateAdminAvatar({
+    adminId: req.user._id,
+    file: req.file,
+    actor: req.user,
+    meta: requestMeta(req),
+    self: true,
+  });
+  return ok(res, result, 'Profile picture updated.');
+});
+
+export const deleteMyAvatar = asyncHandler(async (req, res) => {
+  const result = await removeAdminAvatar({
+    adminId: req.user._id,
+    actor: req.user,
+    meta: requestMeta(req),
+    self: true,
+  });
+  return ok(res, result, 'Profile picture removed.');
 });

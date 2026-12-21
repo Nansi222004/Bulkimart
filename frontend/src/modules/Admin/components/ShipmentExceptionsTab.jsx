@@ -3,6 +3,7 @@ import ModalPortal from '../../../components/ModalPortal';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost } from '../../../utils/adminApi';
 import SelfDeliveryIssues from './SelfDeliveryIssues';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Shiprocket shipment problems (RTO, lost, damaged, destroyed, cancelled, undelivered) waiting for an admin
@@ -17,7 +18,7 @@ const TYPE_LABEL = {
 // restock only when the parcel is physically back with the seller.
 const FINAL = ['RTO_DELIVERED', 'LOST', 'DAMAGED', 'DESTROYED', 'CANCELLED'];
 const RESTOCKABLE = ['RTO_DELIVERED', 'CANCELLED'];
-const when = (value) => (value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const when = (value) => (value ? formatDateTime(value) : '—');
 
 export const ShipmentExceptionsTab = () => {
   const { triggerToast } = useAdmin();

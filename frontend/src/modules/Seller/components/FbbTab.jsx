@@ -7,6 +7,7 @@ import { FbbChargeSummary } from './DeliveryMethodField';
 import './SellerFbb.css';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import DateInput from '../../../components/DateInput';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Fulfilled by Bulkimart — the seller's view.
@@ -26,8 +27,8 @@ const headers = (json = true) => {
 };
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const CHARGE_LABEL = { storage: 'Storage', packaging: 'Packaging', fulfillment: 'Fulfilment' };
-const date = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
-const isoDay = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const date = (d) => formatDate(d);
+const isoDay = (iso) => formatDate(iso);
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const istPlusDays = (n) => new Date(Date.now() + 330 * 60000 + n * 86400000).toISOString().slice(0, 10);
 

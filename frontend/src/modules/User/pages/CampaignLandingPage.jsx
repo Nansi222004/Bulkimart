@@ -7,6 +7,7 @@ import { useStorefront } from '../context/StorefrontContext';
 import { countdown } from '../../../utils/storefront';
 import { MerchandisingCard } from '../components/StorefrontSections';
 import Celebration from '../components/Celebration';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Where a Campaign banner lands. Reads only the public, already-filtered
@@ -74,7 +75,7 @@ const CampaignLandingPage = () => {
     });
   };
   const shopButton = target && <button type="button" className="sf-deal-shop" onClick={shopCategory}>Shop {target.name} →</button>;
-  const day = date => new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  const day = date => formatDate(date);
 
   return (
     <div className="product-detail-page">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSeller } from '../context/SellerContext';
 import { EmptyState } from './EmptyState';
 import { sellerTimeline } from '../utils/sellerTimeline';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Delivery Tracking.
@@ -23,7 +24,7 @@ const STATUS_LABEL = {
 };
 
 const fmt = (d) =>
-  d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  d ? formatDateTime(d) : '';
 
 // When the order was actually delivered: the rider's completion time, else the delivered step in the status trail.
 const deliveredAtOf = (o) => o.deliveryAssignment?.completedAt

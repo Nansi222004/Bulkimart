@@ -6,8 +6,9 @@ import AppButton from './AppButton';
 import { InlineNotice } from './StateViews';
 import { getCampaignAnalytics } from '../services/advertising.api';
 import { colors, radius, spacing, type } from '../theme';
+import { formatDate } from '../utils/dateFormat';
 
-const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const day = (d) => formatDate(d);
 
 // Port of frontend/src/components/advertising/AdvertisingMetrics.jsx (seller view).
 // Counts come from the server; the click rate is only clicks ÷ views of those counts.

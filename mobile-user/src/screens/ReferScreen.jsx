@@ -11,6 +11,7 @@ import { CustomerPage } from '../components/Shell';
 import { Text, money } from '../components/ui';
 import AccountPageHeader from '../components/AccountPageHeader';
 import { useFeedback } from '../lib/feedback';
+import { formatDate } from '../utils/dateFormat';
 
 const paise = p => money((Number(p) || 0) / 100);
 const STATUS = { active: 'In progress', completed: 'Finished', under_review: 'Under review', cancelled: 'Cancelled' };
@@ -78,7 +79,7 @@ export default function ReferScreen() {
             <Pressable onPress={() => setOpen(open === r._id ? null : r._id)} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontWeight: '800', color: '#0f172a' }}>{r.name} <Text style={styles.small}>{r.phone}</Text></Text>
-                <Text style={styles.small}>Joined {new Date(r.joinedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} · {STATUS[r.status] || r.status}</Text>
+                <Text style={styles.small}>Joined {formatDate(r.joinedAt)} · {STATUS[r.status] || r.status}</Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={{ fontWeight: '800', color: '#16a34a' }}>{paise(r.earnedPaise)}</Text>

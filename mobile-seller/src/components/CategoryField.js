@@ -5,6 +5,7 @@ import AppInput from './AppInput';
 import OptionPicker from './OptionPicker';
 import SwitchRow from './SwitchRow';
 import CategoryUploadField from './CategoryUploadField';
+import DatePickerField from './DatePickerField';
 import { colors, radius, spacing, type } from '../theme';
 
 /**
@@ -59,8 +60,7 @@ export default function CategoryField({ field, value, onChange, disabled }) {
       );
     case 'date':
       return (
-        <AppInput label={label} required={field.required} hint={hint || 'Format: YYYY-MM-DD, e.g. 2027-03-31'} placeholder="YYYY-MM-DD" maxLength={10}
-          keyboardType="numbers-and-punctuation" editable={!disabled} value={value ?? ''} onChangeText={(t) => onChange(t.replace(/[^0-9-]/g, ''))} />
+        <DatePickerField label={label} required={field.required} hint={hint} disabled={disabled} value={value ?? ''} onChange={onChange} allowClear={!field.required} />
       );
     case 'longtext':
       return (

@@ -2,6 +2,7 @@ import ModalPortal from '../../../components/ModalPortal';
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Abandoned carts: customers who added products and did not order, their add/remove
@@ -17,7 +18,7 @@ const ago = (d) => {
   if (h < 48) return `${h} hr ago`;
   return `${Math.floor(h / 24)} days ago`;
 };
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
+const when = (d) => (d ? formatDateTime(d) : '—');
 const CHANNEL_LABEL = { ecommerce: 'Shop All', grocery: 'Quick', wholesale: 'Wholesale' };
 const INACTIVE = [['1', '1 hour'], ['6', '6 hours'], ['24', '24 hours'], ['72', '3 days'], ['168', '7 days']];
 const SKIP_REASON = { recently_reminded: 'reminded recently', empty_cart: 'cart now empty', inactive_account: 'account inactive' };

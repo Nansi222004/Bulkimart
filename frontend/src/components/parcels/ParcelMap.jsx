@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { loadGoogleMaps } from '../../utils/googleMaps';
 import { validParcelLocation } from './parcelApi';
 import { createVehicleMarker } from '../vehicleMapMarker';
+import { formatTime12h } from '../../utils/dateFormat';
 
 // The newer of two rider positions (a live socket push or the last refresh).
 export const latestRiderPoint = (a, b) => [a, b].filter(validParcelLocation).sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0] || null;
@@ -68,7 +69,7 @@ export default function ParcelMap({ pickup, dropoff, route, editable, onPinChang
   useEffect(() => () => { riderMarker.current?.remove(); riderMarker.current = null; riderFitted.current = false; }, [ready]);
   return <div className="parcel-map-wrap">
     <div className="parcel-map" ref={holder} role="region" aria-label={areaMode ? 'Adjust the service area centre and view its coverage circle' : editable ? 'Adjust the ' + editable + ' pin on the map' : 'Pickup and delivery route map'} />
-    {hasRider && !error && <p className="parcel-map-hint"><span className="parcel-rider-dot" aria-hidden="true" /> Your delivery partner{rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</p>}
+    {hasRider && !error && <p className="parcel-map-hint"><span className="parcel-rider-dot" aria-hidden="true" /> Your delivery partner{rider.updatedAt ? ` · updated ${formatTime12h(rider.updatedAt)}` : ''}</p>}
     {error ? <div className="parcel-map-message" role="status">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>Retry map</button></div> : !ready ? <p role="status">Loading map…</p> : editable ? <p className="parcel-map-hint">Tap the map or drag the {areaMode ? 'centre' : editable === 'pickup' ? 'pickup' : 'drop'} pin, then confirm the location.</p> : null}
   </div>;
 }

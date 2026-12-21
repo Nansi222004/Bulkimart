@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminGetBlob, qs } from '../../../utils/adminApi';
 import { KIND_LABELS, formatMinutes } from '../utils/liveDispatch';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const PAGE_SIZE = 20;
 const formatDate = (value) => (value
-  ? new Date(value).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  ? formatDateTime(value)
   : '—');
 
 /**
@@ -151,7 +152,7 @@ export const DeliveryHistoryTab = () => {
       </div>
 
       {meta.pages > 1 && (
-        <nav aria-label="Delivery history pages" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, fontSize: 12, color: '#475569' }}>
+        <nav aria-label="Delivery history pages" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, fontSize: 12, color: '#475569' }}>
           <span>Page {page} of {meta.pages} · {meta.total} trips</span>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="admin-btn-sm details" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>Previous</button>

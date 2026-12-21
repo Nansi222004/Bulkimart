@@ -12,6 +12,7 @@ import useApiResource from '../../hooks/useApiResource';
 import { loadSellerFinances } from '../../services/finance';
 import { money, titleCase } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
+import { formatDateTime } from '../../utils/dateFormat';
 
 // Port of frontend/src/modules/Seller/components/EarningsTab.jsx.
 // Every amount comes from /api/sellers/finances/{summary,ledger}. Nothing is calculated here.
@@ -166,7 +167,7 @@ export default function EarningsScreen({ navigation }) {
                 {entry.direction === 'credit' ? '+' : '−'}{money(entry.amount)}
               </Text>
             </View>
-            <Text style={type.small}>{new Date(entry.createdAt).toLocaleString('en-IN')} · {entry.reference || entry.entryNo} · {BUCKETS[entry.bucket] || titleCase(entry.bucket)}</Text>
+            <Text style={type.small}>{formatDateTime(entry.createdAt)} · {entry.reference || entry.entryNo} · {BUCKETS[entry.bucket] || titleCase(entry.bucket)}</Text>
           </View>
         )) : <Text style={type.small}>No earnings have been posted to the ledger yet. Check the delivered-order settlement status above.</Text>}
       </Card>

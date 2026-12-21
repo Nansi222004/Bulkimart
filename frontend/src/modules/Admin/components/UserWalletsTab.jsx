@@ -1,6 +1,7 @@
 import ModalPortal from '../../../components/ModalPortal';
 import React, { useState, useEffect } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const UserWalletsTab = () => {
   const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'users' | 'transactions'
@@ -630,7 +631,7 @@ const UserWalletsTab = () => {
                       <tr key={t._id || t.transactionId} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '14px 16px' }}>
                           <strong style={{ display: 'block', color: '#0f172a' }}>
-                            {t.createdAt ? new Date(t.createdAt).toLocaleString('en-IN') : '—'}
+                            {t.createdAt ? formatDateTime(t.createdAt) : '—'}
                           </strong>
                           <span style={{ fontSize: '11px', color: '#64748b', fontFamily: 'monospace' }}>
                             {t.transactionId}
@@ -803,7 +804,7 @@ const UserWalletsTab = () => {
                             </span>
                           </div>
                           <span style={{ fontSize: '11px', color: '#64748b' }}>
-                            {t.createdAt ? new Date(t.createdAt).toLocaleString('en-IN') : '—'} • Txn: {t.transactionId}
+                            {t.createdAt ? formatDateTime(t.createdAt) : '—'} • Txn: {t.transactionId}
                           </span>
                         </div>
                         <div style={{ textAlign: 'right' }}>

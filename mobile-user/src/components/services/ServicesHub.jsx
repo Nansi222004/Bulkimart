@@ -17,6 +17,7 @@ import { loadParcelCatalogue, savedParcelCatalogue } from '../parcels/parcelCata
 import { on, EVENTS } from '../../lib/events';
 import { useLegalApi } from './LegalServices';
 import { SERVICES_TAB_EVENT } from '../Shell';
+import { formatDate } from '../../utils/dateFormat';
 
 const ID = /^[a-f\d]{24}$/i;
 const ACTIVE = ['payment_pending', 'searching_for_driver', 'needs_admin_assignment', 'driver_assigned', 'driver_arriving', 'arrived_at_pickup', 'picked_up', 'in_transit', 'arrived_at_dropoff'];
@@ -202,7 +203,7 @@ function ParcelPanel({ c }) {
         <ParcelVehicleIcon icon={b.service?.icon || 'parcel'} size={26} />
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ color: c.text, fontWeight: '700' }}>{b.service?.name || 'Parcel'} · {parcelMoney(b.feePaise)}</Text>
-          <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12.5, marginTop: 2 }}>{parcelCustomerStatus(b.status)} · {new Date(b.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</Text>
+          <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12.5, marginTop: 2 }}>{parcelCustomerStatus(b.status)} · {formatDate(b.createdAt)}</Text>
         </View>
         <ChevronRight size={18} color={c.muted} />
       </Pressable>)

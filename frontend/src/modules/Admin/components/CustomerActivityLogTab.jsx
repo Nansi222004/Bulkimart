@@ -1,6 +1,7 @@
 import ModalPortal from '../../../components/ModalPortal';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Customer Activity & Security Audit Log — a REAL feed (wallet transactions
@@ -94,7 +95,7 @@ export const CustomerActivityLogTab = () => {
       amount: a.amount,
       device: 'Not tracked',
       timestampLabel: a.timestamp
-        ? new Date(a.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        ? formatDateTime(a.timestamp)
         : '—',
       location: a.location || 'Not tracked',
     };

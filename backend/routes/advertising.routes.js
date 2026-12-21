@@ -115,7 +115,7 @@ export function advertisingRouter(admin = false) {
         const words = req.query.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         if (words) filter.$and.push({ $or: [{ name: { $regex: words, $options: 'i' } }, { sku: { $regex: words, $options: 'i' } }] });
       }
-      if (req.query.category !== undefined) {
+      if (req.query.category !== undefined && String(req.query.category).trim() !== '') {
         const category = advertisingId(req.query.category);
         filter.$and.push({ $or: [{ type: channel, $or: [{ category }, { subCategory: category }] }, { channels: { $elemMatch: { type: channel, isActive: { $ne: false }, $or: [{ category }, { subCategory: category }] } } }] });
       }
@@ -133,13 +133,18 @@ export function advertisingRouter(admin = false) {
         }
         return [...seen.values()];
       };
-      const data = rows.map(p => ({ id: p._id, name: p.name, image: p.images?.[0], sku: p.sku,
-        eligible: p.status === 'approved' && p.isActive && p.fulfillmentType !== 'digital' && p.stock > 0,
-        reason: p.status !== 'approved' ? 'Product is not approved' : !p.isActive ? 'Product is inactive' : p.fulfillmentType === 'digital' ? 'Digital ads are outside this release' : p.stock < 1 ? 'Out of stock' : '',
-        categories: placements(p).map(c => c.category).filter(c => c?._id).map(c => ({ id: c._id, name: c.name })),
-        adCategories: adCategories(p),
-        variants: (p.variants?.length ? p.variants : [{ name: 'Standard', price: p.price, stock: p.stock }]).map(v => ({ id: v._id, name: v.name, price: v.price, stock: v.stock })),
-      }));
+      const data = rows.map(p => {
+        const hasStock = p.variants?.length ? p.variants.some(v => Number(v.stock) > 0) : Number(p.stock) > 0;
+        const cats = adCategories(p);
+        return {
+          id: p._id, name: p.name, image: p.images?.[0], sku: p.sku,
+          eligible: p.status === 'approved' && p.isActive && p.fulfillmentType !== 'digital' && hasStock && cats.length > 0,
+          reason: p.status !== 'approved' ? 'Product is not approved' : !p.isActive ? 'Product is inactive' : p.fulfillmentType === 'digital' ? 'Digital ads are outside this release' : !hasStock ? 'Out of stock' : !cats.length ? 'No active category assigned' : '',
+          categories: placements(p).map(c => c.category).filter(c => c?._id).map(c => ({ id: c._id, name: c.name })),
+          adCategories: cats,
+          variants: (p.variants?.length ? p.variants : [{ name: 'Standard', price: p.price, stock: p.stock }]).map(v => ({ id: v._id, name: v.name, price: v.price, stock: v.stock })),
+        };
+      });
       return paginated(res, data, { page, limit, total });
     }));
     router.post('/campaigns', asyncHandler(async (req, res) => created(res, await createAdvertisingCampaign(req.seller._id, req.user._id, req.body))));

@@ -1,9 +1,11 @@
 import ModalPortal from '../../../components/ModalPortal';
+import DateTimeInput from '../../../components/DateTimeInput';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch, adminDelete } from '../../../utils/adminApi';
 import { apiUrl } from '../../../utils/api';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Admin Campaigns / Deals.
@@ -194,12 +196,12 @@ export const CampaignsTab = () => {
   }));
 
   return (
-    <div style={{ padding: '20px 24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 20px) clamp(12px, 3vw, 24px)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--sa-text-primary)' }}>Campaigns / Deals</h2>
-            <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)' }}>
+            <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)', whiteSpace: 'nowrap' }}>
               {campaigns.length} Total
             </span>
           </div>
@@ -210,8 +212,8 @@ export const CampaignsTab = () => {
         <button className="sa-btn-primary" onClick={openCreate}>+ Create Campaign</button>
       </div>
 
-      <div style={{ display: 'flex', gap: 12, marginBottom: 16, backgroundColor: '#ffffff', padding: 12, borderRadius: 10, border: '1px solid var(--sa-border)' }}>
-        <div className="sa-search-wrapper" style={{ flex: 1, width: 'auto' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 16, backgroundColor: '#ffffff', padding: 12, borderRadius: 10, border: '1px solid var(--sa-border)' }}>
+        <div className="sa-search-wrapper" style={{ flex: '1 1 220px', width: 'auto' }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--sa-text-muted)" strokeWidth="2.5">
             <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
@@ -223,14 +225,14 @@ export const CampaignsTab = () => {
         </select>
       </div>
 
-      <div tabIndex={0} role="region" aria-label="Scrollable data table" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+      <div tabIndex={0} role="region" aria-label="Scrollable data table" className="sa-table-scroll" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+        <table style={{ width: '100%', minWidth: 800, borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--sa-border)' }}>
               {['Name', 'Target', 'Discount', 'Start', 'End', 'Participation', 'Status'].map((c) => (
-                <th key={c} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{c}</th>
+                <th key={c} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>{c}</th>
               ))}
-              <th style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>Actions</th>
+              <th style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -242,17 +244,17 @@ export const CampaignsTab = () => {
               </td></tr>
             ) : filtered.map((c, i) => (
               <tr key={c._id} style={{ borderBottom: i === filtered.length - 1 ? 'none' : '1px solid var(--sa-border)' }}>
-                <td style={{ padding: '12px 16px', fontWeight: 800, color: 'var(--sa-text-primary)', cursor: 'pointer' }} onClick={() => openDetail(c)}>{c.name}</td>
-                <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>
+                <td style={{ padding: '12px 16px', minWidth: 180, fontWeight: 800, color: 'var(--sa-text-primary)', cursor: 'pointer' }} onClick={() => openDetail(c)}>{c.name}</td>
+                <td style={{ padding: '12px 16px', minWidth: 100, color: 'var(--sa-text-secondary)' }}>
                   {c.targetType === 'CATEGORY' ? (c.targetCategory?.name || '—') : `${(c.targetProducts || []).length} product(s)`}
                 </td>
-                <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>{c.discountValue}% OFF</td>
-                <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>{c.startAt ? new Date(c.startAt).toLocaleDateString('en-IN') : '—'}</td>
-                <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>{c.endAt ? new Date(c.endAt).toLocaleDateString('en-IN') : '—'}</td>
-                <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>
+                <td style={{ padding: '12px 16px', whiteSpace: 'nowrap', color: 'var(--sa-text-secondary)' }}>{c.discountValue}% OFF</td>
+                <td style={{ padding: '12px 16px', whiteSpace: 'nowrap', color: 'var(--sa-text-secondary)' }}>{c.startAt ? formatDate(c.startAt) : '—'}</td>
+                <td style={{ padding: '12px 16px', whiteSpace: 'nowrap', color: 'var(--sa-text-secondary)' }}>{c.endAt ? formatDate(c.endAt) : '—'}</td>
+                <td style={{ padding: '12px 16px', minWidth: 140, color: 'var(--sa-text-secondary)' }}>
                   {c.participationCounts ? `${c.participationCounts.accepted} accepted / ${c.participationCounts.pending} pending` : '—'}
                 </td>
-                <td style={{ padding: '12px 16px' }}><span className={`sa-status-pill ${LIFECYCLE_CLASS[c.lifecycle]}`}>{c.lifecycle}</span></td>
+                <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}><span className={`sa-status-pill ${LIFECYCLE_CLASS[c.lifecycle]}`}>{c.lifecycle}</span></td>
                 <td style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   <button className="sa-action-btn" style={{ display: 'inline-flex', width: 'auto', padding: '4px 10px', fontSize: 10, marginRight: 6 }} onClick={() => openEdit(c)}>Edit</button>
                   <button className="sa-action-btn" style={{ display: 'inline-flex', width: 'auto', padding: '4px 10px', fontSize: 10, marginRight: 6 }} onClick={() => toggleEnabled(c)}>
@@ -354,15 +356,15 @@ export const CampaignsTab = () => {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
                   <label style={fieldLabel}>Start</label>
-                  <input type="datetime-local" style={fieldInput} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
+                  <DateTimeInput aria-label="Start" style={fieldInput} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
                 </div>
                 <div>
                   <label style={fieldLabel}>End</label>
-                  <input type="datetime-local" style={fieldInput} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
+                  <DateTimeInput aria-label="End" style={fieldInput} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
                 <button className="sa-action-btn" style={{ width: 'auto', padding: '10px 18px' }} disabled={saving} onClick={() => save(true)}>
                   Save Draft
                 </button>
@@ -390,10 +392,10 @@ export const CampaignsTab = () => {
                 <p style={{ margin: 0, fontSize: 12.5, color: 'var(--sa-text-secondary)' }}>{detail.description}</p>
                 <div style={{ display: 'flex', gap: 16, fontSize: 12.5 }}>
                   <span><b>{detail.discountValue}%</b> OFF</span>
-                  <span>{detail.startAt ? new Date(detail.startAt).toLocaleDateString('en-IN') : '—'} → {detail.endAt ? new Date(detail.endAt).toLocaleDateString('en-IN') : '—'}</span>
+                  <span>{detail.startAt ? formatDate(detail.startAt) : '—'} → {detail.endAt ? formatDate(detail.endAt) : '—'}</span>
                 </div>
                 {detail.summary && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: 8 }}>
                     {[
                       ['Sellers', detail.summary.eligibleSellers], ['Pending', detail.summary.pending],
                       ['Accepted', detail.summary.accepted], ['Rejected', detail.summary.rejected],

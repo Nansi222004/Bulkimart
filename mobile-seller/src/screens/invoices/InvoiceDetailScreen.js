@@ -11,11 +11,12 @@ import { getOrderInvoice, getInvoicePrintLink } from '../../services/fulfillment
 import { API_BASE_URL } from '../../config/env';
 import { rupees } from '../../utils/format';
 import { colors, spacing, type } from '../../theme';
+import { formatDate } from '../../utils/dateFormat';
 
 // Native port of InvoiceSheet (frontend/src/components/finance/OrderInvoices.jsx).
 // It formats the server-built invoice only and never calculates tax. Amounts are in paise.
 const money = (paise) => (Number.isSafeInteger(paise) ? rupees(paise / 100) : '—');
-const date = (value) => (value ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const date = (value) => (value ? formatDate(value) : '—');
 
 // Plain-text copy for the share sheet (WhatsApp, email, …). Same figures as the screen.
 const invoiceText = (invoice, doc) => {

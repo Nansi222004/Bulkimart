@@ -7,6 +7,7 @@ import Icon from '../../components/Icon';
 import { ErrorView, LoadingView } from '../../components/StateViews';
 import { getSellerPrivacyPolicy } from '../../services/privacyPolicy.api';
 import { colors, radius, spacing, type } from '../../theme';
+import { formatDate } from '../../utils/dateFormat';
 
 // Seller privacy policy (admin-managed), as its own page. Same content as the seller policy on the website.
 export default function PrivacyPolicyScreen() {
@@ -26,7 +27,7 @@ export default function PrivacyPolicyScreen() {
   if (loading) return <LoadingView message="Loading privacy policy…" />;
   if (error && !policy) return <ErrorView message={error} onRetry={() => load()} />;
 
-  const updated = new Date(policy.effectiveDate || policy.updatedAt);
+  const updated = formatDate(policy.effectiveDate || policy.updatedAt, { fallback: '' });
   return (
     <Screen refreshing={refreshing} onRefresh={() => load(true)}>
       <Card>
@@ -35,7 +36,7 @@ export default function PrivacyPolicyScreen() {
           <View style={styles.flex}>
             <Text style={type.heading} accessibilityRole="header">{policy.roleTitle || 'Seller privacy policy'}</Text>
             <Text style={type.small}>
-              Version {policy.version || '1.0.0'}{Number.isNaN(updated.getTime()) ? '' : ` • Updated ${updated.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`}
+              Version {policy.version || '1.0.0'}{updated ? ` • Updated ${updated}` : ''}
             </Text>
           </View>
         </View>

@@ -10,6 +10,7 @@ import DatePickerField from '../../components/DatePickerField';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import { useToast } from '../../components/Toast';
 import { getVehicleDocuments, submitVehicleDocument } from '../../services/delivery.api';
+import { formatDate, tomorrowIso } from '../../utils/dateFormat';
 import { colors, radius, spacing, type } from '../../theme';
 
 /**
@@ -18,14 +19,15 @@ import { colors, radius, spacing, type } from '../../theme';
  * does not stop the earlier approved one from counting. While the server is in warning mode (`enforced` false)
  * missing documents are only flagged, no orders are held back.
  */
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-const tomorrow = () => new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+const day = (d) => formatDate(d, { fallback: '' });
+const tomorrow = () => tomorrowIso();
 
 function statusOf(doc) {
   if (!doc) return { text: 'Not uploaded', tone: 'warning' };
   const s = doc.submission, a = doc.approved;
-  if (s?.status === 'pending') return { text: a ? `Renewal waiting for review · current copy valid${a.expiryDate ? ` to ${day(a.expiryDate)}` : ''}` : 'Waiting for review', tone: 'info' };
-  if (s?.status === 'rejected') return { text: `Not accepted: ${s.rejectionReason || 'upload a new copy'}`, tone: 'error' };
+  const subMeta = [s?.number && `No. ${s.number}`, s?.expiryDate && `expires ${day(s.expiryDate)}`].filter(Boolean).join(' · ');
+  if (s?.status === 'pending') return { text: a ? `Renewal waiting for review${subMeta ? ` (${subMeta})` : ''} · current copy valid${a.expiryDate ? ` to ${day(a.expiryDate)}` : ''}` : `Waiting for review${subMeta ? ` · ${subMeta}` : ''}`, tone: 'info' };
+  if (s?.status === 'rejected') return { text: `Not accepted: ${s.rejectionReason || 'upload a new copy'}${s.expiryDate ? ` · expiry ${day(s.expiryDate)}` : ''}`, tone: 'error' };
   if (a?.expired) return { text: `Expired on ${day(a.expiryDate)}. Upload the renewed document.`, tone: 'error' };
   if (a) return { text: `Approved${a.expiryDate ? ` · valid to ${day(a.expiryDate)}` : ''}${a.meta?.classes?.length ? ` · ${a.meta.classes.join(', ')}` : ''}`, tone: 'success' };
   return { text: 'Not uploaded', tone: 'warning' };

@@ -183,6 +183,8 @@ const appendDetails = (fd, form) => {
   if (Array.isArray(form.videos)) fd.append('videos', JSON.stringify(form.videos));
 };
 
+import { isValidIsoDate } from './dateFormat';
+
 // All three or none; the server rejects a partial size. An empty object clears a saved size.
 export const packageDimensions = (form) => {
   const vals = { length: form.pkgLength, breadth: form.pkgBreadth, height: form.pkgHeight };
@@ -202,7 +204,7 @@ export function validateCategoryFields(form, fields) {
     if (emptyValue(v)) { if (f.required) errs.push(`${f.label} is required`); continue; }
     if (['number', 'decimal'].includes(f.fieldType) && !Number.isFinite(Number(v))) errs.push(`${f.label} must be a number`);
     if (f.fieldType === 'number' && Number.isFinite(Number(v)) && !Number.isInteger(Number(v))) errs.push(`${f.label} must be a whole number`);
-    if (f.fieldType === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) errs.push(`${f.label} must be a date (YYYY-MM-DD)`);
+    if (f.fieldType === 'date' && !isValidIsoDate(String(v))) errs.push(`${f.label} must be a valid date`);
   }
   const variantFields = fields.filter((x) => x.isVariant);
   const seen = new Set();

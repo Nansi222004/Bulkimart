@@ -4,7 +4,8 @@ import { useAdmin } from '../context/AdminContext';
 import { useAdminAccess } from '../context/AdminAccessContext';
 import { canOpenTab } from '../utils/adminAccess';
 import { createAdminNotificationOpener } from '../utils/serviceNotifications';
-import { adminGet } from '../../../utils/adminApi';
+import { adminDelete, adminGet, adminPost } from '../../../utils/adminApi';
+import AdminAvatar, { ADMIN_AVATAR_ACCEPT, validateAdminAvatarFile } from './AdminAvatar';
 import SellerPushControl from '../../Seller/components/SellerPushControl';
 import { initPushNotifications } from '../../../utils/firebaseMessaging';
 
@@ -82,7 +83,7 @@ const SECTION_SHORTCUTS = [
   { id: 'delivery-partners', opens: 'delivery-dashboard', label: '🛵 Delivery Fleet' },
 ];
 
-export const TopHeader = ({ onLogout }) => {
+export const TopHeader = ({ onLogout, onToggleMenu, sidebarCollapsed }) => {
   const ui = useFeedback();
   const {
     triggerToast, activeTab, setActiveTab,
@@ -99,9 +100,66 @@ export const TopHeader = ({ onLogout }) => {
   const [showNotifPanel, setShowNotifPanel] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [adminInfo, setAdminInfo] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('adminUser') || '{}'); } catch { return {}; }
+  });
   const panelRef = useRef(null);
   const profileRef = useRef(null);
+  const avatarInputRef = useRef(null);
   const notificationOpener = useRef(createAdminNotificationOpener());
+
+  useEffect(() => {
+    const sync = () => {
+      try { setAdminInfo(JSON.parse(localStorage.getItem('adminUser') || '{}')); } catch { setAdminInfo({}); }
+    };
+    window.addEventListener('bulkimart:admin-profile-updated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('bulkimart:admin-profile-updated', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const persistAvatar = (avatarUrl) => {
+    const next = { ...(adminInfo || {}), avatar: avatarUrl || null };
+    setAdminInfo(next);
+    try { localStorage.setItem('adminUser', JSON.stringify(next)); } catch { /* ignore */ }
+    window.dispatchEvent(new Event('bulkimart:admin-profile-updated'));
+  };
+
+  const handleMyAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const problem = validateAdminAvatarFile(file);
+    if (problem) { ui.notify(problem, { type: 'error' }); return; }
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      const res = await adminPost('/security/avatar', fd);
+      persistAvatar(res.data?.avatar || null);
+      ui.notify(res.message || 'Profile picture updated.');
+    } catch (err) {
+      ui.notify(err.message || 'Could not update profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleMyAvatarRemove = async () => {
+    setAvatarBusy(true);
+    try {
+      const res = await adminDelete('/security/avatar');
+      persistAvatar(null);
+      ui.notify(res.message || 'Profile picture removed.');
+    } catch (err) {
+      ui.notify(err.message || 'Could not remove profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (showNotifPanel) fetchAdminNotifications();
@@ -145,12 +203,10 @@ export const TopHeader = ({ onLogout }) => {
     }
   };
 
-  let adminInfo = null;
-  try { adminInfo = JSON.parse(localStorage.getItem('adminUser') || '{}'); } catch { adminInfo = null; }
   const displayName = adminInfo?.name || 'Super Admin';
   const displayEmail = adminInfo?.email || 'admin@bulkimart.in';
   const displayRole = adminInfo?.role || 'superAdmin';
-  const initials = displayName.split(' ').map(n => n[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'SA';
+  const displayAvatar = adminInfo?.avatar || null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
@@ -159,8 +215,25 @@ export const TopHeader = ({ onLogout }) => {
         
         {/* Left segment titles */}
         <div className="sa-header-left">
-          <h2 className="sa-header-title">{pageTitle}</h2>
-          <span className="sa-header-subtitle">{activeTab === 'overview' ? 'Overview of Bulkimart platform performance' : `Manage ${pageTitle.toLowerCase()} in Bulkimart`}</span>
+          {onToggleMenu && (
+            <button
+              type="button"
+              className="sa-mobile-menu-btn"
+              onClick={() => { setShowProfileModal(false); setShowNotifPanel(false); onToggleMenu(); }}
+              aria-label={sidebarCollapsed ? 'Open navigation' : 'Close navigation'}
+              aria-expanded={!sidebarCollapsed}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
+          )}
+          <div style={{ minWidth: 0 }}>
+            <h2 className="sa-header-title">{pageTitle}</h2>
+            <span className="sa-header-subtitle">{activeTab === 'overview' ? 'Overview of Bulkimart platform performance' : `Manage ${pageTitle.toLowerCase()} in Bulkimart`}</span>
+          </div>
         </div>
 
         {/* Center global search bar — Bug #185: removed Ctrl+K badge; Bug #186: navigates on Enter */}
@@ -183,7 +256,7 @@ export const TopHeader = ({ onLogout }) => {
           
           {/* Bug #187 fix: notification panel with "Mark All Read" button */}
           <div ref={panelRef} style={{ position: 'relative' }}>
-            <button className="sa-header-action-btn" aria-label="Notifications" onClick={() => setShowNotifPanel((v) => !v)}>
+            <button className="sa-header-action-btn" aria-label="Notifications" onClick={() => { setShowProfileModal(false); setShowNotifPanel((v) => !v); }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
@@ -192,7 +265,7 @@ export const TopHeader = ({ onLogout }) => {
             </button>
 
             {showNotifPanel && (
-              <div style={{
+              <div className="sa-header-popover sa-header-popover-notif" style={{
                 position: 'absolute', top: '120%', right: 0, width: 'min(340px, calc(100vw - 32px))', maxHeight: 420,
                 background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0',
                 boxShadow: '0 12px 32px rgba(15,23,42,0.15)', zIndex: 200, display: 'flex', flexDirection: 'column',
@@ -243,12 +316,12 @@ export const TopHeader = ({ onLogout }) => {
           <div ref={profileRef} style={{ position: 'relative' }}>
             <div
               className="sa-user-badge" role="button" tabIndex={0} aria-label="View admin profile"
-              onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setShowProfileModal(v => !v); } }}
-              onClick={() => setShowProfileModal(v => !v)}
+              onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setShowNotifPanel(false); setShowProfileModal(v => !v); } }}
+              onClick={() => { setShowNotifPanel(false); setShowProfileModal(v => !v); }}
               style={{ cursor: 'pointer' }}
               title="Click to view profile"
             >
-              <div className="sa-avatar">{initials}</div>
+              <AdminAvatar src={displayAvatar} name={displayName} size={36} className="sa-avatar" />
               <div className="sa-user-info">
                 <span className="sa-user-name">{displayName}</span>
                 <span className="sa-user-role">View Profile</span>
@@ -259,16 +332,50 @@ export const TopHeader = ({ onLogout }) => {
             </div>
 
             {showProfileModal && (
-              <div style={{
+              <div className="sa-header-popover sa-header-popover-profile" style={{
                 position: 'absolute', top: '120%', right: 0, width: 'min(280px, calc(100vw - 32px))',
                 background: '#fff', borderRadius: 14, border: '1px solid #e2e8f0',
                 boxShadow: '0 12px 32px rgba(15,23,42,0.15)', zIndex: 200, overflow: 'hidden',
               }}>
                 {/* Profile header */}
                 <div style={{ padding: '18px 16px 14px', background: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)', textAlign: 'center' }}>
-                  <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 900, color: '#fff', margin: '0 auto 10px' }}>{initials}</div>
+                  <AdminAvatar
+                    src={displayAvatar}
+                    name={displayName}
+                    size={56}
+                    fontSize={20}
+                    background="rgba(255,255,255,0.25)"
+                    style={{ margin: '0 auto 10px', border: '2px solid rgba(255,255,255,0.45)' }}
+                  />
                   <div style={{ fontWeight: 800, fontSize: 15, color: '#fff' }}>{displayName}</div>
                   <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.8)', marginTop: 2 }}>{displayEmail}</div>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept={ADMIN_AVATAR_ACCEPT}
+                    style={{ display: 'none' }}
+                    onChange={handleMyAvatarChange}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={() => avatarInputRef.current?.click()}
+                      style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 999, border: '1px solid rgba(255,255,255,0.55)', background: 'rgba(255,255,255,0.18)', color: '#fff', cursor: 'pointer' }}
+                    >
+                      {avatarBusy ? 'Saving…' : displayAvatar ? 'Change photo' : 'Upload photo'}
+                    </button>
+                    {displayAvatar && (
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={handleMyAvatarRemove}
+                        style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 999, border: '1px solid rgba(255,255,255,0.45)', background: 'transparent', color: '#fff', cursor: 'pointer' }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {/* Profile details */}
                 <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 6 }}>

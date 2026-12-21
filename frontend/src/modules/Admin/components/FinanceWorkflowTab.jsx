@@ -7,6 +7,8 @@ import { isTopModal } from '../../../utils/modalLayer';
 import FinanceReview from './FinanceReview';
 import CommissionSimulation from './CommissionSimulation';
 import { hint, label, COD_STATUS, POSTING, BUCKET, ACCOUNT, EXCEPTION, CASH_ACTIVITY, ORDER_ISSUE, cashActor, cashNote } from './financeText';
+import DateTimeInput from '../../../components/DateTimeInput';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const rupees = paise => typeof paise === 'number' && Number.isFinite(paise) ? `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—';
 const empty = { channel: 'ecommerce', vendorType: 'general', method: 'percentage', value: '', minimum: '', maximum: '',
@@ -280,7 +282,7 @@ export default function FinanceWorkflowTab({ initialTab = 'commissions', hideNav
           <button type="button" onClick={() => changeScope({ channel: rule.channel, vendorType: rule.vendorType, categoryId: rule.categoryId || '', productId: rule.productId || '' })}>Edit</button></p>)}
       </div>
       <div className="finance-panel"><h3>Change history</h3><p className="finance-muted">Every saved version, newest first. Older versions are kept for audit and for the orders placed under them.</p>
-        {rules.length ? rules.map(rule => <details key={rule._id}><summary>{CHANNEL_NAMES[rule.channel] || rule.channel} · {rateText(rule)} · {current.some(item => String(item._id) === String(rule._id)) ? (rule.isActive ? 'Current' : 'Current (off)') : 'Replaced'} · {new Date(rule.createdAt || rule.effectiveDate).toLocaleString()}</summary><p>Version: {rule.version}<br />GST: {rule.taxTreatment} {rule.taxRate}%<br />Changed by: {rule.createdBy}<br />Reason: {rule.reason}<br />Product: {rule.productId || 'All'} · Category: {rule.categoryId || 'All'}</p></details>) : <p>No commission rules yet. Until one is switched on, delivered orders cannot add seller earnings.</p>}
+        {rules.length ? rules.map(rule => <details key={rule._id}><summary>{CHANNEL_NAMES[rule.channel] || rule.channel} · {rateText(rule)} · {current.some(item => String(item._id) === String(rule._id)) ? (rule.isActive ? 'Current' : 'Current (off)') : 'Replaced'} · {formatDateTime(rule.createdAt || rule.effectiveDate)}</summary><p>Version: {rule.version}<br />GST: {rule.taxTreatment} {rule.taxRate}%<br />Changed by: {rule.createdBy}<br />Reason: {rule.reason}<br />Product: {rule.productId || 'All'} · Category: {rule.categoryId || 'All'}</p></details>) : <p>No commission rules yet. Until one is switched on, delivered orders cannot add seller earnings.</p>}
       </div>
     </> : <>
       {['cod','orders'].includes(tab) && <form className="finance-panel finance-grid" onSubmit={event => { event.preventDefault(); applyFilters(); }}>
@@ -289,8 +291,8 @@ export default function FinanceWorkflowTab({ initialTab = 'commissions', hideNav
         <details className="finance-advanced" style={{ gridColumn: '1 / -1', margin: '4px 0', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 14px', background: '#f8fafc' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#0369a1', fontSize: '13px' }}>📅 Filter by date range (optional)</summary>
           <div className="finance-grid" style={{ marginTop: 10 }}>
-            <label>From<input type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} />{hint('Order placed on or after.')}</label>
-            <label>To<input type="datetime-local" value={to} onChange={e => setTo(e.target.value)} />{hint('Order placed on or before.')}</label>
+            <label>From<DateTimeInput aria-label="From date" value={from} onChange={e => setFrom(e.target.value)} />{hint('Order placed on or after.')}</label>
+            <label>To<DateTimeInput aria-label="To date" value={to} onChange={e => setTo(e.target.value)} />{hint('Order placed on or before.')}</label>
           </div>
         </details>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', gridColumn: '1 / -1', flexWrap: 'wrap' }}>
@@ -359,7 +361,7 @@ export default function FinanceWorkflowTab({ initialTab = 'commissions', hideNav
           {detailSection === 'history' && <section aria-label="Payment history"><h3>Payment history</h3><p className="finance-muted">Who reported each cash payment and when it was checked.</p>
             {detailRow.codFinance?.events?.length ? <ol className="finance-payment-timeline">{detailRow.codFinance.events.map((entry,index)=><li key={index}>
               <div className="finance-payment-event-header"><strong>{label(CASH_ACTIVITY,entry.action)}</strong><strong>{rupees(entry.amountPaise)}</strong></div>
-              <div className="finance-payment-event-person">{cashActor(entry,detailRow.display?.actors)}<span>{entry.at ? new Date(entry.at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}) : 'Date not recorded'}</span></div>
+              <div className="finance-payment-event-person">{cashActor(entry,detailRow.display?.actors)}<span>{entry.at ? formatDateTime(entry.at) : 'Date not recorded'}</span></div>
               <p>{cashNote(entry)}</p>
               {entry.action === 'collect_upi' ? <p className="finance-payment-reference"><span>Razorpay payment ID</span><strong>{entry.reference}</strong></p> : entry.reference?.startsWith('OTP-') ? <details><summary>View delivery confirmation reference</summary><code>{entry.reference}</code></details> : <p className="finance-payment-reference"><span>Receipt / bank reference</span><strong>{entry.reference || 'No reference was recorded.'}</strong></p>}
             </li>)}</ol> : <div className="finance-empty-state"><h4>No cash activity recorded</h4><p>{detailRow.paymentMethod === 'cod' ? 'Collection and handover reports will appear here when they are recorded.' : 'This order uses online payment. There are no cash handover reports.'}</p></div>}

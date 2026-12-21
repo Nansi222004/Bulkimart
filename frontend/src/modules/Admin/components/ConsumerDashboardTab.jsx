@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Consumer Users -> Dashboard — a real summary overview, not the dummy
@@ -153,7 +154,7 @@ export const ConsumerDashboardTab = () => {
                 <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                   <span style={{ fontWeight: 700 }}>{a.userName || a.userPhone || 'Buyer'}</span>
                   <span style={{ color: '#94a3b8' }}>
-                    {a.timestamp ? new Date(a.timestamp).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+                    {a.timestamp ? formatDate(a.timestamp) : '—'}
                   </span>
                 </div>
               ))}

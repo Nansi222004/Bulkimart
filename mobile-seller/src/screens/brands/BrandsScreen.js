@@ -9,8 +9,9 @@ import { showAlert } from '../../components/AppDialog';
 import useApiResource from '../../hooks/useApiResource';
 import { BRAND_STATUS, getMyBrands, withdrawBrand } from '../../services/brand.api';
 import { colors, radius, spacing, type } from '../../theme';
+import { formatDate } from '../../utils/dateFormat';
 
-const when = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const when = (d) => (d ? formatDate(d) : '');
 
 /** My brands: registrations with their review status, and the way to register a new brand. */
 export default function BrandsScreen({ navigation }) {

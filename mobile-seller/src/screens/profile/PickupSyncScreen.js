@@ -11,6 +11,7 @@ import useApiResource from '../../hooks/useApiResource';
 import { useAuth } from '../../context/AuthContext';
 import { getPickupSync, retryPickupSync, savePickupDetails } from '../../services/fulfillment.api';
 import { type } from '../../theme';
+import { formatDateTime } from '../../utils/dateFormat';
 
 // Port of frontend/src/modules/Seller/components/PickupSyncCard.jsx (Shiprocket pickup registration).
 const FIELDS = [
@@ -67,10 +68,10 @@ export default function PickupSyncScreen() {
         <Text style={type.heading}>{state === 'registered' ? 'Registered' : pending ? 'Pending — automatic synchronization scheduled' : 'Needs attention'}</Text>
         {status?.message ? <Text style={type.body}>{status.message}</Text> : null}
         {status?.locationName ? <KeyValueRow label="Pickup reference" value={status.locationName} /> : null}
-        {status?.registeredAt ? <KeyValueRow label="Last confirmed" value={new Date(status.registeredAt).toLocaleString('en-IN')} /> : null}
+        {status?.registeredAt ? <KeyValueRow label="Last confirmed" value={formatDateTime(status.registeredAt)} /> : null}
         {state === 'registered' && !status.shippingApproved ? <InlineNotice tone="info">Pickup is registered. Shiprocket shipping still requires platform approval.</InlineNotice> : null}
         {pending ? <InlineNotice tone="info">Refresh status to check progress. Manual Bulkimart delivery remains available.</InlineNotice> : null}
-        {status?.nextAttemptAt && state !== 'registered' ? <KeyValueRow label="Next retry window" value={new Date(status.nextAttemptAt).toLocaleString('en-IN')} /> : null}
+        {status?.nextAttemptAt && state !== 'registered' ? <KeyValueRow label="Next retry window" value={formatDateTime(status.nextAttemptAt)} /> : null}
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
         {actionError ? <InlineNotice tone="error">{actionError}</InlineNotice> : null}
         <AppButton small variant="outline" title="Refresh pickup status" disabled={busy} onPress={refresh} />

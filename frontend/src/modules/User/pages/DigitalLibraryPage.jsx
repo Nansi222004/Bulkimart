@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useUser } from '../context/UserContext';
 import { apiUrl } from '../../../utils/api';
 import ModalPortal from '../../../components/ModalPortal';
+import { formatDate } from '../../../utils/dateFormat';
 
 const DigitalLibraryPage = () => {
   const { setActiveNav } = useUser();
@@ -118,7 +119,7 @@ const DigitalLibraryPage = () => {
                 <span style={{ fontSize: 10, fontWeight: 900, color: 'var(--sf-primary)', textTransform: 'uppercase' }}>Digital E-book</span>
                 <h3 style={{ margin: '4px 0', fontSize: 15 }}>{entry.product?.name || 'E-book'}</h3>
                 <div style={{ fontSize: 12, color: '#64748b' }}>{entry.product?.digital?.author || 'Unknown author'}</div>
-                <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Purchased {new Date(entry.activatedAt).toLocaleDateString('en-IN')} · {entry.order?.orderNo}</div>
+                <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Purchased {formatDate(entry.activatedAt)} · {entry.order?.orderNo}</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                   <button
                     type="button"

@@ -1,17 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { formatIsoToDmy, parseDmyToIso } from '../utils/dateFormat';
 
-export const formatIsoToDmy = (iso) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? '').trim());
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
-};
-
-export const parseDmyToIso = (dmy) => {
-  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(String(dmy ?? '').trim());
-  if (!m) return null;
-  const iso = `${m[3]}-${m[2]}-${m[1]}`;
-  const d = new Date(`${iso}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
-};
+export { formatIsoToDmy, parseDmyToIso };
 
 const formatTypingDmy = (raw, prev) => {
   const cleaned = String(raw || '').replace(/[^\d-]/g, '');
@@ -61,12 +51,11 @@ export default function DateInput({
     if (iso) onChange?.({ target: { value: iso, name } });
   };
 
+  // An incomplete or impossible date (e.g. 31-02-2026) never reaches onChange, so the form still holds the last
+  // valid value. Show that value again on blur, so what is on screen is always what will be saved.
   const handleBlur = (e) => {
-    if (text && !parseDmyToIso(text)) {
-      e.target.setCustomValidity?.('Enter date in DD-MM-YYYY format');
-    } else {
-      e.target.setCustomValidity?.('');
-    }
+    e.target.setCustomValidity?.('');
+    if (text && !parseDmyToIso(text)) setText(formatIsoToDmy(isoValue));
   };
 
   const handlePickerChange = (e) => {

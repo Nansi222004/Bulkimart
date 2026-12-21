@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Rider deposits to Bulkimart (backend services/riderDeposit.service.js). Riders pay back shop-order COD cash
@@ -9,7 +10,7 @@ import { useAdmin } from '../context/AdminContext';
  * order by order, so it can be reconciled against individual COD orders.
  */
 const rupees = (paise) => '₹' + ((Number(paise) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
+const when = (d) => (d ? formatDateTime(d) : '—');
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' };
 const btn = (kind) => ({ padding: '7px 12px', borderRadius: 8, fontWeight: 700, fontSize: 12.5, cursor: 'pointer',
   border: kind === 'primary' ? 'none' : kind === 'danger' ? '1px solid #fca5a5' : '1px solid #cbd5e1',

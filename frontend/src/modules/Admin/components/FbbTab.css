@@ -85,10 +85,11 @@
 .fbb-receipt-line:last-child { margin-bottom: 0; }
 
 /* Tables */
-.fbb-table-wrap { overflow-x: auto; border: 1px solid #eef2f7; border-radius: 12px; margin-bottom: 4px; }
-.fbb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.fbb-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; border: 1px solid #eef2f7; border-radius: 12px; margin-bottom: 4px; }
+.fbb-table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 13px; }
 .fbb-table th { background: var(--fbb-soft); color: var(--fbb-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; text-align: left; padding: 12px 14px; border-bottom: 1px solid #eef2f7; }
-.fbb-table td { color: var(--fbb-text); padding: 12px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; text-align: left; }
+.fbb-table td { color: var(--fbb-text); padding: 12px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; text-align: left; word-break: normal; overflow-wrap: break-word; }
+.fbb-table td:first-child { min-width: 150px; }
 .fbb-table tbody tr:last-child td { border-bottom: 0; }
 .fbb-table tbody tr:not(.fbb-expand-row):hover td { background: #fafcff; }
 .fbb-table td.fbb-actions-cell { text-align: right; white-space: nowrap; }
@@ -204,7 +205,7 @@
 .fbb-table tr.is-open > td { background: #eef8fd; }
 @keyframes fbb-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fbb-pop { from { transform: translateY(8px) scale(.98); opacity: .6; } to { transform: none; opacity: 1; } }
-@media (max-width: 640px) { .fbb-drawer-backdrop { padding: 10px; } .fbb-drawer-head { padding: 16px; } .fbb-drawer-body { padding: 16px; } }
+@media (max-width: 640px) { .fbb-drawer-backdrop { padding: 8px; } .fbb-drawer { max-height: calc(100dvh - 16px); border-radius: 16px; } .fbb-drawer-head { padding: 14px 16px; flex-wrap: wrap; } .fbb-drawer-body { padding: 14px 16px; } .fbb-bulkbar { flex-wrap: wrap; } .fbb-tabs { gap: 4px; padding: 4px; } }
 @media (max-width: 640px) { .fbb-drawer-body .fbb-form { grid-template-columns: 1fr; } }
 
 /* ---- FBB products: per-seller summary and bulk selection ---- */
@@ -219,4 +220,7 @@
 /* ---- Access & Security: filter row under a card heading ---- */
 .access-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 16px; }
 .access-filters select { flex: 0 1 240px; min-width: 180px; width: auto; }
+.access-staff-table .fbb-table th,
+.access-staff-table .fbb-table td { padding: 10px 9px; }
+.access-staff-table .fbb-table .fbb-btn { padding: 6px 10px; font-size: 12.5px; }
 @media (max-width: 640px) { .access-filters select, .access-filters .fbb-btn { flex: 1 1 100%; } }

@@ -10,6 +10,7 @@ import { getReportDownloadLink } from '../../services/seller.api';
 import { API_BASE_URL } from '../../config/env';
 import { monthName, recentMonths } from '../../utils/format';
 import { colors, spacing, type } from '../../theme';
+import { formatDate } from '../../utils/dateFormat';
 
 const SECTIONS = [
   { title: 'Tax', reports: [
@@ -28,7 +29,7 @@ const SECTIONS = [
 ];
 
 // Same name the server gives the file (services/sellerReports.service.js).
-const fileName = (kind, month) => `bulkimart-${kind}-${month || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })}.csv`;
+const fileName = (kind, month) => `bulkimart-${kind}-${month || formatDate(new Date())}.csv`;
 const Native = Platform.OS === 'android' ? NativeModules.BulkimartReportDownload ?? null : null;
 
 /**

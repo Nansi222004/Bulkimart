@@ -25,6 +25,7 @@ import { ChevronLeft } from '../components/icons';
 import LandmarkImagePicker from '../components/LandmarkImagePicker';
 import CommittedCheckoutReview from '../components/CommittedCheckoutReview';
 import { BasketGroups, CartAlert, CartEmptyState, CouponThresholdProgress, PrimaryButton, ProductGstBreakdown, SecondaryButton, WholesaleMinimumNotice } from '../components/cart/CartUI';
+import { formatTime12h } from '../utils/dateFormat';
 
 const RECOVERY_CODES = ['CHECKOUT_DATA_CONFLICT', 'CHECKOUT_OUTCOME_UNCERTAIN', 'CHECKOUT_IN_PROGRESS', 'CHECKOUT_SAVE_FAILED', 'CHECKOUT_RESULT_UNAVAILABLE'];
 
@@ -403,7 +404,7 @@ export default function CheckoutScreen() {
     ].map(step => {
       const stepIndex = statusSequence.indexOf(step.status);
       const entry = placedOrderDetails.timeline?.find(t => t.status === step.status);
-      return { ...step, done: stepIndex !== -1 && stepIndex <= currentIndex, time: entry ? new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null };
+      return { ...step, done: stepIndex !== -1 && stepIndex <= currentIndex, time: entry ? formatTime12h(entry.timestamp) : null };
     });
     const a = placedOrderDetails.shippingAddress || {};
     const addrText = `${a.line1 || a.address || ''}${a.line2 ? ', ' + a.line2 : ''}, ${a.city || ''} - ${a.pincode || ''}`;

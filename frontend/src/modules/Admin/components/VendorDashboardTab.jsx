@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { formatDate } from '../../../utils/dateFormat';
 
 const WINDOWS = [
   { days: 7, label: '7 days' },
@@ -253,7 +254,7 @@ export const VendorDashboardTab = () => {
                       </div>
                     </div>
                     <span style={{ fontSize: 10.5, color: '#94a3b8', whiteSpace: 'nowrap' }}>
-                      {v.submittedAt ? new Date(v.submittedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—'}
+                      {v.submittedAt ? formatDate(v.submittedAt) : '—'}
                     </span>
                   </div>
                 );

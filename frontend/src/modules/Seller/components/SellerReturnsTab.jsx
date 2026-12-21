@@ -11,6 +11,7 @@ import ReturnPickupPanel from './ReturnPickupPanel';
 import './SellerOrderDetails.css';
 import './SellerReturnDetails.css';
 import { useRefreshHandler } from '../../../utils/refreshRegistry';
+import { formatDate as formatDmyDate, formatDateTime } from '../../../utils/dateFormat';
 
 // Return reasons as customers and sellers read them ("Damaged item", not the stored code "DAMAGED").
 const RETURN_REASON_LABEL = { DAMAGED: 'Damaged item', DEFECTIVE: 'Defective / not working', WRONG_PRODUCT: 'Wrong product received', WRONG_SIZE: 'Wrong size', NOT_AS_DESCRIBED: 'Not as described', MISSING_PARTS: 'Missing parts', QUALITY_ISSUE: 'Quality issue', OTHER: 'Other' };
@@ -66,7 +67,7 @@ const returnIdFromUrl = () => {
   return RETURN_ID.test(id || '') ? id : null;
 };
 
-const formatDate = value => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const formatDate = value => value ? formatDateTime(value) : '—';
 
 /** What happens next for this return, from the seller's point of view. */
 const nextStep = r => {
@@ -308,7 +309,7 @@ export const SellerReturnsTab = ({ onDetailChange } = {}) => {
     </div>
     <header className="seller-order-hero">
       <div><span className="seller-order-eyebrow">Item return</span><h1>{detail?.returnNumber || 'Return details'}</h1><p>{detail?.productName} {detail ? '× ' + detail.quantity : ''}</p></div>
-      {detail && <div className="seller-order-hero-meta"><span className="seller-order-status" style={{ background: (STATUS_COLOR[detail.status] || STATUS_COLOR.RETURN_REQUESTED).bg }}>{returnStatusLabel(detail)}</span><span>Requested {formatDate(detail.requestedAt)}</span></div>}
+      {detail && <div className="seller-order-hero-meta"><span className="seller-order-status" style={{ background: (STATUS_COLOR[detail.status] || STATUS_COLOR.RETURN_REQUESTED).bg }}>{returnStatusLabel(detail)}</span><span>Requested {formatDmyDate(detail.requestedAt)}</span></div>}
     </header>
     {toast && <p role="status">{toast}</p>}
     {detailError ? <p role="alert">{detailError} <button type="button" onClick={() => loadDetail(detailId)}>Retry</button></p>
@@ -600,7 +601,7 @@ export const SellerReturnsTab = ({ onDetailChange } = {}) => {
                       {r.productName} × {r.quantity}
                     </div>
                     <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, marginTop: 2 }}>
-                      {reasonLabel(r.reason)} · Requested {new Date(r.requestedAt || r.createdAt).toLocaleDateString('en-IN')}
+                      {reasonLabel(r.reason)} · Requested {formatDmyDate(r.requestedAt || r.createdAt)}
                       {r.returnOptionSnapshot && <> · <EasyReturnBadge option={r.returnOptionSnapshot} /></>}
                       {r.resolution === 'EXCHANGE' && <> · <ExchangeBadge ret={r} /></>}
                     </div>
@@ -729,9 +730,9 @@ export const ReturnDetail = ({ r, pickupPanel, decisionPanel }) => {
       <Section title="Order">
         <Row label="Order">{r.order?.orderNo}</Row>
         <Row label="Customer">{r.customerName}</Row>
-        <Row label="Delivered">{formatDate(r.order?.deliveredAt)}</Row>
+        <Row label="Delivered">{formatDmyDate(r.order?.deliveredAt)}</Row>
         <Row label="Unit price">{r.unitPriceSnapshot != null ? rupees(Number(r.unitPriceSnapshot)) : null}</Row>
-        <Row label="Return window ends">{formatDate(r.returnEligibleUntilSnapshot)}</Row>
+        <Row label="Return window ends">{formatDmyDate(r.returnEligibleUntilSnapshot)}</Row>
         {address && <Row label="Pickup from">{[address.line1, address.line2, address.city, address.state, address.pincode].filter(Boolean).join(', ')}</Row>}
       </Section>
 
@@ -746,8 +747,8 @@ export const ReturnDetail = ({ r, pickupPanel, decisionPanel }) => {
           <Row label="Tracking">{r.reverseBooking?.trackingState || r.reverseBooking?.state}</Row>
           {r.trackingUrl && <Row label="Track"><a href={r.trackingUrl} target="_blank" rel="noreferrer">Open tracking</a></Row>}
         </>}
-        <Row label="Picked up">{formatDate(r.pickedUpAt)}</Row>
-        <Row label="You confirmed receipt">{formatDate(r.pickup?.sellerConfirmedReceivedAt)}</Row>
+        <Row label="Picked up">{formatDmyDate(r.pickedUpAt)}</Row>
+        <Row label="You confirmed receipt">{formatDmyDate(r.pickup?.sellerConfirmedReceivedAt)}</Row>
 
       </Section>
 
@@ -756,7 +757,7 @@ export const ReturnDetail = ({ r, pickupPanel, decisionPanel }) => {
           <Row label="Restock decision">{r.restockDecision?.replace(/_/g, ' ').toLowerCase()}</Row>
           <Row label="Customer refund">{r.refundAmount != null ? rupees(Number(r.refundAmount)) : null}</Row>
           <Row label="Refund status">{r.refundStatus}</Row>
-          <Row label="Refunded on">{formatDate(r.refundedAt)}</Row>
+          <Row label="Refunded on">{formatDmyDate(r.refundedAt)}</Row>
         </Section>
       )}
 
@@ -766,7 +767,7 @@ export const ReturnDetail = ({ r, pickupPanel, decisionPanel }) => {
             {r.history.map((h, i) => (
               <li key={i} style={{ marginBottom: 4 }}>
                 <b>{h.comment || STATUS_LABEL[h.toStatus] || h.toStatus}</b>
-                <span style={{ color: '#94a3b8' }}> · {formatDate(h.timestamp)}</span>
+                <span style={{ color: '#94a3b8' }}> · {formatDmyDate(h.timestamp)}</span>
               </li>
             ))}
           </ol>

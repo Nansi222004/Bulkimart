@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { adminGet, adminPost } from '../../../utils/adminApi';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 export const HelplineSettingsTab = () => {
   const ui = useFeedback();
@@ -115,7 +116,7 @@ export const HelplineSettingsTab = () => {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24, alignItems: 'start' }}>
+      <div className="sa-split-aside-grid">
         {/* Main form */}
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {/* Card 1: Rider SOS Emergency */}
@@ -335,7 +336,7 @@ export const HelplineSettingsTab = () => {
               {history.map((h, i) => (
                 <tr key={h._id || i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '10px 12px', color: '#64748b' }}>
-                    {h.createdAt ? new Date(h.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
+                    {h.createdAt ? formatDateTime(h.createdAt) : '—'}
                   </td>
                   <td style={{ padding: '10px 12px', fontWeight: 700 }}>
                     {h.updatedBy?.name || h.updatedBy?.email || 'Admin'}

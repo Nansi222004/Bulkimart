@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { adminGet } from '../../../utils/adminApi';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * How riders rated a customer (shop deliveries and parcels). Private to the team: the customer never sees it.
@@ -47,7 +48,7 @@ export function CustomerRiderRatings({ userId }) {
               <div key={i} style={{ border: '1px solid var(--admin-border-color)', borderRadius: 10, padding: '8px 12px', fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <span><strong style={{ color: r.rating <= 2 ? '#b91c1c' : '#d97706' }}>{stars(r.rating)}</strong> · {r.job}</span>
-                  <span style={{ color: 'var(--admin-text-muted)' }}>{r.ratedAt ? new Date(r.ratedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : ''}</span>
+                  <span style={{ color: 'var(--admin-text-muted)' }}>{r.ratedAt ? formatDate(r.ratedAt) : ''}</span>
                 </div>
                 <span style={{ color: 'var(--admin-text-muted)' }}>By {r.rider}</span>
                 {r.tagLabels?.length > 0 && <span>{r.tagLabels.join(' · ')}</span>}

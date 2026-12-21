@@ -7,6 +7,7 @@ import { Departments, Roles, Staff } from './AccessStaffRoles';
 import RecordAssignmentsTab from './RecordAssignmentsTab';
 import { ApprovalConfigAndDashboardPanel, MaskingPolicyPanel, SecurityActivityPanel, SessionSettingsPanel } from './AccessPoliciesPanels';
 import './FbbTab.css';
+import { formatDate, formatTime12h } from '../../../utils/dateFormat';
 
 /**
  * Access & Security (RBAC Phase 0 – Phase 4) — Super Admin only (/api/admin/access, enforced by the server).
@@ -139,8 +140,8 @@ function describe(e) {
   return `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${area}`.trim();
 }
 const RESULT = { success: ['is-good', 'Done'], denied: ['is-warn', 'Blocked (no permission)'], failed: ['is-bad', 'Failed'] };
-const dateOnly = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-const timeOnly = (d) => (d ? new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+const dateOnly = (d) => (d ? formatDate(d) : '—');
+const timeOnly = (d) => (d ? formatTime12h(d) : '');
 
 function Activity() {
   const [filter, setFilter] = useState({ kind: 'changes', outcome: '', coverage: '' });
@@ -173,7 +174,7 @@ function Activity() {
         ['What happened', (e) => <><strong>{describe(e)}</strong>{e.reason || e.detail ? <div className="fbb-sub">{e.reason || e.detail}</div> : null}</>],
         ['Record', (e) => e.recordLabel || (e.targetAdminId ? who(e.targetAdminId) : e.recordId ? <span className="fbb-sub" title={e.recordId}>ID …{String(e.recordId).slice(-6)}</span> : '—')],
         ['Result', (e) => { const [tone, label] = RESULT[e.outcome] || ['', '—']; return <Badge tone={tone}>{label}</Badge>; }],
-        ...(technical ? [['Technical', (e) => <span className="fbb-sub" style={{ wordBreak: 'break-all' }}>{e.action}<br />{[e.method, e.route].filter(Boolean).join(' ')}{e.status ? ` · HTTP ${e.status}` : ''}{e.recordId ? <><br />{e.recordId}</> : null}<br />IP {e.ip || '—'}</span>]] : []),
+        ...(technical ? [['Technical', (e) => <span className="fbb-sub" style={{ overflowWrap: 'anywhere', wordBreak: 'normal' }}>{e.action}<br />{[e.method, e.route].filter(Boolean).join(' ')}{e.status ? ` · HTTP ${e.status}` : ''}{e.recordId ? <><br />{e.recordId}</> : null}<br />IP {e.ip || '—'}</span>]] : []),
       ]} />
       <PageControls meta={meta} onPage={setPage} />
     </section>

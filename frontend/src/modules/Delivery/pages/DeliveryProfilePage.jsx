@@ -6,6 +6,7 @@ import ServiceAreaEditor from '../components/ServiceAreaEditor';
 import RiderVehicleEditor from '../components/RiderVehicleEditor';
 import { riderRatingSummary } from '../utils/riderRating';
 import { apiUrl } from '../../../utils/api';
+import { formatDate } from '../../../utils/dateFormat';
 
 // Older records may hold raw coordinates as the address: never show those as an address.
 const COORDS_TEXT = /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/;
@@ -119,7 +120,7 @@ export const DeliveryProfilePage = () => {
           <span style={{ fontSize: '20px' }}>⚠️</span>
           <div>
             <strong style={{ display: 'block', fontSize: '14px', marginBottom: '2px' }}>Driving License Expired</strong>
-            Your driving license expired on {riderProfile?.drivingLicense?.expiryDate ? new Date(riderProfile.drivingLicense.expiryDate).toLocaleDateString('en-IN') : 'recently'}. Please renew your driving license to continue delivering orders.
+            Your driving license expired on {riderProfile?.drivingLicense?.expiryDate ? formatDate(riderProfile.drivingLicense.expiryDate) : 'recently'}. Please renew your driving license to continue delivering orders.
           </div>
         </div>
       )}
@@ -298,7 +299,7 @@ export const DeliveryProfilePage = () => {
             <span>Driving License</span>
             {isLicenseExpired ? (
               <span className="profile-status-badge" style={{ background: '#fee2e2', color: '#b91c1c', border: '1px solid #f87171', fontWeight: 600 }}>
-                ⚠️ Expired ({riderProfile?.drivingLicense?.expiryDate ? new Date(riderProfile.drivingLicense.expiryDate).toLocaleDateString('en-IN') : 'Expired'})
+                ⚠️ Expired ({riderProfile?.drivingLicense?.expiryDate ? formatDate(riderProfile.drivingLicense.expiryDate) : 'Expired'})
               </span>
             ) : (
               <span className="profile-status-badge verified">✓ Verified</span>

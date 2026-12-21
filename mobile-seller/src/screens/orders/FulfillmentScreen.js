@@ -5,6 +5,8 @@ import Screen from '../../components/Screen';
 import Card from '../../components/Card';
 import AppButton from '../../components/AppButton';
 import AppInput from '../../components/AppInput';
+import DatePickerField from '../../components/DatePickerField';
+import { isValidIsoDate, todayIso } from '../../utils/dateFormat';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import useApiResource from '../../hooks/useApiResource';
 import ReasonPrompt from '../../components/ReasonPrompt';
@@ -103,7 +105,7 @@ export default function FulfillmentScreen({ route, navigation }) {
     if (courier.courierName.trim().length < 2) return setMessage('Enter the courier company name.');
     if (courier.awb.trim().length < 3) return setMessage('Enter the tracking ID / AWB number.');
     if (!/^https:\/\//i.test(courier.trackingUrl.trim())) return setMessage('Enter the tracking link, starting with https://');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(courier.dispatchDate)) return setMessage('Enter the dispatch date as YYYY-MM-DD.');
+    if (!isValidIsoDate(courier.dispatchDate)) return setMessage('Choose a valid dispatch date.');
     setBusy(true);
     try { finish(await dispatchExternalCourier(orderId, { ...courier, courierName: courier.courierName.trim(), awb: courier.awb.trim(), trackingUrl: courier.trackingUrl.trim() })); }
     catch (e) { setMessage(e.message || 'Could not save the courier hand-off'); }
@@ -174,7 +176,7 @@ export default function FulfillmentScreen({ route, navigation }) {
           <AppInput label="Courier company" value={courier.courierName} maxLength={60} editable={!busy} onChangeText={(t) => setCourier((c) => ({ ...c, courierName: t }))} />
           <AppInput label="Tracking ID / AWB number" value={courier.awb} maxLength={40} autoCapitalize="characters" editable={!busy} onChangeText={(t) => setCourier((c) => ({ ...c, awb: t }))} />
           <AppInput label="Tracking link (https://…)" value={courier.trackingUrl} maxLength={500} autoCapitalize="none" keyboardType="url" editable={!busy} onChangeText={(t) => setCourier((c) => ({ ...c, trackingUrl: t }))} />
-          <AppInput label="Dispatch date (YYYY-MM-DD)" value={courier.dispatchDate} maxLength={10} editable={!busy} onChangeText={(t) => setCourier((c) => ({ ...c, dispatchDate: t }))} />
+          <DatePickerField label="Dispatch date" value={courier.dispatchDate} maxDate={todayIso()} disabled={busy} onChange={(d) => setCourier((c) => ({ ...c, dispatchDate: d }))} />
           {!external.available && external.reason ? <InlineNotice tone="warning">{external.reason}</InlineNotice> : null}
           <AppButton title="Confirm hand-off to courier" loading={busy} disabled={!external.available} onPress={confirmExternal} />
         </Card>

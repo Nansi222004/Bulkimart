@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminGet, adminPost, adminPut, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Referral & Earn (backend services/referral.service.js). Three programmes, each with its own settings: customers
@@ -12,7 +13,7 @@ import { useAdmin } from '../context/AdminContext';
 const PROGRAMMES = [['customer', 'Customers'], ['seller', 'Sellers'], ['rider', 'Riders']];
 const PROGRAMME_HINT = { customer: 'Customers invite customers', seller: 'Sellers invite sellers', rider: 'Riders invite riders' };
 const rupees = (paise) => '₹' + ((Number(paise) || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
+const when = (d) => (d ? formatDateTime(d) : '—');
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' };
 const input = { padding: '7px 9px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, minWidth: 0 };
 const label = { fontSize: 12, fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 4 };

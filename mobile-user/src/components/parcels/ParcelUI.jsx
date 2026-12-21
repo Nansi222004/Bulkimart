@@ -28,6 +28,7 @@ import { initPushNotifications } from '../../lib/push';
 import { feedback } from '../../lib/feedback';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCharges';
 import { bookedParcelAddress, parcelCategoryText, parcelWeightText, initialParcelJourney, parcelAddressError, parcelCustomerStatus, parcelDraftKey, parcelGoodsError, parcelJourneyInput, parcelLocationLookup, parcelMoney, parcelRequest, parcelVehicleMode, readParcelDraft, saveParcelPickup, savedParcelAddress, validParcelLocation, writeParcelDraft } from './parcelLogic';
+import { formatDateTime, formatTime12h } from '../../utils/dateFormat';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
 // A vehicle's booking questions (e.g. "Need loading help?"): the backend checks the answers and adds their charges.
@@ -166,7 +167,7 @@ export function ParcelMap(props) {
   }, [ready, editable]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!MAPS_CONFIGURED) return <View style={styles.mapWrap}><Text style={styles.mapMessage}>Interactive map unavailable. You can still find an address using search.</Text></View>;
   const pin = e => onPinChange?.({ lat: e.nativeEvent.coordinate.latitude, lng: e.nativeEvent.coordinate.longitude });
-  const riderNote = hasRider ? `🟢 Your delivery partner${rider.updatedAt ? ` · updated ${new Date(rider.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` : '';
+  const riderNote = hasRider ? `🟢 Your delivery partner${rider.updatedAt ? ` · updated ${formatTime12h(rider.updatedAt)}` : ''}` : '';
   return <View style={fullScreen ? { flex: 1 } : styles.mapWrap}>
     <MapView ref={map} provider={PROVIDER_GOOGLE} style={fullScreen ? { flex: 1 } : { height: 300, width: '100%' }} onMapReady={() => setReady(true)} onPress={editable ? pin : undefined}
       // Always the light map, even when the phone is in dark mode (Google Maps otherwise follows the system).
@@ -629,7 +630,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
         {recent.map(b => <View key={b._id} style={styles.orderCard}>
           <Pressable onPress={() => onOpenTrip?.(b._id)} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 }}>
             <ParcelVehicleIcon icon={b.service?.icon} size={28} />
-            <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{b.service?.name || 'Parcel delivery'}</Text><Text style={{ fontSize: 12, color: MUTED }}>{b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</Text></View>
+            <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{b.service?.name || 'Parcel delivery'}</Text><Text style={{ fontSize: 12, color: MUTED }}>{b.createdAt ? formatDateTime(b.createdAt) : ''}</Text></View>
             <Text style={{ fontWeight: '800' }}>{parcelRupees(b.feePaise)} ›</Text>
           </Pressable>
           {b.details?.pickup ? <View style={styles.stopBox}><ParcelStop kind="pickup" address={b.details.pickup} /></View> : null}
@@ -736,7 +737,7 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
         </Pressable>
         {o.vehicle.dimensionsCm ? <Pressable onPress={() => setSheet({ type: 'vehicle', id: o.vehicle.id })} accessibilityRole="button" accessibilityLabel={'About ' + o.vehicle.name} hitSlop={10} style={styles.infoBtn}><Info size={16} color="#41526a" /></Pressable> : null}
       </View>; })}</View>
-      {quote && !expired ? <Text style={{ fontSize: 12.5, color: MUTED, marginTop: 10 }}>Fare valid until {new Date(quote.expiresAt).toLocaleTimeString()}.</Text> : null}
+      {quote && !expired ? <Text style={{ fontSize: 12.5, color: MUTED, marginTop: 10 }}>Fare valid until {formatTime12h(quote.expiresAt)}.</Text> : null}
       {expired ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}><Text>These prices have expired.</Text>{linkText('Refresh prices', () => change({}), null, busy)}</View> : null}
       <View style={styles.sticky}><PBtn variant="big" disabled={busy || !fare || expired} title={fare ? `Proceed with ${vehicleName}` : busy ? 'Loading prices…' : 'Choose a vehicle'} onPress={() => go('review')} /></View>
       {info ? <PSheet label={info.name} onClose={() => setSheet(null)} footer={<PBtn variant="big" title="Done" onPress={() => setSheet(null)} style={{ marginTop: 12 }} />}>
@@ -941,7 +942,7 @@ export function ParcelOrderCard({ booking: b, onOpen, onBookAgain }) {
   return <View style={styles.orderCard}>
     <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`Open ${b.reference}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 }}>
       <ParcelVehicleIcon icon={b.service?.icon} size={30} />
-      <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{b.service?.name || 'Parcel delivery'}</Text><Text style={{ fontSize: 12, color: MUTED }}>{b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</Text></View>
+      <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }}>{b.service?.name || 'Parcel delivery'}</Text><Text style={{ fontSize: 12, color: MUTED }}>{b.createdAt ? formatDateTime(b.createdAt) : ''}</Text></View>
       <Text style={{ fontWeight: '800' }}>{parcelRupees(b.feePaise)} ›</Text>
     </Pressable>
     {b.details?.pickup ? <View style={styles.stopBox}><ParcelStop kind="pickup" address={b.details.pickup} /></View> : null}

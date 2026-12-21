@@ -5,11 +5,13 @@ import Celebration from '../../User/components/Celebration';
 import '../../User/Storefront.css';
 import './StorefrontStudio.css';
 import ModalPortal from '../../../components/ModalPortal';
+import DateTimeInput from '../../../components/DateTimeInput';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { authGet, authPost, authPut, authDelete, adminGet } from '../../../utils/adminApi';
 import { apiUrl } from '../../../utils/api';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Admin Banner Management.
@@ -299,7 +301,7 @@ export const BannersTab = () => {
       </div>
 
       <div tabIndex={0} role="region" aria-label="Scrollable data table" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+        <table style={{ width: '100%', minWidth: 820, borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--sa-border)' }}>
               {['Image', 'Title', 'Storefront', 'Action', 'Start', 'End', 'Status', 'Order'].map((c) => (
@@ -333,8 +335,8 @@ export const BannersTab = () => {
                       : b.actionType === 'EXTERNAL_URL' ? 'External link'
                       : 'None'}
                   </td>
-                  <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>{b.startDate ? new Date(b.startDate).toLocaleDateString('en-IN') : '—'}</td>
-                  <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>{b.endDate ? new Date(b.endDate).toLocaleDateString('en-IN') : '—'}</td>
+                  <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)', whiteSpace: 'nowrap', minWidth: 105 }}>{b.startDate ? formatDate(b.startDate) : '—'}</td>
+                  <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)', whiteSpace: 'nowrap', minWidth: 105 }}>{b.endDate ? formatDate(b.endDate) : '—'}</td>
                   <td style={{ padding: '12px 16px' }}><span className={`sa-status-pill ${LIFECYCLE_CLASS[status]}`}>{status}</span></td>
                   <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)' }}>{b.priority}</td>
                   <td style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -470,12 +472,12 @@ export const BannersTab = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div>
                     <label style={fieldLabel}>Start Date</label>
-                    <input type="datetime-local" style={fieldInput} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
+                    <DateTimeInput aria-label="Start Date" style={fieldInput} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
                     <span style={{ fontSize: 10, color: 'var(--sa-text-muted)', display: 'block', marginTop: 2 }}>Leave empty for immediate display</span>
                   </div>
                   <div>
                     <label style={fieldLabel}>End Date</label>
-                    <input type="datetime-local" style={fieldInput} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
+                    <DateTimeInput aria-label="End Date" style={fieldInput} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
                   </div>
                 </div>
 

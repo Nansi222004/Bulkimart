@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useDelivery } from '../context/DeliveryContext';
 import { DeliveryMap } from '../../../components/DeliveryMap';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * QUICK COMMERCE ONLY — a rider's view of reverse pickups (customer ->
@@ -168,7 +169,7 @@ export const ReturnPickupsPage = () => {
             <div className="delivery-return-card-top"><strong>{r.returnNumber}</strong><span className="delivery-return-status is-done">Delivered to seller</span></div>
             <p className="delivery-return-meta">{r.productName} × {r.quantity}</p>
             <p className="delivery-return-meta">
-              To {r.sellerId?.businessName || r.sellerId?.storeDetails?.name || 'seller'}{doneAt ? ` · ${new Date(doneAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
+              To {r.sellerId?.businessName || r.sellerId?.storeDetails?.name || 'seller'}{doneAt ? ` · ${formatDateTime(doneAt)}` : ''}
             </p>
             <p className={`delivery-return-earned${Number.isFinite(earned) && earned > 0 ? '' : ' is-pending'}`}>
               {Number.isFinite(earned) ? `Earned ₹${earned.toFixed(2)}` : 'Earning pending'}

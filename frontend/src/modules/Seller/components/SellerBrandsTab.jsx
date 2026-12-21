@@ -3,6 +3,7 @@ import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { apiUrl } from '../../../utils/api';
 import './SellerBrands.css';
+import { formatDate } from '../../../utils/dateFormat';
 
 // Brand registration on the seller website (same backend as the seller app: /api/sellers/brands). A seller with a
 // registered (®) or applied (TM) trademark registers the brand with proof; once Bulkimart approves it, only that
@@ -17,7 +18,7 @@ export const BRAND_STATUS = {
   revoked: { label: 'Approval withdrawn', tone: 'rejected' },
   withdrawn: { label: 'Withdrawn by you', tone: 'muted' },
 };
-const when = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const when = (d) => (d ? formatDate(d) : '');
 const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('sellerToken') || ''}` });
 
 async function request(path, init = {}) {

@@ -13,11 +13,12 @@ import { openRazorpayCheckout } from '../../services/razorpay';
 import { money } from '../../utils/format';
 import { spacing, type } from '../../theme';
 import FbbSendStock from './FbbSendStock';
+import { formatDate } from '../../utils/dateFormat';
 
 // Native port of frontend/src/modules/Seller/components/FbbTab.jsx: FBB subscriptions and pickups plus the read-only view of Fulfilled by
 // Bulkimart — warehouse stock, receipts with discrepancies, charges and what is owed (payable in advance).
 const CHARGE_LABEL = { storage: 'Storage', packaging: 'Packaging', fulfillment: 'Fulfilment' };
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN') : '—');
+const day = (d) => (d ? formatDate(d) : '—');
 
 export default function FbbScreen() {
   const loader = useCallback(() => getSellerFbb(), []);

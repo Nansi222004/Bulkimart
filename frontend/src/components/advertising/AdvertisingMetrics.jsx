@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {advertisingApi} from './advertisingApi';
-const day=d=>new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+import { formatDate, formatDateTime } from '../../utils/dateFormat';
+const day=d=>formatDate(d);
 // Views and clicks for one campaign. Sellers see three plain figures; admins also see the paid and
 // free-pilot split, the counting window and the server's note.
 export default function AdvertisingMetrics({id,admin=false}){
@@ -25,7 +26,7 @@ export default function AdvertisingMetrics({id,admin=false}){
     {data&&<p className="ad-metrics-note">{data.started===false
       ?<>{admin?'Not shown to customers yet.':'Views and clicks are counted once your campaign starts showing.'}</>
       :admin
-      ?<>{new Date(data.from).toLocaleString()} – {new Date(data.to).toLocaleString()}. Retention: {data.retentionDays?`${data.retentionDays} days`:'not configured'}. {data.note}</>
+      ?<>{formatDateTime(data.from)} – {formatDateTime(data.to)}. Retention: {data.retentionDays?`${data.retentionDays} days`:'not configured'}. {data.note}</>
       :<>Counted {day(data.from)} – {day(data.to)}. A view counts when your product is on screen for at least a second.</>}</p>}
   </section>;
 }

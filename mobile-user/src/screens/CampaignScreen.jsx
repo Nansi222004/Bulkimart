@@ -14,6 +14,7 @@ import { Text } from '../components/ui';
 import { ChevronLeft } from '../components/icons';
 import { MerchandisingCard } from '../components/home/ProductCards';
 import Celebration from '../components/Celebration';
+import { formatDate } from '../utils/dateFormat';
 
 export default function CampaignScreen() {
   const { id } = useLocalSearchParams();
@@ -78,7 +79,7 @@ export default function CampaignScreen() {
     </Pressable>
   );
 
-  const day = date => new Date(date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  const day = date => formatDate(date);
   const ended = campaign?.endAt && Date.parse(campaign.endAt) <= now;
   const cardWidth = Math.floor((width - 32 - 12) / 2);
 

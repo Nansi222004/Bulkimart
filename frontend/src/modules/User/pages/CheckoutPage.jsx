@@ -17,6 +17,7 @@ import { paymentSummary } from '../utils/paymentSummary';
 import WholesaleMinimumNotice from '../components/WholesaleMinimumNotice';
 import '../components/CartCheckout.css';
 import { formatCurrency } from '../utils/helpers';
+import { formatTime12h } from '../../../utils/dateFormat';
 
 const CheckoutPage = () => {
   const {
@@ -686,7 +687,7 @@ const CheckoutPage = () => {
       const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
       const dbTimelineEntry = placedOrderDetails.timeline?.find(t => t.status === step.status);
       const timeText = dbTimelineEntry 
-        ? new Date(dbTimelineEntry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        ? formatTime12h(dbTimelineEntry.timestamp)
         : null;
 
       return {

@@ -3,6 +3,7 @@ import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import useWebSupportChat from '../../utils/useWebSupportChat';
 import { deliveryState, STATUS_LABEL } from '../../utils/supportChatCore';
 import './LiveChatPanel.css';
+import { formatDate, formatTime12h } from '../../utils/dateFormat';
 
 /**
  * Live chat with Bulkimart Support for the customer, seller and delivery web
@@ -18,8 +19,8 @@ const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
 const MAX_FILES = 3;
 const MAX_BYTES = 5 * 1024 * 1024;
 
-const time = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const time = (d) => formatTime12h(d);
+const day = (d) => formatDate(d);
 
 const checkFiles = (list) => {
   const files = Array.from(list || []);

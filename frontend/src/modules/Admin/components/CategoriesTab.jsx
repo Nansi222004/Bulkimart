@@ -764,9 +764,11 @@ export const CategoriesTab = ({ subTab }) => {
             boxShadow: '0 1px 3px rgba(0,0,0,0.01)', 
             display: 'flex', 
             justifyContent: 'space-between', 
-            alignItems: 'center' 
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12
           }}>
-            <div style={{ textAlign: 'left' }}>
+            <div style={{ textAlign: 'left', flex: '1 1 220px', minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 20 }}>📂</span>
                 <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0f172a' }}>Category Hierarchy Explorer</h3>
@@ -776,33 +778,35 @@ export const CategoriesTab = ({ subTab }) => {
               </p>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, maxWidth: '100%' }}>
               {/* Top Right Metrics Panel */}
               <div style={{
                 backgroundColor: '#f8fafc',
                 border: '1.5px solid #e2e8f0',
-                borderRadius: 24,
-                padding: '6px 20px',
+                borderRadius: 18,
+                padding: '8px 14px',
                 display: 'flex',
-                gap: 16,
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '6px 14px',
                 fontSize: 12,
                 fontWeight: 700,
-                color: '#475569'
+                color: '#475569',
+                maxWidth: '100%',
+                boxSizing: 'border-box'
               }}>
-                <span>Headers: <strong style={{ color: '#0f172a' }}>{headerCategories.length}</strong></span>
-                <span style={{ color: '#cbd5e1' }}>|</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ whiteSpace: 'nowrap' }}>Headers: <strong style={{ color: '#0f172a' }}>{headerCategories.length}</strong></span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                   <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#8b5cf6' }} />
                   Level 2: <strong style={{ color: '#0f172a' }}>{mainCategories.length}</strong>
                 </span>
-                <span style={{ color: '#cbd5e1' }}>|</span>
-                <span>Subcategories: <strong style={{ color: '#0f172a' }}>{subCategories.length}</strong></span>
+                <span style={{ whiteSpace: 'nowrap' }}>Subcategories: <strong style={{ color: '#0f172a' }}>{subCategories.length}</strong></span>
               </div>
             </div>
           </div>
 
           {/* 3-Column Panel Explorer grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 20, minHeight: '480px' }}>
+          <div className="sa-cat-explorer-grid">
             
             {/* Column 1: Header Categories */}
             <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column' }}>

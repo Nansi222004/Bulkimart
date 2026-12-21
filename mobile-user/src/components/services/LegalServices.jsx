@@ -22,6 +22,7 @@ import { Text, TextInput } from '../ui';
 import ServicePaymentPanel, { DynamicFields, feeText, newIdempotencyKey, payServiceFee, pickedFile } from './ServicePayment';
 import { blend, rupees, serviceIcon } from './serviceUi';
 import { SERVICE_ANSWER_BYTES, SERVICE_FILE_BYTES, SERVICE_FILE_COUNT, serializedAnswerBytes } from '../../shared/serviceLimits';
+import { formatDate, formatDateTime } from '../../utils/dateFormat';
 
 export const statusLabel = s => String(s || '').replaceAll('_', ' ');
 export const shortServiceReference = (value, prefix = 'SR') => { const id = String(value?._id || value || ''); return id ? `${prefix}-${id.slice(-6).toUpperCase()}` : '—'; };
@@ -58,7 +59,7 @@ export function ServiceHeading({ parcel = false, title, children, Icon }) {
 export function RequestTimeline({ events = [] }) {
   return <View style={{ gap: 4 }}>{events.map((e, i) => <View key={e._id || i} style={{ paddingVertical: 8, flexDirection: 'row', gap: 8 }}>
     <Text>{i + 1}.</Text>
-    <View style={{ flex: 1 }}><Text><Text style={{ fontWeight: '700' }}>{statusLabel(e.action)}</Text> · {new Date(e.at).toLocaleString()}</Text>{e.message ? <Text style={{ lineHeight: 22 }}>{e.message}</Text> : null}</View>
+    <View style={{ flex: 1 }}><Text><Text style={{ fontWeight: '700' }}>{statusLabel(e.action)}</Text> · {formatDateTime(e.at)}</Text>{e.message ? <Text style={{ lineHeight: 22 }}>{e.message}</Text> : null}</View>
   </View>)}</View>;
 }
 
@@ -293,7 +294,7 @@ export default function LegalServices({ view, id: routeId, embedded = false, buy
               <Text numberOfLines={2} style={styles.itemTitle}>{a.name || a.serviceName}</Text>
               {history ? <>
                 <Text style={[styles.chip, { backgroundColor: theme.highlight, color: theme.highlightText }]}>{REQUEST_STATUS[a.status] || statusLabel(a.status)}</Text>
-                <Text style={styles.itemMeta}>{new Date(a.createdAt).toLocaleDateString()} · <ServiceReference value={a._id} /></Text>
+                <Text style={styles.itemMeta}>{formatDate(a.createdAt)} · <ServiceReference value={a._id} /></Text>
               </> : <>
                 {a.description ? <Text numberOfLines={2} style={styles.itemMeta}>{a.description}</Text> : null}
                 <View style={styles.bookRow}>

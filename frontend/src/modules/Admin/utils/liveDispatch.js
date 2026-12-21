@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminGet, qs } from '../../../utils/adminApi';
+import { formatTime12h } from '../../../utils/dateFormat';
 
 /**
  * Live dispatch data from GET /api/admin/delivery-live, shared by the fleet
@@ -40,7 +41,7 @@ export const formatMinutes = (mins) => {
 };
 
 export const formatClock = (value) => (value
-  ? new Date(value).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+  ? formatTime12h(value)
   : '—');
 
 export function useLiveDispatch({ stage = 'all', search = '', overEta = false, poll = true } = {}) {

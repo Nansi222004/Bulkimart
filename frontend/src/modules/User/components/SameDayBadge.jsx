@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatTime12h } from '../../../utils/dateFormat';
 
 /**
  * The ⚡ on a product card, when the server says this customer can have it today.
@@ -20,7 +21,7 @@ export const SameDayBadge = ({ verdict, compact = false }) => {
   return (
     <span
       title={verdict.promisedBy
-        ? `Expected by ${new Date(verdict.promisedBy).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
+        ? `Expected by ${formatTime12h(verdict.promisedBy)}`
         : 'Same-day delivery available'}
       style={{
         display: 'inline-flex',

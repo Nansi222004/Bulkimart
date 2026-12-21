@@ -25,6 +25,7 @@ import BackButton from '../components/BackButton';
 import { BoltIcon, HeartIcon, ShareIcon } from '../components/icons';
 import { Sheet, Text, TextInput, money } from '../components/ui';
 import { formatCurrency } from '../components/home/ProductCards';
+import { formatDate, formatTime12h } from '../utils/dateFormat';
 
 const STAR = '12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26';
 function Stars({ rating, size = 14 }) {
@@ -422,7 +423,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
             <Text style={{ fontSize: 14 }}>⚡</Text>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 12, fontWeight: '800', color: '#166534' }}>Same-day delivery</Text>
-              <Text style={{ fontSize: 10.5, color: '#166534', marginTop: 1 }}>Arrives by {new Date(sameDay.promisedBy).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · +{money(sameDay.customerDeliveryCharge)} for same-day</Text>
+              <Text style={{ fontSize: 10.5, color: '#166534', marginTop: 1 }}>Arrives by {formatTime12h(sameDay.promisedBy)} · +{money(sameDay.customerDeliveryCharge)} for same-day</Text>
             </View>
           </View>}
           <View style={[styles.deliveryBox, { backgroundColor: '#f1f5f9' }]}>
@@ -523,7 +524,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                   <View style={[styles.avatar, { backgroundColor: theme.primaryLight }]}><Text style={{ color: primary, fontSize: 12, fontWeight: '900' }}>{(rev.userName || 'S').charAt(0).toUpperCase()}</Text></View>
                   <View><Text style={{ fontSize: 11, fontWeight: '800', marginBottom: 2 }}>{rev.userName}</Text><Stars rating={rev.rating} size={11} /></View>
-                  <Text style={{ marginLeft: 'auto', fontSize: 10, color: '#94a3b8' }}>{rev.createdAt ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}</Text>
+                  <Text style={{ marginLeft: 'auto', fontSize: 10, color: '#94a3b8' }}>{rev.createdAt ? formatDate(rev.createdAt) : ''}</Text>
                 </View>
                 {rev.comment ? <Text style={{ fontSize: 12, color: '#475569', lineHeight: 19 }}>{rev.comment}</Text> : null}
                 {Array.isArray(rev.images) && rev.images.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 10 }}>
@@ -598,7 +599,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
           {coupon.title ? <Text style={{ marginTop: 6, fontSize: 13, fontWeight: '700', color: '#172B4D' }}>{coupon.title}</Text> : null}
           <Text style={{ marginTop: 4, fontSize: 12.5, color: '#475569' }}>{describeCoupon(coupon)}</Text>
           {!coupon.applicable && offers.cartSubtotal !== 0 && coupon.reason ? <Text style={{ marginTop: 4, fontSize: 11.5, color: '#64748B' }}>{coupon.reason}</Text> : null}
-          {coupon.expiresAt ? <Text style={{ marginTop: 4, fontSize: 11, color: '#94A3B8' }}>Valid till {new Date(coupon.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Text> : null}
+          {coupon.expiresAt ? <Text style={{ marginTop: 4, fontSize: 11, color: '#94A3B8' }}>Valid till {formatDate(coupon.expiresAt)}</Text> : null}
         </View>)}
         <Text style={{ marginTop: 6, fontSize: 11.5, color: '#64748B' }}>{offers.cartSubtotal === 0 ? 'Add this product to your cart to check coupon eligibility. The best eligible offer is applied automatically.' : 'Offers are checked against your current cart. The best eligible offer is applied automatically; you can change or remove it at checkout.'}</Text>
       </ScrollView>

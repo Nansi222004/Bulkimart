@@ -4,6 +4,7 @@ import { boundedFetch } from '../../../utils/portalRequests';
 import { getPortalToken } from '../../../utils/portalSession';
 import { openRazorpayCheckout } from '../../../utils/razorpayCheckout';
 import { feedback } from '../../../utils/feedback';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Store cash (backend services/storeCash.service.js; same as the seller app's Store cash screen). COD the store
@@ -71,7 +72,7 @@ export default function SellerStoreCashCard() {
       {data.recent?.length > 0 && <details>
         <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Orders ({data.recent.length})</summary>
         {data.recent.map((o) => <div key={o._id} style={{ ...row, fontSize: 13, padding: '4px 0' }}>
-          <span>{o.orderNo}{o.deliveredAt ? ` · ${new Date(o.deliveredAt).toLocaleDateString('en-IN')}` : ''}</span>
+          <span>{o.orderNo}{o.deliveredAt ? ` · ${formatDate(o.deliveredAt)}` : ''}</span>
           <span>{money(o.cash)}{o.recorded ? ` · share ${money(o.share)}` : ' · being recorded'}</span>
         </div>)}
       </details>}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPatch } from '../../../utils/adminApi';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Admin — Return Window Settings, per HEADER category (Phase 2's backend,
@@ -136,7 +137,7 @@ export const ReturnPolicySettingsTab = () => {
                 <td style={{ padding: '12px 16px' }}>
                   <span className={`sa-status-pill ${row.policy?.isActive ? 'approved' : 'rejected'}`}>{row.policy?.isActive ? 'Active' : row.policy ? 'Inactive' : globalPolicy?.isActive && globalPolicy.returnWindowDays > 0 ? 'Global default' : 'None'}</span>
                 </td>
-                <td style={{ padding: '12px 16px' }}>{row.policy?.updatedAt ? new Date(row.policy.updatedAt).toLocaleDateString('en-IN') : '—'}</td>
+                <td style={{ padding: '12px 16px' }}>{row.policy?.updatedAt ? formatDate(row.policy.updatedAt) : '—'}</td>
                 <td style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   {editingId === row.categoryId ? (
                     <>

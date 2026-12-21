@@ -6,6 +6,7 @@ import { isRetiredSellerNotification } from '../utils/retiredFeatures';
 import { orderReference } from './SellerOrderAlerts';
 import { isSellerReturnNotification, openSellerReturn } from '../utils/returnNotification';
 import { openAdvertisingNotification } from '../../../components/advertising/advertisingNotifications';
+import { formatDate } from '../../../utils/dateFormat';
 
 export const NotificationDrawer = ({ isOpen, onClose }) => {
   const { triggerToast, openSellerOrder, setActiveTab } = useSeller();
@@ -52,7 +53,7 @@ export const NotificationDrawer = ({ isOpen, onClose }) => {
         {visible.map(n => <article key={n._id} className="seller-notification-row">
           <button type="button" className="seller-notification-open" disabled={opening} onClick={() => open(n)}>
             <strong>{!n.isRead && '● '}{n.title}</strong><span>{n.message}</span>
-            <small>{new Date(n.createdAt).toLocaleDateString('en-IN')}</small>
+            <small>{formatDate(n.createdAt)}</small>
           </button>
           {n.media?.url && <button type="button" className="seller-notification-media" onClick={() => setLightbox(n.media.url)} aria-label="Preview notification image"><img src={n.media.url} alt="" /></button>}
           <button type="button" disabled={actionPending} aria-label="Dismiss notification" onClick={event => { event.stopPropagation(); removeNotification(n._id); }}>✕</button>

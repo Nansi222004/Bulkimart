@@ -26,6 +26,7 @@ import { GridProductCard, CategoryProductCard, MerchandisingCard, inr } from './
 import WishlistHeartButton from '../WishlistHeartButton';
 import { fetchSponsored, peekSponsored, sponsoredQuery } from '../../lib/sponsoredCache';
 import Svg, { Circle, Ellipse, Line, Path, Rect } from 'react-native-svg';
+import { formatDateTime } from '../../utils/dateFormat';
 
 export const HOME_NEAR_END = 'home:near-end';
 
@@ -281,7 +282,7 @@ export function CouponsSection() {
                 <Text style={{ fontSize: 16, fontWeight: '700' }}>{c.title || c.code}</Text>
                 {c.description ? <Text style={[styles.couponText, { color: theme.muted }]}>{c.description}</Text> : null}
                 <Text style={[styles.couponText, { color: theme.muted }]}>{c.applicable ? (c.freeShipping ? 'Delivery offer is eligible for your current basket.' : `Current basket saving: ${money(c.savingNow)}`) : c.reason}</Text>
-                {c.expiresAt ? <Text style={[styles.couponText, { color: theme.muted }]}>Valid until {new Date(c.expiresAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</Text> : null}
+                {c.expiresAt ? <Text style={[styles.couponText, { color: theme.muted }]}>Valid until {formatDateTime(c.expiresAt)} IST</Text> : null}
               </View>
               <View style={{ minWidth: 90 }}>
                 <Text style={{ fontSize: 13, fontWeight: '700', marginBottom: 8 }}>{c.code}</Text>

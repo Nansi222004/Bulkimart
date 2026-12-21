@@ -37,15 +37,12 @@ export const detailMoney = (value) =>
 export const paiseMoney = (paise) => (finite(paise) ? rupees(paise / 100) : '—');
 export const paiseMoneyLocale = paiseMoney;
 
-export const dateTime = (value) =>
-  value
-    ? new Date(value).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
-    : '—';
+import { formatDateTime } from './dateFormat';
 
-// "9 Dec 2026, 10:51 pm" in India time, as admin shows it (was "9/12/2026, 10:51:52 pm").
-export const fullDate = (value) => (value
-  ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-  : 'Not recorded');
+export const dateTime = (value) => formatDateTime(value);
+
+// "DD-MM-YYYY hh:mm AM/PM" in India time.
+export const fullDate = (value) => formatDateTime(value, { fallback: 'Not recorded' });
 
 export const statusText = (value) =>
   String(value || 'Not recorded').replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase());

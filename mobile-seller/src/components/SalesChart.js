@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from './AppText';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { colors, radius, spacing, type } from '../theme';
+import { formatDate } from '../utils/dateFormat';
 
 // Native port of frontend/src/modules/Seller/components/SellerSalesChart.jsx.
 // It plots the server's daily `salesPerformance` values as returned; no aggregation.
@@ -39,7 +40,7 @@ export default function SalesChart({ data = [] }) {
       </View>
       <Text style={type.small} accessibilityLiveRegion="polite">
         {selected
-          ? `${new Date(`${selected.date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}: ${chartMoney(selected.revenue)}`
+          ? `${formatDate(`${selected.date}T00:00:00+05:30`)}: ${chartMoney(selected.revenue)}`
           : 'Tap a day to see completed sales'}
       </Text>
       {points.length ? (

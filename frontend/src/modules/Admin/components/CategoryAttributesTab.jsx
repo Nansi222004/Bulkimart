@@ -3,6 +3,7 @@ import { adminGet, adminPost, adminPatch, authGet, authPut } from '../../../util
 import DateInput from '../../../components/DateInput';
 import { Drawer } from './FbbTab';
 import './FbbTab.css';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Admin → Categories → Category Fields.
@@ -414,7 +415,7 @@ export default function CategoryAttributesTab() {
         <h3 style={{ marginTop: 0 }}>3. Recent changes</h3>
         {audit.length ? (
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
-            {audit.map((row) => <li key={row._id}>{new Date(row.createdAt).toLocaleString('en-IN')} · {row.actorName || 'Admin'} · {row.summary || row.action}</li>)}
+            {audit.map((row) => <li key={row._id}>{formatDateTime(row.createdAt)} · {row.actorName || 'Admin'} · {row.summary || row.action}</li>)}
           </ul>
         ) : <p style={{ color: '#64748b', fontSize: 13, margin: 0 }}>No configuration changes yet.</p>}
       </section>

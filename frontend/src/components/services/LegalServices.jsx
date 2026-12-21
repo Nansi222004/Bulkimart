@@ -9,6 +9,7 @@ import CustomerServiceHeading from './CustomerServiceHeading';
 import ServiceReference from './ServiceReference';
 import { rupees, serviceIcon } from './serviceIcons';
 import { CustomerSessionContext } from '../../utils/customerSession';
+import { formatDate, formatDateTime } from '../../utils/dateFormat';
 
 export const money = n => `₹${((n || 0) / 100).toFixed(2)}`;
 export const statusLabel = s => String(s || '').replaceAll('_', ' ');
@@ -34,7 +35,7 @@ export function LegalDiscovery() {
   useEffect(() => { const c = new AbortController(); boundedFetch(apiUrl('/api/customer-services/capabilities'), { signal: c.signal }).then(r => r.json()).then(b => { if (!c.signal.aborted) setEnabled(b.data?.catalogue === true); }).catch(() => {}); return () => c.abort(); }, []);
   return enabled ? <a className="legal-discovery" href="/legal-services" onClick={e => { e.preventDefault(); window.history.pushState(null, '', '/legal-services'); }}>Legal Services <span>Explore services and submit a private request. Final price confirmed after review.</span></a> : null;
 }
-export function RequestTimeline({ events = [] }) { return <ol className="legal-timeline">{events.map((e, i) => <li key={e._id || i}><strong>{statusLabel(e.action)}</strong> · {new Date(e.at).toLocaleString()}{e.message && <p>{e.message}</p>}</li>)}</ol>; }
+export function RequestTimeline({ events = [] }) { return <ol className="legal-timeline">{events.map((e, i) => <li key={e._id || i}><strong>{statusLabel(e.action)}</strong> · {formatDateTime(e.at)}{e.message && <p>{e.message}</p>}</li>)}</ol>; }
 export function PrivateFiles({ files = [], request, base, run }) {
   return <section><h3>Private documents</h3>{!files.length && <p>No documents available.</p>}{files.map(f => <button type="button" key={f.fileId} onClick={() => run(async () => {
     const b = await request(`${base}/files/${f.fileId}`, {}, true), url = URL.createObjectURL(b), a = document.createElement('a'); a.href = url; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -156,7 +157,7 @@ export default function LegalServices() {
         </div>
       </form>
     </div>
-      : !error && <><div className="legal-grid">{items.map(a => <article className="legal-card" key={a._id}><h3>{a.name || a.serviceName}</h3>{history ? <><p><ServiceReference value={a._id} /></p><p>{statusLabel(a.status)} · {statusLabel(a.paymentStatus)}</p><p>{new Date(a.createdAt).toLocaleDateString()}</p></> : <p>{a.description}</p>}<button type="button" onClick={() => { if (history) { navigate(legalRequestPath(a._id)); } else { if (!isLoggedIn) { if (typeof window !== 'undefined') window.location.href = '/account'; return; } navigate(`/legal-services/${a._id}`); } }}>{history ? 'View request' : 'View service'}</button></article>)}</div>{!items.length && <section className="customer-service-state" role="status"><h2>{history ? 'No requests yet' : 'No eligible services available'}</h2><p>{history ? 'Your private legal service requests will appear here.' : search ? 'Try another search to find a legal service.' : 'Legal services are currently unavailable. Please check back for available services.'}</p></section>}{meta.total > 20 && <nav className="customer-service-pagination"><button disabled={page === 1} onClick={() => setPage(n => n - 1)}>Previous</button><span>Page {page}</span><button disabled={page * 20 >= meta.total} onClick={() => setPage(n => n + 1)}>Next</button></nav>}</>}
+      : !error && <><div className="legal-grid">{items.map(a => <article className="legal-card" key={a._id}><h3>{a.name || a.serviceName}</h3>{history ? <><p><ServiceReference value={a._id} /></p><p>{statusLabel(a.status)} · {statusLabel(a.paymentStatus)}</p><p>{formatDate(a.createdAt)}</p></> : <p>{a.description}</p>}<button type="button" onClick={() => { if (history) { navigate(legalRequestPath(a._id)); } else { if (!isLoggedIn) { if (typeof window !== 'undefined') window.location.href = '/account'; return; } navigate(`/legal-services/${a._id}`); } }}>{history ? 'View request' : 'View service'}</button></article>)}</div>{!items.length && <section className="customer-service-state" role="status"><h2>{history ? 'No requests yet' : 'No eligible services available'}</h2><p>{history ? 'Your private legal service requests will appear here.' : search ? 'Try another search to find a legal service.' : 'Legal services are currently unavailable. Please check back for available services.'}</p></section>}{meta.total > 20 && <nav className="customer-service-pagination"><button disabled={page === 1} onClick={() => setPage(n => n - 1)}>Previous</button><span>Page {page}</span><button disabled={page * 20 >= meta.total} onClick={() => setPage(n => n + 1)}>Next</button></nav>}</>}
   </section>;
 }
 export function validateFollowUp(data) {

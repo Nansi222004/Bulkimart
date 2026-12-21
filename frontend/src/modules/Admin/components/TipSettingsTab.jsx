@@ -148,7 +148,7 @@ export const TipSettingsTab = () => {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24, alignItems: 'start' }}>
+      <div className="sa-split-aside-grid">
         {/* Main Settings Panel */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Card 1: Master Enable/Disable Switch */}

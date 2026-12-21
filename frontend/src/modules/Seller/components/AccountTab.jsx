@@ -6,6 +6,7 @@ import { useSeller } from '../context/SellerContext';
 import { sellerTypeLabelFromModes } from '../utils/onboardingDraft';
 import { apiUrl } from '../../../utils/api';
 import productHoney from '../../../assets/product_honey.png';
+import { formatDate } from '../../../utils/dateFormat';
 
 export const AccountTab = () => {
   const ui = useFeedback();
@@ -213,7 +214,7 @@ export const AccountTab = () => {
                 <span className="review-item-val" style={{ color: pay.status === 'APPROVED' ? 'var(--primary)' : 'var(--warning)' }}>{pay.status}</span>
               </div>
               <div className="review-item-row" style={{ marginTop: 4 }}>
-                <span className="review-item-key">{pay.createdAt ? new Date(pay.createdAt).toLocaleDateString('en-IN') : '—'}</span>
+                <span className="review-item-key">{pay.createdAt ? formatDate(pay.createdAt) : '—'}</span>
                 <span className="review-item-val">{rupees(Number(pay.amount))}</span>
               </div>
             </div>

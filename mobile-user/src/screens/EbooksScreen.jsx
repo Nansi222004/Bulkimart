@@ -16,6 +16,7 @@ import { apiUrl, getToken, mediaUrl, request } from '../api/client';
 import { local } from '../lib/storage';
 import { CustomerPage, useNavPadding } from '../components/Shell';
 import { Text } from '../components/ui';
+import { formatDate } from '../utils/dateFormat';
 
 const safeName = value => String(value || 'ebook').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'ebook';
 
@@ -106,7 +107,7 @@ export default function EbooksScreen() {
       <Text style={{ fontSize: 10, fontWeight: '900', color: primary, textTransform: 'uppercase' }}>Digital E-book</Text>
       <Text style={{ marginVertical: 4, fontSize: 15, fontWeight: '700' }}>{entry.product?.name || 'E-book'}</Text>
       <Text style={{ fontSize: 12, color: '#64748b' }}>{entry.product?.digital?.author || 'Unknown author'}</Text>
-      <Text style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Purchased {new Date(entry.activatedAt).toLocaleDateString('en-IN')} · {entry.order?.orderNo}</Text>
+      <Text style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>Purchased {formatDate(entry.activatedAt)} · {entry.order?.orderNo}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
         <Pressable disabled={!entry.downloadAvailable || downloading === entry.id} onPress={() => download(entry)}
           style={[styles.primaryBtn, { backgroundColor: primary, opacity: entry.downloadAvailable ? 1 : 0.55 }]}>

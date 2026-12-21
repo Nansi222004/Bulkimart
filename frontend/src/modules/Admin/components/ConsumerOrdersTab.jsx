@@ -1,6 +1,7 @@
 import ModalPortal from '../../../components/ModalPortal';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Consumer Users -> Orders — every order ever placed, across BOTH
@@ -100,7 +101,7 @@ export const ConsumerOrdersTab = () => {
     statusKey: o.status,
     // QA #54: same words as the customer and seller see; a packed Quick order is waiting for its rider.
     statusText: o.status === 'dispatched' && o.type === 'grocery' ? 'ready for pickup' : String(o.status || '').replace(/_/g, ' '),
-    placedOn: o.createdAt ? new Date(o.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—',
+    placedOn: o.createdAt ? formatDateTime(o.createdAt) : '—',
     courier: o.shiprocket?.courier || null,
     tracking: o.shiprocket?.awb || null,
     // The seller that fulfilled this order's item(s).
@@ -143,12 +144,12 @@ export const ConsumerOrdersTab = () => {
   const pages = customerOrdersMeta.pages || 0;
 
   return (
-    <div style={{ padding: '20px 24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 20px) clamp(12px, 3vw, 24px)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--sa-text-primary)' }}>Customer Orders</h2>
-            <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)' }}>
+            <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)', whiteSpace: 'nowrap' }}>
               {customerOrdersMeta.total} Total Orders
             </span>
           </div>
@@ -194,16 +195,16 @@ export const ConsumerOrdersTab = () => {
         </select>
       </div>
 
-      <div tabIndex={0} role="region" aria-label="Scrollable data table" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+      <div tabIndex={0} role="region" aria-label="Scrollable data table" className="sa-table-scroll" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+        <table style={{ width: '100%', minWidth: 780, borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--sa-border)' }}>
               {['Order ID', 'Customer', 'Channel', 'Items', 'Total Amount', 'Status', 'Placed On'].map((col) => (
-                <th key={col} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <th key={col} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>
                   {col}
                 </th>
               ))}
-              <th style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
+              <th style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', textAlign: 'right', whiteSpace: 'nowrap' }}>
                 Actions
               </th>
             </tr>
@@ -231,8 +232,8 @@ export const ConsumerOrdersTab = () => {
                     </td>
                     <td style={{ padding: '12px 16px', color: 'var(--sa-text-secondary)', fontWeight: 600 }}>{row.items}</td>
                     <td style={{ padding: '12px 16px', color: 'var(--sa-text-primary)', fontWeight: 800 }}>₹{row.amount.toLocaleString('en-IN')}</td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span style={{ fontSize: 10.5, fontWeight: 800, padding: '3px 9px', borderRadius: 10, backgroundColor: statusColor.bg, color: statusColor.fg, textTransform: 'capitalize' }}>
+                    <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 10.5, fontWeight: 800, padding: '3px 9px', borderRadius: 10, backgroundColor: statusColor.bg, color: statusColor.fg, textTransform: 'capitalize', whiteSpace: 'nowrap' }}>
                         {row.statusText}
                       </span>
                     </td>
@@ -250,7 +251,7 @@ export const ConsumerOrdersTab = () => {
         </table>
 
         {pages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderTop: '1px solid var(--sa-border)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '12px 16px', borderTop: '1px solid var(--sa-border)' }}>
             <span style={{ fontSize: 11.5, color: 'var(--sa-text-muted)' }}>
               Page {customerOrdersMeta.page} of {pages} — {customerOrdersMeta.total} total orders
             </span>

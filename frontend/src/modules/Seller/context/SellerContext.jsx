@@ -23,6 +23,7 @@ import {
 } from '../utils/onboardingDraft';
 import { normalizePhoneInput, normalizeSellerIntent, safeErrorMessage, sellerOtpPayload } from '../utils/sellerAuth';
 import { SELLER_SESSION_CHANGED as SESSION_CHANGED, saveSellerSession } from '../../../utils/portalSession';
+import { formatDate } from '../../../utils/dateFormat';
 
 const SellerContext = createContext();
 const getUserId = (profile) => {
@@ -205,7 +206,7 @@ export const SellerProvider = ({ children }) => {
   const [submittedSeller, setSubmittedSeller] = useState(null);
 
   const [applicationId] = useState(() => 'APP' + Math.floor(10000000 + Math.random() * 90000000));
-  const [applicationDate] = useState(() => new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }));
+  const [applicationDate] = useState(() => formatDate(new Date()));
 
   useEffect(() => {
     if (draftKey !== draftIdentityKey) {

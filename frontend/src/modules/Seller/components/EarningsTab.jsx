@@ -5,6 +5,7 @@ import SellerTaxStatement from './SellerTaxStatement';
 import SellerReportDownloads from './SellerReportDownloads';
 import SellerJoiningFeeCard from './SellerJoiningFeeCard';
 import SellerStoreCashCard from './SellerStoreCashCard';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const BUCKETS = { pending: 'Pending', held: 'On hold', eligible: 'Available', reserved: 'Payout requested', settled: 'Paid' };
@@ -113,7 +114,7 @@ export const EarningsTab = () => {
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><thead><tr style={{ background: '#f8fafc', textAlign: 'left' }}>
         {['Date', 'Reference', 'Description', 'Status', 'Money in', 'Money out'].map((h) => <th key={h} style={{ padding: 12 }}>{h}</th>)}
       </tr></thead><tbody>{ledgerEntries.length ? ledgerEntries.map((entry) => <tr key={entry._id} style={{ borderTop: '1px solid #f1f5f9' }}>
-        <td style={{ padding: 12 }}>{new Date(entry.createdAt).toLocaleString('en-IN')}</td><td style={{ padding: 12 }}>{entry.reference || entry.entryNo}</td>
+        <td style={{ padding: 12 }}>{formatDateTime(entry.createdAt)}</td><td style={{ padding: 12 }}>{entry.reference || entry.entryNo}</td>
         <td style={{ padding: 12 }}>{entry.description}</td><td style={{ padding: 12 }}>{BUCKETS[entry.bucket] || label(entry.bucket)}</td>
         <td style={{ padding: 12, color: '#15803d' }}>{entry.direction === 'credit' ? money(entry.amount) : '—'}</td>
         <td style={{ padding: 12, color: '#b91c1c' }}>{entry.direction === 'debit' ? money(entry.amount) : '—'}</td>

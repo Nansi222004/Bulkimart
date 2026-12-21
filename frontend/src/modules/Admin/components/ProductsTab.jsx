@@ -3,6 +3,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet } from '../../../utils/adminApi';
 import { productView } from '../utils/productView';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Catalogue moderation — live from GET /api/admin/products.
@@ -364,7 +365,7 @@ export const ProductsTab = ({ detailPage = false }) => {
                 <span className="admin-item-label">Listed</span>
                 <span className="admin-item-value">
                   {selectedProduct.createdAt
-                    ? new Date(selectedProduct.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+                    ? formatDateTime(selectedProduct.createdAt)
                     : '—'}
                 </span>
               </div>
@@ -377,7 +378,7 @@ export const ProductsTab = ({ detailPage = false }) => {
                 </div>
               ) : selectedProduct.fulfillmentType !== 'digital' ? <p>Easy Returns: not offered</p> : null}
               <p>Status: {selectedProduct.status} · {selectedProduct.isActive ? 'Active' : 'Inactive'}</p>
-              <p>SKU: {selectedProduct.raw?.sku || 'Not recorded'} · Updated: {selectedProduct.raw?.updatedAt ? new Date(selectedProduct.raw.updatedAt).toLocaleString() : 'Not recorded'}</p>
+              <p>SKU: {selectedProduct.raw?.sku || 'Not recorded'} · Updated: {selectedProduct.raw?.updatedAt ? formatDateTime(selectedProduct.raw.updatedAt) : 'Not recorded'}</p>
               {(selectedProduct.raw?.variants || []).map(variant => <article key={variant._id || variant.sku}><strong>{variant.name || variant.sku}</strong><p>SKU: {variant.sku} · Stock: {variant.stock} · Price: {money(variant.price)}</p></article>)}
               {selectedProduct.desc && (
                 <div>

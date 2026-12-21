@@ -6,6 +6,7 @@ import { useAdminAccess } from '../context/AdminAccessContext';
 import { canDo } from '../utils/adminAccess';
 import { adminGet, adminPatch, adminPost } from '../../../utils/adminApi';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 /** Item returns, inspection, and refunds backed by server evidence. */
 
@@ -141,7 +142,7 @@ export const ReturnsTab = () => {
         </p>
       </div>
 
-      <div style={{ display: 'flex', gap: 12, marginBottom: 16, backgroundColor: '#ffffff', padding: 12, borderRadius: 10, border: '1px solid var(--sa-border)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 16, backgroundColor: '#ffffff', padding: 12, borderRadius: 10, border: '1px solid var(--sa-border)' }}>
         <select className="sa-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="all">All Statuses</option>
           {Object.keys(STATUS_LABEL).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
@@ -150,17 +151,17 @@ export const ReturnsTab = () => {
           className="sa-select" placeholder="Search return # or product…" value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && load()}
-          style={{ flex: 1 }}
+          style={{ flex: '1 1 200px', minWidth: 0 }}
         />
         <button className="sa-btn-primary" onClick={load}>Search</button>
       </div>
 
-      <div tabIndex={0} role="region" aria-label="Scrollable data table" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+      <div tabIndex={0} role="region" aria-label="Scrollable data table" className="sa-table-scroll" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)' }}>
+        <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--sa-border)' }}>
               {['Return #', 'Customer', 'Seller', 'Product', 'Qty', 'Reason', 'Status', 'Requested'].map((c) => (
-                <th key={c} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase' }}>{c}</th>
+                <th key={c} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{c}</th>
               ))}
             </tr>
           </thead>
@@ -178,7 +179,7 @@ export const ReturnsTab = () => {
                 <td style={{ padding: '12px 16px' }}>{r.quantity}</td>
                 <td style={{ padding: '12px 16px' }}>{r.reason?.replace(/_/g, ' ')}</td>
                 <td style={{ padding: '12px 16px' }}><span className={`sa-status-pill ${STATUS_BADGE[r.status]}`}>{STATUS_LABEL[r.status] || r.status}</span></td>
-                <td style={{ padding: '12px 16px' }}>{new Date(r.requestedAt).toLocaleDateString('en-IN')}</td>
+                <td style={{ padding: '12px 16px' }}>{formatDate(r.requestedAt)}</td>
               </tr>
             ))}
           </tbody>
@@ -227,7 +228,7 @@ export const ReturnsTab = () => {
               </p>
               <p style={{ margin: 0 }}><b>Product:</b> {detail.productName} × {detail.quantity} @ ₹{detail.unitPriceSnapshot}</p>
               <p style={{ margin: 0 }}><b>Category:</b> {detail.headerCategoryName || '—'} · Return window: {detail.returnWindowDaysSnapshot ?? '—'} day(s)</p>
-              <p style={{ margin: 0 }}><b>Return deadline:</b> {detail.returnEligibleUntilSnapshot ? new Date(detail.returnEligibleUntilSnapshot).toLocaleString('en-IN') : '—'}</p>
+              <p style={{ margin: 0 }}><b>Return deadline:</b> {detail.returnEligibleUntilSnapshot ? formatDateTime(detail.returnEligibleUntilSnapshot) : '—'}</p>
               {detail.returnOptionSnapshot && <p style={{ margin: 0 }}><b>Bought with:</b> <EasyReturnBadge option={detail.returnOptionSnapshot} showRule /></p>}
               <p style={{ margin: 0 }}><b>Reason:</b> {detail.reason?.replace(/_/g, ' ')}{detail.customerDescription ? ` — "${detail.customerDescription}"` : ''}</p>
 
@@ -239,7 +240,7 @@ export const ReturnsTab = () => {
                     <p style={{ margin: '4px 0 0' }}>Rider: {detail.pickup.partnerId.userId.name} ({detail.pickup.partnerId.userId.phone || '—'})</p>
                   )}
                   {detail.pickup.sellerConfirmedReceivedAt && (
-                    <p style={{ margin: '4px 0 0' }}>Seller confirmed received: {new Date(detail.pickup.sellerConfirmedReceivedAt).toLocaleString('en-IN')}</p>
+                    <p style={{ margin: '4px 0 0' }}>Seller confirmed received: {formatDateTime(detail.pickup.sellerConfirmedReceivedAt)}</p>
                   )}
                 </div>
               )}
@@ -274,7 +275,7 @@ export const ReturnsTab = () => {
                   <b>Refund:</b> {detail.refundStatus} · {detail.refundDestination === 'wallet' ? 'Bulkimart Wallet' : detail.refundDestination === 'original_source' ? 'Original payment source' : 'Destination pending'}
                   {detail.refundAmount != null ? ` · ₹${detail.refundAmount}` : ''}
                   {detail.refundReference ? ` · Ref: ${detail.refundReference}` : ''}
-                  {detail.refundedAt ? ` · ${new Date(detail.refundedAt).toLocaleString('en-IN')}` : ''}
+                  {detail.refundedAt ? ` · ${formatDateTime(detail.refundedAt)}` : ''}
                 </p>
               )}
               {detail.refundFailureReason && (
@@ -287,7 +288,7 @@ export const ReturnsTab = () => {
                 <p style={{ margin: '0 0 6px', fontWeight: 800, fontSize: 11, textTransform: 'uppercase', color: 'var(--sa-text-muted)' }}>History</p>
                 {(detail.history || []).map((h, idx) => (
                   <p key={idx} style={{ margin: '0 0 4px', fontSize: 11.5 }}>
-                    <b>{STATUS_LABEL[h.toStatus] || h.toStatus}</b> — {new Date(h.timestamp).toLocaleString('en-IN')}{h.comment ? ` — ${h.comment}` : ''}
+                    <b>{STATUS_LABEL[h.toStatus] || h.toStatus}</b> — {formatDateTime(h.timestamp)}{h.comment ? ` — ${h.comment}` : ''}
                   </p>
                 ))}
               </div>

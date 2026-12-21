@@ -10,6 +10,7 @@ import { completeDeliveryLogin } from '../utils/deliveryAuth';
 import { deliveryDraftOwner, readDeliveryRegistrationDraft, saveDeliveryRegistrationDraft, clearDeliveryRegistrationDraft } from '../../../utils/deliveryRegistrationDraft';
 import { startRiderPresence } from '../utils/riderPresence';
 import { revokeServerSession } from '../../../utils/serverLogout';
+import { formatTime12h } from '../../../utils/dateFormat';
 
 const DeliveryContext = createContext();
 
@@ -817,7 +818,7 @@ export const DeliveryProvider = ({ children }) => {
             ...prev.daily, trips: daily.trips, total: daily.total, tips: daily.tips, available: true,
             breakdown: (daily.breakdown || []).map((trip) => ({
               ...trip,
-              time: new Date(trip.completedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
+              time: formatTime12h(trip.completedAt),
             })),
           } : prev.daily,
           weekly: weekly ? { ...prev.weekly, trips: weekly.trips, total: weekly.total, tips: weekly.tips, days: weekly.days, available: true } : prev.weekly,

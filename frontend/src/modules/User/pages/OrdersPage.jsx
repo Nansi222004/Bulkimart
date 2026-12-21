@@ -12,6 +12,7 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
  */
 import { deliveryLabelFor } from '../utils/deliveryLabel';
 import { formatCurrency } from '../utils/helpers';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * What each storefront is called on a customer's receipt.
@@ -93,7 +94,7 @@ const OrdersPage = () => {
       // QA #54: the real stage; a packed Quick order reads "Ready for pickup", as the seller and admin see it.
       status: o.status === 'dispatched' && o.type === 'grocery' ? 'Ready for pickup' : STATUS_LABEL[o.status] || o.status,
       statusType: STATUS_CLASS[o.status] || 'pending',
-      dateText: new Date(o.createdAt).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' }),
+      dateText: formatDate(o.createdAt),
       // Wholesale is a sales channel on Shop All orders, so it is checked first.
       channel: o.salesChannel === 'wholesale' ? 'Wholesale' : CHANNEL_LABEL[o.type] || 'Order',
       /**

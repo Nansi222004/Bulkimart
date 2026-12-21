@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useFeedback } from '../../components/feedback/FeedbackProvider';
 import { openRazorpayCheckout } from '../../utils/razorpayCheckout';
+import { formatDateTime } from '../../utils/dateFormat';
 
 export const feeText = paise => `₹${(paise / 100).toFixed(2)}`;
 const STATUS_TEXT = { unpaid: 'Not paid yet', pending: 'Payment processing', failed: 'Payment failed — try again', paid: 'Paid', refunded: 'Refunded', partial_refund: 'Partly refunded' };
@@ -45,7 +46,7 @@ export async function payServiceFee({ application, request, authorization, check
   return outcome;
 }
 
-const dateTime = value => new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const dateTime = value => formatDateTime(value);
 
 // The service fee on an application: applicants pay, check or cancel it here; admins see where it stands.
 export default function ServicePaymentPanel({ application, admin, request, onUpdated, authorization, checkout = openRazorpayCheckout }) {

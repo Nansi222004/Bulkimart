@@ -202,6 +202,8 @@ export const PrivacyPolicyTab = () => {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          flexWrap: "wrap",
+          gap: "14px",
           marginBottom: "24px",
           background: "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)",
           padding: "20px 24px",
@@ -210,13 +212,13 @@ export const PrivacyPolicyTab = () => {
           boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
         }}
       >
-        <div>
+        <div style={{ flex: "1 1 220px", minWidth: 0 }}>
           <h2 style={{ margin: 0, fontSize: "22px", fontWeight: "800" }}>📜 Privacy Policy Management</h2>
           <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#94a3b8" }}>
             Dynamically update privacy policy terms for users, sellers, and riders.
           </p>
         </div>
-        <div style={{ display: "flex", gap: "12px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
           <button
             type="button"
             onClick={() => setIsPreviewOpen(!isPreviewOpen)}
@@ -391,8 +393,8 @@ export const PrivacyPolicyTab = () => {
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "6px" }}>
                       Effective Date
                     </label>
-                    <input
-                      type="date"
+                    <DateInput
+                      aria-label="Effective Date"
                       value={policyData.effectiveDate}
                       onChange={(e) => setPolicyData({ ...policyData, effectiveDate: e.target.value })}
                       style={{

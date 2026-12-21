@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Riders' vehicle and driver documents (RC, insurance, permit, fitness, PUC, licence classes, admin-added types).
@@ -12,9 +13,9 @@ const box = { border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, backgr
 const muted = { fontSize: 12, color: '#64748b' };
 const btn = (tone) => ({ padding: '7px 12px', borderRadius: 8, border: 'none', fontWeight: 700, fontSize: 12, cursor: 'pointer',
   background: tone === 'danger' ? '#fee2e2' : tone === 'plain' ? '#f1f5f9' : '#0f766e', color: tone === 'danger' ? '#b91c1c' : tone === 'plain' ? '#0f172a' : '#fff' });
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '—');
-const STATUS = { pending: ['Waiting for review', '#92400e', '#fef3c7'], approved: ['Approved', '#065f46', '#d1fae5'], rejected: ['Rejected', '#991b1b', '#fee2e2'] };
-const Badge = ({ status }) => { const [t, c, b] = STATUS[status] || [status, '#334155', '#f1f5f9']; return <span style={{ fontSize: 11, fontWeight: 700, color: c, background: b, padding: '2px 8px', borderRadius: 999 }}>{t}</span>; };
+const day = (d) => formatDate(d);
+const STATUS = { all: ['All', '#334155', '#f1f5f9'], pending: ['Waiting for review', '#92400e', '#fef3c7'], approved: ['Approved', '#065f46', '#d1fae5'], rejected: ['Rejected', '#991b1b', '#fee2e2'] };
+const Badge = ({ status }) => { const [t, c, b] = STATUS[status] || [status, '#334155', '#f1f5f9']; return <span style={{ fontSize: 11, fontWeight: 700, color: c, background: b, padding: '2px 8px', borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}>{t}</span>; };
 const HISTORY = { submitted: 'Uploaded by rider', approved: 'Approved', rejected: 'Rejected', registration_status: 'Registration status changed', revoked: 'Approval withdrawn', expiry_corrected: 'Expiry corrected', expiring_alert: 'Expiry reminder sent', expired_alert: 'Expired alert sent' };
 
 /** Approve / reject / revoke / RC status for one document. Returns true when something changed. */
@@ -87,27 +88,27 @@ export function RiderVehicleDocumentsPanel({ riderId }) {
 }
 
 export default function VehicleDocumentsTab() {
-  const [status, setStatus] = useState('pending');
+  const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
-  const [data, setData] = useState({ rows: [], total: 0, limit: 20 });
+  const [data, setData] = useState({ rows: [], total: 0, limit: 20, counts: null });
   const [error, setError] = useState('');
   const load = useCallback(() => {
     adminGet(`/delivery-partners/vehicle-documents${qs({ status, page, limit: 20 })}`)
-      .then((r) => { setData({ rows: r.data || [], total: r.meta?.total || 0, limit: r.meta?.limit || 20 }); setError(''); })
+      .then((r) => { setData({ rows: r.data || [], total: r.meta?.total || 0, limit: r.meta?.limit || 20, counts: r.meta?.counts || null }); setError(''); })
       .catch((e) => setError(e.message));
   }, [status, page]);
   useEffect(() => { load(); }, [load]);
   const [review, busy] = useReview(load);
   const pages = Math.max(1, Math.ceil(data.total / data.limit));
-  return <div style={{ padding: 20, display: 'grid', gap: 14 }}>
+  return <div style={{ padding: 'clamp(12px, 3vw, 20px)', display: 'grid', gap: 14 }}>
     <div><h2 style={{ margin: 0 }}>Vehicle documents</h2><p style={muted}>RC, insurance, permit, fitness, PUC and licence classes uploaded by riders. Check each file against the number, expiry date and the rider's vehicle number before approving. For an RC, record the registration status you found on VAHAN or with the RTO. Checks are in warning mode for now: problems are shown to riders and admins, but no orders are held back.</p></div>
-    <div style={{ display: 'flex', gap: 6 }}>{['pending', 'approved', 'rejected'].map((s) => <button key={s} type="button" style={btn(status === s ? undefined : 'plain')} onClick={() => { setStatus(s); setPage(1); }}>{STATUS[s][0]}</button>)}</div>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{['all', 'pending', 'approved', 'rejected'].map((s) => <button key={s} type="button" style={btn(status === s ? undefined : 'plain')} onClick={() => { setStatus(s); setPage(1); }}>{STATUS[s][0]}{data.counts && Number.isFinite(data.counts[s]) ? ` (${data.counts[s]})` : ''}</button>)}</div>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-    {!error && data.rows.length === 0 && <p style={muted}>{status === 'pending' ? 'Nothing waiting for review.' : 'No documents.'}</p>}
+    {!error && data.rows.length === 0 && <p style={muted}>{status === 'pending' ? 'Nothing waiting for review.' : status === 'all' ? 'No vehicle documents uploaded yet.' : 'No documents.'}</p>}
     {data.rows.map((d) => <div key={d._id} style={{ display: 'grid', gap: 4 }}>
       <div style={{ fontSize: 13 }}><strong>{d.partner?.name || 'Rider'}</strong> · {d.partner?.phone || '—'} · {d.partner?.vehicleType || '—'} {d.partner?.vehicleNo || ''}</div>
       <DocumentCard doc={d} onReview={review} busy={busy} />
     </div>)}
-    {pages > 1 && <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button type="button" style={btn('plain')} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span style={muted}>Page {page} of {pages}</span><button type="button" style={btn('plain')} disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}
+    {pages > 1 && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><button type="button" style={btn('plain')} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span style={muted}>Page {page} of {pages}</span><button type="button" style={btn('plain')} disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}
   </div>;
 }

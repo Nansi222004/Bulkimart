@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 import AccountPageHeader from '../components/AccountPageHeader';
+import { formatDate } from '../../../utils/dateFormat';
 
 const POLICY_TABS = [
   { slug: 'user-policy', label: 'User', icon: '👤' },
@@ -72,7 +73,7 @@ const PrivacyPolicyPage = () => {
                 <div>
                   <h2 style={{ margin: 0, fontSize: '15px', fontWeight: '800', color: '#0f172a' }}>{policy.roleTitle}</h2>
                   <span style={{ fontSize: '11px', color: '#64748b' }}>
-                    Version {policy.version || '1.0.0'} • Updated {new Date(policy.effectiveDate || policy.updatedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
+                    Version {policy.version || '1.0.0'} • Updated {formatDate(policy.effectiveDate || policy.updatedAt)}
                   </span>
                 </div>
               </div>

@@ -3,6 +3,7 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useState } from 'react';
 import { SellerJoiningFeePanel } from './SellerJoiningFeesSection';
 import { useAdmin } from '../context/AdminContext';
+import { formatDate } from '../../../utils/dateFormat';
 
 const STATUS_COLORS = {
   approved: { bg: '#dcfce7', text: '#15803d', border: '#bbf7d0', label: 'APPROVED' },
@@ -43,7 +44,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
 
   const rawDate = d.registeredAt || d.submittedAt || d.createdAt || d.updatedAt;
   const applicationDate = rawDate
-    ? new Date(rawDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    ? formatDate(rawDate)
     : '—';
 
   const address = d.business?.store?.address || '';
@@ -123,43 +124,44 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
     <ModalPortal style={{
       position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.65)',
       backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'center',
-      alignItems: 'center', zIndex: 1100, padding: 20
+      alignItems: 'center', zIndex: 1100, padding: 'clamp(8px, 2vw, 20px)'
     }}>
       <div style={{
         backgroundColor: '#ffffff', borderRadius: 20, width: '100%',
-        maxWidth: 940, maxHeight: '90vh', overflowY: 'auto',
+        maxWidth: 940, maxHeight: '92dvh', overflowY: 'auto',
         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)', border: '1px solid #e2e8f0'
       }}>
         
         {/* Header Bar */}
         <div style={{
-          padding: '20px 24px', borderBottom: '1px solid #f1f5f9',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+          padding: 'clamp(14px, 3vw, 20px) clamp(14px, 3vw, 24px)', borderBottom: '1px solid #f1f5f9',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12,
+          position: 'sticky', top: 0, backgroundColor: '#ffffff', zIndex: 2
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minWidth: 0, flex: 1 }}>
             <div style={{
               width: 52, height: 52, borderRadius: 14, backgroundColor: '#84cc16',
               color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 900, fontSize: 20, letterSpacing: '1px', boxShadow: '0 4px 12px rgba(132, 204, 22, 0.25)'
+              fontWeight: 900, fontSize: 20, letterSpacing: '1px', boxShadow: '0 4px 12px rgba(132, 204, 22, 0.25)', flexShrink: 0
             }}>
               {initials}
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#0f172a' }}>{storeName}</h2>
+            <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#0f172a', overflowWrap: 'break-word' }}>{storeName}</h2>
                 <span style={{
                   padding: '3px 10px', borderRadius: 20, backgroundColor: '#f1f5f9',
-                  color: '#475569', fontSize: 11, fontWeight: 800, fontFamily: 'monospace'
+                  color: '#475569', fontSize: 11, fontWeight: 800, fontFamily: 'monospace', whiteSpace: 'nowrap'
                 }}>
                   SLR-{String(d._id || '').slice(-6).toUpperCase()}
                 </span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                 <span style={{ fontSize: 12.5, color: '#64748b', fontWeight: 600 }}>Owned by: <strong>{ownerName}</strong></span>
                 <span style={{
                   padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 800,
                   backgroundColor: statusStyle.bg, color: statusStyle.text, border: `1px solid ${statusStyle.border}`,
-                  textTransform: 'uppercase'
+                  textTransform: 'uppercase', whiteSpace: 'nowrap'
                 }}>
                   {statusStyle.label}
                 </span>
@@ -167,7 +169,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                   padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 800,
                   backgroundColor: '#eff6ff',
                   color: '#1d4ed8',
-                  border: '1px solid #bfdbfe'
+                  border: '1px solid #bfdbfe', whiteSpace: 'nowrap'
                 }}>
                   SELLER
                 </span>
@@ -180,7 +182,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
             style={{
               width: 36, height: 36, borderRadius: '50%', border: '1px solid #e2e8f0',
               backgroundColor: '#f8fafc', color: '#64748b', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 700
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 700, flexShrink: 0
             }}
           >
             ✕
@@ -192,8 +194,8 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
             Loading seller details…
           </div>
         ) : (
-          /* Modal Main Content (2 Columns) */
-          <div style={{ padding: 24, display: 'grid', gridTemplateColumns: 'minmax(280px, 320px) 1fr', gap: 20 }}>
+          /* Modal Main Content (2 Columns on desktop, 1 on phone) */
+          <div style={{ padding: 'clamp(14px, 3vw, 24px)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 20 }}>
             
             {/* LEFT COLUMN: Contact, Documents & Store Health */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -206,7 +208,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: '#334155' }}>
                     <span style={{ fontSize: 14, width: 18 }}>✉</span>
-                    <span style={{ wordBreak: 'break-all', fontWeight: 600 }}>{email}</span>
+                    <span style={{ overflowWrap: 'anywhere', wordBreak: 'normal', fontWeight: 600 }}>{email}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: '#0f172a', fontWeight: 800 }}>
                     <span style={{ fontSize: 14, width: 18 }}>📞</span>
@@ -371,7 +373,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
 
               {/* 6 KPI METRICS GRID */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12 }}>
                 
                 <div style={{ padding: '14px 16px', backgroundColor: '#f8fafc', borderRadius: 12, border: '1px solid #e2e8f0' }}>
                   <div style={{ fontSize: 10.5, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Orders</div>
@@ -432,7 +434,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', marginBottom: 12 }}>
                   Legal &amp; Bank Account Details
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 12, fontSize: 12 }}>
                   <div>
                     <span style={{ color: '#64748b', display: 'block', fontSize: 11 }}>PAN Number</span>
                     <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{d.legal?.pan || '—'}</strong>

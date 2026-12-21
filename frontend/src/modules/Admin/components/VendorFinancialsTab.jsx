@@ -2,9 +2,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { apiUrl } from '../../../utils/api';
 import SellerLedgerAdminTab from './SellerLedgerAdminTab';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 const prettyStatus = (s) => (s || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmtDate = (d) => (d ? formatDateTime(d) : '—');
 const money = n => typeof n === 'number' && Number.isFinite(n) ? `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '—';
 
 export const VendorFinancialsTab = ({ defaultSubTab = 'sales' }) => {
@@ -85,13 +86,13 @@ export const VendorFinancialsTab = ({ defaultSubTab = 'sales' }) => {
   }
 
   return (
-    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '24px', fontFamily: 'Inter, system-ui, sans-serif' }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 24px)', display: 'flex', flexDirection: 'column', gap: '20px', fontFamily: 'Inter, system-ui, sans-serif' }}>
       
       {/* Header Banner */}
       <div style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12,
         background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        padding: '24px', borderRadius: '16px', color: '#ffffff', boxShadow: '0 4px 14px rgba(0,0,0,0.12)'
+        padding: 'clamp(16px, 3vw, 24px)', borderRadius: '16px', color: '#ffffff', boxShadow: '0 4px 14px rgba(0,0,0,0.12)'
       }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '24px', fontWeight: 700, letterSpacing: '-0.5px' }}>
@@ -157,7 +158,7 @@ export const VendorFinancialsTab = ({ defaultSubTab = 'sales' }) => {
         display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'center',
         background: '#ffffff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e2e8f0'
       }}>
-        <div style={{ display: 'flex', gap: '12px', flex: 1, minWidth: '280px' }}>
+        <div style={{ display: 'flex', gap: '12px', flex: '1 1 220px', flexWrap: 'wrap', minWidth: 0 }}>
           <input
             type="text"
             placeholder="Search seller, order ID, store name..."

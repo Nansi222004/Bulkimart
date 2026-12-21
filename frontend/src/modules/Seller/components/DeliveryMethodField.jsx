@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Delivery method on the product form — read-only.
@@ -34,7 +35,7 @@ export function FbbChargeSummary({ preview }) {
           <tr><td>Fulfilment (when the order leaves the warehouse)</td><td style={{ textAlign: 'right' }}>{money(rates.fulfillment.amount)} {BASIS[rates.fulfillment.basis]}</td></tr>
         </tbody>
       </table>
-      {preview.upcoming && <p style={{ marginTop: 4 }}>New rates (version {preview.upcoming.version}) apply from {new Date(preview.upcoming.effectiveFrom).toLocaleDateString()}.</p>}
+      {preview.upcoming && <p style={{ marginTop: 4 }}>New rates (version {preview.upcoming.version}) apply from {formatDate(preview.upcoming.effectiveFrom)}.</p>}
       <p style={{ marginTop: 4, color: 'var(--text-secondary)' }}>Charges are taken from your earnings before payout. {preview.shippingNote} {preview.taxNote}</p>
     </div>
   );

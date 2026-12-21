@@ -90,7 +90,7 @@ const NoAccess = ({ access }) => (
 const AdminRoutesContent = ({ onLogout }) => {
   const { toastMessage, activeTab, setActiveTab } = useAdmin();
   const access = useAdminAccess();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth < 768);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth < 1024);
   // A role account without the dashboard lands on the first screen it may open instead.
   const landing = (activeTab === 'overview' || activeTab === 'dashboard') && !canOpenTab(activeTab, access) ? firstAllowedTab(access) : null;
   useEffect(() => { if (landing) setActiveTab(landing); }, [landing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -199,7 +199,7 @@ const AdminRoutesContent = ({ onLogout }) => {
     <div className="sa-layout-container">
       {/* Toast Alert banner */}
       {toastMessage && (
-        <div className="admin-toast-container" style={{ top: '80px', right: '24px', left: 'auto', width: 'auto', maxWidth: '350px' }}>
+        <div className="admin-toast-container" style={{ top: '80px', right: '16px', left: 'auto', width: 'auto', maxWidth: 'min(350px, calc(100vw - 32px))' }}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
             <polyline points="22 4 12 14.01 9 11.01"></polyline>
@@ -214,7 +214,7 @@ const AdminRoutesContent = ({ onLogout }) => {
 
       {/* Main Workspace content */}
       <div className="sa-workspace">
-        <TopHeader onLogout={onLogout} />
+        <TopHeader onLogout={onLogout} onToggleMenu={() => setSidebarCollapsed(c => !c)} sidebarCollapsed={sidebarCollapsed} />
         
         {/* Render tab contents */}
         <div style={{ flex: 1, overflowY: 'auto' }}>

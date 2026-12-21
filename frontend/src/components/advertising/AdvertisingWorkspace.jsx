@@ -8,7 +8,9 @@ import AdvertisingMetrics from './AdvertisingMetrics';
 import AdvertisingPackageForm from './AdvertisingPackageForm';
 import { advertisingNotificationId } from './advertisingNotifications';
 import CampaignBuilder from './CampaignBuilder';
-import { TERM_LABELS, earliestStart, localInput } from './campaignGroups';
+import DateTimeInput from '../DateTimeInput';
+import { formatDateTime } from '../../utils/dateFormat';
+import { TERM_LABELS, earliestStart, localInput, packageCoversCategory } from './campaignGroups';
 
 const reviews = { DRAFT: 'Draft', PENDING_REVIEW: 'Waiting for review', CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected' };
 const STOREFRONT = { ECOMMERCE: 'Shop All', QUICK: 'Quick Commerce' };
@@ -22,7 +24,7 @@ const HISTORY_LABELS = { create: 'Campaign created', edit: 'Campaign edited', su
   'billing-authorize': 'Payment opened', 'payment-captured': 'Payment received', refund: 'Refund started', recognize: 'Campaign completed' };
 // The category a campaign runs in, with its parent when the server names one.
 const categoryText = c => !c ? '—' : c.parentName ? `${c.parentName} › ${c.name}` : c.name;
-const dateText = value => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+const dateText = value => formatDateTime(value);
 // Where shoppers see the campaign: its category page (and the page of the category above it, which
 // lists its sub-categories' products) in its storefront, limited to shoppers the seller delivers to.
 const placementText = c => `In the “Sponsored” row at the top of ${c.category ? `the “${c.category.name}” category page` : 'its category page'}${c.category?.parentName ? ` and the “${c.category.parentName}” page` : ''} in ${STOREFRONT[c.module] || c.module}, for shoppers the seller delivers to.`;
@@ -166,22 +168,20 @@ export default function AdvertisingWorkspace({ admin = false }) {
   };
 
   const offered = packages.filter(p => p.module === draft?.module && p.isActive && !p.archivedAt);
-  const inCategory = offered.filter(p => !p.categories.length || p.categories.includes(draft?.categoryId));
-  // A package can only be chosen when its "Products per ad" covers the ticked products.
-  const candidates = inCategory.filter(p => p.maxProducts >= (draft?.items.length || 0));
-  const chosen = candidates.find(p => p.id === draft?.packageId);
-  // Only categories every ticked product belongs to: the server rejects a product outside the
-  // campaign's category. A ticked product's categories are remembered when it is ticked, so a
-  // tick on another page of the product list still counts; otherwise the loaded list is used.
   const pickedIds = [...new Set((draft?.items || []).map(i => i.productId))];
   const pickedLists = pickedIds.map(id => draft?.pickedCategories?.[id] || (p => p?.adCategories || p?.categories)(products.find(p => p.id === id))).filter(Boolean);
   const categories = pickedLists.length ? pickedLists.reduce((common, list) => common.filter(c => list.some(x => x.id === c.id)), [...new Map(pickedLists[0].map(c => [c.id, c])).values()]) : [];
   const categoryKey = categories.map(c => c.id).join('|');
+  const selectedCatObj = categories.find(c => c.id === draft?.categoryId) || null;
+  const inCategory = offered.filter(p => packageCoversCategory(p, draft?.categoryId, selectedCatObj?.parentId));
+  // A package can only be chosen when its "Products per ad" covers the ticked products.
+  const candidates = inCategory.filter(p => p.maxProducts >= (draft?.items.length || 0));
+  const chosen = candidates.find(p => p.id === draft?.packageId);
   // Ticking stops at the "Products per ad" of the package that will apply: the chosen one, else the
   // largest among packages that serve the ticked products' categories (not every package in the storefront).
   const chosenPackage = offered.find(p => p.id === draft?.packageId);
   const applicable = draft?.categoryId ? inCategory
-    : offered.filter(p => !p.categories.length || !categories.length || categories.some(c => p.categories.includes(c.id)));
+    : offered.filter(p => !p.categories.length || !categories.length || categories.some(c => packageCoversCategory(p, c.id, c.parentId)));
   const productLimit = chosenPackage ? chosenPackage.maxProducts : applicable.length ? Math.max(...applicable.map(p => p.maxProducts)) : 0;
   const overLimit = productLimit > 0 && (draft?.items.length || 0) > productLimit;
   // One shared category is chosen for the seller; a choice that no longer fits is cleared.
@@ -398,7 +398,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
                     )}
                     <div className="ad-meta-item">
                       <span className="ad-meta-label">Start date</span>
-                      <p>{detail.requestedStartAt ? new Date(detail.requestedStartAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Not selected'}{!admin && ' (or when your payment is received, if later)'}</p>
+                      <p>{detail.requestedStartAt ? formatDateTime(detail.requestedStartAt) : 'Not selected'}{!admin && ' (or when your payment is received, if later)'}</p>
                     </div>
                     {detail.terms && (
                       <div className="ad-meta-item">
@@ -437,7 +437,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
 
                   {admin && detail.pilot && (
                     <p className="ad-notice">
-                      Separate non-billable pilot: {detail.pilot.enabled ? 'Authorized' : 'Stopped'} · {new Date(detail.pilot.startAt).toLocaleString()} – {new Date(detail.pilot.endAt).toLocaleString()}. This is not paid or funded service.
+                      Separate non-billable pilot: {detail.pilot.enabled ? 'Authorized' : 'Stopped'} · {formatDateTime(detail.pilot.startAt)} – {formatDateTime(detail.pilot.endAt)}. This is not paid or funded service.
                     </p>
                   )}
 
@@ -445,8 +445,8 @@ export default function AdvertisingWorkspace({ admin = false }) {
                     <div className="ad-notice">
                       <h4>Non-billable category pilot</h4>
                       <p>Explicit test authorization only; funding and paid service remain unchanged. Enter a decision reason below.</p>
-                      <label>Pilot start<input type="datetime-local" value={pilotStart} onChange={e => setPilotStart(e.target.value)} /></label>
-                      <label>Pilot end<input type="datetime-local" value={pilotEnd} onChange={e => setPilotEnd(e.target.value)} /></label>
+                      <label>Pilot start<DateTimeInput aria-label="Pilot start" value={pilotStart} onChange={e => setPilotStart(e.target.value)} /></label>
+                      <label>Pilot end<DateTimeInput aria-label="Pilot end" value={pilotEnd} onChange={e => setPilotEnd(e.target.value)} /></label>
                       <button disabled={busy || !reason.trim() || !pilotStart || !pilotEnd} onClick={() => savePilot(true)}>
                         Authorize non-billable pilot
                       </button>
@@ -461,7 +461,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
                     <h4>History</h4>
                     <ul className="ad-history-list">
                       {detail.history.map((h, i) => (
-                        <li key={i}>{new Date(h.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} · {HISTORY_LABELS[h.action] || String(h.action).replaceAll('-', ' ')}{h.reason ? ` · ${h.reason}` : ''}</li>
+                        <li key={i}>{formatDateTime(h.at)} · {HISTORY_LABELS[h.action] || String(h.action).replaceAll('-', ' ')}{h.reason ? ` · ${h.reason}` : ''}</li>
                       ))}
                     </ul>
                   </div>
@@ -684,7 +684,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
                         <div className="ad-form-grid">
                           <label className="ad-field">
                             <span className="ad-field-title">Start date</span>
-                            <input required type="datetime-local" min={earliestStart()} value={draft.requestedStartAt} onChange={e => setDraft({ ...draft, requestedStartAt: e.target.value })} />
+                            <DateTimeInput required aria-label="Start date" min={earliestStart()} value={draft.requestedStartAt} onChange={e => setDraft({ ...draft, requestedStartAt: e.target.value })} />
                           </label>
                           <label className="ad-field">
                             <span className="ad-field-title">Package</span>
@@ -709,7 +709,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
                           </div>
                           <div className="ad-summary-pkg-name">{chosen?.name}</div>
                           <div className="ad-summary-pkg-details">{chosen?.durationDays} days · {advertisingMoney(chosen?.amountPaise)}{chosen?.billingQuote?.taxPaise ? ` + ${advertisingMoney(chosen.billingQuote.taxPaise)} GST` : ''}</div>
-                          <p>Starts: {draft.requestedStartAt ? new Date(draft.requestedStartAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</p>
+                          <p>Starts: {draft.requestedStartAt ? formatDateTime(draft.requestedStartAt) : '—'}</p>
                           <p className="ad-summary-note">Save it, then submit it for review. You pay only after Bulkimart approves it.</p>
                         </div>
                       </>

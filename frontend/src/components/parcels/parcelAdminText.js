@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../utils/dateFormat';
 export const adminParcelStatus = value => ({
   payment_pending:'Awaiting payment',payment_failed:'Payment not completed',searching_for_driver:'Finding a delivery partner',needs_admin_assignment:'Needs a delivery partner',
   driver_assigned:'Partner assigned',driver_arriving:'Partner on the way to pickup',arrived_at_pickup:'Partner at pickup',picked_up:'Parcel collected',in_transit:'On the way to the recipient',arrived_at_dropoff:'Partner at delivery address',delivered:'Delivered',cancellation_review:'Cancellation requested',cancelled:'Cancelled',delivery_failed:'Delivery needs help',
@@ -10,7 +11,7 @@ export const adminAssignmentReason = value => ({
   admin_reassignment:'A different delivery partner is needed for this pickup.',
 }[value]||'Choose an available delivery partner for this pickup.');
 export const adminShortReference = booking => 'Parcel #'+String(booking.reference||booking._id||'').slice(-6).toUpperCase();
-export const adminDate = value => value&&Number.isFinite(new Date(value).getTime())?new Date(value).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Time not recorded';
+export const adminDate = value => value&&Number.isFinite(new Date(value).getTime())?formatDateTime(value):'Time not recorded';
 export const adminActivityNote = value => ({no_eligible_driver:'No available partner matched this pickup.',attempts_exhausted:'The pickup requests were not accepted.',admin_reassignment:'A different delivery partner was requested.',unreachable_recipient:'The recipient could not be reached.',invalid_address:'The address needs checking.',prohibited_parcel:'The parcel contains an item that is not allowed.',recipient_refusal:'The recipient declined the parcel.',payment_refusal:'The cash payment was not received.',operational_failure:'The delivery partner reported a problem.'}[value] || (value?.includes('_')&&!value.includes(' ')?'':value));
 export function adminUnavailableReason(partner) {
   const limit=Math.max(1,Math.round((partner.locationMaxAgeSeconds||300)/60));

@@ -41,10 +41,16 @@ export const campaignName = (base, label) => {
   return `${base.trim().slice(0, Math.max(1, 200 - suffix.length))}${suffix}`.slice(0, 200);
 };
 
-// Packages for one group: the storefront's live packages for its category, and of those the ones whose
-// "Products per ad" covers the group (the same checks the server makes on save and submission).
+// Packages for one group: the storefront's live packages for its category (or its parent category),
+// and of those the ones whose "Products per ad" covers the group (same checks as the server).
+export function packageCoversCategory(pkg, categoryId, parentId = null) {
+  if (!pkg?.categories?.length) return true;
+  const allowed = new Set(pkg.categories.map(String));
+  return (categoryId && allowed.has(String(categoryId))) || (parentId && allowed.has(String(parentId)));
+}
 export function packagesFor(packages, module, group) {
-  const inCategory = packages.filter(p => p.module === module && p.isActive && !p.archivedAt && (!p.categories?.length || p.categories.map(String).includes(group.categoryId)));
+  const parentId = group.category?.parentId || null;
+  const inCategory = packages.filter(p => p.module === module && p.isActive && !p.archivedAt && packageCoversCategory(p, group.categoryId, parentId));
   return { inCategory, fitting: inCategory.filter(p => p.maxProducts >= group.items.length) };
 }
 

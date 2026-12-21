@@ -8,6 +8,7 @@ import { DashboardBars } from './DashboardCharts';
 import { orderStatusLabel, statusWords } from '../utils/adminOrderText';
 import DateInput from '../../../components/DateInput';
 import './ReportsTab.css';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 // Reports are generated from live records by /api/admin/reports/* (read-only,
 // manage_finance). Amounts arrive as integer paise; a null amount means the
@@ -31,8 +32,8 @@ export const istToday = (now = Date.now()) => new Date(now + 5.5 * 3600 * 1000).
 const count = value => typeof value === 'number' ? value.toLocaleString('en-IN') : '—';
 const percent = value => typeof value === 'number' ? `${(value * 100).toFixed(1)}%` : '—';
 const minutes = value => typeof value === 'number' ? `${value} min` : '—';
-const dayLabel = day => new Date(`${day}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
-const dateTime = value => value ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const dayLabel = day => formatDate(`${day}T00:00:00+05:30`);
+const dateTime = value => value ? formatDateTime(value) : '—';
 
 // Validates a custom range before any request; mirrors the server's own rules.
 export function customRangeError(from, to, today = istToday()) {

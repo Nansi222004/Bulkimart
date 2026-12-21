@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { apiUrl } from '../../utils/api';
 import { feedback } from '../../utils/feedback';
 import './referral.css';
+import { formatDate } from '../../utils/dateFormat';
 
 // Referral & Earn on the website (customer profile, seller panel, rider earnings). Everything shown — rewards, steps,
 // code, share text — comes from GET /api/referrals/me for the signed-in portal; nothing is fixed here.
@@ -103,13 +104,13 @@ export default function ReferEarnPanel({ tokenKey }) {
         {data.referrals.map((r) => (
           <div key={r._id} className="refer-row">
             <button type="button" className="refer-row-head" aria-expanded={open === r._id} onClick={() => setOpen(open === r._id ? null : r._id)}>
-              <span><strong>{r.name}</strong> <small>{r.phone}</small><br /><small>Joined {new Date(r.joinedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} · {STATUS[r.status] || r.status}{r.schemeName ? ` · ${r.schemeName}` : ''}</small></span>
+              <span><strong>{r.name}</strong> <small>{r.phone}</small><br /><small>Joined {formatDate(r.joinedAt)} · {STATUS[r.status] || r.status}{r.schemeName ? ` · ${r.schemeName}` : ''}</small></span>
               <span className="refer-row-money"><strong>{rupees(r.earnedPaise)}</strong><small>of {rupees(r.upToPaise)} {open === r._id ? '▴' : '▾'}</small></span>
             </button>
             {open === r._id ? <div className="refer-row-body">
               {r.status === 'under_review' ? <p className="refer-notice">Being checked by Bulkimart. Rewards wait until it is cleared.</p> : null}
               {r.note ? <p className="refer-muted">{r.note}</p> : null}
-              {data.programme === 'rider' ? <p className="refer-muted">{r.onboarded ? `Approved ${new Date(r.startedAt).toLocaleDateString('en-IN')} · ${r.deliveries || 0} deliveries so far` : 'Waiting for Bulkimart to approve them'}</p> : null}
+              {data.programme === 'rider' ? <p className="refer-muted">{r.onboarded ? `Approved ${formatDate(r.startedAt)} · ${r.deliveries || 0} deliveries so far` : 'Waiting for Bulkimart to approve them'}</p> : null}
               <StepsList steps={r.steps} />
             </div> : null}
           </div>

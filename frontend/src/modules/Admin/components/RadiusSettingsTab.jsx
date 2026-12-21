@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Admin — Radius Settings. The three global ceilings (Same-Day / seller
@@ -209,7 +210,7 @@ export const RadiusSettingsTab = () => {
                     <td style={{ padding: '11px 18px', fontSize: 12, color: '#334155' }}>{r.sellerServiceMaxRadiusKm}km</td>
                     <td style={{ padding: '11px 18px', fontSize: 12, color: '#334155' }}>{r.deliveryPartnerMaxRadiusKm}km</td>
                     <td style={{ padding: '11px 18px', fontSize: 11.5, color: '#64748b' }}>
-                      {new Date(r.effectiveFrom || r.createdAt).toLocaleString()}
+                      {formatDateTime(r.effectiveFrom || r.createdAt)}
                     </td>
                     <td style={{ padding: '11px 18px', fontSize: 11.5, color: '#64748b' }}>
                       {r.updatedBy?.name || r.updatedBy?.email || '—'}

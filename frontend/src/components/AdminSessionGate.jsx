@@ -22,6 +22,20 @@ export default function AdminSessionGate({ token, onInvalid, children }) {
           clearPortalRequests('admin'); onInvalid(); return;
         }
         if (!response.ok || !body.success) throw new Error();
+        // Keep localStorage adminUser synced with the live server profile (including avatar).
+        try {
+          const prev = JSON.parse(localStorage.getItem('adminUser') || '{}');
+          const next = {
+            ...prev,
+            _id: body.profile._id,
+            name: body.profile.name || prev.name,
+            email: body.profile.email || prev.email,
+            role: body.profile.role || prev.role,
+            avatar: body.profile.avatar || null,
+          };
+          localStorage.setItem('adminUser', JSON.stringify(next));
+          window.dispatchEvent(new Event('bulkimart:admin-profile-updated'));
+        } catch { /* storage unavailable */ }
         // RBAC Phase 1: what this account may open (sidebar and typed URLs). The server checks every request anyway.
         setState({ token, verified: true, access: body.access || DEFAULT_ACCESS });
       }).catch(() => { if (active) setState({ error: 'Unable to verify the admin session. Check your connection and retry.' }); });

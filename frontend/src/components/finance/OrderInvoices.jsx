@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
 import ModalPortal from '../ModalPortal';
+import { formatDate } from '../../utils/dateFormat';
 
 // Server-built invoices only: this component formats stored amounts and never calculates tax.
 const money = paise => Number.isSafeInteger(paise) ? `₹${(paise / 100).toFixed(2)}` : '—';
-const date = value => value ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const date = value => value ? formatDate(value) : '—';
 const STYLES = `
 .bm-invoice{font:13px/1.45 system-ui,sans-serif;color:#111;background:#fff;padding:16px;border:1px solid #d6dde3;border-radius:8px;margin-bottom:16px;overflow-wrap:anywhere}
 .bm-invoice h2{margin:0 0 4px;font-size:18px}.bm-invoice .bm-meta{display:flex;flex-wrap:wrap;gap:4px 16px;color:#444;font-size:12px}

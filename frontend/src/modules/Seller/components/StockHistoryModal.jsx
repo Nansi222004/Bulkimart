@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 // Every stock change on one product: sales, cancellations/returns putting units back, manual adjustments and edits.
 const REASON = {
@@ -57,7 +58,7 @@ export function StockHistoryModal({ product, onClose }) {
                   {REASON[m.reason] || m.reason}{m.variantName && m.variantName !== 'Default' ? ` · ${m.variantName}` : ''}
                 </div>
                 <div style={{ fontSize: 12, color: '#64748b' }}>
-                  {new Date(m.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                  {formatDateTime(m.createdAt)}
                   {m.stockAfter !== undefined && m.stockAfter !== null ? ` · stock now ${m.stockAfter}` : ''}
                   {m.note ? ` · ${m.note}` : ''}
                 </div>

@@ -5,6 +5,7 @@ import { isRetiredAdminTab } from '../utils/retiredFeatures';
 import React, { createContext, useState, useContext, useEffect, useCallback, useRef } from 'react';
 import { adminGet, adminPatch, adminPost, adminDelete, qs } from '../../../utils/adminApi';
 import useAdminNotifications from '../hooks/useAdminNotifications';
+import { formatDate, formatTime12h } from '../../../utils/dateFormat';
 
 const AdminContext = createContext();
 
@@ -520,7 +521,7 @@ export const AdminProvider = ({ children }) => {
     status: t.status,
     reply: t.reply || '',
     assignedAdmin: t.assignedAdmin || null,
-    date: t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—',
+    date: t.createdAt ? formatDate(t.createdAt) : '—',
     raw: t,
   });
 
@@ -654,7 +655,7 @@ export const AdminProvider = ({ children }) => {
         phone: u.phone || '',
         email: u.email || '',
         kycStatus: u.isActive ? 'Verified' : 'Pending',
-        date: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—',
+        date: u.createdAt ? formatDate(u.createdAt) : '—',
         isActive: u.isActive,
         raw: u
       })));
@@ -839,7 +840,7 @@ export const AdminProvider = ({ children }) => {
         rating: r.rating,
         status: r.status || 'pending',
         rejectionReason: r.rejectionReason || '',
-        date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—',
+        date: r.createdAt ? formatDate(r.createdAt) : '—',
         raw: r,
       })));
     } catch (err) {
@@ -1101,7 +1102,7 @@ export const AdminProvider = ({ children }) => {
   const dispatchRoster = (id) => {
     setMorningRosters(prev => prev.map(r => {
       if (r.id === id) {
-        const time = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        const time = formatTime12h(new Date());
         triggerToast(`Roster #${r.id} successfully DISPATCHED.`);
         addLog(`Morning delivery roster #${r.id} dispatched at ${time}.`);
         return { ...r, status: 'Dispatched', dispatchTime: time, slaStatus: 'On Time' };

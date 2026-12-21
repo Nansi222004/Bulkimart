@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { rupees } from '../utils/sellerFinanceRead';
 import { useSeller } from '../context/SellerContext';
 import { EmptyState } from './EmptyState';
+import { formatDate } from '../../../utils/dateFormat';
 
 const money = (n) =>
   (Number.isFinite(Number(n)) ? rupees(Number(n || 0)) : '—');
@@ -53,7 +54,7 @@ export const SalesReportTab = () => {
   const daily = useMemo(() => {
     const byDay = new Map();
     for (const o of orders || []) {
-      const day = new Date(o.placedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      const day = formatDate(o.placedAt);
       byDay.set(day, (byDay.get(day) || 0) + (o.subtotal || 0));
     }
     return [...byDay.entries()].reverse().slice(-10);

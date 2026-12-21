@@ -3,6 +3,7 @@ import {parcelRequest as request,parcelMoney as money} from './parcelApi';
 import {socket} from '../../utils/socket';
 import {riderParcelStatus} from './parcelRiderText';
 import './parcels.css';
+import { formatTime12h } from '../../utils/dateFormat';
 export default function ParcelRiderInbox({enabled}) {
   const [items,setItems]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(''),[notice,setNotice]=useState('');
   const mounted=useRef(false),readAbort=useRef(null),generation=useRef(0),lock=useRef(false);
@@ -35,7 +36,7 @@ export default function ParcelRiderInbox({enabled}) {
       <strong>{b.offer?'New parcel request':riderParcelStatus(b.status)}</strong>
       <p className="parcel-inbox-route">{b.offer?`${b.pickupArea} → ${b.dropoffArea}`:`${b.details?.pickup?.pincode||'Pickup'} → ${b.details?.dropoff?.pincode||'Drop-off'}`}</p>
       {(b.earningPaise??b.finance?.earningPaise)!=null&&<p className="parcel-inbox-earning">You earn <strong>{money(b.earningPaise??b.finance?.earningPaise)}</strong>{b.offer&&b.boostPaise>0&&<span className="parcel-boost-badge">Boosted +{money(b.boostPaise)}</span>}</p>}
-      {b.offer?<><small>Accept by {new Date(b.offer.expiresAt).toLocaleTimeString()}</small><div className="parcel-inbox-actions"><button type="button" disabled={!!busy||new Date(b.offer.expiresAt)<=new Date()} onClick={()=>respond(b,'accept')}>{busy===b._id?'Updating…':'Accept parcel'}</button><button type="button" disabled={!!busy} onClick={()=>respond(b,'reject')}>Decline</button></div></>:null}
+      {b.offer?<><small>Accept by {formatTime12h(b.offer.expiresAt)}</small><div className="parcel-inbox-actions"><button type="button" disabled={!!busy||new Date(b.offer.expiresAt)<=new Date()} onClick={()=>respond(b,'accept')}>{busy===b._id?'Updating…':'Accept parcel'}</button><button type="button" disabled={!!busy} onClick={()=>respond(b,'reject')}>Decline</button></div></>:null}
       <a href={'/delivery/parcels?parcel='+b._id}>{b.offer?'View offer':'Open pickup and delivery task'}</a>
     </article>)}
   </section>;

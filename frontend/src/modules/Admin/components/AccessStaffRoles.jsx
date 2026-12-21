@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
-import { adminPost, adminPut, qs } from '../../../utils/adminApi';
+import { adminDelete, adminPost, adminPut, qs } from '../../../utils/adminApi';
 import DateInput from '../../../components/DateInput';
+import { formatDateTime } from '../../../utils/dateFormat';
+import AdminAvatar, { ADMIN_AVATAR_ACCEPT, validateAdminAvatarFile } from './AdminAvatar';
 import { Badge, Btn, CardHead, Refused, Table, day, useLoad, when } from './accessUi';
 import { Drawer } from './FbbTab';
 
@@ -33,14 +35,12 @@ const MORE = {
   menu: { position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 20, display: 'flex', flexDirection: 'column', gap: 6, padding: 8, minWidth: 200,
     background: '#fff', border: '1px solid #e4e7ec', borderRadius: 10, boxShadow: '0 8px 24px rgba(16,24,40,.12)' },
 };
-// "Today, 10:52 am" / "8 Dec, 10:52 am" / "8 Dec 2025" — one short line instead of a wrapped full timestamp.
+// "Today, 10:52 AM" / "DD-MM-YYYY 10:52 AM" — consistent DD-MM-YYYY + 12h AM/PM display.
 const shortWhen = (value) => {
+  if (!value) return '—';
   const d = new Date(value);
-  const now = new Date();
-  const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-  if (d.toDateString() === now.toDateString()) return `Today, ${time}`;
-  if (d.getFullYear() !== now.getFullYear()) return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  return `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${time}`;
+  if (Number.isNaN(d.getTime())) return '—';
+  return formatDateTime(d);
 };
 const grid = { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' };
 const stack = { display: 'grid', gap: 14 }; // content of a popup
@@ -108,6 +108,41 @@ export function RoleForm({ catalogue, departments, role, onDone, onCancel }) {
     recordScopes: role?.recordScopes || {}, unmaskedFields: role?.unmaskedFields || [],
   }));
   const [busy, setBusy] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState(account?.avatar || null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarFileRef = useRef(null);
+  const uploadAvatar = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editing) return;
+    const problem = validateAdminAvatarFile(file);
+    if (problem) { ui.notify(problem, { type: 'error' }); return; }
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      const res = await adminPost(`/access/staff/${account._id}/avatar`, fd);
+      setAvatarUrl(res.data?.avatar || null);
+      ui.notify(res.message || 'Profile picture updated.');
+    } catch (err) {
+      ui.notify(err.message || 'Could not upload profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+  const removeAvatar = async () => {
+    if (!editing) return;
+    setAvatarBusy(true);
+    try {
+      const res = await adminDelete(`/access/staff/${account._id}/avatar`);
+      setAvatarUrl(null);
+      ui.notify(res.message || 'Profile picture removed.');
+    } catch (err) {
+      ui.notify(err.message || 'Could not remove profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setScope = (mod, scope) => setForm((f) => {
     const next = { ...(f.recordScopes || {}) };
@@ -261,8 +296,8 @@ export function Roles() {
       </CardHead>
       <Refused error={error || departments.error} />
       {editing && catalogue && departments.data && <RoleForm catalogue={catalogue} departments={departments.data} role={editing === 'new' ? null : editing} onDone={close} onCancel={() => setEditing(null)} />}
-      <div style={{ ...row, marginBottom: 8 }}>
-        <input className="fbb-input" placeholder="Search roles…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search roles" />
+      <div className="access-filters" style={{ marginBottom: 8 }}>
+        <input className="fbb-input" placeholder="Search roles…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search roles" style={{ flex: '1 1 180px', minWidth: 0 }} />
         <select className="fbb-input" value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} aria-label="Filter by level">
           <option value="all">All levels</option>{(catalogue?.levels || []).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
         </select>
@@ -401,6 +436,41 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
     extraGrants: (account?.staff?.extraGrants || []).filter((g) => !g.expired).map((g) => ({ permission: g.permission, expiresOn: isoDay(g.expiresAt), note: g.note || '', expiresAt: g.expiresAt })),
   }));
   const [busy, setBusy] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState(account?.avatar || null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarFileRef = useRef(null);
+  const uploadAvatar = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editing) return;
+    const problem = validateAdminAvatarFile(file);
+    if (problem) { ui.notify(problem, { type: 'error' }); return; }
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      const res = await adminPost(`/access/staff/${account._id}/avatar`, fd);
+      setAvatarUrl(res.data?.avatar || null);
+      ui.notify(res.message || 'Profile picture updated.');
+    } catch (err) {
+      ui.notify(err.message || 'Could not upload profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+  const removeAvatar = async () => {
+    if (!editing) return;
+    setAvatarBusy(true);
+    try {
+      const res = await adminDelete(`/access/staff/${account._id}/avatar`);
+      setAvatarUrl(null);
+      ui.notify(res.message || 'Profile picture removed.');
+    } catch (err) {
+      ui.notify(err.message || 'Could not remove profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setStaffScope = (mod, val) => setForm((f) => {
     const next = { ...(f.recordScopes || {}) };
@@ -499,6 +569,20 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
   return (
     <Drawer wide onClose={onCancel} title={editing ? `Edit ${account.name}` : 'Add staff'} subtitle={editing ? account.email : 'They get an email with a one-time link to choose their own password.'}>
       <div style={stack}>
+      {editing && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 10, background: '#f8fafc' }}>
+          <AdminAvatar src={avatarUrl} name={form.name || account.name} size={52} />
+          <div style={{ display: 'grid', gap: 4 }}>
+            <strong style={{ fontSize: 13 }}>Profile picture</strong>
+            <span className="fbb-sub">JPEG, PNG or WebP · max 2 MB · stored on our server.</span>
+            <input ref={avatarFileRef} type="file" accept={ADMIN_AVATAR_ACCEPT} style={{ display: 'none' }} onChange={uploadAvatar} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Btn onClick={() => avatarFileRef.current?.click()} disabled={avatarBusy}>{avatarBusy ? 'Saving…' : avatarUrl ? 'Change photo' : 'Upload photo'}</Btn>
+              {avatarUrl && <Btn onClick={removeAvatar} disabled={avatarBusy}>Remove</Btn>}
+            </div>
+          </div>
+        </div>
+      )}
       <div style={grid}>
         <Field label="Full name"><input className="fbb-input" value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} disabled={busy} /></Field>
         <Field label="Work email" hint={editing ? 'The sign-in email cannot be changed.' : 'The set-password link is sent here.'}><input className="fbb-input" type="email" value={form.email} maxLength={120} onChange={(e) => set('email', e.target.value)} disabled={busy || editing} /></Field>
@@ -632,13 +716,67 @@ export function MoveToRole({ account, roles, departments, catalogue, onDone, onC
   );
 }
 
-function StaffDetailPanel({ account, catalogue, onClose }) {
+function StaffDetailPanel({ account, catalogue, onClose, onChanged }) {
+  const ui = useFeedback();
   const logins = useLoad(`/access/login-history${qs({ adminId: account._id, limit: 20 })}`);
   const activity = useLoad(`/access/activity${qs({ adminId: account._id, limit: 20 })}`);
+  const [avatarUrl, setAvatarUrl] = useState(account.avatar || null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const fileRef = useRef(null);
+  const canManageAvatar = account.staff?.accessModel !== 'owner';
+  const uploadAvatar = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const problem = validateAdminAvatarFile(file);
+    if (problem) { ui.notify(problem, { type: 'error' }); return; }
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      const res = await adminPost(`/access/staff/${account._id}/avatar`, fd);
+      setAvatarUrl(res.data?.avatar || null);
+      ui.notify(res.message || 'Profile picture updated.');
+      onChanged?.();
+    } catch (err) {
+      ui.notify(err.message || 'Could not upload profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+  const removeAvatar = async () => {
+    setAvatarBusy(true);
+    try {
+      const res = await adminDelete(`/access/staff/${account._id}/avatar`);
+      setAvatarUrl(null);
+      ui.notify(res.message || 'Profile picture removed.');
+      onChanged?.();
+    } catch (err) {
+      ui.notify(err.message || 'Could not remove profile picture.', { type: 'error' });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
   const permissions = account.staff?.permissions || [];
   return (
     <Drawer wide onClose={onClose} title={account.name} subtitle={account.email}>
       <div style={stack}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 10, background: '#f8fafc' }}>
+        <AdminAvatar src={avatarUrl} name={account.name} size={60} />
+        <div style={{ display: 'grid', gap: 4 }}>
+          <strong style={{ fontSize: 13 }}>{account.name}</strong>
+          <span className="fbb-sub">{account.email}</span>
+          {canManageAvatar && (
+            <>
+              <input ref={fileRef} type="file" accept={ADMIN_AVATAR_ACCEPT} style={{ display: 'none' }} onChange={uploadAvatar} />
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                <Btn onClick={() => fileRef.current?.click()} disabled={avatarBusy}>{avatarBusy ? 'Saving…' : avatarUrl ? 'Change photo' : 'Upload photo'}</Btn>
+                {avatarUrl && <Btn onClick={removeAvatar} disabled={avatarBusy}>Remove</Btn>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
       <div style={grid}>
         <div><div className="fbb-sub">Employee ID</div><div>{account.staff?.employeeId || '—'}</div></div>
         <div><div className="fbb-sub">Mobile</div><div>{account.staff?.mobile || '—'}</div></div>
@@ -737,11 +875,11 @@ export function Staff() {
         {pending ? ` ${pending} existing account(s) still use their old access: use “Move to a role”.` : ''}
       </CardHead>
       <Refused error={accounts.error || roles.error || departments.error} />
-      {panel && panel.kind === 'detail' && <StaffDetailPanel account={panel.account} catalogue={catalogue} onClose={() => setPanel(null)} />}
+      {panel && panel.kind === 'detail' && <StaffDetailPanel account={panel.account} catalogue={catalogue} onClose={() => setPanel(null)} onChanged={() => accounts.reload()} />}
       {panel && panel.kind !== 'detail' && ready && (panel.kind === 'move'
         ? <MoveToRole account={panel.account} roles={roles.data.rows} departments={departments.data} catalogue={catalogue} onDone={reload} onCancel={() => setPanel(null)} />
         : <StaffForm account={panel.account} roles={roles.data.rows} departments={departments.data} catalogue={catalogue} onDone={reload} onCancel={() => setPanel(null)} />)}
-      <div style={{ ...row, marginBottom: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, marginBottom: 12 }}>
         <input className="fbb-input" placeholder="Search name, email, employee ID…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search staff" />
         <select className="fbb-input" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="Filter by department">
           <option value="">All departments</option>{(departments.data || []).map((d) => <option key={d._id} value={d._id}>{d.name}</option>)}
@@ -753,22 +891,26 @@ export function Staff() {
           <option value="">Everyone</option><option value="rbac">On a role</option><option value="legacy">Old access</option><option value="disabled">Disabled</option>
         </select>
       </div>
+      <div className="access-staff-table">
       <Table rows={rows} empty="No accounts match." columns={[
-        ['Person', (r) => <><strong>{r.name}</strong><div className="fbb-sub">{r.email}{r.staff?.employeeId ? ` · ${r.staff.employeeId}` : ''}</div></>],
+        ['Person', (r) => <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <AdminAvatar src={r.avatar} name={r.name} size={34} />
+          <div style={{ minWidth: 0 }}><strong>{r.name}</strong><div className="fbb-sub">{r.email}{r.staff?.employeeId ? ` · ${r.staff.employeeId}` : ''}</div></div>
+        </div>],
         ['Access', (r) => { const [tone, label] = ACCESS_BADGE[r.staff?.accessModel] || ACCESS_BADGE.legacy; return <><Badge tone={tone}>{r.staff?.accessModel === 'rbac' ? r.staff.role?.name || 'No role' : label}</Badge>
           {r.staff?.department ? <div className="fbb-sub">{r.staff.department.name}</div> : null}{r.staff?.role?.status === 'disabled' ? <div className="fbb-sub" style={{ color: '#b42318' }}>Role disabled</div> : null}</>; }],
-        ['Extra permissions', (r) => (r.staff?.extraGrants?.length ? r.staff.extraGrants.map((g) => <div key={g.permission} className="fbb-sub" style={g.expired ? { textDecoration: 'line-through' } : undefined}>{permText(g.permission, catalogue?.modules)} · until {day(g.expiresAt)}</div>) : '—')],
+        ['Extra perms', (r) => (r.staff?.extraGrants?.length ? r.staff.extraGrants.map((g) => <div key={g.permission} className="fbb-sub" style={g.expired ? { textDecoration: 'line-through' } : undefined}>{permText(g.permission, catalogue?.modules)} · until {day(g.expiresAt)}</div>) : '—')],
         ['Last sign-in', (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.lastLogin ? shortWhen(r.lastLogin) : 'Never'}
           <div className="fbb-sub">{r.activeSessions ? `Signed in on ${r.activeSessions} device${r.activeSessions === 1 ? '' : 's'}` : 'Not signed in now'}</div></span>],
         ['Status', statusOf],
         ['', (r) => (r.staff?.accessModel === 'owner' ? <span className="fbb-sub">Managed by the owner only</span> : (
-          <div style={{ ...row, flexWrap: 'nowrap', alignItems: 'center' }}>
+          <div style={{ ...row, gap: 6, flexWrap: 'nowrap', alignItems: 'center' }}>
             <Btn onClick={() => setPanel({ kind: 'detail', account: r })} disabled={Boolean(panel)}>Details</Btn>
             {r.staff?.accessModel === 'rbac' && <Btn onClick={() => setPanel({ kind: 'edit', account: r })} disabled={!ready || Boolean(panel)}>Edit</Btn>}
             {r.staff?.accessModel === 'legacy' && r.isActive && <Btn primary onClick={() => setPanel({ kind: 'move', account: r })} disabled={!ready || Boolean(panel)}>Move to a role</Btn>}
             {/* Less frequent actions sit in a small menu so each row keeps one line of buttons. */}
             <details style={MORE.wrap}>
-              <summary style={MORE.summary} aria-label={`More actions for ${r.name}`}>More ▾</summary>
+              <summary style={{ ...MORE.summary, padding: '6px 10px', fontSize: 12.5 }} aria-label={`More actions for ${r.name}`}>More ▾</summary>
               <div style={MORE.menu} onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
                 {r.isActive && <Btn onClick={() => sendLink(r)}>{r.staff?.passwordPending ? 'Resend set-password link' : 'Reset password'}</Btn>}
                 {r.staff?.canRevert && <Btn onClick={() => revert(r)}>Move back to old access</Btn>}
@@ -778,6 +920,7 @@ export function Staff() {
           </div>
         ))],
       ]} />
+      </div>
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { formatDate } from '../../../utils/dateFormat';
 
 export const FaqsTab = () => {
   const [faqs, setFaqs] = useState([]);
@@ -94,7 +95,7 @@ export const FaqsTab = () => {
             <span style={{ fontSize: 11, color: '#64748b', fontWeight: 800 }}>{faq.productName}</span>
             <h4 style={{ margin: '4px 0 2px 0', fontSize: 14 }}>Q. {faq.question}</h4>
             <p style={{ margin: '0 0 8px', fontSize: 10.5, color: '#94a3b8' }}>
-              Asked by {faq.userName || 'Shopper'} · {faq.createdAt ? new Date(faq.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}
+              Asked by {faq.userName || 'Shopper'} · {faq.createdAt ? formatDate(faq.createdAt) : ''}
             </p>
             {faq.status === 'unanswered' ? (
               <div>

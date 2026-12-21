@@ -7,6 +7,7 @@ import KeyValueRow from '../../components/KeyValueRow';
 import { InlineNotice } from '../../components/StateViews';
 import { useAuth } from '../../context/AuthContext';
 import { colors, spacing, type } from '../../theme';
+import { formatDate } from '../../utils/dateFormat';
 
 // Read-only view of what the seller submitted at onboarding (GET /api/sellers/me).
 // Data minimisation: the bank account and PAN are masked, and identity/bank document images are never opened from the
@@ -25,7 +26,7 @@ export default function KycDetailsScreen() {
     ['Aadhaar — front', Boolean(seller.aadhaar?.frontUrl)],
     ['Aadhaar — back', Boolean(seller.aadhaar?.backUrl)],
     ['Bank passbook / cancelled cheque', Boolean(bank.passbookUrl)],
-    ...(seller.documents || []).map((d) => [`${DOC_LABEL[d.type] || d.type}${d.uploadedAt ? ` · ${new Date(d.uploadedAt).toLocaleDateString('en-IN')}` : ''}`, Boolean(d.url)]),
+    ...(seller.documents || []).map((d) => [`${DOC_LABEL[d.type] || d.type}${d.uploadedAt ? ` · ${formatDate(d.uploadedAt)}` : ''}`, Boolean(d.url)]),
   ];
 
   return (

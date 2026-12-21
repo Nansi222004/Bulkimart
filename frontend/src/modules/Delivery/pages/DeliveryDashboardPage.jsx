@@ -9,6 +9,7 @@ import ParcelRiderInbox from '../../../components/parcels/ParcelRiderInbox';
 import SellerPushControl from '../../Seller/components/SellerPushControl';
 import { DeliveryNotificationBell } from '../components/DeliveryNotifications';
 import { riderRatingSummary } from '../utils/riderRating';
+import { formatTime12h } from '../../../utils/dateFormat';
 
 export const DeliveryDashboardPage = () => {
   const { 
@@ -152,7 +153,7 @@ export const DeliveryDashboardPage = () => {
           <p role={presenceError ? 'alert' : 'status'}>
             {presenceError || <>
               <strong>{presenceUpdatedAt ? 'Location ready' : 'Updating your location'}</strong>
-              {presenceUpdatedAt && <small>Updated {new Date(presenceUpdatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</small>}
+              {presenceUpdatedAt && <small>Updated {formatTime12h(presenceUpdatedAt)}</small>}
             </>}
           </p>
           {/* Never disabled: a tap while a fix is pending restarts it. */}

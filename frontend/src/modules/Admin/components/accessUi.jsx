@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet } from '../../../utils/adminApi';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 /** Small building blocks shared by the Access & Security screens (styles from FbbTab.css). */
-export const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-export const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '—');
+export const when = (d) => formatDateTime(d);
+export const day = (d) => formatDate(d);
 export const who = (a) => (a ? `${a.name || '—'}${a.email ? ` (${a.email})` : ''}` : '—');
 
 export function Badge({ tone = 'is-info', children }) { return <span className={`fbb-badge ${tone}`}>{children}</span>; }

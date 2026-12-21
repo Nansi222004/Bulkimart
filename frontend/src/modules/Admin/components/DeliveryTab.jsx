@@ -6,6 +6,7 @@ import { useAdmin } from '../context/AdminContext';
 import { RiderBankChangePanel, RiderLicenceExpiryPanel, RiderProfileTiles } from './RiderVerificationPanels';
 import { RiderVehicleDocumentsPanel } from './VehicleDocumentsTab';
 import { RiderJoiningFeePanel } from './RiderJoiningFeesSection';
+import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Delivery fleet — live from GET /api/admin/delivery-partners.
@@ -43,7 +44,7 @@ const VEHICLE_LABEL = {
 };
 
 const fmtDate = (d) =>
-  d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  formatDateTime(d);
 
 const tileStyle = {
   backgroundColor: '#f8fafc',
@@ -626,7 +627,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                             }}
                           >
                             {riderDetail.vehicle?.licenceExpiry
-                              ? new Date(riderDetail.vehicle.licenceExpiry).toLocaleDateString('en-IN', { dateStyle: 'medium' })
+                              ? formatDate(riderDetail.vehicle.licenceExpiry)
                               : '—'}
                             {riderDetail.vehicle?.licenceExpired ? '  ⚠️ EXPIRED' : ''}
                           </span>
@@ -683,58 +684,63 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                   )}
 
                   {dossierTab === 'documents' && (
-                    riderDetail.documents?.length ? (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
-                        {riderDetail.documents.map((d) => (
-                          <a
-                            key={d.label}
-                            href={d.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              padding: 10,
-                              borderRadius: 12,
-                              border: '1px solid #e2e8f0',
-                              backgroundColor: '#f8fafc',
-                              textDecoration: 'none',
-                              transition: 'transform 0.15s, box-shadow 0.15s',
-                            }}
-                          >
-                            <img
-                              src={d.url}
-                              alt={d.label}
-                              style={{
-                                width: '100%',
-                                height: 110,
-                                objectFit: 'cover',
-                                borderRadius: 8,
-                                backgroundColor: '#e2e8f0',
-                                display: 'block',
-                              }}
-                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                            />
-                            <div style={{ marginTop: 8, fontSize: 12, fontWeight: 800, color: '#0f172a' }}>
-                              {d.label}
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                              <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600, textTransform: 'capitalize' }}>
-                                {d.category}
-                              </span>
-                              <span style={{ fontSize: 11, color: '#0284c7', fontWeight: 700 }}>
-                                View ↗
-                              </span>
-                            </div>
-                          </a>
-                        ))}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                      <RiderVehicleDocumentsPanel riderId={riderDetail._id} />
+                      <div>
+                        <div style={{ ...labelStyle, marginBottom: 8 }}>KYC &amp; Registration Files</div>
+                        {riderDetail.documents?.length ? (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
+                            {riderDetail.documents.map((d) => (
+                              <a
+                                key={d.label}
+                                href={d.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  padding: 10,
+                                  borderRadius: 12,
+                                  border: '1px solid #e2e8f0',
+                                  backgroundColor: '#f8fafc',
+                                  textDecoration: 'none',
+                                  transition: 'transform 0.15s, box-shadow 0.15s',
+                                }}
+                              >
+                                <img
+                                  src={d.url}
+                                  alt={d.label}
+                                  style={{
+                                    width: '100%',
+                                    height: 110,
+                                    objectFit: 'cover',
+                                    borderRadius: 8,
+                                    backgroundColor: '#e2e8f0',
+                                    display: 'block',
+                                  }}
+                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                />
+                                <div style={{ marginTop: 8, fontSize: 12, fontWeight: 800, color: '#0f172a' }}>
+                                  {d.label}
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                                  <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600, textTransform: 'capitalize' }}>
+                                    {d.category}
+                                  </span>
+                                  <span style={{ fontSize: 11, color: '#0284c7', fontWeight: 700 }}>
+                                    View ↗
+                                  </span>
+                                </div>
+                              </a>
+                            ))}
+                          </div>
+                        ) : (
+                          <div style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>No KYC or registration files uploaded yet.</div>
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      <div style={{ padding: '48px 24px', textAlign: 'center', color: '#64748b' }}>
-                        <div style={{ fontSize: 28, marginBottom: 8 }}>📄</div>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>This rider has not uploaded any documents yet.</div>
-                      </div>
-                    )
+                    </div>
                   )}
 
                   {dossierTab === 'location' && (

@@ -3,6 +3,7 @@ import { adminGet, adminPost, qs } from '../../../utils/adminApi';
 import { useAdmin } from '../context/AdminContext';
 import RiderJoiningFeesSection from './RiderJoiningFeesSection';
 import RiderDepositsSection from './RiderDepositsSection';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 /**
  * Rider wallets (COD parcels). A rider keeps their earning from parcel cash and owes
@@ -11,7 +12,7 @@ import RiderDepositsSection from './RiderDepositsSection';
  * amount actually received, or reject with a reason.
  */
 const rupees = (paise) => '₹' + ((Number(paise) || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
+const when = (d) => (d ? formatDateTime(d) : '—');
 const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' };
 const btn = (kind) => ({ padding: '7px 12px', borderRadius: 8, fontWeight: 700, fontSize: 12.5, cursor: 'pointer',
   border: kind === 'primary' ? 'none' : kind === 'danger' ? '1px solid #fca5a5' : '1px solid #cbd5e1',
@@ -39,7 +40,7 @@ function PaymentRow({ p, onDone }) {
       {p.currentlyOwedPaise < p.amountPaise ? <div style={{ fontSize: 12, color: '#92400e' }}>Their earnings have cleared part of the debt since. Approve what you actually received; anything extra stays in their wallet for payout.</div> : null}
     </div>
     {p.status === 'pending' ? (rejecting ? <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-      <input placeholder="Reason shown to the rider" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} style={{ ...input, width: 240 }} />
+      <input placeholder="Reason shown to the rider" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} style={{ ...input, width: '100%', maxWidth: 240, flex: '1 1 180px' }} />
       <button type="button" style={btn('danger')} disabled={busy || reason.trim().length < 3} onClick={() => act('reject', { reason }, 'Payment rejected')}>Reject</button>
       <button type="button" style={btn()} onClick={() => setRejecting(false)}>Back</button>
     </div> : <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -120,7 +121,7 @@ export const RiderWalletsTab = () => {
     <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0, fontSize: 16 }}>Riders who owe Bulkimart</h3>
-        <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} style={{ ...input, width: 220 }} />
+        <input placeholder="Search name or phone" value={q} onChange={(e) => setQ(e.target.value)} style={{ ...input, flex: '1 1 180px', maxWidth: 260 }} />
       </div>
       <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 620 }}>

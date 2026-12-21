@@ -5,6 +5,7 @@ import DeliveryFinancePanel from '../components/DeliveryFinancePanel';
 import RiderWalletCard from '../components/RiderWalletCard';
 import JoiningFeeCard from '../components/JoiningFeeCard';
 import { socket } from '../../../utils/socket';
+import { formatDateTime } from '../../../utils/dateFormat';
 
 export const EarningsPage = () => {
   const {
@@ -118,7 +119,7 @@ export const EarningsPage = () => {
                     <span className="txn-title">
                       {p.status === 'completed' ? 'Paid out' : p.status === 'rejected' ? 'Rejected' : 'Pending'}
                     </span>
-                    <span className="txn-time">{new Date(p.createdAt).toLocaleString()}</span>
+                    <span className="txn-time">{formatDateTime(p.createdAt)}</span>
                     {p.transactionRef && <span className="txn-time">Transfer: {p.transactionRef}</span>}
                     {p.rejectionReason && <span className="txn-time">{p.rejectionReason}</span>}
                   </div>

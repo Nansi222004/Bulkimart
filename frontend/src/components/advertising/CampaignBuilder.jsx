@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { advertisingApi, advertisingMoney } from './advertisingApi';
-import { TERM_LABELS, campaignGroups, campaignName, earliestStart, packagePrice, packagesFor, requestKey, validStart, defaultCategory } from './campaignGroups';
+import { TERM_LABELS, campaignGroups, campaignName, earliestStart, packageCoversCategory, packagePrice, packagesFor, requestKey, validStart, defaultCategory } from './campaignGroups';
+import DateTimeInput from '../DateTimeInput';
+import { formatDateTime } from '../../utils/dateFormat';
 
 const STOREFRONT = { ECOMMERCE: 'Shop All', QUICK: 'Quick Commerce' };
 const STEPS = ['Products', 'Groups', 'Packages', 'Review', 'Save & submit'];
 const plural = (n, word) => `${n} ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 const categoryLabel = c => !c ? 'No category' : c.parentName ? `${c.parentName} › ${c.name}` : c.name;
-const startText = value => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const startText = value => value ? formatDateTime(value) : '—';
 
 // Seller wizard for new campaigns: products from any categories of one storefront become one normal
 // campaign per category, each saved, reviewed and paid on its own.
@@ -56,12 +58,14 @@ export default function CampaignBuilder({ onClose, onOpen }) {
   const switchModule = next => { setModule(next); setSelected([]); setAssigned({}); setPackageOf({}); setDateOf({}); setPage(1); setCategoryFilter(''); setKnownCategories({}); setPendingModule(''); setLimitNotice(''); };
 
   const categoryLimitFor = (product) => {
-    const catId = defaultCategory(product);
+    const cat = (product.adCategories || product.categories || []).find(c => String(c.id) === defaultCategory(product));
+    const catId = cat ? String(cat.id) : defaultCategory(product);
+    const parentId = cat?.parentId ? String(cat.parentId) : null;
     const inCategory = packages.filter(p =>
       p.module === module &&
       p.isActive &&
       !p.archivedAt &&
-      (!p.categories?.length || p.categories.map(String).includes(String(catId)))
+      packageCoversCategory(p, catId, parentId)
     );
     if (inCategory.length) return Math.max(...inCategory.map(p => p.maxProducts || 1));
     const inMod = packages.filter(p => p.module === module && p.isActive && !p.archivedAt);
@@ -145,7 +149,7 @@ export default function CampaignBuilder({ onClose, onOpen }) {
   </label>;
   const dateField = (plan, label = 'Start date') => <label className="ad-field">
     <span className="ad-field-title">{label}</span>
-    <input type="datetime-local" min={earliestStart()} value={plan.start} onChange={e => sameDate ? setSharedStart(e.target.value) : setDateOf(d => ({ ...d, [plan.categoryId]: e.target.value }))} />
+    <DateTimeInput aria-label={label} min={earliestStart()} value={plan.start} onChange={e => sameDate ? setSharedStart(e.target.value) : setDateOf(d => ({ ...d, [plan.categoryId]: e.target.value }))} />
   </label>;
 
   return <div className="ad-modal-backdrop" role="dialog" aria-modal="true" aria-label="New campaign" onClick={() => !busy && onClose(locked)}>

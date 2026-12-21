@@ -48,7 +48,7 @@ const accountView = (admin, usage, activeSessions, details = {}) => {
   const legacyBroad = owner || onRole ? [] : LEGACY_BROAD_MODULES.filter((m) => !explicit.includes(m));
   const legacyUses = usage.filter((u) => u.coverage === 'legacy_broad');
   return {
-    _id: admin._id, name: admin.name, email: admin.email, role: admin.role, isActive: admin.isActive, lastLogin: admin.lastLogin || null,
+    _id: admin._id, name: admin.name, email: admin.email, role: admin.role, avatar: admin.avatar || null, isActive: admin.isActive, lastLogin: admin.lastLogin || null,
     permissions: admin.permissions || [],
     explicitModules: owner ? ['all'] : explicit,
     legacyBroadModules: legacyBroad,
@@ -63,7 +63,7 @@ const accountView = (admin, usage, activeSessions, details = {}) => {
 };
 
 export const listAccounts = asyncHandler(async (req, res) => {
-  const admins = await Admin.find().select('name email role permissions isActive lastLogin accessMigration accessModel rbac employeeId mobile passwordSetAt disabled +passwordSetup').sort({ role: 1, name: 1 }).lean();
+  const admins = await Admin.find().select('name email role avatar permissions isActive lastLogin accessMigration accessModel rbac employeeId mobile passwordSetAt disabled +passwordSetup').sort({ role: 1, name: 1 }).lean();
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const ids = admins.map((a) => a._id);
   const [usage, sessions] = await Promise.all([
@@ -201,6 +201,8 @@ export const createStaff = asyncHandler(async (req, res) => {
   return ok(res, { _id: result._id, emailSent: result.emailSent, linkExpiresAt: result.linkExpiresAt }, linkMessage(result, 'Staff account created.'));
 });
 export const updateStaff = asyncHandler(async (req, res) => ok(res, await staff.updateStaff({ adminId: req.params.adminId, input: req.body, ...actorOf(req) }), 'Staff account saved. Changes apply from their next action.'));
+export const uploadStaffAvatar = asyncHandler(async (req, res) => ok(res, await staff.updateAdminAvatar({ adminId: req.params.adminId, file: req.file, ...actorOf(req), self: false }), 'Profile picture updated.'));
+export const deleteStaffAvatar = asyncHandler(async (req, res) => ok(res, await staff.removeAdminAvatar({ adminId: req.params.adminId, ...actorOf(req), self: false }), 'Profile picture removed.'));
 export const disableStaff = asyncHandler(async (req, res) => {
   const result = await staff.disableStaff({ adminId: req.params.adminId, reason: req.body?.reason, ...actorOf(req) });
   return ok(res, result, 'Account disabled and signed out everywhere.');

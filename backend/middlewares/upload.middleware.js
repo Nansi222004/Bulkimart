@@ -180,3 +180,20 @@ export const uploadBrandDocuments = (req, res, next) => brandDocumentUpload(req,
   if (error?.code?.startsWith?.('LIMIT_')) return next(Object.assign(new Error('Attach one proof document and, if needed, one authorisation letter.'), { status: 400 }));
   next(error);
 });
+
+// Admin / staff profile picture: JPEG, PNG or WebP only, max 2 MB; stored on our own server (never Cloudinary).
+export const ADMIN_AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+const adminAvatarUpload = multer({
+  storage,
+  limits: { fileSize: ADMIN_AVATAR_MAX_BYTES, files: 1, fields: 2, fieldSize: 1024 },
+  fileFilter: (_req, file, cb) => cb(['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)
+    ? null : Object.assign(new Error('Profile picture must be a JPEG, PNG or WebP image.'), { status: 400 }), true),
+}).single('avatar');
+export const uploadAdminAvatar = (req, res, next) => adminAvatarUpload(req, res, (error) => {
+  if (error?.code === 'LIMIT_FILE_SIZE') return next(Object.assign(new Error('Profile picture must be 2 MB or smaller.'), { status: 413 }));
+  if (error?.code?.startsWith?.('LIMIT_')) return next(Object.assign(new Error('Upload one image file as avatar.'), { status: 400 }));
+  if (error) return next(error);
+  const bad = uploadedFiles(req).find((file) => !fileContentMatches(file));
+  if (bad) return next(Object.assign(new Error('Profile picture must be a valid JPEG, PNG or WebP image.'), { status: 400 }));
+  next();
+});

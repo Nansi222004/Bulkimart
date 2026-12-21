@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { adminPatch } from '../../../utils/adminApi';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import DateInput from '../../../components/DateInput';
+import { formatDate } from '../../../utils/dateFormat';
 
 /**
  * Rider checks an admin does on the rider page (DeliveryTab):
@@ -15,7 +17,7 @@ const row = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', m
 const input = { padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: 13 };
 const btn = (tone) => ({ padding: '8px 14px', borderRadius: 8, border: 'none', fontWeight: 700, fontSize: 13, cursor: 'pointer',
   background: tone === 'danger' ? '#fee2e2' : '#0f766e', color: tone === 'danger' ? '#b91c1c' : '#fff' });
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '—');
+const day = (d) => formatDate(d);
 const LANGUAGES = { en: 'English', hi: 'Hindi', bn: 'Bengali', mr: 'Marathi', gu: 'Gujarati', pa: 'Punjabi', ta: 'Tamil', te: 'Telugu', kn: 'Kannada', ml: 'Malayalam', or: 'Odia' };
 
 export function RiderBankChangePanel({ rider, onChanged }) {
@@ -99,7 +101,7 @@ export function RiderLicenceExpiryPanel({ rider, onChanged }) {
         The vehicle and licence numbers are not changed here.
       </div>
       <div style={row}>
-        <input type="date" aria-label="Licence valid until" min={tomorrow} value={date} onChange={(e) => setDate(e.target.value)} style={input} />
+        <span style={{ flex: '0 0 170px' }}><DateInput aria-label="Licence valid until" min={tomorrow} value={date} onChange={(e) => setDate(e.target.value)} style={{ ...input, width: '100%', boxSizing: 'border-box' }} /></span>
         <input aria-label="What you checked" placeholder="What you checked, e.g. licence photo, back side" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} style={{ ...input, flex: '1 1 260px' }} />
       </div>
       <label style={{ ...row, fontSize: 13 }}>

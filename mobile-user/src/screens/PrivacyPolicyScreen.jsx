@@ -9,6 +9,7 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { CustomerPage } from '../components/Shell';
 import { Text } from '../components/ui';
 import AccountPageHeader from '../components/AccountPageHeader';
+import { formatDate } from '../utils/dateFormat';
 
 const POLICY_SLUG = 'user-policy';
 
@@ -41,7 +42,7 @@ export default function PrivacyPolicyScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 15, fontWeight: '800', color: '#0f172a' }}>{policy.roleTitle}</Text>
-                  <Text style={{ fontSize: 11, color: '#64748b' }}>Version {policy.version || '1.0.0'} • Updated {new Date(policy.effectiveDate || policy.updatedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</Text>
+                  <Text style={{ fontSize: 11, color: '#64748b' }}>Version {policy.version || '1.0.0'} • Updated {formatDate(policy.effectiveDate || policy.updatedAt)}</Text>
                 </View>
               </View>
               {policy.summary ? <Text style={{ fontSize: 12, lineHeight: 19, color: '#475569' }}>{policy.summary}</Text> : null}

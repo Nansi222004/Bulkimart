@@ -66,7 +66,7 @@ export default function OnboardingScreen({ navigation }) {
     const v = vehicleNumberError(vehicle.vehicleNo, vehicle.vehicleType, { motor: vehicleIsMotor(vehicleTypes, vehicle.vehicleType) }); if (v) return v;
     if (needsLicence) {
       const l = drivingLicenceError(vehicle.licenseNo); if (l) return l;
-      if (vehicle.licenseExpiry && !DATE.test(vehicle.licenseExpiry)) return 'Enter the licence expiry as YYYY-MM-DD.';
+      if (vehicle.licenseExpiry && !DATE.test(vehicle.licenseExpiry)) return 'Choose a valid licence expiry date.';
       if (!vehicle.licenseFile && !p.drivingLicense?.url) return 'Add a photo of your driving licence.';
     }
     return '';

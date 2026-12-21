@@ -255,14 +255,14 @@ export const SectionModuleTab = ({ moduleId }) => {
   });
 
   return (
-    <div style={{ padding: '20px 24px' }}>
+    <div style={{ padding: 'clamp(12px, 3vw, 20px) clamp(12px, 3vw, 24px)' }}>
       
       {/* Top Section Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: 'var(--sa-text-primary)' }}>{currentConfig.title}</h2>
-            <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)' }}>
+            <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 12, backgroundColor: 'var(--sa-primary-glow)', color: 'var(--sa-primary)', whiteSpace: 'nowrap' }}>
               {isOrderModule ? (customerOrdersMeta?.total ?? currentConfig.data.length) : currentConfig.data.length} Total Records
             </span>
           </div>
@@ -275,7 +275,7 @@ export const SectionModuleTab = ({ moduleId }) => {
           </button>
         )}
         {!isOrderModule && (
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button
               className="sa-btn-primary"
               style={{ backgroundColor: '#ffffff', color: 'var(--sa-text-primary)', border: '1px solid var(--sa-border)' }}
@@ -288,8 +288,8 @@ export const SectionModuleTab = ({ moduleId }) => {
       </div>
 
       {/* Action Row: Search & Status Filters */}
-      <div style={{ display: 'flex', gap: 12, marginBottom: 16, backgroundColor: '#ffffff', padding: 12, borderRadius: 10, border: '1px solid var(--sa-border)' }}>
-        <div className="sa-search-wrapper" style={{ flex: 1, width: 'auto' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 16, backgroundColor: '#ffffff', padding: 12, borderRadius: 10, border: '1px solid var(--sa-border)' }}>
+        <div className="sa-search-wrapper" style={{ flex: '1 1 220px', width: 'auto' }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--sa-text-muted)" strokeWidth="2.5">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
@@ -320,16 +320,16 @@ export const SectionModuleTab = ({ moduleId }) => {
       </div>
 
       {/* Data Table Container */}
-      <div tabIndex={0} role="region" aria-label="Scrollable data table" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+      <div tabIndex={0} role="region" aria-label="Scrollable data table" className="sa-table-scroll" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
+        <table style={{ width: '100%', minWidth: 780, borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--sa-border)' }}>
               {currentConfig.columns.map((col, idx) => (
-                <th key={idx} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <th key={idx} style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>
                   {col}
                 </th>
               ))}
-              <th style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>
+              <th style={{ padding: '12px 16px', fontSize: 10, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', textAlign: 'right', whiteSpace: 'nowrap' }}>
                 Actions
               </th>
             </tr>
@@ -391,7 +391,7 @@ export const SectionModuleTab = ({ moduleId }) => {
         </table>
       </div>
       {isOrderModule && (customerOrdersMeta?.pages || 0) > 1 && (
-        <nav aria-label="Order pages" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginTop: 12, fontSize: 12 }}>
+        <nav aria-label="Order pages" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 12, fontSize: 12 }}>
           <button type="button" className="sa-btn-primary" disabled={customerOrdersLoading || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>← Previous</button>
           <span>Page {customerOrdersMeta.page || page} of {customerOrdersMeta.pages}</span>
           <button type="button" className="sa-btn-primary" disabled={customerOrdersLoading || page >= customerOrdersMeta.pages} onClick={() => setPage(p => p + 1)}>Next →</button>

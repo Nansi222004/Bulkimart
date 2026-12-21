@@ -12,8 +12,9 @@
 .finance-workflow .finance-check { flex-direction: row; align-items: center; }
 .finance-workflow input[type=checkbox] { width: 20px; min-height: 20px; flex-shrink: 0; }
 .finance-table { overflow-x: auto; border: 1px solid #cae6ec; border-radius: 12px; background: white; }
-.finance-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.finance-table th, .finance-table td { padding: 12px; border-bottom: 1px solid #e1edf1; text-align: left; vertical-align: top; min-width: 110px; overflow-wrap: anywhere; }
+.finance-table table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 12px; }
+.finance-table th, .finance-table td { padding: 12px; border-bottom: 1px solid #e1edf1; text-align: left; vertical-align: top; min-width: 110px; overflow-wrap: break-word; word-break: normal; }
+.finance-table th { white-space: nowrap; }
 .finance-workflow details { padding: 10px 0; border-bottom: 1px solid #e1edf1; }
 .finance-workflow summary { cursor: pointer; padding: 8px 0; }
 
@@ -25,7 +26,7 @@
 .finance-records-table td { vertical-align: middle; }
 .finance-row-secondary { display: block; margin-top: 4px; color: #64748b; font-size: 11px; line-height: 1.4; }
 .finance-row-review { display: block; margin-top: 4px; color: #b45309; font-size: 11px; font-weight: 600; }
-.finance-status-badge { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #f1f5f9; text-transform: capitalize; font-size: 12px; font-weight: 600; }
+.finance-status-badge { display: inline-flex; align-items: center; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: #f1f5f9; text-transform: capitalize; font-size: 12px; font-weight: 600; }
 .finance-cash-remittance_reported, .finance-cash-collected { background: #e0f2fe; color: #0369a1; }
 .finance-cash-verified, .finance-cash-allocated { background: #dcfce7; color: #166534; }
 .finance-cash-discrepancy, .finance-cash-disputed { background: #fee2e2; color: #991b1b; }
@@ -82,13 +83,13 @@
 .finance-empty-state h4 { margin: 0 0 8px; }
 .finance-empty-state p { margin: 0; font-size: 13px; line-height: 1.6; color: #64748b; }
 @media (max-width: 767px) {
-  .finance-order-overlay { padding: 10px; }
-  .finance-order-dialog-header, .finance-order-dialog-body { padding: 16px; }
+  .finance-order-overlay { padding: 8px; }
+  .finance-order-dialog-header, .finance-order-dialog-body { padding: 14px 16px; }
   .finance-order-dialog-header h2 { font-size: 18px; }
   .finance-order-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .finance-order-cash-totals, .finance-order-reports { grid-template-columns: minmax(0, 1fr); }
   .finance-order-actions { flex-direction: row; }
-  .finance-order-dialog { height: 100%; }
+  .finance-order-dialog { height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
   .finance-order-header-actions { flex-direction: column-reverse; align-items: flex-end; }
   .finance-order-header-actions > button:first-child { padding: 6px 8px; min-height: 32px; }
   .finance-workflow .finance-order-tabs { padding: 8px 16px; flex-wrap: nowrap; overflow-x: auto; gap: 6px; }

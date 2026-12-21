@@ -14,6 +14,7 @@ import { Text, TextInput, money } from '../components/ui';
 import { ChevronLeft, ChevronRight, SearchIcon } from '../components/icons';
 import SelectField from '../components/SelectField';
 import Svg, { Line } from 'react-native-svg';
+import { formatDate } from '../utils/dateFormat';
 
 export const CHANNEL_LABEL = { grocery: 'Quick', ecommerce: 'Shop All' };
 export const STATUS_LABEL = {
@@ -65,7 +66,7 @@ export default function OrdersScreen() {
       id: o._id, orderNo: o.orderNo, productName: extra > 0 ? `${first.name} +${extra} more` : (first.name || 'Order'),
       img: first.image || '', qty: o.items?.reduce((n, i) => n + i.qty, 0) || 0, total: o.pricing?.totalAmount ?? 0,
       status: orderStatusLabel(o.status, o.type), statusType: STATUS_CLASS[o.status] || 'pending',
-      dateText: new Date(o.createdAt).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' }),
+      dateText: formatDate(o.createdAt),
       channel: o.salesChannel === 'wholesale' ? 'Wholesale' : CHANNEL_LABEL[o.type] || 'Order', delivery: deliveryLabelFor(o), raw: o,
     };
   });
