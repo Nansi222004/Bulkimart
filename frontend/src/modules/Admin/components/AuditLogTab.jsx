@@ -513,7 +513,7 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
 
       {detailModal.open && (
         <ModalPortal
-          className="sa-modal-overlay"
+          className="admin-modal-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Audit Entry Details"

@@ -502,7 +502,7 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
 
       {actionModal && (
         <ModalPortal
-          className="sa-modal-overlay"
+          className="admin-modal-overlay"
           role="dialog"
           aria-modal="true"
           aria-label={
