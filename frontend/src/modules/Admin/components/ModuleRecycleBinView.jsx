@@ -1,48 +1,39 @@
 import React, { useState } from 'react';
 import RecycleBinTab from './RecycleBinTab';
 import AuditLogTab from './AuditLogTab';
+import './FbbTab.css';
 
 export default function ModuleRecycleBinView({ module, label = 'Records', showActivity = true, children }) {
   const [tab, setTab] = useState('active');
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 px-1">
-        <button
-          type="button"
-          onClick={() => setTab('active')}
-          className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-            tab === 'active'
-              ? 'bg-slate-900 text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          {label}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('recycle-bin')}
-          className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-            tab === 'recycle-bin'
-              ? 'bg-rose-700 text-white'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          🗑️ Recycle Bin
-        </button>
-        {showActivity && module && (
+    <div>
+      <div className="fbb-ws" style={{ padding: '0 0 4px 0' }}>
+        <nav className="fbb-tabs" aria-label={`${label} workspace views`}>
           <button
             type="button"
-            onClick={() => setTab('activity')}
-            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-              tab === 'activity'
-                ? 'bg-sky-700 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
+            onClick={() => setTab('active')}
+            className={`fbb-tab${tab === 'active' ? ' is-active' : ''}`}
           >
-            📜 Activity Log
+            {label}
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => setTab('recycle-bin')}
+            className={`fbb-tab${tab === 'recycle-bin' ? ' is-active' : ''}`}
+          >
+            🗑️ Recycle Bin
+          </button>
+          {showActivity && module && (
+            <button
+              type="button"
+              onClick={() => setTab('activity')}
+              className={`fbb-tab${tab === 'activity' ? ' is-active' : ''}`}
+            >
+              📜 Activity Log
+            </button>
+          )}
+        </nav>
       </div>
 
       {tab === 'recycle-bin' ? (

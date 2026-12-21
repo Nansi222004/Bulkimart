@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminGet } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
 import DateInput from '../../../components/DateInput';
-import { downloadAdminFile, exportErrorText } from './ModuleReports';
+import ModalPortal from '../../../components/ModalPortal';
+import { Badge, Btn, CardHead, PageControls, Table } from './accessUi';
+import './FbbTab.css';
 
 const ACTION_OPTIONS = [
   ['', 'All Actions'],
@@ -32,11 +34,11 @@ const SORT_OPTIONS = [
   ['oldest', 'Oldest First'],
 ];
 
-const outcomeBadgeClass = (outcome) => {
-  if (outcome === 'success') return 'bg-emerald-100 text-emerald-800';
-  if (outcome === 'denied') return 'bg-amber-100 text-amber-800';
-  if (outcome === 'failed') return 'bg-rose-100 text-rose-800';
-  return 'bg-slate-100 text-slate-700';
+const outcomeTone = (outcome) => {
+  if (outcome === 'success') return 'is-good';
+  if (outcome === 'denied') return 'is-warn';
+  if (outcome === 'failed') return 'is-bad';
+  return 'is-info';
 };
 
 const outcomeLabel = (outcome) => {
@@ -104,8 +106,6 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
   const [forbidden, setForbidden] = useState(false);
 
   const [filterMeta, setFilterMeta] = useState({ modules: [], actors: [] });
-  const [exporting, setExporting] = useState(false);
-  const [exportMessage, setExportMessage] = useState(null);
 
   const [detailModal, setDetailModal] = useState({
     open: false,
@@ -165,36 +165,6 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
 
   const dateRangeInvalid = Boolean(fromDate && toDate && fromDate > toDate);
 
-  // The same filters drive the list and the Excel download.
-  const filterParams = () => {
-    const params = new URLSearchParams();
-    params.set('sort', sort);
-    if (fixedModule) params.set('module', fixedModule);
-    else if (moduleFilter && moduleFilter !== 'all') params.set('module', moduleFilter);
-    if (fixedRecordId) params.set('recordId', fixedRecordId);
-    if (actionFilter) params.set('action', actionFilter);
-    if (actorIdFilter) params.set('actorId', actorIdFilter);
-    if (outcomeFilter) params.set('outcome', outcomeFilter);
-    if (fromDate) params.set('from', fromDate);
-    if (toDate) params.set('to', toDate);
-    if (search) params.set('search', search);
-    return params;
-  };
-
-  const downloadExcel = async () => {
-    if (exporting || dateRangeInvalid) return;
-    setExporting(true);
-    setExportMessage(null);
-    try {
-      const filename = await downloadAdminFile(`/audit-logs/export?${filterParams().toString()}`);
-      setExportMessage({ ok: true, text: `Downloaded ${filename}` });
-    } catch (err) {
-      setExportMessage({ ok: false, text: exportErrorText(err) });
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const loadLogs = useCallback(async () => {
     if (dateRangeInvalid) {
       setError('Start date (From) cannot be after End date (To).');
@@ -205,9 +175,22 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
     setLoading(true);
     setError('');
     try {
-      const params = filterParams();
+      const params = new URLSearchParams();
       params.set('page', String(page));
       params.set('limit', '20');
+      params.set('sort', sort);
+      if (fixedModule) {
+        params.set('module', fixedModule);
+      } else if (moduleFilter && moduleFilter !== 'all') {
+        params.set('module', moduleFilter);
+      }
+      if (fixedRecordId) params.set('recordId', fixedRecordId);
+      if (actionFilter) params.set('action', actionFilter);
+      if (actorIdFilter) params.set('actorId', actorIdFilter);
+      if (outcomeFilter) params.set('outcome', outcomeFilter);
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      if (search) params.set('search', search);
 
       const res = await adminGet(`/audit-logs?${params.toString()}`);
       const list = Array.isArray(res?.data) ? res.data : [];
@@ -288,60 +271,44 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
   );
 
   return (
-    <div className={embedded ? 'space-y-4' : 'p-4 sm:p-6 space-y-5'}>
+    <div className="fbb-ws" style={embedded ? { padding: 0 } : undefined}>
       {!embedded && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 break-words">
-              Audit Log
-            </h1>
-            <p className="text-sm text-slate-500 mt-0.5 break-words">
-              Read-only activity history across admin modules with old and new field changes.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 whitespace-nowrap">
-              {metaInfo.total} {metaInfo.total === 1 ? 'Event' : 'Events'}
-            </span>
-            <button
-              type="button"
-              onClick={loadLogs}
-              disabled={loading}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
-            >
-              Refresh
-            </button>
-            <button
-              type="button"
-              onClick={downloadExcel}
-              disabled={exporting || loading || dateRangeInvalid}
-              aria-busy={exporting}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
-            >
-              {exporting ? 'Preparing…' : 'Download Excel'}
-            </button>
-          </div>
+        <div className="fbb-ws-head">
+          <h2 className="fbb-ws-title">Audit Log</h2>
+          <p className="fbb-ws-subtitle">
+            Read-only activity history across admin modules with old and new field changes.
+          </p>
         </div>
       )}
-      {!embedded && exportMessage && (
-        <p role={exportMessage.ok ? 'status' : 'alert'} className={`text-sm ${exportMessage.ok ? 'text-emerald-700' : 'text-red-700'}`}>
-          {exportMessage.text}
-        </p>
-      )}
 
-      {/* Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 space-y-3 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <section>
+        <CardHead
+          title={embedded ? 'Module Activity Log' : 'Activity History'}
+          action={
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Badge tone="is-info">
+                {metaInfo.total} {metaInfo.total === 1 ? 'Event' : 'Events'}
+              </Badge>
+              <Btn onClick={loadLogs} disabled={loading}>
+                {loading ? 'Loading…' : 'Refresh'}
+              </Btn>
+              <Btn onClick={resetFilters}>Reset</Btn>
+            </div>
+          }
+        >
+          Filter by module, action, staff, outcome, or date range (DD-MM-YYYY).
+        </CardHead>
+
+        <div className="fbb-form" style={{ marginBottom: 16 }}>
           {!fixedModule && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Module</label>
+            <label className="fbb-field">
+              <span className="fbb-field-label">Module</span>
               <select
                 value={moduleFilter}
                 onChange={(e) => {
                   setModuleFilter(e.target.value);
                   setPage(1);
                 }}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
               >
                 <option value="all">All Permitted Modules</option>
                 {filterMeta.modules.map((m) => (
@@ -350,18 +317,17 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Action</label>
+          <label className="fbb-field">
+            <span className="fbb-field-label">Action</span>
             <select
               value={actionFilter}
               onChange={(e) => {
                 setActionFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
               {ACTION_OPTIONS.map(([val, label]) => (
                 <option key={val || 'all'} value={val}>
@@ -369,17 +335,16 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Actor / Staff</label>
+          <label className="fbb-field">
+            <span className="fbb-field-label">Actor / Staff</span>
             <select
               value={actorIdFilter}
               onChange={(e) => {
                 setActorIdFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
               <option value="">All Staff</option>
               {filterMeta.actors.map((a) => (
@@ -388,17 +353,16 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Outcome</label>
+          <label className="fbb-field">
+            <span className="fbb-field-label">Outcome</span>
             <select
               value={outcomeFilter}
               onChange={(e) => {
                 setOutcomeFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
               {OUTCOME_OPTIONS.map(([val, label]) => (
                 <option key={val || 'all'} value={val}>
@@ -406,12 +370,10 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 </option>
               ))}
             </select>
-          </div>
-        </div>
+          </label>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">From Date</label>
+          <div className="fbb-field">
+            <span className="fbb-field-label">From Date</span>
             <DateInput
               value={fromDate}
               onChange={(e) => {
@@ -419,12 +381,11 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 setPage(1);
               }}
               aria-label="From Date"
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">To Date</label>
+          <div className="fbb-field">
+            <span className="fbb-field-label">To Date</span>
             <DateInput
               value={toDate}
               onChange={(e) => {
@@ -432,19 +393,17 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 setPage(1);
               }}
               aria-label="To Date"
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Sort</label>
+          <label className="fbb-field">
+            <span className="fbb-field-label">Sort</span>
             <select
               value={sort}
               onChange={(e) => {
                 setSort(e.target.value);
                 setPage(1);
               }}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
               {SORT_OPTIONS.map(([val, label]) => (
                 <option key={val} value={val}>
@@ -452,361 +411,242 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          <div className="flex gap-2">
-            <div className="flex-1 min-w-0">
-              <label className="block text-xs font-medium text-slate-600 mb-1">Search</label>
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Record name, ID, action..."
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="self-end px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-            >
-              Reset
-            </button>
-          </div>
+          <label className={`fbb-field${fixedModule ? ' span-2' : ''}`}>
+            <span className="fbb-field-label">Search</span>
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Record name, ID, action..."
+            />
+          </label>
         </div>
-      </div>
 
-      {/* Error / Permission Denied */}
-      {error && (
-        <div
-          role="alert"
-          className={`rounded-xl border px-4 py-3 text-sm ${
-            forbidden
-              ? 'bg-amber-50 border-amber-200 text-amber-900'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          {error}
-        </div>
-      )}
-
-      {/* Loading */}
-      {loading && (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-          Loading audit log entries...
-        </div>
-      )}
-
-      {/* Empty */}
-      {!loading && !error && rows.length === 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-          <p className="text-sm font-medium text-slate-700">No audit log entries found</p>
-          <p className="text-xs text-slate-500 mt-1">
-            Try clearing filters or selecting a wider date range.
+        {error && (
+          <p role="alert" className={forbidden ? 'fbb-warn' : 'fbb-error'}>
+            {error}
           </p>
-        </div>
-      )}
+        )}
 
-      {/* Desktop Table */}
-      {!loading && rows.length > 0 && (
-        <>
-          <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                    <th className="py-3 px-4 whitespace-nowrap">Timestamp</th>
-                    <th className="py-3 px-4 min-w-[140px]">Actor</th>
-                    <th className="py-3 px-4 min-w-[110px]">Module</th>
-                    <th className="py-3 px-4 min-w-[120px]">Action</th>
-                    <th className="py-3 px-4 min-w-[160px]">Record</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Outcome</th>
-                    <th className="py-3 px-4 min-w-[180px]">Reason / Summary</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
-                  {rows.map((row) => (
-                    <tr key={row._id} className="hover:bg-slate-50/70 align-top">
-                      <td className="py-3 px-4 whitespace-nowrap text-xs text-slate-600">
-                        {formatDateTime(row.at)}
-                      </td>
-                      <td className="py-3 px-4 break-words">
-                        <div className="font-medium text-slate-900">
-                          {row.actorName || row.actorId?.name || 'System'}
-                        </div>
-                        {row.actorRole && (
-                          <div className="text-xs text-slate-500">{row.actorRole}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 break-words text-xs font-medium text-slate-700">
-                        {moduleLabelMap[row.module] || row.module || '—'}
-                      </td>
-                      <td className="py-3 px-4 break-words">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-800 text-xs font-mono">
-                          {row.action}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 break-words">
-                        <div className="font-medium text-slate-900">
-                          {row.recordName || row.recordType || '—'}
-                        </div>
-                        {row.recordId && (
-                          <div className="text-xs text-slate-400 font-mono truncate max-w-[180px]">
-                            {row.recordId}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${outcomeBadgeClass(
-                            row.outcome
-                          )}`}
-                        >
-                          {outcomeLabel(row.outcome)}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 break-words text-xs text-slate-600 max-w-[260px]">
-                        {row.reason || row.errorMessage || row.detail || '—'}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openDetails(row)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs font-medium text-sky-700 hover:bg-sky-50 whitespace-nowrap"
-                        >
-                          View Details
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-3">
-            {rows.map((row) => (
-              <div
-                key={row._id}
-                className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5 shadow-sm"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs text-slate-500">{formatDateTime(row.at)}</div>
-                    <div className="font-semibold text-sm text-slate-900 break-words mt-0.5">
-                      {row.recordName || row.recordType || row.action}
+        {loading ? (
+          <p className="fbb-empty">Loading audit log entries…</p>
+        ) : (
+          <>
+            <Table
+              rows={rows}
+              empty="No audit log entries found. Try clearing filters or selecting a wider date range."
+              columns={[
+                [
+                  'Timestamp',
+                  (row) => (
+                    <span style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>
+                      {formatDateTime(row.at)}
+                    </span>
+                  ),
+                ],
+                [
+                  'Actor',
+                  (row) => (
+                    <>
+                      <strong>{row.actorName || row.actorId?.name || 'System'}</strong>
+                      {row.actorRole && <div className="fbb-sub">{row.actorRole}</div>}
+                    </>
+                  ),
+                ],
+                [
+                  'Module',
+                  (row) => (
+                    <span>{moduleLabelMap[row.module] || row.module || '—'}</span>
+                  ),
+                ],
+                [
+                  'Action',
+                  (row) => (
+                    <code style={{ fontSize: 12, background: '#f1f5f9', padding: '2px 6px', borderRadius: 5 }}>
+                      {row.action}
+                    </code>
+                  ),
+                ],
+                [
+                  'Record',
+                  (row) => (
+                    <>
+                      <strong>{row.recordName || row.recordType || '—'}</strong>
+                      {row.recordId && <div className="fbb-sub" style={{ fontFamily: 'monospace' }}>{row.recordId}</div>}
+                    </>
+                  ),
+                ],
+                [
+                  'Outcome',
+                  (row) => (
+                    <Badge tone={outcomeTone(row.outcome)}>
+                      {outcomeLabel(row.outcome)}
+                    </Badge>
+                  ),
+                ],
+                [
+                  'Reason / Summary',
+                  (row) => (
+                    <div style={{ maxWidth: 260, fontSize: 12.5, color: '#475569' }}>
+                      {row.reason || row.errorMessage || row.detail || '—'}
                     </div>
-                  </div>
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 ${outcomeBadgeClass(
-                      row.outcome
-                    )}`}
-                  >
-                    {outcomeLabel(row.outcome)}
-                  </span>
-                </div>
+                  ),
+                ],
+                [
+                  'Details',
+                  (row) => (
+                    <Btn onClick={() => openDetails(row)}>View Details</Btn>
+                  ),
+                ],
+              ]}
+            />
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-slate-400 block">Actor</span>
-                    <span className="text-slate-800 font-medium break-words">
-                      {row.actorName || row.actorId?.name || 'System'}
-                    </span>
-                    {row.actorRole && (
-                      <span className="text-slate-500 block break-words">{row.actorRole}</span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-slate-400 block">Module & Action</span>
-                    <span className="text-slate-800 font-medium break-words">
-                      {moduleLabelMap[row.module] || row.module || '—'}
-                    </span>
-                    <span className="text-slate-600 font-mono block break-words">{row.action}</span>
-                  </div>
-                </div>
+            <PageControls
+              meta={{ page, limit: metaInfo.limit || 20, total: metaInfo.total }}
+              onPage={(next) => setPage(Math.max(1, Math.min(metaInfo.pages || 1, next)))}
+            />
+          </>
+        )}
+      </section>
 
-                {(row.reason || row.errorMessage || row.detail) && (
-                  <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2 break-words">
-                    {row.reason || row.errorMessage || row.detail}
-                  </div>
-                )}
-
-                <div className="flex justify-end pt-1">
-                  <button
-                    type="button"
-                    onClick={() => openDetails(row)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-sky-700 hover:bg-sky-50 whitespace-nowrap"
-                  >
-                    View Details
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Pagination */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm">
-            <div className="text-xs text-slate-600">
-              Page <span className="font-semibold text-slate-900">{page}</span> of{' '}
-              <span className="font-semibold text-slate-900">{metaInfo.pages}</span> ({metaInfo.total}{' '}
-              total)
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= metaInfo.pages || loading}
-                onClick={() => setPage((p) => Math.min(metaInfo.pages, p + 1))}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Read-only Detail & Old vs New Comparison Modal */}
       {detailModal.open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4"
+        <ModalPortal
+          className="sa-modal-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Audit Entry Details"
         >
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-200">
-              <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 break-words">
-                  Audit Entry Details
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Read-only audit snapshot
-                </p>
+          <div
+            className="fbb-ws"
+            style={{
+              background: '#fff',
+              borderRadius: 16,
+              width: 'min(760px, 95vw)',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              padding: 0,
+              boxShadow: '0 20px 50px rgba(15, 23, 42, .25)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '16px 20px',
+                borderBottom: '1px solid #e2e8f0',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Audit Entry Details</h3>
+                <p style={{ margin: '2px 0 0', fontSize: 12 }}>Read-only audit snapshot</p>
               </div>
-              <button
-                type="button"
+              <Btn
                 onClick={() => setDetailModal({ open: false, loading: false, error: '', entry: null })}
                 aria-label="Close audit details"
-                className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 text-sm font-medium shrink-0"
               >
                 Close
-              </button>
+              </Btn>
             </div>
 
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
-              {detailModal.loading && (
-                <div className="text-sm text-slate-500">Loading full entry details...</div>
-              )}
-
-              {detailModal.error && (
-                <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
-                  {detailModal.error}
-                </div>
-              )}
+            <div style={{ padding: 20, overflowY: 'auto', display: 'grid', gap: 16 }}>
+              {detailModal.loading && <p className="fbb-muted">Loading full entry details…</p>}
+              {detailModal.error && <p className="fbb-warn">{detailModal.error}</p>}
 
               {detailModal.entry && (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs">
+                  <div
+                    className="fbb-form cols-2"
+                    style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 12,
+                      padding: 14,
+                    }}
+                  >
                     <div>
-                      <span className="text-slate-400 block">Timestamp</span>
-                      <span className="font-medium text-slate-900">
-                        {formatDateTime(detailModal.entry.at)}
-                      </span>
+                      <div className="fbb-field-label">Timestamp</div>
+                      <strong style={{ fontSize: 13 }}>{formatDateTime(detailModal.entry.at)}</strong>
                     </div>
                     <div>
-                      <span className="text-slate-400 block">Outcome</span>
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full font-medium mt-0.5 ${outcomeBadgeClass(
-                          detailModal.entry.outcome
-                        )}`}
-                      >
+                      <div className="fbb-field-label">Outcome</div>
+                      <Badge tone={outcomeTone(detailModal.entry.outcome)}>
                         {outcomeLabel(detailModal.entry.outcome)}
-                      </span>
+                      </Badge>
                     </div>
                     <div>
-                      <span className="text-slate-400 block">Actor</span>
-                      <span className="font-medium text-slate-900 break-words">
+                      <div className="fbb-field-label">Actor</div>
+                      <strong style={{ fontSize: 13 }}>
                         {detailModal.entry.actorName || detailModal.entry.actorId?.name || 'System'}
                         {detailModal.entry.actorRole ? ` (${detailModal.entry.actorRole})` : ''}
-                      </span>
+                      </strong>
                     </div>
                     <div>
-                      <span className="text-slate-400 block">Module & Action</span>
-                      <span className="font-medium text-slate-900 break-words">
+                      <div className="fbb-field-label">Module &amp; Action</div>
+                      <strong style={{ fontSize: 13 }}>
                         {moduleLabelMap[detailModal.entry.module] || detailModal.entry.module || '—'} ·{' '}
-                        <span className="font-mono">{detailModal.entry.action}</span>
-                      </span>
+                        <code>{detailModal.entry.action}</code>
+                      </strong>
                     </div>
                     <div>
-                      <span className="text-slate-400 block">Record</span>
-                      <span className="font-medium text-slate-900 break-words">
+                      <div className="fbb-field-label">Record</div>
+                      <strong style={{ fontSize: 13 }}>
                         {detailModal.entry.recordName || detailModal.entry.recordType || '—'}
-                      </span>
+                      </strong>
                       {detailModal.entry.recordId && (
-                        <span className="text-slate-500 font-mono block break-all">
+                        <div className="fbb-sub" style={{ fontFamily: 'monospace' }}>
                           ID: {detailModal.entry.recordId}
-                        </span>
+                        </div>
                       )}
                     </div>
                     <div>
-                      <span className="text-slate-400 block">Request ID</span>
-                      <span className="font-mono text-slate-700 break-all">
+                      <div className="fbb-field-label">Request ID</div>
+                      <span style={{ fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                         {detailModal.entry.requestId || '—'}
                       </span>
                     </div>
                     {(detailModal.entry.reason || detailModal.entry.detail || detailModal.entry.errorMessage) && (
-                      <div className="sm:col-span-2">
-                        <span className="text-slate-400 block">Reason / Summary</span>
-                        <span className="text-slate-800 break-words">
+                      <div className="span-2">
+                        <div className="fbb-field-label">Reason / Summary</div>
+                        <div style={{ fontSize: 13, color: '#334155' }}>
                           {detailModal.entry.reason ||
                             detailModal.entry.errorMessage ||
                             detailModal.entry.detail}
-                        </span>
+                        </div>
                       </div>
                     )}
                   </div>
 
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900 mb-2">
-                      Old vs New Values
-                    </h3>
+                    <h4 style={{ marginTop: 0 }}>Old vs New Values</h4>
                     {diffRows.length === 0 ? (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
-                        No before/after field snapshot recorded for this event.
-                      </div>
+                      <p className="fbb-empty">No before/after field snapshot recorded for this event.</p>
                     ) : (
-                      <div className="border border-slate-200 rounded-xl overflow-x-auto">
-                        <table className="w-full text-left border-collapse text-xs">
+                      <div className="fbb-table-wrap">
+                        <table className="fbb-table">
                           <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                              <th className="py-2.5 px-3 min-w-[120px]">Field</th>
-                              <th className="py-2.5 px-3 min-w-[160px]">Old Value</th>
-                              <th className="py-2.5 px-3 min-w-[160px]">New Value</th>
+                            <tr>
+                              <th>Field</th>
+                              <th>Old Value</th>
+                              <th>New Value</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100">
+                          <tbody>
                             {diffRows.map((d) => (
                               <tr
                                 key={d.field}
-                                className={d.changed ? 'bg-amber-50/40 align-top' : 'align-top'}
+                                style={d.changed ? { background: '#fffbeb' } : undefined}
                               >
-                                <td className="py-2 px-3 font-mono font-medium text-slate-800 break-words">
-                                  {d.field}
-                                </td>
-                                <td className="py-2 px-3 text-rose-700 font-mono whitespace-pre-wrap break-words">
+                                <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{d.field}</td>
+                                <td style={{ fontFamily: 'monospace', color: '#b91c1c', whiteSpace: 'pre-wrap' }}>
                                   {formatValue(d.before)}
                                 </td>
-                                <td className="py-2 px-3 text-emerald-700 font-mono whitespace-pre-wrap break-words">
+                                <td style={{ fontFamily: 'monospace', color: '#15803d', whiteSpace: 'pre-wrap' }}>
                                   {formatValue(d.after)}
                                 </td>
                               </tr>
@@ -820,17 +660,24 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
               )}
             </div>
 
-            <div className="flex justify-end px-4 sm:px-6 py-3 border-t border-slate-200 bg-slate-50">
-              <button
-                type="button"
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                padding: '12px 20px',
+                borderTop: '1px solid #e2e8f0',
+                background: '#f8fafc',
+              }}
+            >
+              <Btn
+                primary
                 onClick={() => setDetailModal({ open: false, loading: false, error: '', entry: null })}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
               >
                 Close
-              </button>
+              </Btn>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

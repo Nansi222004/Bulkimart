@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { adminGet, adminPost } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
 import DateInput from '../../../components/DateInput';
+import ModalPortal from '../../../components/ModalPortal';
 import { downloadAdminFile, exportErrorText } from './ModuleReports';
 import { useAdmin } from '../context/AdminContext';
+import { Badge, Btn, CardHead, PageControls, Table } from './accessUi';
+import './FbbTab.css';
 
 const MODULE_OPTIONS = [
   ['all', 'All Modules'],
@@ -42,10 +45,11 @@ const TYPE_LABELS = {
   training_video: 'Training Video',
 };
 
-const statusBadgeClass = (status) => {
-  if (status === 'restored') return 'bg-emerald-100 text-emerald-800';
-  if (status === 'permanently_deleted') return 'bg-slate-200 text-slate-700';
-  return 'bg-amber-100 text-amber-800';
+const statusTone = (status) => {
+  if (status === 'restored') return 'is-good';
+  if (status === 'permanently_deleted') return 'is-bad';
+  if (status === 'deleting' || status === 'restoring' || status === 'permanently_deleting') return 'is-info';
+  return 'is-warn';
 };
 
 const statusLabel = (status) => {
@@ -75,10 +79,24 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
   const [notice, setNotice] = useState(null);
   const [exporting, setExporting] = useState(false);
 
+  // Action modal state (restore or permanent delete)
+  const [actionModal, setActionModal] = useState(null); // { mode: 'restore'|'permanent', item }
+  const [reason, setReason] = useState('');
+  const [confirmText, setConfirmText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState('');
+
+  useEffect(() => {
+    if (fixedModule) setModuleFilter(fixedModule);
+  }, [fixedModule]);
+
   // Downloads what the filters show (the server limits it to modules this admin may view).
   const downloadExcel = async () => {
     if (exporting) return;
-    if (fromDate && toDate && fromDate > toDate) { setNotice({ ok: false, text: '"From" date cannot be after "To" date.' }); return; }
+    if (fromDate && toDate && fromDate > toDate) {
+      setNotice({ ok: false, text: '"From" date cannot be after "To" date.' });
+      return;
+    }
     setExporting(true);
     setNotice(null);
     try {
@@ -96,17 +114,6 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
       setExporting(false);
     }
   };
-
-  // Action modal state (restore or permanent delete)
-  const [actionModal, setActionModal] = useState(null); // { mode: 'restore'|'permanent', item }
-  const [reason, setReason] = useState('');
-  const [confirmText, setConfirmText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [modalError, setModalError] = useState('');
-
-  useEffect(() => {
-    if (fixedModule) setModuleFilter(fixedModule);
-  }, [fixedModule]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -195,333 +202,308 @@ export default function RecycleBinTab({ module: fixedModule = '', embedded = fal
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / 20));
-
   return (
-    <div className={embedded ? 'mt-4 space-y-4' : 'space-y-4'}>
+    <div className="fbb-ws" style={embedded ? { padding: 0 } : undefined}>
       {!embedded && (
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">Recycle Bin</h2>
-            <p className="text-sm text-slate-500">
-              Soft-deleted records are retained indefinitely. Restore records or permanently delete them (Super Admin only).
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex w-fit items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 whitespace-nowrap">
-              {total} {total === 1 ? 'record' : 'records'}
-            </span>
-            <button
-              type="button"
-              onClick={downloadExcel}
-              disabled={exporting || loading}
-              aria-busy={exporting}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
-            >
-              {exporting ? 'Preparing…' : 'Download Excel'}
-            </button>
-          </div>
+        <div className="fbb-ws-head">
+          <h2 className="fbb-ws-title">Recycle Bin</h2>
+          <p className="fbb-ws-subtitle">
+            Soft-deleted records are retained indefinitely. Restore records or permanently delete them (Super Admin only).
+          </p>
         </div>
       )}
 
       {notice && (
         <div
-          className={`flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
-            notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
+          role={notice.ok ? 'status' : 'alert'}
+          className={notice.ok ? 'fbb-ok' : 'fbb-error'}
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}
         >
-          <span className="break-words">{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="text-xs font-semibold underline shrink-0">
-            Dismiss
-          </button>
+          <span>{notice.text}</span>
+          <Btn onClick={() => setNotice(null)}>Dismiss</Btn>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5">
-        {!fixedModule && (
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Module</label>
+      <section>
+        <CardHead
+          title={embedded ? 'Deleted Records' : 'Archived & Soft-Deleted Records'}
+          action={
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Badge tone="is-info">
+                {total} {total === 1 ? 'record' : 'records'}
+              </Badge>
+              <Btn onClick={load} disabled={loading}>
+                {loading ? 'Loading…' : 'Refresh'}
+              </Btn>
+              <Btn primary onClick={downloadExcel} disabled={exporting || loading} aria-busy={exporting}>
+                {exporting ? 'Preparing…' : 'Download Excel'}
+              </Btn>
+            </div>
+          }
+        >
+          Filter deleted items by module, status, date range (DD-MM-YYYY), or search.
+        </CardHead>
+
+        <div className="fbb-form" style={{ marginBottom: 16 }}>
+          {!fixedModule && (
+            <label className="fbb-field">
+              <span className="fbb-field-label">Module</span>
+              <select
+                value={moduleFilter}
+                onChange={(e) => {
+                  setModuleFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                {MODULE_OPTIONS.map(([val, label]) => (
+                  <option key={val} value={val}>{label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="fbb-field">
+            <span className="fbb-field-label">Status</span>
             <select
-              value={moduleFilter}
-              onChange={(e) => { setModuleFilter(e.target.value); setPage(1); }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
             >
-              {MODULE_OPTIONS.map(([val, label]) => (
+              {STATUS_OPTIONS.map(([val, label]) => (
                 <option key={val} value={val}>{label}</option>
               ))}
             </select>
-          </div>
-        )}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Status</label>
-          <select
-            value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
-          >
-            {STATUS_OPTIONS.map(([val, label]) => (
-              <option key={val} value={val}>{label}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Search</label>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Name, code, reason..."
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">From Date</label>
-          <DateInput value={fromDate} onChange={(val) => { setFromDate(val); setPage(1); }} />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">To Date</label>
-          <DateInput value={toDate} onChange={(val) => { setToDate(val); setPage(1); }} />
-        </div>
-      </div>
+          </label>
 
-      {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Loading Recycle Bin...
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          No records found in Recycle Bin for the selected filters.
-        </div>
-      ) : (
-        <>
-          {/* Mobile card layout */}
-          <div className="space-y-3 md:hidden">
-            {rows.map((item) => (
-              <div key={item._id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 break-words">{item.recordName || '—'}</div>
-                    <div className="text-xs text-slate-500 break-words">
-                      {TYPE_LABELS[item.recordType] || item.recordType} · {item.module}
-                    </div>
-                  </div>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${statusBadgeClass(item.status)}`}>
-                    {statusLabel(item.status)}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-600 space-y-1">
-                  <div><span className="font-medium">Deleted by:</span> {item.deletedBy?.name || item.deletedBy?.email || '—'}</div>
-                  <div><span className="font-medium">Deleted on:</span> {formatDateTime(item.deletedAt)}</div>
-                  <div><span className="font-medium">Approved by:</span> {item.soleSuperAdmin ? 'Sole Super Admin – no second approver' : (item.approvedBy?.name || item.approvedBy?.email || '—')}</div>
-                  <div className="break-words"><span className="font-medium">Reason:</span> {item.deleteReason || '—'}</div>
-                </div>
-                {item.status === 'deleted' && (
-                  <div className="flex flex-wrap gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => openModal('restore', item)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      Restore
-                    </button>
-                    {isSuperAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => openModal('permanent', item)}
-                        className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                      >
-                        Permanent Delete
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
+          <label className="fbb-field">
+            <span className="fbb-field-label">Search</span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Name, code, reason..."
+            />
+          </label>
+
+          <div className="fbb-field">
+            <span className="fbb-field-label">From Date</span>
+            <DateInput
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e?.target ? e.target.value : e);
+                setPage(1);
+              }}
+              aria-label="From Date"
+            />
           </div>
 
-          {/* Desktop table */}
-          <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
-                <tr>
-                  <th className="px-4 py-3 min-w-[180px]">Item</th>
-                  <th className="px-4 py-3 min-w-[130px]">Type / Module</th>
-                  <th className="px-4 py-3 min-w-[140px]">Deleted By</th>
-                  <th className="px-4 py-3 min-w-[165px]">Deleted Date</th>
-                  <th className="px-4 py-3 min-w-[180px]">Reason</th>
-                  <th className="px-4 py-3 min-w-[150px]">Approved By</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {rows.map((item) => (
-                  <tr key={item._id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 align-top">
-                      <div className="font-medium text-slate-900 break-words">{item.recordName || '—'}</div>
-                      {item.recordRef && <div className="text-xs text-slate-500 break-words">{item.recordRef}</div>}
-                    </td>
-                    <td className="px-4 py-3 align-top text-slate-700">
-                      <div>{TYPE_LABELS[item.recordType] || item.recordType}</div>
-                      <div className="text-xs text-slate-500 capitalize">{item.module}</div>
-                    </td>
-                    <td className="px-4 py-3 align-top text-slate-700">
-                      {item.deletedBy?.name || item.deletedBy?.email || '—'}
-                    </td>
-                    <td className="px-4 py-3 align-top text-slate-700 whitespace-nowrap">
-                      {formatDateTime(item.deletedAt)}
-                    </td>
-                    <td className="px-4 py-3 align-top text-slate-700 break-words max-w-xs">
+          <div className="fbb-field">
+            <span className="fbb-field-label">To Date</span>
+            <DateInput
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e?.target ? e.target.value : e);
+                setPage(1);
+              }}
+              aria-label="To Date"
+            />
+          </div>
+        </div>
+
+        {loading ? (
+          <p className="fbb-empty">Loading Recycle Bin…</p>
+        ) : (
+          <>
+            <Table
+              rows={rows}
+              empty="No records found in Recycle Bin for the selected filters."
+              columns={[
+                [
+                  'Item',
+                  (item) => (
+                    <>
+                      <strong>{item.recordName || '—'}</strong>
+                      {item.recordRef && <div className="fbb-sub">{item.recordRef}</div>}
+                    </>
+                  ),
+                ],
+                [
+                  'Type / Module',
+                  (item) => (
+                    <>
+                      <span>{TYPE_LABELS[item.recordType] || item.recordType}</span>
+                      <div className="fbb-sub" style={{ textTransform: 'capitalize' }}>{item.module}</div>
+                    </>
+                  ),
+                ],
+                [
+                  'Deleted By',
+                  (item) => <span>{item.deletedBy?.name || item.deletedBy?.email || '—'}</span>,
+                ],
+                [
+                  'Deleted Date',
+                  (item) => <span style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{formatDateTime(item.deletedAt)}</span>,
+                ],
+                [
+                  'Reason',
+                  (item) => (
+                    <div style={{ maxWidth: 240, fontSize: 12.5, color: '#475569' }}>
                       {item.deleteReason || '—'}
-                    </td>
-                    <td className="px-4 py-3 align-top text-slate-700 break-words">
+                    </div>
+                  ),
+                ],
+                [
+                  'Approved By',
+                  (item) => (
+                    <span>
                       {item.soleSuperAdmin
                         ? 'Sole Super Admin – no second approver'
                         : (item.approvedBy?.name || item.approvedBy?.email || '—')}
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${statusBadgeClass(item.status)}`}>
-                        {statusLabel(item.status)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 align-top text-right">
-                      {item.status === 'deleted' ? (
-                        <div className="inline-flex flex-wrap justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openModal('restore', item)}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap"
+                    </span>
+                  ),
+                ],
+                [
+                  'Status',
+                  (item) => <Badge tone={statusTone(item.status)}>{statusLabel(item.status)}</Badge>,
+                ],
+                [
+                  'Actions',
+                  (item) =>
+                    item.status === 'deleted' ? (
+                      <div className="fbb-row-actions">
+                        <Btn primary onClick={() => openModal('restore', item)}>Restore</Btn>
+                        {isSuperAdmin && (
+                          <Btn
+                            style={{ color: '#b91c1c', borderColor: '#fca5a5' }}
+                            onClick={() => openModal('permanent', item)}
                           >
-                            Restore
-                          </button>
-                          {isSuperAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => openModal('permanent', item)}
-                              className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 whitespace-nowrap"
-                            >
-                              Permanent Delete
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                            Permanent Delete
+                          </Btn>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="fbb-muted">—</span>
+                    ),
+                ],
+              ]}
+            />
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-slate-600">
-              <span>Page {page} of {totalPages}</span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-50"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-50"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
+            <PageControls
+              meta={{ page, limit: 20, total }}
+              onPage={(next) => setPage(next)}
+            />
+          </>
+        )}
+      </section>
 
       {actionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <ModalPortal
+          className="sa-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={actionModal.mode === 'restore' ? 'Restore Record' : 'Permanently Delete Record'}
+        >
           <form
             onSubmit={handleConfirmAction}
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl bg-white p-5 shadow-xl space-y-4"
+            className="fbb-ws"
+            style={{
+              background: '#fff',
+              borderRadius: 16,
+              width: 'min(480px, 95vw)',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              padding: 0,
+              boxShadow: '0 20px 50px rgba(15, 23, 42, .25)',
+            }}
           >
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-lg font-semibold text-slate-900">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '16px 20px',
+                borderBottom: '1px solid #e2e8f0',
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
                 {actionModal.mode === 'restore' ? 'Restore Record' : 'Permanently Delete Record'}
               </h3>
-              <button
-                type="button"
-                onClick={() => setActionModal(null)}
-                className="rounded px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
-              >
-                ✕
-              </button>
+              <Btn onClick={() => setActionModal(null)} aria-label="Close modal">✕</Btn>
             </div>
 
-            <p className="text-sm text-slate-600 break-words">
-              {actionModal.mode === 'restore'
-                ? `Restore "${actionModal.item.recordName}" back to ${actionModal.item.module}? Duplicate codes, slugs, SKUs, phones, or emails will block restore.`
-                : `Permanently delete "${actionModal.item.recordName}"? This cannot be undone and is blocked if linked to orders, payments, ledgers, payouts, or invoices.`}
-            </p>
+            <div style={{ padding: 20, overflowY: 'auto', display: 'grid', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: 13, color: '#475569', lineHeight: 1.5 }}>
+                {actionModal.mode === 'restore'
+                  ? `Restore "${actionModal.item.recordName}" back to ${actionModal.item.module}? Duplicate codes, slugs, SKUs, phones, or emails will block restore.`
+                  : `Permanently delete "${actionModal.item.recordName}"? This cannot be undone and is blocked if linked to orders, payments, ledgers, payouts, or invoices.`}
+              </p>
 
-            {modalError && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 break-words">
-                {modalError}
-              </div>
-            )}
+              {modalError && <p role="alert" className="fbb-error" style={{ margin: 0 }}>{modalError}</p>}
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
-                Reason {actionModal.mode === 'permanent' ? '(required, 5–500 chars)' : '(optional unless approval is enabled)'}
-              </label>
-              <textarea
-                rows={3}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                required={actionModal.mode === 'permanent'}
-                minLength={actionModal.mode === 'permanent' ? 5 : undefined}
-                maxLength={500}
-                placeholder="Enter reason..."
-                className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
-              />
-            </div>
-
-            {actionModal.mode === 'permanent' && (
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Type <code className="rounded bg-slate-100 px-1">DELETE</code> to confirm (required for Sole Super Admin)
-                </label>
-                <input
-                  type="text"
-                  value={confirmText}
-                  onChange={(e) => setConfirmText(e.target.value)}
-                  placeholder="DELETE"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              <label className="fbb-field">
+                <span className="fbb-field-label">
+                  Reason {actionModal.mode === 'permanent' ? '(required, 5–500 chars)' : '(optional unless approval is enabled)'}
+                </span>
+                <textarea
+                  rows={3}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  required={actionModal.mode === 'permanent'}
+                  minLength={actionModal.mode === 'permanent' ? 5 : undefined}
+                  maxLength={500}
+                  placeholder="Enter reason..."
                 />
-              </div>
-            )}
+              </label>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setActionModal(null)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
-              >
-                Cancel
-              </button>
+              {actionModal.mode === 'permanent' && (
+                <label className="fbb-field">
+                  <span className="fbb-field-label">
+                    Type <code>DELETE</code> to confirm (required for Sole Super Admin)
+                  </span>
+                  <input
+                    type="text"
+                    value={confirmText}
+                    onChange={(e) => setConfirmText(e.target.value)}
+                    placeholder="DELETE"
+                  />
+                </label>
+              )}
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: 8,
+                padding: '12px 20px',
+                borderTop: '1px solid #e2e8f0',
+                background: '#f8fafc',
+              }}
+            >
+              <Btn onClick={() => setActionModal(null)}>Cancel</Btn>
               <button
                 type="submit"
                 disabled={submitting}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${
-                  actionModal.mode === 'restore' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                }`}
+                className={`fbb-btn${actionModal.mode === 'restore' ? ' is-primary' : ''}`}
+                style={
+                  actionModal.mode === 'permanent'
+                    ? { background: '#dc2626', borderColor: '#dc2626', color: '#fff' }
+                    : undefined
+                }
               >
                 {submitting ? 'Processing...' : actionModal.mode === 'restore' ? 'Confirm Restore' : 'Permanently Delete'}
               </button>
             </div>
           </form>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
