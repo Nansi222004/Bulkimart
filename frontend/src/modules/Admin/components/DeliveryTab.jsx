@@ -113,13 +113,10 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
 
   const removeRider = async () => {
     if (!riderDetail || removing) return;
-    return ui.perform('Remove this delivery-partner account? A reference-free application may be permanently deleted. A partner with completed delivery or payout history will be deactivated instead. Active deliveries, return pickups, pending earnings, or payouts will block the action.', async () => {
     setRemoving(true);
-    await removeDeliveryAccount(riderDetail._id);
+    await removeDeliveryAccount(riderDetail._id, riderDetail.name || riderDetail.phone);
     setRemoving(false);
-
-});
-};
+  };
   useEffect(() => {
     setRiderRadiusInput(
       riderDetail?.deliveryRadiusKm !== undefined && riderDetail?.deliveryRadiusKm !== null
@@ -322,12 +319,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
                   className="admin-btn-sm details"
                   style={{ background: '#fee2e2', color: '#b91c1c' }}
                   onClick={() => {
-                    ui.perform(
-                      `Remove delivery-partner account for "${r.name || r.phone}"? A reference-free application will be permanently deleted. A partner with delivery history will be deactivated instead. Active deliveries, returns, or pending payouts will block deletion.`,
-                      async () => {
-                        await removeDeliveryAccount(r._id);
-                      }
-                    );
+                    removeDeliveryAccount(r._id, r.name || r.phone);
                   }}
                 >
                   Delete

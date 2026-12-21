@@ -223,12 +223,7 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
                 <button
                   className="admin-btn-sm reject"
                   onClick={() => {
-                    ui.perform(
-                      `Remove vendor account for "${seller.storeName || seller.businessName}"? If it has no active references it will be permanently deleted. If historical records exist it will be deactivated. Active orders, returns, or pending payouts will block deletion.`,
-                      async () => {
-                        await removeSellerAccount(seller._id);
-                      }
-                    );
+                    removeSellerAccount(seller._id, seller.storeName || seller.businessName);
                   }}
                 >
                   Delete

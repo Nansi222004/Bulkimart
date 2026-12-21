@@ -29,6 +29,15 @@ export const requireApprovedSeller = asyncHandler(async (req, res, next) => {
     });
   }
 
+  if (seller.isDeleted) {
+    return res.status(403).json({
+      success: false,
+      data: null,
+      message: 'This seller account has been deleted.',
+      meta: { vendorStatus: 'deleted' },
+    });
+  }
+
   if (seller.status !== VENDOR_STATUS.APPROVED) {
     const messages = {
       [VENDOR_STATUS.INCOMPLETE]: 'Please complete your seller registration first.',
@@ -81,6 +90,15 @@ const approvedPartnerGate = ({ allowActiveParcel }) => asyncHandler(async (req, 
       data: null,
       message: 'You have not registered as a delivery partner yet.',
       meta: { vendorStatus: 'none' },
+    });
+  }
+
+  if (partner.isDeleted) {
+    return res.status(403).json({
+      success: false,
+      data: null,
+      message: 'This rider account has been deleted.',
+      meta: { vendorStatus: 'deleted' },
     });
   }
 

@@ -246,6 +246,7 @@ export const setSellerRadius = asyncHandler(async (req, res) => {
   const { radiusKm } = req.body;
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
+  if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
 
   const prevRadius = seller.serviceRadiusKm;
   if (radiusKm === null) {
@@ -276,6 +277,7 @@ export const setSellerThirdPartyFulfillment = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'sellers', req.params.id);
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
+  if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
   const enabled = req.body?.enabled === true;
   // The store address is registered in Shiprocket automatically (sellerPickupSync). Its location name is the
   // default here, and a different typed name is refused: a typo would silently block every courier booking.
@@ -309,6 +311,7 @@ export const approveSeller = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'sellers', req.params.id);
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
+  if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
   if (seller.status === VENDOR_STATUS.APPROVED) throw httpError(400, 'Seller is already approved');
   if (seller.onboardingStep < 5) throw httpError(400, 'Seller has not completed onboarding yet');
 
@@ -364,6 +367,7 @@ export const decideSellerWholesaleChannel = asyncHandler(async (req, res) => {
 
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
+  if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
   if (seller.status !== VENDOR_STATUS.APPROVED) throw httpError(409, 'Seller must have an approved account before Wholesale can be enabled');
 
   const currentStatus = seller.wholesaleChannel?.status || WHOLESALE_REQUEST_STATUS.NOT_REQUESTED;
@@ -460,6 +464,7 @@ export const rejectSeller = asyncHandler(async (req, res) => {
 
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
+  if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
 
   const previousStatus = seller.status;
   seller.status = VENDOR_STATUS.REJECTED;
@@ -489,6 +494,7 @@ export const suspendSeller = asyncHandler(async (req, res) => {
   const { reason } = req.body;
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
+  if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
 
   const prevStatus = seller.status;
   seller.status = VENDOR_STATUS.SUSPENDED;
@@ -987,6 +993,7 @@ export const setDeliveryPartnerRadius = asyncHandler(async (req, res) => {
   const { radiusKm } = req.body;
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.isDeleted) throw httpError(409, 'Cannot approve a deleted delivery partner. Restore the rider from the Recycle Bin first.', { code: 'RIDER_DELETED' });
 
   if (radiusKm === null) {
     partner.deliveryRadiusKm = undefined;
@@ -1122,6 +1129,7 @@ export const reviewRiderBankChange = asyncHandler(async (req, res) => {
   if (decision === 'reject' && reason.length < 5) throw httpError(400, 'Give the rider a reason of at least 5 characters');
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.isDeleted) throw httpError(409, 'Cannot approve a deleted delivery partner. Restore the rider from the Recycle Bin first.', { code: 'RIDER_DELETED' });
   const pending = partner.bankChangeRequest;
   if (!pending?.requestedAt) throw httpError(409, 'No bank change is waiting for this rider');
   const entry = {
@@ -1165,6 +1173,7 @@ export const updateRiderLicenceExpiry = asyncHandler(async (req, res) => {
   if (to.getFullYear() > new Date().getFullYear() + 40) throw httpError(400, 'That expiry date is too far ahead');
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.isDeleted) throw httpError(409, 'Cannot approve a deleted delivery partner. Restore the rider from the Recycle Bin first.', { code: 'RIDER_DELETED' });
   if (partner.vehicleType === 'bicycle' || !partner.drivingLicense?.no) throw httpError(400, 'This rider has no driving licence on file');
   if (!partner.drivingLicense?.url) throw httpError(400, 'No licence document on file to check');
   const from = partner.drivingLicense.expiryDate || null;
@@ -1186,6 +1195,7 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'delivery', req.params.id);
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.isDeleted) throw httpError(409, 'Cannot approve a deleted delivery partner. Restore the rider from the Recycle Bin first.', { code: 'RIDER_DELETED' });
   if (partner.status === VENDOR_STATUS.APPROVED) throw httpError(400, 'This rider is already approved');
   if (partner.onboardingStep < 4) throw httpError(400, 'This rider has not completed registration yet');
 
@@ -1232,6 +1242,7 @@ export const rejectDeliveryPartner = asyncHandler(async (req, res) => {
 
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.isDeleted) throw httpError(409, 'Cannot approve a deleted delivery partner. Restore the rider from the Recycle Bin first.', { code: 'RIDER_DELETED' });
 
   const prevStatus = partner.status;
   partner.status = VENDOR_STATUS.REJECTED;
@@ -1262,6 +1273,7 @@ export const suspendDeliveryPartner = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'delivery', req.params.id);
   const partner = await DeliveryPartner.findById(req.params.id);
   if (!partner) throw httpError(404, 'Delivery partner not found');
+  if (partner.isDeleted) throw httpError(409, 'Cannot approve a deleted delivery partner. Restore the rider from the Recycle Bin first.', { code: 'RIDER_DELETED' });
 
   const prevPartner = { status: partner.status, isAvailable: partner.isAvailable };
   partner.status = VENDOR_STATUS.SUSPENDED;

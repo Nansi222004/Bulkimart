@@ -34,7 +34,14 @@ import { removeByReference } from './media.service.js';
 import { httpError } from '../utils/response.js';
 import { recordDomainAudit } from './auditDiff.service.js';
 import { countActiveSuperAdmins, isRecordOperationRequired } from './recordDeleteApproval.service.js';
-import { recordStateOf, reconcileRecycleBinItem } from './recycleBinConsistency.service.js';
+import {
+  recordStateOf,
+  reconcileRecycleBinItem,
+  buildLeaseFields,
+  CLEAR_LEASE_FIELDS,
+  isLeaseActive,
+  withLeaseHeartbeat,
+} from './recycleBinConsistency.service.js';
 
 const oid = (value, label = 'record') => {
   if (!mongoose.isValidObjectId(value)) throw httpError(400, `Invalid ${label} id`);
@@ -227,19 +234,19 @@ export const checkPermanentDeleteDependencies = async (recordType, recordId) => 
   }
 };
 
-const claimRecycleBinItem = async (recordType, id, nextStatus, { settled = false } = {}) => {
+const claimRecycleBinItem = async (recordType, id, nextStatus, operation, { settled = false, ttlMs } = {}) => {
   const claimed = await RecycleBinItem.findOneAndUpdate(
     { recordType, recordId: id, status: 'deleted' },
-    { $set: { status: nextStatus } },
+    { $set: { status: nextStatus, ...buildLeaseFields(operation, ttlMs) } },
     { returnDocument: 'after' },
   );
   if (claimed) return claimed;
 
   const latest = await RecycleBinItem.findOne({ recordType, recordId: id }).sort({ updatedAt: -1, _id: -1 }).lean();
-  // An entry left mid-operation by an interrupted request is settled from the record's real state, then retried once.
-  if (!settled && ['deleting', 'restoring', 'permanently_deleting'].includes(latest?.status)) {
+  // Only an expired lease may be settled by recovery; an active lease is never interrupted.
+  if (!settled && ['deleting', 'restoring', 'permanently_deleting'].includes(latest?.status) && !isLeaseActive(latest)) {
     const next = await reconcileRecycleBinItem(latest);
-    if (next) return claimRecycleBinItem(recordType, id, nextStatus, { settled: true });
+    if (next) return claimRecycleBinItem(recordType, id, nextStatus, operation, { settled: true, ttlMs });
   }
   if (latest?.status === 'deleting') {
     throw httpError(409, 'This record is still being moved to the Recycle Bin. Try again in a moment.', { code: 'RECYCLE_BIN_LOCKED' });
@@ -260,20 +267,22 @@ const claimRecycleBinItem = async (recordType, id, nextStatus, { settled = false
 const releaseRecycleBinClaim = async (binItem, claimedStatus) => {
   if (!binItem?._id) return;
   await RecycleBinItem.updateOne(
-    { _id: binItem._id, status: claimedStatus },
-    { $set: { status: 'deleted' } },
+    { _id: binItem._id, status: claimedStatus, leaseToken: binItem.leaseToken ?? null },
+    { $set: { status: 'deleted', ...CLEAR_LEASE_FIELDS } },
   ).catch(() => {});
 };
 
 /**
- * Moves a claimed entry to its final state once the record change has happened. Never throws: if the write fails
- * the entry stays in its transitional state (never back to a state that contradicts the record) and the
- * reconciler finishes it. Returns false when the entry is left pending.
+ * Moves a claimed entry to its final state once the record change has happened, verifying both
+ * `status` and `leaseToken` so an expired slow worker can never overwrite a newer operation.
  */
 const completeBinItem = async (binItem, claimedStatus, fields) => {
   if (!binItem?._id) return true;
   try {
-    const res = await RecycleBinItem.updateOne({ _id: binItem._id, status: claimedStatus }, { $set: fields });
+    const res = await RecycleBinItem.updateOne(
+      { _id: binItem._id, status: claimedStatus, leaseToken: binItem.leaseToken ?? null },
+      { $set: { ...fields, ...CLEAR_LEASE_FIELDS } },
+    );
     return res.matchedCount === 1;
   } catch (err) {
     console.error(`[RECYCLE BIN] could not finalise item ${binItem._id} (${claimedStatus} -> ${fields.status}); the reconciler will finish it:`, err.message);
@@ -282,14 +291,15 @@ const completeBinItem = async (binItem, claimedStatus, fields) => {
 };
 const PENDING_NOTE = ' The Recycle Bin entry will be completed automatically.';
 
-export const executeRestoreRecord = async ({ recordType, recordId, actorId, actorRole = '', reason = '', requestId = null, req = null }) => {
+export const executeRestoreRecord = async ({ recordType, recordId, actorId, actorRole = '', reason = '', requestId = null, req = null, leaseTtlMs }) => {
   const id = oid(recordId, recordType);
-  const binItem = await claimRecycleBinItem(recordType, id, 'restoring');
+  const binItem = await claimRecycleBinItem(recordType, id, 'restoring', 'restore', { ttlMs: leaseTtlMs });
   const snapshot = binItem?.snapshot || null;
   let recordChanged = false;
   let binSettled = false;
 
   try {
+    return await withLeaseHeartbeat(binItem, async () => {
     // The entry must match the record: a record that is already active, or no longer exists, cannot be restored.
     const state = await recordStateOf(recordType, id);
     if (state === 'missing' || state === 'active') {
@@ -417,6 +427,7 @@ export const executeRestoreRecord = async ({ recordType, recordId, actorId, acto
     });
 
     return { recordType, recordId: id, restored: true, ...(pending ? { recycleBinPending: true } : {}) };
+    }, { ttlMs: leaseTtlMs });
   } catch (err) {
     // Put the entry back to "deleted" only when the record was not changed and the entry was not settled above.
     if (!recordChanged && !binSettled) await releaseRecycleBinClaim(binItem, 'restoring');
@@ -442,67 +453,121 @@ export const executeRestoreRecord = async ({ recordType, recordId, actorId, acto
   }
 };
 
-export const executePermanentDeleteRecord = async ({ recordType, recordId, actorId, actorRole = '', reason = '', requestId = null, req = null }) => {
+export const executePermanentDeleteRecord = async ({ recordType, recordId, actorId, actorRole = '', reason = '', requestId = null, req = null, leaseTtlMs }) => {
   const id = oid(recordId, recordType);
-  const binItem = await claimRecycleBinItem(recordType, id, 'permanently_deleting');
+  const binItem = await claimRecycleBinItem(recordType, id, 'permanently_deleting', 'permanent_delete', { ttlMs: leaseTtlMs });
   // Set the moment the record is actually gone. From then on the entry may only become "permanently_deleted".
   let recordGone = false;
   let alreadyGone = false;
+  let binSettled = false;
+  let pendingFileCleanup = null;
 
   try {
+    return await withLeaseHeartbeat(binItem, async () => {
+    const state = await recordStateOf(recordType, id);
+    // Active records must NEVER be permanently deleted even if a stale Recycle Bin entry says "deleted".
+    if (state === 'active') {
+      binSettled = await completeBinItem(binItem, 'permanently_deleting', { status: 'restored', restoredAt: new Date() });
+      throw httpError(409, 'Active records cannot be permanently deleted. Soft-delete the record first.', {
+        code: 'ACTIVE_RECORD_CANNOT_BE_PERMANENTLY_DELETED',
+      });
+    }
+    if (state !== 'missing' && state !== 'deleted') {
+      throw httpError(409, 'Record state could not be verified as soft-deleted.', {
+        code: 'RECORD_STATE_UNVERIFIED',
+      });
+    }
+
     // Retry after an interrupted run: the record is already gone, so only the entry needs completing.
-    if (await recordStateOf(recordType, id) === 'missing') {
+    if (state === 'missing') {
       recordGone = true;
       alreadyGone = true;
     } else {
-    await checkPermanentDeleteDependencies(recordType, id);
+      await checkPermanentDeleteDependencies(recordType, id);
 
-    if (recordType === 'user' || recordType === 'seller' || recordType === 'delivery_partner') {
-      const category = recordType === 'user' ? 'customer' : recordType === 'seller' ? 'seller' : 'delivery';
-      const result = await executeAccountAction({ category, targetId: id, actorAdminId: actorId, source: 'admin' });
-      if (!result) throw httpError(404, 'Account not found');
-      if (result.outcome !== 'deleted') {
-        throw httpError(409, 'Account cannot be permanently removed because historical transactions or active obligations exist.', {
-          code: 'PERMANENT_DELETE_BLOCKED',
-          reasonCodes: result.reasonCodes,
-        });
+      if (recordType === 'user' || recordType === 'seller' || recordType === 'delivery_partner') {
+        const category = recordType === 'user' ? 'customer' : recordType === 'seller' ? 'seller' : 'delivery';
+        const result = await executeAccountAction({ category, targetId: id, actorAdminId: actorId, source: 'admin', requireHardDelete: true });
+        if (!result) throw httpError(404, 'Account not found');
+        if (result.outcome !== 'deleted') {
+          throw httpError(409, 'Account cannot be permanently removed because historical transactions or active obligations exist.', {
+            code: 'PERMANENT_DELETE_BLOCKED',
+            reasonCodes: result.reasonCodes,
+          });
+        }
+        recordGone = true;
+      } else if (recordType === 'review') {
+        const product = await Product.findOneAndUpdate(
+          { 'ratings.reviews': { $elemMatch: { _id: id, isDeleted: true } } },
+          { $pull: { 'ratings.reviews': { _id: id, isDeleted: true } } },
+          { returnDocument: 'after' },
+        ).select('ratings');
+        if (!product) throw httpError(409, 'Review is not soft-deleted or was not found.', { code: 'ACTIVE_RECORD_CANNOT_BE_PERMANENTLY_DELETED' });
+        recordGone = true;
+        try {
+          const rollup = applyApprovedRatings(product);
+          await Product.updateOne({ _id: product._id }, { $set: { 'ratings.count': rollup.count, 'ratings.average': rollup.average } });
+        } catch (err) {
+          console.warn(`[RECYCLE BIN] rating refresh after removing review ${id} failed (totals were already correct):`, err.message);
+        }
+      } else {
+        const Model = MODEL_FOR_TYPE[recordType];
+        if (!Model) throw httpError(400, `Unsupported record type: ${recordType}`);
+        const doc = await Model.findById(id);
+        if (!doc) throw httpError(404, 'Deleted record not found');
+        const isSoftDeleted = doc.isDeleted === true
+          || (recordType === 'banner' && doc.isArchived === true)
+          || (recordType === 'service' && doc.status === 'archived');
+        if (!isSoftDeleted) {
+          throw httpError(409, 'Active records cannot be permanently deleted. Soft-delete the record first.', {
+            code: 'ACTIVE_RECORD_CANNOT_BE_PERMANENTLY_DELETED',
+          });
+        }
+        const pendingVideoRef = (recordType === 'training_video' && doc.source === 'upload' && doc.videoUrl)
+          ? doc.videoUrl
+          : null;
+
+        const delFilter = recordType === 'banner'
+          ? { _id: id, $or: [{ isDeleted: true }, { isArchived: true }] }
+          : recordType === 'service'
+            ? { _id: id, $or: [{ isDeleted: true }, { status: 'archived' }] }
+            : { _id: id, isDeleted: true };
+        const delRes = await Model.deleteOne(delFilter);
+        if (delRes.deletedCount !== 1) {
+          throw httpError(409, 'Record could not be permanently deleted because it is no longer in deleted state.', {
+            code: 'ACTIVE_RECORD_CANNOT_BE_PERMANENTLY_DELETED',
+          });
+        }
+        recordGone = true;
+
+        // Only remove external uploaded video AFTER DB deletion succeeds; queue retryable cleanup on failure.
+        if (pendingVideoRef) {
+          try {
+            await removeByReference(pendingVideoRef);
+          } catch (fileErr) {
+            pendingFileCleanup = {
+              ref: pendingVideoRef,
+              processingToken: null,
+              attempts: 1,
+              lastAttemptAt: new Date(),
+              lastError: String(fileErr?.message || 'File cleanup failed').slice(0, 300),
+              queuedAt: new Date(),
+              exhausted: false,
+            };
+          }
+        }
       }
-      recordGone = true;
-    } else if (recordType === 'review') {
-      const product = await Product.findOneAndUpdate(
-        { 'ratings.reviews._id': id },
-        { $pull: { 'ratings.reviews': { _id: id } } },
-        { returnDocument: 'after' },
-      ).select('ratings');
-      if (!product) throw httpError(404, 'Deleted review not found');
-      recordGone = true;
-      // Rating totals already leave out soft-deleted reviews, so this is only a refresh: a failure changes nothing.
-      try {
-        const rollup = applyApprovedRatings(product);
-        await Product.updateOne({ _id: product._id }, { $set: { 'ratings.count': rollup.count, 'ratings.average': rollup.average } });
-      } catch (err) {
-        console.warn(`[RECYCLE BIN] rating refresh after removing review ${id} failed (totals were already correct):`, err.message);
-      }
-    } else {
-      const Model = MODEL_FOR_TYPE[recordType];
-      if (!Model) throw httpError(400, `Unsupported record type: ${recordType}`);
-      const doc = await Model.findById(id);
-      if (!doc) throw httpError(404, 'Deleted record not found');
-      if (recordType === 'training_video' && doc.source === 'upload' && doc.videoUrl) {
-        await removeByReference(doc.videoUrl).catch(() => {});
-      }
-      await Model.deleteOne({ _id: id });
-      recordGone = true;
-    }
     }
 
-    const pending = !(await completeBinItem(binItem, 'permanently_deleting', {
+    const completed = await completeBinItem(binItem, 'permanently_deleting', {
       status: 'permanently_deleted',
       permanentlyDeletedBy: actorId || null,
       permanentlyDeletedAt: new Date(),
       permanentDeleteReason: String(reason || ''),
       permanentDeleteRequestId: requestId || null,
-    }));
+      ...(pendingFileCleanup ? { pendingFileCleanup } : {}),
+    });
+    const pending = !completed;
 
     const mod = MODULE_FOR_TYPE[recordType] || 'access';
     await recordDomainAudit({
@@ -519,13 +584,21 @@ export const executePermanentDeleteRecord = async ({ recordType, recordId, actor
       outcome: 'success',
       status: 200,
       reason: reason || undefined,
-      detail: `${alreadyGone ? 'Completed an interrupted permanent delete of' : 'Permanently deleted'} ${recordType} (${binItem?.recordName || id}).${pending ? PENDING_NOTE : ''}`,
+      detail: `${alreadyGone ? 'Completed an interrupted permanent delete of' : 'Permanently deleted'} ${recordType} (${binItem?.recordName || id}).${pending ? PENDING_NOTE : ''}${pendingFileCleanup ? ' Media file cleanup queued for retry.' : ''}`,
     });
 
-    return { recordType, recordId: id, permanentlyDeleted: true, ...(alreadyGone ? { reconciled: true } : {}), ...(pending ? { recycleBinPending: true } : {}) };
+    return {
+      recordType,
+      recordId: id,
+      permanentlyDeleted: true,
+      ...(alreadyGone ? { reconciled: true } : {}),
+      ...(pending ? { recycleBinPending: true } : {}),
+      ...(pendingFileCleanup ? { fileCleanupPending: true } : {}),
+    };
+    }, { ttlMs: leaseTtlMs });
   } catch (err) {
-    // Only a run that never removed the record may put the entry back to "deleted" (restorable).
-    if (!recordGone) await releaseRecycleBinClaim(binItem, 'permanently_deleting');
+    // Only a run that never removed the record and didn't already settle the entry may release back to "deleted".
+    if (!recordGone && !binSettled) await releaseRecycleBinClaim(binItem, 'permanently_deleting');
     const mod = MODULE_FOR_TYPE[recordType] || 'access';
     await recordDomainAudit({
       req,

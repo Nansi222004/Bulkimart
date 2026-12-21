@@ -1,6 +1,7 @@
 import ModalPortal from '../../../components/ModalPortal';
 import React, { useState, useEffect } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { reportAuditWarning } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
 
 const UserWalletsTab = () => {
@@ -66,6 +67,7 @@ const UserWalletsTab = () => {
     try {
       const res = await fetch(apiUrl('/api/wallet/admin/overview'), { headers: getAuthHeader() });
       const body = await res.json();
+      reportAuditWarning(body, res);
       if (body.success && body.data) {
         setOverview(body.data);
       }
@@ -82,6 +84,7 @@ const UserWalletsTab = () => {
     try {
       const res = await fetch(apiUrl(`/api/wallet/admin/users?page=${page}&limit=15&search=${encodeURIComponent(search)}`), { headers: getAuthHeader() });
       const body = await res.json();
+      reportAuditWarning(body, res);
       if (body.success) {
         setUsers(body.data || []);
         const meta = body.meta || body.pagination || {};
@@ -105,6 +108,7 @@ const UserWalletsTab = () => {
     try {
       const res = await fetch(apiUrl(`/api/wallet/admin/users/${userId}`), { headers: getAuthHeader() });
       const body = await res.json();
+      reportAuditWarning(body, res);
       if (body.success && body.data) {
         setUserTxns(body.data.transactions || []);
       }
@@ -124,6 +128,7 @@ const UserWalletsTab = () => {
       if (type) query += `&type=${encodeURIComponent(type)}`;
       const res = await fetch(apiUrl(query), { headers: getAuthHeader() });
       const body = await res.json();
+      reportAuditWarning(body, res);
       if (body.success) {
         setAllTxns(body.data || []);
         const meta = body.meta || body.pagination || {};
@@ -185,6 +190,7 @@ const UserWalletsTab = () => {
         body: JSON.stringify({ amount: numAmt, reason: adjReason })
       });
       const body = await res.json();
+      reportAuditWarning(body, res);
 
       if (body.success) {
         const newBal = Number(body.data?.balance ?? body.data?.walletBalance ?? 0);

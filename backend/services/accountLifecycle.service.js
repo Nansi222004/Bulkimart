@@ -179,13 +179,17 @@ const updateUserRoleLink = async (userId, role, linkField, session) => {
   await User.updateOne({ _id: userId }, { $pull: { roles: role }, $unset: { [linkField]: '' } }, session ? { session } : undefined);
 };
 
-export const executeAccountAction = async ({ category, targetId, actorAdminId, source = 'admin' }) => {
+export const executeAccountAction = async ({ category, targetId, actorAdminId, source = 'admin', requireHardDelete = false }) => {
   const assess = category === 'customer' ? assessCustomerAccount : category === 'seller' ? assessSellerAccount : assessDeliveryAccount;
   const assessment = await assess(targetId);
   if (!assessment) return null;
   if (assessment.action === 'skip') {
     await writeAudit({ actorAdminId, source, assessment, outcome: 'skipped' });
     return { ...assessment, outcome: 'skipped' };
+  }
+  if (requireHardDelete && assessment.action !== 'delete') {
+    // Permanent deletion must never mutate the account into a deactivated state and then fail with 409.
+    return { ...assessment, outcome: 'blocked' };
   }
 
   try {

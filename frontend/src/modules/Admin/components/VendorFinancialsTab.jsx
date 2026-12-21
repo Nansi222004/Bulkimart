@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { apiUrl } from '../../../utils/api';
+import { reportAuditWarning } from '../../../utils/adminApi';
 import SellerLedgerAdminTab from './SellerLedgerAdminTab';
 import { formatDateTime } from '../../../utils/dateFormat';
 
@@ -37,6 +38,7 @@ export const VendorFinancialsTab = ({ defaultSubTab = 'sales' }) => {
 
       const res = await fetch(apiUrl(query), { headers: getAuthHeader() });
       const body = await res.json();
+      reportAuditWarning(body, res);
 
       if (body.success) {
         const items = Array.isArray(body.data) ? body.data : (body.data?.rows || body.rows || []);

@@ -22,7 +22,7 @@ import RecycleBinItem from '../models/RecycleBinItem.js';
 import { isSuperAdmin } from '../constants/adminPermissions.js';
 import { httpError } from '../utils/response.js';
 import { recordDomainAudit } from './auditDiff.service.js';
-import { softDeleteContext, recordStateOf } from './recycleBinConsistency.service.js';
+import { softDeleteContext, recordStateOf, buildLeaseFields, CLEAR_LEASE_FIELDS, withLeaseHeartbeat } from './recycleBinConsistency.service.js';
 import { assessCustomerAccount, assessSellerAccount, assessDeliveryAccount } from './accountLifecycle.service.js';
 import { applyApprovedRatings } from './productRatings.service.js';
 
@@ -100,8 +100,8 @@ const recordSoftDelete = async ({
   const ctx = softDeleteContext.getStore();
   if (ctx?.reservationId) {
     const finalised = await RecycleBinItem.findOneAndUpdate(
-      { _id: ctx.reservationId, status: 'deleting' },
-      { $set: fields },
+      { _id: ctx.reservationId, status: 'deleting', leaseToken: ctx.leaseToken },
+      { $set: { ...fields, ...CLEAR_LEASE_FIELDS } },
       { returnDocument: 'after' },
     );
     if (finalised) { ctx.finalised = true; return; }
@@ -651,6 +651,7 @@ export const runSoftDelete = async (recordType, args) => {
     recordName: String(info?.recordName || ''),
     recordRef: String(info?.recordRef || ''),
     status: 'deleting',
+    ...buildLeaseFields('soft_delete'),
     deletedBy: args.actorId || null,
     deletedAt: new Date(),
     deleteReason: String(args.reason || ''),
@@ -661,10 +662,13 @@ export const runSoftDelete = async (recordType, args) => {
     snapshot: info?.beforeSnapshot || null,
   });
 
-  const ctx = { reservationId: reservation._id, finalised: false };
-  const finalise = () => RecycleBinItem.updateOne({ _id: reservation._id, status: 'deleting' }, { $set: { status: 'deleted' } });
+  const ctx = { reservationId: reservation._id, leaseToken: reservation.leaseToken, finalised: false };
+  const finalise = () => RecycleBinItem.updateOne(
+    { _id: reservation._id, status: 'deleting', leaseToken: reservation.leaseToken },
+    { $set: { status: 'deleted', ...CLEAR_LEASE_FIELDS } },
+  );
   try {
-    const out = await softDeleteContext.run(ctx, () => def.executeDelete({ ...args, recordId }));
+    const out = await softDeleteContext.run(ctx, () => withLeaseHeartbeat(reservation, () => def.executeDelete({ ...args, recordId })));
     if (!ctx.finalised) await finalise();
     return out;
   } catch (error) {
@@ -678,7 +682,7 @@ export const runSoftDelete = async (recordType, args) => {
       return { _id: recordId, action: 'soft_deleted', ...(pending ? { recycleBinPending: true } : {}) };
     }
     if (state === 'active' || state === 'missing') {
-      await RecycleBinItem.deleteOne({ _id: reservation._id, status: 'deleting' }).catch(() => {});
+      await RecycleBinItem.deleteOne({ _id: reservation._id, status: 'deleting', leaseToken: reservation.leaseToken }).catch(() => {});
     }
     throw error;
   }

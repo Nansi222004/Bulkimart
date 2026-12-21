@@ -3,6 +3,7 @@ import ModalPortal from '../../../components/ModalPortal';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import useUrlState from '../../../utils/useUrlState';
 import { apiUrl } from '../../../utils/api';
+import { reportAuditWarning } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
 
 const prettyStatus = (s) => (s || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -41,6 +42,7 @@ export const VendorOrdersTab = ({ defaultMode = 'active' }) => {
 
       const res = await fetch(apiUrl(query), { headers: getAuthHeader() });
       const body = await res.json();
+      reportAuditWarning(body, res);
 
       if (body.success) {
         setOrders(body.data || []);
@@ -82,7 +84,7 @@ export const VendorOrdersTab = ({ defaultMode = 'active' }) => {
     let active = true;
     fetch(apiUrl(`/api/admin/orders/${selectedOrder._id}/financial-breakdown`), { headers: getAuthHeader() })
       .then(async (response) => ({ response, body: await response.json().catch(() => ({})) }))
-      .then(({ response, body }) => { if (active) setFinancialAudit(response.ok ? body.data : { error: body.message }); })
+      .then(({ response, body }) => { reportAuditWarning(body, response); if (active) setFinancialAudit(response.ok ? body.data : { error: body.message }); })
       .catch((err) => { if (active) setFinancialAudit({ error: err.message }); });
     return () => { active = false; };
   }, [selectedOrder?._id]);

@@ -108,17 +108,14 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
   };
 
   const handleRemove = async () => {
-    return ui.perform('Remove this seller account? A reference-free onboarding profile may be permanently deleted. A seller with historical catalog, order, payout, or financial records will be deactivated instead. Active fulfillment or unresolved obligations will block the action.', async () => {
     setRemoving(true);
-    const result = await removeSellerAccount(d._id);
+    const result = await removeSellerAccount(d._id, d.storeName || d.businessName);
     setRemoving(false);
     if (result?.ok) {
       if (onRefresh) onRefresh();
       onClose();
     }
-
-});
-};
+  };
 
   return (
     <ModalPortal style={{

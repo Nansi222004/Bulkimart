@@ -36,14 +36,20 @@ const rememberSignedOutReason = (message) => {
 
 /** Event raised when the server could not save an action's audit entry (shown to the admin as a warning). */
 export const ADMIN_AUDIT_WARNING_EVENT = 'bulkimart:admin-audit-warning';
-const reportAuditWarning = (body) => {
-  const warning = body?.meta?.auditWarning;
-  if (warning?.message && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_WARNING_EVENT, { detail: warning }));
+export const reportAuditWarning = (body, response = null) => {
+  let warning = body?.meta?.auditWarning;
+  if (!warning?.message && response?.headers?.get) {
+    const headerMsg = response.headers.get('x-audit-warning');
+    if (headerMsg) warning = { message: headerMsg };
+  }
+  if (warning?.message && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ADMIN_AUDIT_WARNING_EVENT, { detail: warning }));
+  }
 };
 
 const handle = async (response) => {
   const body = await response.json().catch(() => ({}));
-  reportAuditWarning(body);
+  reportAuditWarning(body, response);
 
   if (response.status === 401) {
     void disablePushSession('admin');
@@ -86,6 +92,7 @@ export const adminGetBlob = async (path) => {
   const response = await fetch(apiUrl(`/api/admin${path}`), { headers: authHeaders(false) });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    reportAuditWarning(body, response);
     if (response.status === 401) {
       void disablePushSession('admin');
       rememberSignedOutReason(body.message);
@@ -97,6 +104,7 @@ export const adminGetBlob = async (path) => {
     err.status = response.status;
     throw err;
   }
+  reportAuditWarning(null, response);
   const disposition = response.headers.get('content-disposition') || '';
   const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'ebook.pdf';
   return { blob: await response.blob(), filename };

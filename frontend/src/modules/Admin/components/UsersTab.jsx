@@ -35,12 +35,10 @@ export const UsersTab = ({ defaultStatusFilter }) => {
 
   const removeSelected = async () => {
     if (!selectedUser || removing) return;
-    return ui.perform('Remove this customer account? If it has no references it will be permanently deleted. If historical orders or financial records exist it will only be deactivated. Active orders, balances, refunds, or unresolved obligations will block the action.', async () => {
-      setRemoving(true);
-      const result = await removeCustomerAccount(selectedUser.id);
-      setRemoving(false);
-      if (result?.ok) setSelectedUser(null);
-    });
+    setRemoving(true);
+    const result = await removeCustomerAccount(selectedUser.id, selectedUser.name || selectedUser.phone);
+    setRemoving(false);
+    if (result?.ok) setSelectedUser(null);
   };
 
   React.useEffect(() => {
@@ -201,12 +199,7 @@ export const UsersTab = ({ defaultStatusFilter }) => {
                     className="admin-btn-sm reject"
                     style={{ flex: 'none' }}
                     onClick={() => {
-                      ui.perform(
-                        `Remove customer account for "${user.name || user.phone}"? If it has no references it will be permanently deleted. If historical orders or financial records exist it will only be deactivated. Active orders, balances, or unresolved obligations will block the action.`,
-                        async () => {
-                          await removeCustomerAccount(user.id);
-                        }
-                      );
+                      removeCustomerAccount(user.id, user.name || user.phone);
                     }}
                   >
                     Delete

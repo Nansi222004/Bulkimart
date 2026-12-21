@@ -91,6 +91,9 @@ export const parseBankInput = ({ accountNo, ifsc, holderName, bankName, upiId } 
 };
 
 const assertEditable = (partner) => {
+  if (partner?.isDeleted) {
+    throw httpError(403, 'This rider account has been deleted and cannot continue onboarding.', { code: 'RIDER_DELETED' });
+  }
   if ([VENDOR_STATUS.APPROVED, VENDOR_STATUS.SUSPENDED].includes(partner.status)) {
     throw httpError(400, 'Your details are locked. Contact support to change them.');
   }
@@ -101,6 +104,9 @@ const assertEditable = (partner) => {
 // @access  Private
 export const startOnboarding = asyncHandler(async (req, res) => {
   let partner = await findMine(req.user._id);
+  if (partner?.isDeleted) {
+    throw httpError(403, 'This rider account has been deleted and cannot restart onboarding.', { code: 'RIDER_DELETED' });
+  }
 
   if (!partner) {
     partner = await DeliveryPartner.create({
@@ -480,6 +486,9 @@ export const withdrawBankChange = asyncHandler(async (req, res) => {
 // @access  Private
 export const submitApplication = asyncHandler(async (req, res) => {
   const partner = await requireProfile(req.user._id);
+  if (partner.isDeleted) {
+    throw httpError(403, 'This rider account has been deleted and cannot submit an application.', { code: 'RIDER_DELETED' });
+  }
 
   if (partner.status === VENDOR_STATUS.APPROVED) {
     throw httpError(400, 'Your account is already approved');

@@ -48,6 +48,7 @@ import { parseSelfDeliveryArea, selfDeliveryAreaView, selfDeliveryAreaConfigured
  */
 const ONBOARDING_EDITABLE = ['incomplete', 'rejected', 'pending'];
 const assertOnboardingEditable = (seller) => {
+  if (seller?.isDeleted) throw httpError(403, 'This seller account has been deleted and cannot continue onboarding.', { code: 'SELLER_DELETED' });
   if (!ONBOARDING_EDITABLE.includes(seller.status)) throw httpError(409, 'Your seller application can no longer be changed here. Contact support to update your details.', { code: 'SELLER_ONBOARDING_LOCKED' });
 };
 
@@ -108,6 +109,9 @@ export const startOnboarding = asyncHandler(async (req, res) => {
   }
 
   let seller = await Seller.findOne({ userId: req.user._id });
+  if (seller?.isDeleted) {
+    throw httpError(403, 'This seller account has been deleted and cannot restart onboarding.', { code: 'SELLER_DELETED' });
+  }
   let channelSelectionDefaulted = false;
   if (!seller) {
     seller = await Seller.create({
