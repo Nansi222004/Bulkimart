@@ -10,7 +10,7 @@ import { parcelBookingEnabled, parcelBookingReady } from './parcelAvailability';
 import ParcelLocationPicker from './ParcelLocationPicker';
 import ParcelBookingFlow, { ParcelSheet, ParcelVehicleIcon, parcelRupees } from './ParcelBookingFlow';
 import { bookAgainDraft } from './parcelJourney';
-import { loadParcelCatalogue, savedParcelCatalogue } from './parcelCatalogue';
+import { loadParcelCatalogue, savedParcelCatalogue, parcelServiceName } from './parcelCatalogue';
 import { Share2, Headset } from 'lucide-react';
 import ParcelCustomerCharges from './ParcelCustomerCharges';
 import { formatDateTime } from '../../utils/dateFormat';
@@ -32,7 +32,7 @@ import ParcelCustomerStatus,{parcelCustomerStatus} from './ParcelCustomerStatus'
 import {socket} from '../../utils/socket';
 export function ParcelCustomerEntry() {
   const session=useContext(CustomerSessionContext);
-  return session?.verified?<ParcelDelivery/>:<section className="parcel-workspace customer-service-page"><section className="parcel-card customer-service-state"><h2>Sign in to send a parcel</h2><p>Sign in to book a parcel or view your private delivery history.</p><a className="customer-service-action" href="/account" onClick={()=>{try{sessionStorage.setItem('bulkimart:parcel-return',window.location.pathname);}catch{}}}>Sign in to Bulkimart</a></section></section>;
+  return session?.verified?<ParcelDelivery/>:<section className="parcel-workspace customer-service-page"><section className="parcel-card customer-service-state">{parcelServiceName()==='Parcel'?<><h2>Sign in to send a parcel</h2><p>Sign in to book a parcel or view your private delivery history.</p></>:<><h2>Sign in to book {parcelServiceName()}</h2><p>Sign in to book or view your private booking history.</p></>}<a className="customer-service-action" href="/account" onClick={()=>{try{sessionStorage.setItem('bulkimart:parcel-return',window.location.pathname);}catch{}}}>Sign in to Bulkimart</a></section></section>;
 }
 export function ParcelDiscovery({driver=false}) {
   const [enabled,setEnabled]=useState(false);

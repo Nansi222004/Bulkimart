@@ -20,6 +20,7 @@ import { parcelBookingEnabled, parcelBookingReady } from '../components/services
 import { PBtn, PCard, PSheet, parcelTint, ParcelBookingFlow, ParcelCustomerStatus, ParcelMap, ParcelOrderCard, latestRiderPoint } from '../components/parcels/ParcelUI';
 import { bookAgainDraft, parcelCustomerStatus, parcelHeaders, parcelMoney, parcelRequest } from '../components/parcels/parcelLogic';
 import { loadParcelCatalogue, savedParcelCatalogue } from '../components/parcels/parcelCatalogue';
+import useParcelServiceName from '../components/parcels/useParcelServiceName';
 import { ParcelCustomerCharges } from '../components/parcels/ParcelCharges';
 import { session } from '../lib/storage';
 import { runRefresh, useRefreshHandler } from '../lib/refresh';
@@ -38,7 +39,10 @@ function Shell({ children, refreshable = false }) {
   const { setActiveNav } = useUser();
   const insets = useSafeAreaInsets();
   const { view } = useLocalSearchParams();
-  const title = view === 'history' ? 'Delivery History' : view === 'track' ? 'Track Parcel' : 'Send a Parcel';
+  // Follows the admin's service name (Parcel → e.g. "Book Bulkimart Move"); the default wording stays for "Parcel".
+  const serviceNames = useParcelServiceName();
+  const renamed = serviceNames.name && serviceNames.name !== 'Parcel';
+  const title = view === 'history' ? 'Delivery History' : view === 'track' ? (renamed ? `Track ${serviceNames.shortName || serviceNames.name}` : 'Track Parcel') : (renamed ? `Book ${serviceNames.name}` : 'Send a Parcel');
   const back = () => (router.canGoBack() ? router.back() : setActiveNav('home'));
   const [pulling, setPulling] = useState(false);
   // Pull down to refresh (as on Home) runs the open page's reload; no Refresh buttons.

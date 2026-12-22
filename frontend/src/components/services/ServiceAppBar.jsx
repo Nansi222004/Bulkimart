@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { parcelServiceName, parcelServiceShortName, PARCEL_CATALOGUE_EVENT } from '../parcels/parcelCatalogue';
 
 /**
  * Title bar for Legal Services and Send a Parcel, matching the customer app:
@@ -11,11 +12,19 @@ import React, { useEffect, useState } from 'react';
 const TITLES = {
   'legal-services': (path) => (/^\/legal-services\/requests/.test(path) ? 'My Legal Requests' : 'Legal Services'),
   'parcel-delivery': (path) => (/^\/parcel-delivery\/history/.test(path) ? 'Delivery History'
-    : /^\/parcel-delivery\/track/.test(path) ? 'Track Parcel' : 'Send a Parcel'),
+    : /^\/parcel-delivery\/track/.test(path) ? parcelTitle('track') : parcelTitle('book')),
 };
+// Follows the admin's service name; the default wording stays while it is "Parcel".
+function parcelTitle(kind) {
+  const name = parcelServiceName();
+  if (name === 'Parcel') return kind === 'track' ? 'Track Parcel' : 'Send a Parcel';
+  return kind === 'track' ? `Track ${parcelServiceShortName()}` : `Book ${name}`;
+}
 
 export default function ServiceAppBar({ section, onHome }) {
   const [path, setPath] = useState(() => window.location.pathname);
+  const [, setNameRevision] = useState(0);
+  useEffect(() => { const bump = () => setNameRevision(n => n + 1); window.addEventListener(PARCEL_CATALOGUE_EVENT, bump); return () => window.removeEventListener(PARCEL_CATALOGUE_EVENT, bump); }, []);
   useEffect(() => {
     const update = () => setPath(window.location.pathname);
     window.addEventListener('popstate', update);

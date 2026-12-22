@@ -32,6 +32,7 @@ import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCharges';
 import { bookedParcelAddress, parcelCategoryText, parcelWeightText, initialParcelJourney, parcelAddressError, parcelCustomerStatus, parcelDraftKey, parcelGoodsError, parcelJourneyInput, parcelLocationLookup, parcelMoney, parcelRequest, parcelVehicleMode, parcelFormFields, parcelFormFieldBlank, uploadParcelFieldFile, readParcelDraft, saveParcelPickup, savedParcelAddress, validParcelLocation, writeParcelDraft } from './parcelLogic';
 import { formatDateTime, formatTime12h } from '../../utils/dateFormat';
 import { bookingTypeEmoji } from './bookingTypeIcons';
+import { parcelServiceName } from './parcelCatalogue';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
 // A vehicle's booking questions (e.g. "Need loading help?"): the backend checks the answers and adds their charges.
@@ -638,7 +639,7 @@ export function ParcelBookingFlow({ onChooseBookingType, policy, flags, addresse
   </>;
   const header = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
     {state.step !== 'start' ? <Pressable onPress={back} disabled={busy || !!state.pending} accessibilityRole="button" accessibilityLabel="Back to previous step" hitSlop={10} style={{ padding: 4, opacity: busy || state.pending ? 0.4 : 1 }}><ArrowLeft size={22} color={INK} /></Pressable> : null}
-    <Text accessibilityRole="header" style={{ flex: 1, fontSize: 18, fontWeight: '800', color: INK }}>{TITLES[state.step]}</Text>
+    <Text accessibilityRole="header" style={{ flex: 1, fontSize: 18, fontWeight: '800', color: INK }}>{state.step === 'start' && parcelServiceName() !== 'Parcel' ? `Book ${parcelServiceName()}` : TITLES[state.step]}</Text>
   </View>;
   const tripCard = <View style={styles.tripCard}>
     <View style={{ flex: 1 }}>
