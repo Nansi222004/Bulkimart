@@ -177,7 +177,7 @@ export function ParcelOfferModal({ booking, onAccept, onDecline, onExpire }) {
         <View style={styles.sheet} accessibilityViewIsModal>
           <ScrollView contentContainerStyle={styles.content}>
             <View style={styles.headerRow}>
-              <Text style={styles.badge}>NEW PARCEL REQUEST</Text>
+              <Text style={styles.badge} numberOfLines={2}>{booking.bookingType?.name && booking.bookingType.code !== 'parcel' ? `NEW ${booking.bookingType.name.toUpperCase()} REQUEST` : 'NEW PARCEL REQUEST'}</Text>
               {booking.onTheWay ? <Text style={styles.onTheWay}>🧭 On your way</Text> : null}
               <Text style={[styles.timer, left <= 10 && styles.timerUrgent]} accessibilityLabel={`${left} seconds left`}>{left}s</Text>
             </View>
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
   sheet: { backgroundColor: colors.white, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, maxHeight: '92%' },
   content: { padding: spacing.lg, gap: spacing.md },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  badge: { fontSize: 14, fontWeight: '800', color: colors.orangeDark, letterSpacing: 0.5 },
+  badge: { flexShrink: 1, fontSize: 14, fontWeight: '800', color: colors.orangeDark, letterSpacing: 0.5 },
   timer: { fontSize: 28, fontWeight: '800', color: colors.deepBlue },
   timerUrgent: { color: colors.error },
   onTheWay: { fontSize: 12, fontWeight: '800', color: '#166534', backgroundColor: colors.successLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, overflow: 'hidden' },

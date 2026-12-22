@@ -130,10 +130,13 @@ export async function notifyParcel(b, { offered = [] } = {}) {
   const opts = { event:'PARCEL_UPDATED',dedupeKey:`PARCEL:${b._id}:${b.__v}:customer`,title:'Parcel delivery update',message:'Open Parcel Deliveries for the latest status.',metadata:{parcelDeliveryId:String(b._id)},route:`/parcel-delivery/track/${b._id}` };
   const last = b.history?.at(-1)?.action;
   const text = PARCEL_CUSTOMER_TEXT[last];
-  const [plainTitle, message] = (typeof text === 'function' ? text(b) : text) || [opts.title, opts.message];
+  const resolved = typeof text === 'function' ? text(b) : text;
+  const [plainTitle, message] = resolved || [opts.title, opts.message];
   // A Home Shifting (or other non-parcel) booking says so in the title and talks about "goods", not "parcel".
-  const title = typeName(b) ? `${typeName(b)}: ${goodsWording(plainTitle)}` : plainTitle;
-  const body = typeName(b) ? goodsWording(message) : message;
+  // The general "update" push names the booking type and points to the app (not "Parcel Deliveries").
+  const generic = !resolved;
+  const title = typeName(b) ? `${typeName(b)}: ${generic ? 'Booking update' : goodsWording(plainTitle)}` : plainTitle;
+  const body = typeName(b) ? (generic ? 'Open the app for the latest status of your booking.' : goodsWording(message)) : message;
   // Internal review steps are not news for the customer.
   const jobs = PARCEL_SILENT_FOR_CUSTOMER.has(last) ? [] : [notifyUser(String(b.customerId),{ ...opts, title, message:body })];
   // Riders who were just offered this booking get the offer itself, not a second "update" push.
