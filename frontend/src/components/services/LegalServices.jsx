@@ -7,7 +7,7 @@ import { SERVICE_FILE_BYTES, SERVICE_FILE_COUNT, SERVICE_ANSWER_BYTES, serialize
 import './legalServices.css';
 import CustomerServiceHeading from './CustomerServiceHeading';
 import ServiceReference from './ServiceReference';
-import { rupees, serviceIcon } from './serviceIcons';
+import { rupees, serviceIcon, serviceImageSrc } from './serviceIcons';
 import { CustomerSessionContext } from '../../utils/customerSession';
 import { formatDate, formatDateTime } from '../../utils/dateFormat';
 
@@ -116,7 +116,8 @@ export default function LegalServices() {
   const feeQuote = history ? null : detail?.fee || (legacyPaise ? { basePaise: legacyPaise, taxRate: 0, taxPaise: 0, totalPaise: legacyPaise } : null);
   const fee = feeQuote ? feeQuote.totalPaise : 0;
   const base = detail?._id ? `/api/customer-services/applications/${detail._id}` : '';
-  const ServiceIcon = serviceIcon(detail?.name);
+  const ServiceIcon = serviceIcon(detail?.name, detail?.icon);
+  const servicePicture = serviceImageSrc(detail?.imageUrl);
   // The title bar already names the page, and My requests sits in the Services header, so the old heading and
   // Browse / My requests buttons only remain on the legacy list page (which forwards to the Services tab).
   return <section className={`legal-services customer-service-page${id && !history ? ' legal-detail-page' : ''}`} aria-label="Legal Services">{listPage && <><CustomerServiceHeading title="Legal Services"><p>Explore legal services and submit a private request. Final pricing is confirmed after review.</p></CustomerServiceHeading><nav className="legal-nav" aria-label="Legal services navigation"><button type="button" className={`legal-nav-btn ${!history ? 'active' : ''}`} onClick={() => navigate('/legal-services')}>Browse services</button><button type="button" className={`legal-nav-btn ${history ? 'active' : ''}`} onClick={() => { if (!isLoggedIn) { if (typeof window !== 'undefined') window.location.href = '/account'; return; } navigate('/legal-services/requests'); }}>My requests</button>{!isLoggedIn && <a className="legal-nav-auth" href="/account">Sign in</a>}</nav></>}
@@ -137,7 +138,7 @@ export default function LegalServices() {
       {/* Service summary: what it is and what it costs. */}
       <article className="legal-detail-card legal-detail-hero">
         <div className="legal-detail-head">
-          <span className="legal-detail-icon"><ServiceIcon size={24} aria-hidden="true" /></span>
+          <span className="legal-detail-icon">{servicePicture ? <img src={servicePicture} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }} /> : <ServiceIcon size={24} aria-hidden="true" />}</span>
           <div><h2>{detail.name}</h2>{detail.description && <p>{detail.description}</p>}</div>
         </div>
         <p className="legal-detail-price">{fee ? <><span className="legal-detail-price-label">{feeQuote.taxRate > 0 ? 'Total payable' : 'Service fee'}</span> <strong>{rupees(fee)}</strong> <small>{feeQuote.taxRate > 0 ? `incl. ${feeQuote.taxRate}% GST · ` : '· '}paid when you submit</small></> : <strong>Free service</strong>}</p>

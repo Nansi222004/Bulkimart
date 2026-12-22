@@ -188,6 +188,8 @@ export function ParcelOfferModal({ booking, onAccept, onDecline, onExpire }) {
                 {booking.boostPaise > 0 ? <Text style={styles.boost}>Boosted +{formatRupees(booking.boostPaise / 100)}</Text> : null}
               </View>
             ) : null}
+            {/* The booking type the customer chose (Home Shifting, Wholesale Goods …); absent on plain parcels. */}
+            {booking.bookingType?.name && booking.bookingType.code !== 'parcel' ? <KeyValueRow label="Booking" value={booking.bookingType.name} /> : null}
             <KeyValueRow label="Pickup area" value={booking.pickupArea || '—'} />
             <KeyValueRow label="Drop area" value={booking.dropoffArea || '—'} />
             {booking.weightKg != null ? <KeyValueRow label="Weight" value={booking.weightStated === false ? `Up to ${booking.weightKg} kg` : `${booking.weightKg} kg`} /> : null}

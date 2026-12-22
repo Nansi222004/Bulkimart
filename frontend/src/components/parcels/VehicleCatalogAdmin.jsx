@@ -248,7 +248,7 @@ export default function VehicleCatalogAdmin({ onOpenSettings }) {
         return <article key={v.code} className={'parcel-admin-vehicle-tile' + (v.status !== 'active' ? ' is-hidden' : '')} aria-label={v.name}>
           <VehiclePicture r={row || {}} />
           <div className="parcel-vehicle-tile-body">
-            <div className="parcel-vehicle-tile-title"><strong>{v.name}</strong><span className={'parcel-status-pill is-' + (v.status === 'archived' ? 'hidden' : v.status)}>{STATUS[v.status] || v.status}</span></div>
+            <div className="parcel-vehicle-tile-title"><strong>{v.name}</strong><span className={'parcel-status-pill is-' + (v.status === 'archived' ? 'hidden' : v.status)}>{STATUS[v.status] || v.status}</span>{v.builtIn && <span className="parcel-status-pill is-hidden" title="Hide or archive it; built-in vehicles cannot be deleted">Built-in</span>}</div>
             <small>{v.code}{v.version ? ` · version ${v.version}` : ''}{v.activeBookings ? ` · ${v.activeBookings} booking${v.activeBookings === 1 ? '' : 's'} under way` : ''}</small>
             <small>{(row?.riderVehicleTypes || []).length ? `Riders: ${row.riderVehicleTypes.map(k => riderOptions.find(([x]) => x === k)?.[1] || k).join(', ')}` : <span className="parcel-vehicle-warn">No rider vehicle ticked</span>}</small>
           </div>
@@ -258,7 +258,8 @@ export default function VehicleCatalogAdmin({ onOpenSettings }) {
             {v.status === 'archived'
               ? <button type="button" className="parcel-mini" disabled={busy} onClick={() => run(async () => done(await request('admin', `/vehicle-catalog/categories/${encodeURIComponent(v.code)}/archive`, { method: 'POST', body: JSON.stringify({ archived: false, baseVersion: v.version }) }), 'Back from the archive'))}>Bring back</button>
               : <button type="button" className="parcel-mini" disabled={busy} onClick={() => setDialog({ type: 'archive', record: v })}>Archive</button>}
-            <button type="button" className="parcel-mini danger" disabled={busy} onClick={() => setDialog({ type: 'delete', recordType: 'vehicle_category', kindPath: 'categories', record: v, code: v.code })}>Delete</button>
+            {/* Built-in vehicles (the ones there at switch-on) can be hidden or archived, never deleted. */}
+            {!v.builtIn && <button type="button" className="parcel-mini danger" disabled={busy} onClick={() => setDialog({ type: 'delete', recordType: 'vehicle_category', kindPath: 'categories', record: v, code: v.code })}>Delete</button>}
             <button type="button" className="parcel-mini parcel-mini-arrow" disabled={busy || i === 0} aria-label={`Move ${v.name} up`} title="Move up" onClick={() => moveVehicle(i, i - 1)}>↑</button>
             <button type="button" className="parcel-mini parcel-mini-arrow" disabled={busy || i === state.vehicles.length - 1} aria-label={`Move ${v.name} down`} title="Move down" onClick={() => moveVehicle(i, i + 1)}>↓</button>
           </div>}

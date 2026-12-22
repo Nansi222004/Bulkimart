@@ -5,7 +5,7 @@ import { DeviceEventEmitter, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronRight, ClipboardList, History, MapPin, Package, Scale, Search } from 'lucide-react-native';
 import { blend, rupees, serviceIcon } from './serviceUi';
-import { boundedFetch, getToken } from '../../api/client';
+import { boundedFetch, getToken, mediaUrl } from '../../api/client';
 import { useUser } from '../../context/UserContext';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useRefreshHandler } from '../../lib/refresh';
@@ -14,6 +14,9 @@ import { ParcelVehicleIcon } from '../parcels/ParcelUI';
 import { parcelCustomerStatus, parcelMoney, parcelRequest } from '../parcels/parcelLogic';
 import { parcelBookingEnabled } from './ServiceEntries';
 import { loadParcelCatalogue, savedParcelCatalogue } from '../parcels/parcelCatalogue';
+import useParcelServiceName from '../parcels/useParcelServiceName';
+import { bookingTypeEmoji } from '../parcels/bookingTypeIcons';
+import { Image } from 'expo-image';
 import { on, EVENTS } from '../../lib/events';
 import { useLegalApi } from './LegalServices';
 import { SERVICES_TAB_EVENT } from '../Shell';
@@ -36,6 +39,7 @@ const SERVICE_TABS = [
 ];
 
 export default function ServicesHub({ initialTab }) {
+  const parcelNames = useParcelServiceName();
   const c = useColors();
   const router = useRouter();
   const { currentUser } = useUser();
@@ -72,7 +76,7 @@ export default function ServicesHub({ initialTab }) {
             style={[styles.toggleBtn, { backgroundColor: c.surface, borderColor: c.border },
               on && [styles.toggleBtnOn, { backgroundColor: soft, borderColor: softEdge, borderBottomColor: soft }]]}>
             <Icon size={24} color={on ? c.text : c.muted} />
-            <Text style={[styles.toggleText, { color: on ? c.text : c.muted, fontWeight: on ? '800' : '700' }]}>{label}</Text>
+            <Text style={[styles.toggleText, { color: on ? c.text : c.muted, fontWeight: on ? '800' : '700' }]}>{key === 'parcel' ? parcelNames.shortName : label}</Text>
           </Pressable>;
         })}
       </View>
@@ -103,6 +107,8 @@ function ParcelPanel({ c }) {
   // The answer saved from the last visit paints at once (vehicles and the Book button); a fresh one follows.
   const [state, setState] = useState(() => parcelPanelState(savedParcelCatalogue()));
   const [vehicles, setVehicles] = useState(() => savedParcelCatalogue()?.policy?.vehicles || []), [recent, setRecent] = useState([]);
+  // Booking types (Send Parcel, Home Shifting …). With more than one, the customer picks one first.
+  const [types, setTypes] = useState(() => savedParcelCatalogue()?.policy?.bookingTypes || []), [service, setService] = useState(() => savedParcelCatalogue()?.policy?.service || null);
   useEffect(() => {
     let stopped = false, timer;
     const load = () => {
@@ -110,6 +116,8 @@ function ParcelPanel({ c }) {
       loadParcelCatalogue().then(answer => {
         if (stopped) return;
         setVehicles(Array.isArray(answer.policy?.vehicles) ? answer.policy.vehicles : []);
+        setTypes(Array.isArray(answer.policy?.bookingTypes) ? answer.policy.bookingTypes : []);
+        setService(answer.policy?.service || null);
         setState(parcelPanelState(answer));
       }).catch(() => {
         if (stopped) return;
@@ -137,6 +145,11 @@ function ParcelPanel({ c }) {
   const active = recent.find(b => ACTIVE.includes(b.status));
   const past = recent.filter(b => b !== active).slice(0, 2);
   const open = state === 'enabled';
+  const bookType = code => router.push({ pathname: '/parcel-delivery', params: { view: 'book', type: code } });
+  const choose = types.length > 1;
+  const availability = state === 'loading' ? <Text style={[styles.note, { color: c.muted }]}>Checking availability…</Text>
+    : state === 'error' ? <Text style={[styles.note, { color: c.muted }]} accessibilityRole="alert">Could not check availability. Trying again…</Text>
+      : !open ? <Text style={[styles.note, { color: c.muted }]}>New bookings are paused right now. Your existing bookings are still tracked.</Text> : null;
 
   return <View style={styles.panel}>
     {active ? <Pressable onPress={() => track(active._id)} accessibilityRole="button" style={[styles.liveCard, { backgroundColor: c.tint, borderColor: c.action }]}>
@@ -149,8 +162,22 @@ function ParcelPanel({ c }) {
       <ChevronRight size={18} color={c.action} />
     </Pressable> : null}
 
+    {/* Several booking types: the customer picks what they are booking; each opens the same flow with its vehicles. */}
+    {choose ? <Section title={service?.custom ? `Book ${service.name}` : 'What are you booking?'} c={c}>
+      {service?.tagline ? <Text style={{ color: c.muted, fontSize: 13, marginTop: -6, marginBottom: 10 }}>{service.tagline}</Text> : null}
+      <View style={styles.vehicleRow}>
+        {types.map(t => <Pressable key={t.code} onPress={open ? () => bookType(t.code) : undefined} disabled={!open} accessibilityRole="button" accessibilityLabel={`Book ${t.name}`}
+          style={({ pressed }) => [styles.vehicle, { backgroundColor: c.surface, borderColor: c.border, minWidth: 140, alignItems: 'flex-start' }, pressed && { borderColor: c.action, opacity: 0.85 }]}>
+          {t.imageUrl ? <Image source={{ uri: t.imageUrl }} style={{ width: 36, height: 36 }} contentFit="contain" /> : <Text style={{ fontSize: 28 }}>{bookingTypeEmoji(t.icon)}</Text>}
+          <Text numberOfLines={1} style={[styles.vehicleName, { color: c.text }]}>{t.name}</Text>
+          {t.description ? <Text numberOfLines={2} style={{ color: c.muted, fontSize: 12 }}>{t.description}</Text> : null}
+        </Pressable>)}
+      </View>
+      {availability}
+    </Section> : null}
+
     {/* The customer's real task first: from where, to where. */}
-    <Pressable onPress={open ? book : undefined} disabled={!open} accessibilityRole="button" accessibilityLabel="Book a parcel: choose pickup and drop"
+    {!choose ? <Pressable onPress={open ? book : undefined} disabled={!open} accessibilityRole="button" accessibilityLabel="Book a parcel: choose pickup and drop"
       style={[styles.routeCard, { backgroundColor: c.surface, borderColor: c.border }]}>
       <Text style={[styles.routeHeading, { color: c.text }]}>Send a parcel</Text>
       <Text style={{ color: c.muted, fontSize: 13.5, marginBottom: 14 }}>Doorstep pickup, live tracking, cash or online payment</Text>
@@ -167,9 +194,9 @@ function ParcelPanel({ c }) {
         : state === 'error' ? <Text style={[styles.note, { color: c.muted }]} accessibilityRole="alert">Could not check availability. Trying again…</Text>
           : !open ? <Text style={[styles.note, { color: c.muted }]}>New bookings are paused right now. Your existing parcels are still tracked.</Text>
             : <View style={[styles.primary, { backgroundColor: c.action }]}><Text style={[styles.primaryText, { color: c.onAction }]}>Book a parcel</Text></View>}
-    </Pressable>
+    </Pressable> : null}
 
-    {vehicles.length > 0 && <Section title="Vehicles" c={c}>
+    {!choose && vehicles.length > 0 && <Section title="Vehicles" c={c}>
       <Text style={{ color: c.muted, fontSize: 13, marginTop: -6, marginBottom: 10 }}>Pick the one that fits your parcel while booking.</Text>
       <View style={styles.vehicleRow}>
         {vehicles.map(v => <Pressable key={v.id} onPress={open ? () => bookWith(v.id) : undefined} disabled={!open}
@@ -202,7 +229,7 @@ function ParcelPanel({ c }) {
         style={[styles.recent, { backgroundColor: c.surface, borderColor: c.border }]}>
         <ParcelVehicleIcon icon={b.service?.icon || 'parcel'} size={26} />
         <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={{ color: c.text, fontWeight: '700' }}>{b.service?.name || 'Parcel'} · {parcelMoney(b.feePaise)}</Text>
+          <Text numberOfLines={1} style={{ color: c.text, fontWeight: '700' }}>{b.bookingType?.name ? `${b.bookingType.name} · ` : ''}{b.service?.name || 'Parcel'} · {parcelMoney(b.feePaise)}</Text>
           <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12.5, marginTop: 2 }}>{parcelCustomerStatus(b.status)} · {formatDate(b.createdAt)}</Text>
         </View>
         <ChevronRight size={18} color={c.muted} />
@@ -244,10 +271,10 @@ function LegalPanel({ c }) {
             : <View style={styles.list}>
               {/* One full-width card per row: icon + name/description, then price and View / Buy now. */}
               {items.map(s => {
-                const Icon = serviceIcon(s.name), paise = s.fee?.totalPaise;
+                const Icon = serviceIcon(s.name, s.icon), paise = s.fee?.totalPaise;
                 return <View key={s._id} style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
                   <View style={styles.cardTop}>
-                    <View style={[styles.iconTile, { backgroundColor: c.tint }]}><Icon size={22} color={c.onTint} /></View>
+                    <View style={[styles.iconTile, { backgroundColor: c.tint, overflow: 'hidden' }]}>{s.imageUrl ? <Image source={{ uri: mediaUrl(s.imageUrl) }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} /> : <Icon size={22} color={c.onTint} />}</View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.tileTitle, { color: c.text }]}>{s.name}</Text>
                       {s.description ? <Text numberOfLines={2} style={{ color: c.muted, fontSize: 12.5, lineHeight: 17, marginTop: 3 }}>{s.description}</Text> : null}

@@ -26,6 +26,7 @@ import TrainingVideo from '../models/TrainingVideo.js';
 import RecycleBinItem from '../models/RecycleBinItem.js';
 import VehicleCategory from '../models/VehicleCategory.js';
 import RiderVehicleType from '../models/RiderVehicleType.js';
+import ParcelBookingType from '../models/ParcelBookingType.js';
 import { recordDomainAudit } from './auditDiff.service.js';
 import { removeByReference } from './media.service.js';
 
@@ -70,6 +71,7 @@ const MODELS = {
   training_video: TrainingVideo,
   vehicle_category: VehicleCategory,
   rider_vehicle_type: RiderVehicleType,
+  parcel_booking_type: ParcelBookingType,
 };
 
 export const CLEAR_LEASE_FIELDS = {

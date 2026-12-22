@@ -11,7 +11,7 @@ import { recordDomainAudit } from '../services/auditDiff.service.js';
 import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 import {
   vehicleCatalogState, switchToVehicleRecords, switchBackToPolicy, submitVehicleChange,
-  vehicleVersions, previewVehicleVersion, policyHistory, policyHistoryVersion,
+  vehicleVersions, previewVehicleVersion, policyHistory, policyHistoryVersion, isBuiltInVehicleCategory,
 } from '../services/vehicleCatalog.service.js';
 
 const KIND = { categories: 'category', 'rider-types': 'rider_type' };
@@ -96,9 +96,10 @@ export async function remove(req, res) {
   const kind = kindOf(req);
   const code = String(req.params.code).toLowerCase();
   const rec = kind === 'category'
-    ? await VehicleCategory.findOne({ code, isDeleted: { $ne: true } }).select('_id name').lean()
+    ? await VehicleCategory.findOne({ code, isDeleted: { $ne: true } }).select('_id name builtIn versions.action').lean()
     : await RiderVehicleType.findOne({ key: code, isDeleted: { $ne: true } }).select('_id name builtIn').lean();
   if (!rec) failParcel('Not found', 404);
+  if (kind === 'category' && isBuiltInVehicleCategory(rec)) failParcel(`${rec.name} is a built-in vehicle and cannot be deleted. Hide or archive it instead.`, 409);
   if (rec.builtIn) failParcel('Built-in rider vehicle types cannot be deleted. Close them for new riders instead.', 409);
   const recordType = kind === 'category' ? 'vehicle_category' : 'rider_vehicle_type';
   const gate = await assertDirectDeleteAllowed({ recordType, recordId: rec._id, req, recordName: rec.name });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useUser } from '../context/UserContext';
 import useTypingFocus from '../../../hooks/useTypingFocus';
-import { SERVICES_TAB_EVENT } from '../../../components/services/ServicesHub';
+import { SERVICES_TAB_EVENT, useParcelServiceName } from '../../../components/services/ServicesHub';
 
 const ICONS = {
   home: (color, active) => (
@@ -45,12 +45,14 @@ const ICONS = {
 const BottomNav = () => {
   const { activeNav, setActiveNav } = useUser();
   const typing = useTypingFocus();
+  // The admin may rename the parcel service (e.g. "Transport"); its short name labels this tab.
+  const parcelNames = useParcelServiceName();
   const items = [
     { id: 'home', label: 'Home' },
     { id: 'categories', label: 'Categories' },
     // The Services page with its Parcel toggle selected, as in the customer app's tab bar.
     // The Home "Services" quick action opens the same page on Legal Services (/services?tab=legal).
-    { id: 'services', label: 'Parcel' },
+    { id: 'services', label: parcelNames.shortName },
     { id: 'orders', label: 'Orders' },
     { id: 'account', label: 'Profile' },
   ];

@@ -5,6 +5,9 @@ const schema = new mongoose.Schema({
   description: String, instructions: String,
   audiences: { type: [String], enum: ['vendor', 'customer'], default: ['vendor'] },
   legalCategory: String,
+  // How customers see it in the list (client 2026-12-22): an icon from the fixed set or an uploaded picture, and a
+  // display order (lower first; blank = after the numbered ones, newest first).
+  icon: String, imageUrl: String, sortOrder: Number,
   // 'archived' = deleted by an admin but kept because requests refer to it; hidden everywhere.
   status: { type: String, enum: ['draft', 'published', 'unpublished', 'archived'], default: 'draft', index: true },
   archivedAt: Date, archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },

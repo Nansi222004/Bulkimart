@@ -7,6 +7,7 @@ import Partner from '../models/DeliveryPartner.js';
 import { productionParcel, requireParcel, failParcel, parcelPermission } from '../services/parcelPolicy.service.js';
 import * as c from '../controllers/parcelDelivery.controller.js';
 import * as vc from '../controllers/vehicleCatalog.controller.js';
+import * as bt from '../controllers/parcelBookingTypes.controller.js';
 import { uploadCatalogFile } from '../middlewares/upload.middleware.js';
 const privacy=(_req,res,next)=>{res.set('Cache-Control','private, no-store');next();};
 const mutation=(req,_res,next)=>{if(req.method!=='GET' && productionParcel()) failParcel('Production parcel mutations are release-blocked',503);next();};
@@ -74,6 +75,15 @@ adminParcelRouter.post('/vehicle-catalog/:kind/:code/archive',fin,wrap(vc.archiv
 adminParcelRouter.get('/vehicle-catalog/:kind/:code/versions',fin,wrap(vc.versions));
 adminParcelRouter.get('/vehicle-catalog/:kind/:code/versions/:version',fin,wrap(vc.preview));
 adminParcelRouter.post('/vehicle-catalog/:kind/:code/versions/:version/restore',fin,wrap(vc.restoreVersion));
+// Booking types (Send Parcel, Home Shifting …) and the service name, on the same parcel flow (docs/BOOKING_TYPES_FLOW.md).
+adminParcelRouter.get('/booking-types',fin,wrap(bt.state));
+adminParcelRouter.post('/booking-types/service',fin,wrap(bt.service));
+adminParcelRouter.post('/booking-types/order',fin,wrap(bt.reorder));
+adminParcelRouter.post('/booking-types',fin,wrap(bt.create));
+adminParcelRouter.put('/booking-types/:code',fin,wrap(bt.update)); adminParcelRouter.delete('/booking-types/:code',fin,wrap(bt.remove));
+adminParcelRouter.post('/booking-types/:code/status',fin,wrap(bt.status));
+adminParcelRouter.get('/booking-types/:code/versions',fin,wrap(bt.versions));
+adminParcelRouter.post('/booking-types/:code/versions/:version/restore',fin,wrap(bt.restoreVersion));
 adminParcelRouter.post('/bookings/:id/refund',permission('manage_finance'),wrap(c.refund));
 adminParcelRouter.post('/bookings/:id/recover-payment',permission('manage_finance'),wrap(c.recover));
 adminParcelRouter.use(errors);

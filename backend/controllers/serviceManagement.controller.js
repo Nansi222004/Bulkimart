@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import Service from '../models/Service.js';
 import Application, { APPLICATION_STATUSES } from '../models/ServiceApplication.js';
-import { fail, text, validateDefinition, validateAnswers } from '../services/serviceForms.service.js';
+import { fail, text, validateDefinition, validateAnswers, SERVICE_ORDER_STAGES } from '../services/serviceForms.service.js';
 import { SERVICE_ANSWER_BYTES } from '../shared/serviceLimits.mjs';
 import { transition, refundDueOnRejection } from '../services/serviceWorkflow.service.js';
 import { refundServiceFeeToWallet } from '../services/serviceRefund.service.js';
@@ -43,13 +43,23 @@ const publicApplication = a => {
 export async function listServices(req, res) {
   const { page, limit } = pagination(req);
   const query = admin(req) ? { status: { $ne: 'archived' } } : { status: 'published', $or: [{ audiences: 'vendor' }, { audiences: { $exists: false } }] };
-  const [items, total] = await Promise.all([Service.find(query).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit), Service.countDocuments(query)]);
+  // The admin's display order first (services/serviceForms.service.js SERVICE_ORDER_STAGES).
+  const [items, total] = await Promise.all([Service.aggregate([{ $match: query }, ...SERVICE_ORDER_STAGES, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: { _order: 0 } }]), Service.countDocuments(query)]);
   send(res, items, { total, page, limit });
 }
 export async function getService(req, res) {
   const service = await Service.findOne({ _id: oid(req.params.id), ...(admin(req) ? {} : { status: 'published', $or: [{ audiences: 'vendor' }, { audiences: { $exists: false } }] }) });
   if (!service) fail('Service not found', 404);
   send(res, service);
+}
+/** A picture for a service (customer list); the URL is saved with the service form. */
+export async function uploadServiceImage(req, res) {
+  if (!req.file) fail('Choose a JPEG, PNG or WebP picture');
+  if (!/^image\/(jpeg|png|webp)$/.test(req.file.mimetype)) fail('The picture must be a JPEG, PNG or WebP image');
+  const { uploadToCloudinary } = await import('../services/cloudinary.service.js');
+  const { mediaContext } = await import('../services/media.service.js');
+  const url = await uploadToCloudinary(req.file.buffer, 'service-images', mediaContext(req, req.file));
+  send(res, { url });
 }
 export async function saveService(req, res) {
   const definition = validateDefinition(req.body);
@@ -62,8 +72,10 @@ export async function saveService(req, res) {
     const beforeService = service.toObject();
     if (JSON.stringify(service.fields) !== JSON.stringify(definition.fields)) service.formVersion++;
     Object.assign(service, definition, { updatedBy: req.user._id });
+    // Cleared in the form = removed (Object.assign skips undefined).
+    for (const k of ['icon', 'imageUrl', 'sortOrder']) if (definition[k] === undefined) service.set(k, undefined);
     await service.save();
-    const svcDiff = diffAuditFields(beforeService, service, ['name', 'slug', 'status', 'audiences', 'formVersion']);
+    const svcDiff = diffAuditFields(beforeService, service, ['name', 'slug', 'status', 'audiences', 'formVersion', 'icon', 'imageUrl', 'sortOrder']);
     await recordDomainAudit({
       req, module: 'services', action: 'services.updated', recordType: 'service',
       recordId: service._id, recordName: service.name,

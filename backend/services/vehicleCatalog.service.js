@@ -87,6 +87,12 @@ const riderConfigFromValidated = t => omit(t, ['key']);
 /* ------------------------------------------------------------------ reads ---------------------------------- */
 
 export const catalogMigrated = policy => policy?.catalogSource === 'records';
+/**
+ * The vehicles that came over from the parcel settings at switch-on are built in (client 2026-12-22): they can be
+ * hidden or archived, never deleted. Vehicles the admin adds later can be deleted. Records switched on before the
+ * flag existed are recognised by their first version ("imported").
+ */
+export const isBuiltInVehicleCategory = c => c?.builtIn === true || c?.versions?.[0]?.action === 'imported';
 
 async function loadPolicy(session) {
   const p = await ParcelPolicy.findById('parcel').session(session || null);
@@ -118,13 +124,13 @@ export async function vehicleCatalogState(actor) {
   let categories, riderTypes;
   if (migrated) {
     const recs = await loadRecords(null, { includeDeleted: false });
-    categories = recs.categories.sort(byPosition).map(c => ({ _id: c._id, code: c.code, name: c.name, status: c.status, position: c.position, version: c.version,
+    categories = recs.categories.sort(byPosition).map(c => ({ _id: c._id, code: c.code, name: c.name, status: c.status, position: c.position, version: c.version, builtIn: isBuiltInVehicleCategory(c),
       config: c.config, updatedAt: c.updatedAt, activeBookings: activeBookings[c.code] || 0 }));
     riderTypes = recs.riderTypes.sort((a, b) => (RIDER_VEHICLE_TYPES.indexOf(a.key) + 1 || 1000) - (RIDER_VEHICLE_TYPES.indexOf(b.key) + 1 || 1000) || byPosition(a, b))
       .map(t => ({ _id: t._id, key: t.key, name: t.name, builtIn: t.builtIn, position: t.position, version: t.version, config: t.config, updatedAt: t.updatedAt,
         riders: riders[t.key] || 0, rules: effective.get(t.key) || null }));
   } else {
-    categories = (config.vehicles || []).map((v, i) => ({ code: v.id, name: v.name, status: parcelVehicleStatus(v), position: i, version: null,
+    categories = (config.vehicles || []).map((v, i) => ({ code: v.id, name: v.name, status: parcelVehicleStatus(v), position: i, version: null, builtIn: true,
       config: categoryConfigFromValidated(v), activeBookings: activeBookings[v.id] || 0 }));
     riderTypes = effectiveRiderVehicleTypes(config).map((t, i) => ({ key: t.key, name: t.name, builtIn: t.builtIn, position: i, version: null,
       config: riderConfigFromValidated((config.riderVehicleTypes || []).find(r => r.key === t.key) || { builtIn: t.builtIn }), riders: riders[t.key] || 0, rules: t }));
@@ -167,7 +173,7 @@ export async function switchToVehicleRecords({ actor = null, apply = false } = {
   const config = p.config;
   const now = new Date();
   const categories = (config.vehicles || []).map((v, i) => ({
-    _id: new mongoose.Types.ObjectId(), code: v.id, name: v.name, status: parcelVehicleStatus(v), position: i,
+    _id: new mongoose.Types.ObjectId(), code: v.id, name: v.name, status: parcelVehicleStatus(v), position: i, builtIn: true,
     config: categoryConfigFromValidated(v), version: 1, createdAt: now,
     versions: [{ version: 1, action: 'imported', name: v.name, status: parcelVehicleStatus(v), position: i, config: categoryConfigFromValidated(v), by: actor?._id || null, byName: actorName(actor), at: now, note: `Imported from parcel settings version ${p.version}` }],
     createdBy: actor?._id || null,
@@ -383,6 +389,10 @@ function bumpPolicy(p, config, { actor, note, source }) {
 async function applyPolicySave(p, op, { actor, note, session, source = 'settings', mustChange = false }) {
   if (op.baseVersion !== p.version) failParcel('Policy changed; reload', 409);
   const input = plain(op.input || {});
+  // Booking types and the service name have their own screen (services/parcelBookingTypes.service.js): the form and
+  // a settings version restore always keep the current ones.
+  input.bookingTypes = plain(p.config?.bookingTypes);
+  input.service = plain(p.config?.service);
   // The document-blocking switch has its own approval-guarded endpoint; the form never changes it.
   if (input.compliance && typeof input.compliance === 'object') input.compliance = { ...input.compliance, blockWork: p.config?.compliance?.blockWork === true };
   let config;
@@ -400,7 +410,7 @@ async function applyPolicySave(p, op, { actor, note, session, source = 'settings
   }
   const before = plain(p.config || {});
   if (mustChange) {
-    const ignore = catalogMigrated(p) ? ['effectiveAt', 'vehicles', 'riderVehicleTypes'] : ['effectiveAt'];
+    const ignore = catalogMigrated(p) ? ['effectiveAt', 'vehicles', 'riderVehicleTypes', 'bookingTypes', 'service'] : ['effectiveAt', 'bookingTypes', 'service'];
     if (canon(omit(before, ignore)) === canon(omit(plain(config), ignore))) failParcel('The settings are already the same as that version', 409);
   }
   bumpPolicy(p, config, { actor, note: note || config.approvalReference, source });
@@ -632,6 +642,7 @@ export async function softDeleteVehicleRecord(recordType, id, { actorId, reason 
     const list = kind === 'category' ? categories : riderTypes;
     const rec = list.find(x => String(x._id) === String(id));
     if (!rec) failParcel(kind === 'category' ? 'Vehicle not found' : 'Rider vehicle type not found', 404);
+    if (kind === 'category' && isBuiltInVehicleCategory(rec)) failParcel(`${rec.name} is a built-in vehicle and cannot be deleted. Hide or archive it instead.`, 409);
     if (kind === 'rider_type') {
       if (rec.builtIn) failParcel('Built-in rider vehicle types cannot be deleted. Close them for new riders instead.', 409);
       const riders = await DeliveryPartner.countDocuments({ vehicleType: rec.key }).session(session);

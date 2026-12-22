@@ -14,6 +14,7 @@ import DateInput from '../DateInput';
 import { SERVICE_TEXT_CHARS, SERVICE_ANSWER_BYTES, SERVICE_FILE_COUNT, SERVICE_FILE_BYTES, serializedAnswerBytes } from '../../../../shared/serviceLimits.mjs';
 import { formatDate, formatDateTime } from '../../utils/dateFormat';
 import DeleteRequestModal from '../../modules/Admin/components/DeleteRequestModal';
+import { SERVICE_ICON_CHOICES, serviceIcon, serviceImageSrc } from './serviceIcons';
 
 const types = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox', 'email', 'phone', 'file'];
 const labels = { cancelled: 'Cancelled', awaiting_payment: 'Payment pending', submitted: 'Submitted', payment_verified: 'Paid', under_review: 'Under review', information_required: 'More information needed', in_progress: 'In progress', completed: 'Completed', rejected: 'Rejected' };
@@ -50,8 +51,19 @@ export function DynamicFields({ fields = [], answers = {}, setAnswers, setFiles,
   });
 }
 
-export function ServiceEditor({ initial, onSave, busy }) {
+export function ServiceEditor({ initial, onSave, busy, uploadImage }) {
   const [form, setForm] = useState(initial);
+  const [uploading, setUploading] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const pickImage = async (file) => {
+    if (!file || !uploadImage) return;
+    setImageError('');
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { setImageError('Choose a JPEG, PNG or WebP picture.'); return; }
+    if (file.size > 5 * 1024 * 1024) { setImageError('The picture must be 5 MB or smaller.'); return; }
+    setUploading(true);
+    try { update('imageUrl', await uploadImage(file)); } catch (e) { setImageError(e.message || 'The picture could not be uploaded.'); } finally { setUploading(false); }
+  };
+  const PickedIcon = serviceIcon(form.name, form.icon);
   const [preview, setPreview] = useState(false);
   const update = (k, v) => setForm(p => ({ ...p, [k]: v }));
   const updateField = (index, k, v) => update('fields', form.fields.map((f, i) => i !== index ? f : k === 'type' ? { id: f.id, label: f.label, help: f.help, required: f.required, type: v } : { ...f, [k]: v }));
@@ -63,6 +75,13 @@ export function ServiceEditor({ initial, onSave, busy }) {
     <label>Instructions<textarea maxLength={10000} value={form.instructions} onChange={e => update('instructions', e.target.value)} /></label>
     <fieldset><legend>Service audience</legend>{['vendor', 'customer'].map(a => <label key={a}><input type="checkbox" checked={(form.audiences || ['vendor']).includes(a)} onChange={e => update('audiences', e.target.checked ? [...(form.audiences || ['vendor']), a] : (form.audiences || ['vendor']).filter(v => v !== a))} />{a === 'customer' ? 'Customer Legal Services (explicit eligibility)' : 'Vendor applications'}</label>)}</fieldset>
     <p>To show this service to customers, select Customer Legal Services, save the service, and publish it. Uncheck the customer audience or unpublish to hide it. Existing services without an audience are for approved sellers only.</p>
+    {uploadImage && <fieldset className="sm-service-look"><legend>How it looks in the customer list</legend>
+      <div className="sm-service-look-preview" aria-hidden="true">{form.imageUrl ? <img src={serviceImageSrc(form.imageUrl)} alt="" /> : <PickedIcon size={28} />}</div>
+      <div className="sm-grid">
+        <label>Icon<select value={form.icon || ''} onChange={e => update('icon', e.target.value)}><option value="">Pick automatically from the name</option>{SERVICE_ICON_CHOICES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select><small>Used when there is no picture.</small></label>
+        <label>Picture (optional)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || uploading} onChange={e => { void pickImage(e.target.files?.[0]); e.target.value = ''; }} /><small>{uploading ? 'Uploading…' : 'JPEG, PNG or WebP, up to 5 MB. Shown instead of the icon.'}</small>{imageError && <small className="sm-error" role="alert">{imageError}</small>}{form.imageUrl && <button type="button" disabled={busy || uploading} onClick={() => update('imageUrl', '')}>Remove picture</button>}</label>
+        <label>Display order<input type="number" min="0" max="9999" step="1" value={form.sortOrder ?? ''} onChange={e => update('sortOrder', e.target.value === '' ? undefined : Math.trunc(Number(e.target.value)))} /><small>Lower numbers come first. Leave empty to list after the numbered ones, newest first.</small></label>
+      </div></fieldset>}
     <label>Legal category (optional)<input maxLength={100} value={form.legalCategory || ''} onChange={e => update('legalCategory', e.target.value)} /></label>
     <div className="sm-grid"><label>Pricing<select value={form.pricing.mode} onChange={e => update('pricing', { ...form.pricing, mode: e.target.value, amount: e.target.value === 'free' ? 0 : form.pricing.amount, taxRate: e.target.value === 'free' ? 0 : form.pricing.taxRate ?? 0 })}><option value="free">Free</option><option value="fixed">Fixed price</option></select></label>
       <label>Price<input type="number" min={form.pricing.mode === 'fixed' ? 0.01 : 0} max={10000000} step="0.01" disabled={form.pricing.mode === 'free'} required value={form.pricing.amount} onChange={e => update('pricing', { ...form.pricing, amount: Number(e.target.value) })} /></label>
@@ -84,7 +103,7 @@ export function ServiceEditor({ initial, onSave, busy }) {
       {['text', 'textarea', 'email', 'phone'].includes(f.type) && ['minLength', 'maxLength'].map(k => <label key={k}>{k === 'minLength' ? 'Minimum length' : 'Maximum length'}<input type="number" min="0" max="10000" value={f[k] ?? ''} onChange={e => updateField(i, k, e.target.value === '' ? undefined : Number(e.target.value))} /></label>)}
       {f.type === 'file' && <><label>Allowed formats<select multiple value={f.formats || ['pdf', 'png', 'jpg']} onChange={e => updateField(i, 'formats', Array.from(e.target.selectedOptions, o => o.value))}>{['pdf', 'png', 'jpg'].map(x => <option key={x}>{x}</option>)}</select></label><label>Maximum bytes<input type="number" min="1" max={5242880} value={f.maxBytes ?? 5242880} onChange={e => updateField(i, 'maxBytes', Number(e.target.value))} /></label></>}
     </div><div className="sm-actions"><button type="button" disabled={i === 0} onClick={() => move(i, -1)}>Move up</button><button type="button" disabled={i === form.fields.length - 1} onClick={() => move(i, 1)}>Move down</button><button type="button" onClick={() => update('fields', form.fields.filter((_, n) => n !== i))}>Remove field</button></div></fieldset>)}
-    <div className="sm-actions"><button type="button" disabled={form.fields.length >= 50} onClick={() => update('fields', [...form.fields, { id: `field_${form.fields.length + 1}`, label: '', type: 'text', required: false }])}>Add field</button><button type="button" onClick={() => setPreview(p => !p)}>Preview form</button><button disabled={busy} type="submit">{busy ? 'Saving…' : 'Save service'}</button></div>
+    <div className="sm-actions"><button type="button" disabled={form.fields.length >= 50} onClick={() => update('fields', [...form.fields, { id: `field_${form.fields.length + 1}`, label: '', type: 'text', required: false }])}>Add field</button><button type="button" onClick={() => setPreview(p => !p)}>Preview form</button><button disabled={busy || uploading} type="submit">{busy ? 'Saving…' : 'Save service'}</button></div>
     {preview && <section className="sm-card"><h4>{form.name} — {price(form.pricing)}</h4><p>{form.description}</p><p>{form.instructions}</p><DynamicFields disabled fields={form.fields.map(f => ({ ...f, formats: f.formats || ['pdf', 'png', 'jpg'], maxBytes: f.maxBytes || 5242880, options: f.options || [] }))} answers={{}} /></section>}
   </form>;
 }
@@ -236,7 +255,7 @@ export default function ServicesPanel({ admin = false, applicant = 'vendor' }) {
   return <section className="sm-panel" aria-label="Service management">{admin && <DeleteRequestModal open={Boolean(deleteServiceTarget)} recordType="service" recordId={deleteServiceTarget?._id} recordLabel={deleteServiceTarget?.name} moduleKey="services" onDirectDelete={async (payload) => { const result = await request(`/${deleteServiceTarget._id}?version=${deleteServiceTarget.__v}`, { method: 'DELETE', body: JSON.stringify(payload) }); setNotice(result.data?.archived ? `${deleteServiceTarget.name} was deleted. Its ${result.data.requests} existing request${result.data.requests === 1 ? '' : 's'} are kept under Customer requests / Seller applications.` : `${deleteServiceTarget.name} was deleted.`); await load(); }} onClose={() => setDeleteServiceTarget(null)} />}<div className="sm-actions"><h2>{customers ? 'Customer requests' : admin ? 'Services and seller applications' : 'Vendor Services'}</h2>{!customers && <><button disabled={busy} aria-pressed={tab === 'services'} onClick={() => switchTab('services')}>{admin ? 'Manage services' : 'Service catalogue'}</button><button disabled={busy} aria-pressed={tab === 'applications'} onClick={() => switchTab('applications')}>{admin ? 'Seller applications' : 'My applications'}</button></>}{admin && <button disabled={busy || loading || detailLoading} onClick={refresh}>Refresh</button>}</div>
     {error && <div className="sm-error" role="alert">{error} <button disabled={busy} onClick={refresh}>{application ? 'Reload latest application' : 'Retry list'}</button></div>}{conflict && <p role="alert">The record changed. Reload the latest application and review it before retrying your action.</p>}{notice && <p role="status">{notice}</p>}{detailLoading && <p role="status">Loading application…</p>}
     {application ? <><button disabled={busy} onClick={() => switchTab('applications')}>Back to applications</button><ApplicationDetail key={`${application._id}:${detailRevision}`} application={application} admin={admin} request={request} run={run} busy={busy || detailLoading} onChange={applyApplication} onDirty={onDirty} /></>
-      : editor ? <><button disabled={busy} onClick={() => setEditor(null)}>Back to services</button><ServiceEditor key={editor._id || 'new'} initial={editor} busy={busy} onSave={form => run(async () => { await request(form._id ? `/${form._id}` : '', { method: form._id ? 'PUT' : 'POST', body: JSON.stringify({ ...form, version: form.__v }) }); setEditor(null); setNotice('Service saved.'); await load(); })} /></>
+      : editor ? <><button disabled={busy} onClick={() => setEditor(null)}>Back to services</button><ServiceEditor key={editor._id || 'new'} initial={editor} busy={busy} uploadImage={async file => { const body = new FormData(); body.append('image', file); const result = await request('/image', { method: 'POST', body }); return result.data.url; }} onSave={form => run(async () => { await request(form._id ? `/${form._id}` : '', { method: form._id ? 'PUT' : 'POST', body: JSON.stringify({ ...form, version: form.__v }) }); setEditor(null); setNotice('Service saved.'); await load(); })} /></>
       : selected ? <><button disabled={busy} onClick={() => setSelected(null)}>Back to catalogue</button><form className="sm-card" onSubmit={e => { e.preventDefault(); submit(); }}><h3>{selected.name} — {price(selected.pricing)}</h3><p>{selected.description}</p><p>{selected.instructions}</p><DynamicFields fields={selected.fields} answers={answers} setAnswers={setAnswers} setFiles={setFiles} errors={errors} disabled={busy} />
         {fee > 0 && <div className="service-fee is-due"><FeeBreakdown fee={feeQuote} />{selected.terms && <p className="service-fee-terms">{selected.terms}</p>}<label className="sm-agree"><input type="checkbox" checked={agreed} disabled={busy} onChange={e => setAgreed(e.target.checked)} />{selected.terms ? `I have read and agree to the terms above, and to pay ${feeText(fee)} now.` : `I agree to pay ${feeText(fee)} now. If my application is rejected, the fee is refunded to my Bulkimart wallet.`}</label></div>}
         <button disabled={busy || (fee > 0 && !agreed)}>{busy ? (fee ? 'Opening payment…' : 'Submitting…') : fee ? `Pay ${feeText(fee)} & submit` : 'Submit application'}</button></form></>

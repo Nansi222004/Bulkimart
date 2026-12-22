@@ -1,9 +1,14 @@
 // Small helpers shared by the Services tab and the legal service page (same rules as the website).
-import { Building2, Factory, FileText, ReceiptIndianRupee, Scale, Stamp, Utensils } from 'lucide-react-native';
+import { Award, Briefcase, Building2, Factory, FileText, Globe, ReceiptIndianRupee, Scale, Shield, Stamp, Utensils } from 'lucide-react-native';
+
+// Icons the admin can pick for a service (same keys as the server's SERVICE_ICONS and the website).
+const ICONS = { building: Building2, trademark: Stamp, food: Utensils, factory: Factory, receipt: ReceiptIndianRupee, file: FileText, scale: Scale, shield: Shield, briefcase: Briefcase, globe: Globe, award: Award };
 
 // A picture for each kind of legal service, picked from its name.
-export function serviceIcon(name = '') {
-  const n = name.toLowerCase();
+// The admin's chosen icon wins; otherwise one is guessed from the name.
+export function serviceIcon(name = '', icon = '') {
+  if (icon && ICONS[icon]) return ICONS[icon];
+  const n = (name || '').toLowerCase();
   if (/trademark|brand|logo/.test(n)) return Stamp;
   if (/private limited|llp|company|incorporat|partnership/.test(n)) return Building2;
   if (/fssai|food/.test(n)) return Utensils;

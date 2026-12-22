@@ -15,7 +15,7 @@ import { pinWarnings } from './pinCheck.service.js';
 import { distanceKm } from '../utils/geo.js';
 import { customerRatingWindow, parcelFinishedAt } from './customerRating.service.js';
 import { parcelArrival, stopParcelWaiting, parcelWaiting, parcelCollectionStop, settleParcelCharges, parcelCancellationCharge, cancelParcelWithCharge, addParcelParking, riderCancelParcel, startParcelFraudWatch, assertParcelCustomerCanBook, parcelChargesView, riderSuspended, parcelCollectNowPaise } from './parcelCharges.service.js';
-import { currentParcelPolicy, validateParcelDetails, parcelFare, requireParcel, failParcel, boundedText, integer, parcelSettlementBlockers, parcelOperationalHold, parcelCashCollectionPoints, boostedParcelPricing, parcelVehicles, parcelVehicleStatus, parcelVehicleFits, parcelVehicleSnapshot, parcelVehicleRestriction, parcelBookingExtras, parcelPricingWithExtras, PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS } from './parcelPolicy.service.js';
+import { currentParcelPolicy, validateParcelDetails, parcelFare, requireParcel, failParcel, boundedText, integer, parcelSettlementBlockers, parcelOperationalHold, parcelCashCollectionPoints, boostedParcelPricing, parcelVehicles, parcelVehicleStatus, parcelVehicleFits, parcelVehicleSnapshot, parcelVehicleRestriction, parcelBookingExtras, parcelPricingWithExtras, PARCEL_ADMIN_QUEUE_DEFAULT_SECONDS, effectiveParcelConfig } from './parcelPolicy.service.js';
 import { complianceEnforced, complianceIneligibility, riderDocumentsByPartner } from './vehicleCompliance.service.js';
 import { parcelProofPlan, parcelProofView } from './parcelProof.service.js';
 import { parcelRiderPhoto } from './parcelCharges.service.js';
@@ -67,8 +67,16 @@ export async function quoteParcel(customerId, input) {
   requireParcel('booking');
   // Earlier charges are paid from the wallet first; a customer who still owes, or is on hold, cannot book.
   await assertParcelCustomerCanBook(customerId);
-  const p = await currentParcelPolicy();
+  const live = await currentParcelPolicy();
+  // The booking type the customer chose (absent from older apps = Send Parcel): its own vehicles, checks, form
+  // and charges. This copy of the settings is frozen in the quote and the booking.
+  const { config:typeConfig, type } = effectiveParcelConfig(live.config, input.bookingType);
+  const p = { version:live.version, config:typeConfig };
   const details = validateParcelDetails(input,p.config,distanceKm);
+  if (type) {
+    if (p.config.typeMaxWeightKg && details.weightKg != null && details.weightKg > p.config.typeMaxWeightKg) failParcel(`${type.name} takes goods up to ${p.config.typeMaxWeightKg} kg`,409);
+    details.bookingType = p.config.bookingType;
+  }
   let route;
   // Checked alongside the route: a pin away from its written address makes the distance wrong.
   const pinCheck = pinWarnings({ pickup: details.pickup, dropoff: details.dropoff });
@@ -155,19 +163,23 @@ export async function bookParcel(customerId, input, key) {
       details = { ...q.details, weightKg:q.details.weightKg ?? vehicle.maxWeightKg, dimensions:q.details.dimensions || [...vehicle.dimensionsCm], vehicle:parcelVehicleSnapshot(vehicle), ...(extras.answers.length ? { bookingFields:extras.answers } : {}) };
     } else if (input.vehicleId !== undefined) failParcel('This quotation has no vehicle choice');
     else if (input.bookingFields && Object.keys(input.bookingFields).length) failParcel('This quotation has no booking questions');
-    if (input.paymentMethod === 'pay_driver' && (!p.config.payDriverEnabled || !p.config.payDriverCategories.includes(q.details.category))) failParcel('Pay-driver is not permitted for this parcel',409);
-    if (input.paymentMethod === 'pay_driver' && !parcelCashCollectionPoints(p.config).includes(collectionPoint)) failParcel('Cash collection point is not permitted by this policy',409);
+    // The settings this quote was made under (the booking type's own copy; same version as the live settings).
+    const rules = q.pricing.policy || p.config;
+    if (input.paymentMethod === 'pay_driver' && (!rules.payDriverEnabled || !(rules.payDriverCategories || []).includes(q.details.category))) failParcel(q.details.bookingType ? `Cash payment is not available for ${q.details.bookingType.name}. Please pay online.` : 'Pay-driver is not permitted for this parcel',409);
+    if (input.paymentMethod === 'pay_driver' && !parcelCashCollectionPoints(rules).includes(collectionPoint)) failParcel('Cash collection point is not permitted by this policy',409);
     const [b] = await Parcel.create([{ _id:id, reference:`PD-${id.toUpperCase()}`, customerId, quoteId:q._id, requestHash:hash, details, pricing, paymentMethod:input.paymentMethod, paymentStatus:input.paymentMethod === 'online'?'pending':'cash_due', cash:{status:input.paymentMethod==='online'?'not_applicable':'outstanding',amountPaise:0,...(input.paymentMethod==='pay_driver'?{collectionPoint}:{})}, status:input.paymentMethod === 'online'?'payment_pending':'searching_for_driver', history:[] }],{ session });
     parcelEvent(b,{ id:customerId,type:'customer' },'terms_accepted');
     q.bookingId = b._id; await q.save({ session }); await b.save({ session }); return b;
   });
 }
 // The part of the rider's earning that came from customer fare boosts.
+/** The booking type a booking was made under, as screens show it (no check settings). */
+export const parcelBookingTypeView = v => (v.details?.bookingType ? { code:v.details.bookingType.code, name:v.details.bookingType.name, icon:v.details.bookingType.icon || 'parcel' } : undefined);
 export const parcelDriverBoostPaise = v => (v.pricing?.boosts || []).reduce((n, x) => n + (x.driverPaise || 0), 0);
 export function parcelDTO(b, mode = 'customer', partnerId) {
   const v = b.toObject ? b.toObject() : b;
   const summary = { _id:v._id, reference:v.reference, version:v.__v, status:v.status, paymentMethod:v.paymentMethod, paymentStatus:v.paymentStatus, policyVersion:v.pricing.policyVersion, feePaise:v.pricing.totalPaise, currency:'INR', createdAt:v.createdAt, ...(v.paymentMethod==='pay_driver'?{cashCollectionPoint:v.cash.collectionPoint || 'delivery'}:{}), ...(v.cash?.method==='upi_qr'?{ paidByUpiQr:true }:{}) };
-  if (mode === 'driver' && String(v.partnerId || '') !== String(partnerId)) return { ...summary, offer:v.assignment.offer?{token:v.assignment.offer.token,expiresAt:v.assignment.offer.expiresAt}:undefined, pickupArea:v.details.pickup.pincode, dropoffArea:v.details.dropoff.pincode, weightKg:v.details.weightKg, ...(v.details.weightStated === false ? { weightStated:false } : {}), ...(v.details.descriptionStated === false ? {} : { category:v.details.category }), earningPaise:v.pricing.driverPaise, ...(parcelDriverBoostPaise(v)?{ boostPaise:parcelDriverBoostPaise(v) }:{}), ...(v.details.vehicle?{ vehicle:{ id:v.details.vehicle.id, name:v.details.vehicle.name } }:{}), ...(v.details.bookingFields?.length?{ bookingFields:v.details.bookingFields }:{}) };
+  if (mode === 'driver' && String(v.partnerId || '') !== String(partnerId)) return { ...summary, offer:v.assignment.offer?{token:v.assignment.offer.token,expiresAt:v.assignment.offer.expiresAt}:undefined, pickupArea:v.details.pickup.pincode, dropoffArea:v.details.dropoff.pincode, weightKg:v.details.weightKg, ...(v.details.weightStated === false ? { weightStated:false } : {}), ...(v.details.descriptionStated === false ? {} : { category:v.details.category }), earningPaise:v.pricing.driverPaise, ...(parcelDriverBoostPaise(v)?{ boostPaise:parcelDriverBoostPaise(v) }:{}), ...(v.details.vehicle?{ vehicle:{ id:v.details.vehicle.id, name:v.details.vehicle.name } }:{}), ...(v.details.bookingType?{ bookingType:parcelBookingTypeView(v) }:{}), ...(v.details.bookingFields?.length?{ bookingFields:v.details.bookingFields }:{}) };
   const h = v.history.map(e => ({ status:e.status, action:e.action, at:e.at, ...(mode === 'admin'?{ actorId:e.actorId,actorType:e.actorType,reason:e.reason }:{}) }));
   const terminal = ['delivered','cancelled'].includes(v.status);
   return { ...summary, details:mode === 'driver' && terminal ? { category:v.details.category } : v.details, terms:v.pricing.policy.terms, pricing:mode === 'admin'?v.pricing:undefined,
@@ -176,6 +188,8 @@ export function parcelDTO(b, mode = 'customer', partnerId) {
     route:mode === 'customer'?{ distanceMetres:v.pricing.distanceMetres, ...(v.pricing.routeProvider ? { provider:v.pricing.routeProvider } : {}) }:undefined,
     service:mode === 'customer'?(v.details.vehicle?{ id:v.details.vehicle.id, name:v.details.vehicle.name, ...(v.details.vehicle.icon?{ icon:v.details.vehicle.icon }:{}) }:{ id:'parcel', name:'Doorstep delivery' }):undefined,
     vehicle:mode !== 'customer' && v.details.vehicle?{ id:v.details.vehicle.id, name:v.details.vehicle.name }:undefined,
+    // The booking type (Send Parcel, Home Shifting …) the customer chose; absent on older bookings.
+    bookingType:parcelBookingTypeView(v),
     canCancel:mode === 'customer'?parcelCustomerCanCancel(v):undefined,
     // Waiting in the admin queue: since when, and when it is cancelled automatically if nobody is assigned.
     adminQueue:mode !== 'driver'?(parcelAdminQueueDeadline(v) || undefined):undefined,

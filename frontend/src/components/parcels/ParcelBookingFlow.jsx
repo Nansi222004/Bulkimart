@@ -10,6 +10,7 @@ import { useFeedback } from '../feedback/FeedbackProvider';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCustomerCharges';
 import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, parcelFormFields, parcelFormFieldBlank, PARCEL_STEPS } from './parcelJourney';
 import { formatDateTime, formatTime12h } from '../../utils/dateFormat';
+import { bookingTypeEmoji } from './bookingTypeIcons';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
 // The vehicle's booking questions (e.g. "Need loading help?"): answers go with the booking; the backend checks them
@@ -124,7 +125,7 @@ const sameParcelPlace = (a, b) => validParcelLocation(a) && validParcelLocation(
   && (Math.abs(Number(a.lat) - Number(b.lat)) < 0.0003 && Math.abs(Number(a.lng) - Number(b.lng)) < 0.0003
     || (String(a.address || '').trim().toLowerCase() === String(b.address || '').trim().toLowerCase() && String(a.building || '') === String(b.building || '')));
 
-export default function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBooked, onOpenHistory, onOpenTrip, onAddressSaved, initialVehicle = '', onInitialVehicleUsed }) {
+export default function ParcelBookingFlow({ onChooseBookingType, policy, flags, addresses = [], profile, onBooked, onOpenHistory, onOpenTrip, onAddressSaved, initialVehicle = '', onInitialVehicleUsed }) {
   const storageKey = parcelDraftKey(profile?._id);
   const [state, setState] = useState(() => readParcelDraft(storageKey, initialParcelJourney(profile, policy)));
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [now, setNow] = useState(Date.now());
@@ -172,7 +173,8 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
     setDuesPaise(0); setError(''); setNotice('Pending charges paid. Loading your fare…');
   });
   const requestQuote = async () => {
-    const input = parcelJourneyInput(latest.current, policy), id = ++generation.current;
+    // The booking type this catalogue is for (Home Shifting …): the server prices its vehicles and applies its rules.
+    const input = { ...parcelJourneyInput(latest.current, policy), ...(policy?.bookingType?.code ? { bookingType: policy.bookingType.code } : {}) }, id = ++generation.current;
     controller.current?.abort(); controller.current = new AbortController();
     const body = await parcelRequest('customer', '/quotes', { method: 'POST', body: JSON.stringify(input), signal: controller.current.signal });
     if (!mounted.current || generation.current !== id) return null;
@@ -279,6 +281,9 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
     const instant = (policy.customerCancel || 'instant_before_assignment') === 'instant_before_assignment';
     return <div className="parcel-booking-flow parcel-home">{messages}
       <button type="button" className="parcel-pickup-bar" onClick={() => go('pickup')}><span className="parcel-stop-dot pickup" aria-hidden="true"/><span><small>Pick up from</small><strong>{state.pickup.address || 'Set your pickup location'}</strong></span><ChevronRight size={20} aria-hidden="true"/></button>
+      {(policy.bookingTypes || []).length > 1 && onChooseBookingType && <><h3 className="parcel-home-title">What are you booking?</h3>
+        <div className="parcel-booking-type-chips" role="radiogroup" aria-label="Booking type">{policy.bookingTypes.map(t => { const on = (policy.bookingType?.code || 'parcel') === t.code; return <button type="button" role="radio" aria-checked={on} key={t.code} className={'parcel-booking-type-chip' + (on ? ' on' : '')} onClick={() => !on && onChooseBookingType(t.code)}>
+          {t.imageUrl ? <img src={t.imageUrl} alt="" width={28} height={28}/> : <span aria-hidden="true">{bookingTypeEmoji(t.icon)}</span>}<span><strong>{t.name}</strong>{t.description && <small>{t.description}</small>}</span></button>; })}</div></>}
       <h3 className="parcel-home-title">Choose a vehicle</h3>
       <div className="parcel-vehicle-tiles">{tiles.map(v => <button type="button" key={v.id || 'parcel'} className={'parcel-vehicle-tile tone-' + (v.icon || 'parcel')} onClick={() => setState(s => ({ ...s, vehicleId: v.id, step: next }))}>
         <span className="parcel-tile-art"><ParcelVehicleIcon icon={v.icon} imageUrl={v.imageUrl} size={58}/></span><strong>{v.name}</strong><small>{v.classification ? v.classification + ' · ' : ''}Up to {v.maxWeightKg} kg</small><ChevronRight size={18} aria-hidden="true"/></button>)}</div>
@@ -291,7 +296,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         </article>)}</section>}
       <section className="parcel-home-section"><h3 className="parcel-home-title">Good to know</h3><div className="parcel-info-cards">
         <div className="parcel-info-card"><strong>{instant ? 'Free cancellation' : 'Easy cancellation'}</strong><small>{instant ? 'Cancel at once until a partner accepts. Paid fares go back to your wallet.' : 'Request cancellation any time before pickup.'}</small></div>
-        <div className="parcel-info-card"><strong>Cash or online</strong><small>Pay the partner in cash or online with Razorpay.</small></div>
+        <div className="parcel-info-card">{policy.payDriverEnabled === false ? <><strong>Pay online</strong><small>Pay securely online with Razorpay.</small></> : <><strong>Cash or online</strong><small>Pay the partner in cash or online with Razorpay.</small></>}</div>
         <div className="parcel-info-card"><strong>Safe handover</strong><small>Pickup and delivery are confirmed with one-time codes.</small></div>
       </div></section>
       {policy.areas?.length > 0 && <p className="parcel-start-note">We pick up and deliver within: {policy.areas.map(a => a.name).join(', ')}.</p>}

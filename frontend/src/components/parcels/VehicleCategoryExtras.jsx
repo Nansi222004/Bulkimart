@@ -29,7 +29,13 @@ export const vehicleExtrasToConfig = v => {
     ...(v.requiredDocuments?.length ? { requiredDocuments: v.requiredDocuments } : {}), ...(v.licenceClasses?.length ? { licenceClasses: v.licenceClasses } : {}),
   };
   if (n(v.perKgPaise) !== undefined || n(v.driverPerKgPaise) !== undefined) Object.assign(out, { perKgPaise: n(v.perKgPaise) || 0, driverPerKgPaise: n(v.driverPerKgPaise) || 0, includedKg: n(v.includedKg) || 0 });
-  if (v.bookingFields?.length) out.bookingFields = v.bookingFields.map(({ _key, ...f }) => ({
+  if (v.bookingFields?.length) out.bookingFields = bookingQuestionsToConfig(v.bookingFields);
+  return out;
+};
+/** Booking questions cleaned for saving (blank values left out). */
+export const bookingQuestionsToConfig = fields => {
+  const n = x => (x === '' || x == null ? undefined : Number(x));
+  return (fields || []).map(({ _key, ...f }) => ({
     key: f.key, label: f.label, type: f.type, required: f.enabled !== false && f.required === true, help: f.help || '',
     ...(f.enabled === false ? { enabled: false } : {}),
     ...(['text', 'number', 'notes'].includes(f.type) && f.placeholder ? { placeholder: f.placeholder } : {}),
@@ -41,7 +47,6 @@ export const vehicleExtrasToConfig = v => {
     ...(f.type === 'select' ? { options: (f.options || []).map(o => ({ value: o.value || o.label, label: o.label, feePaise: n(o.feePaise) || 0, driverPaise: n(o.driverPaise) || 0 })) } : {}),
     ...(f.type === 'number' ? { min: n(f.min) ?? 0, max: n(f.max) ?? 100000 } : {}),
   }));
-  return out;
 };
 
 function Chips({ label, options, value, onChange }) {
@@ -57,11 +62,48 @@ export async function uploadVehiclePicture(file) {
   return body.data.url;
 }
 
+/** Booking questions with optional charges and driver shares (a vehicle's, or a booking type's). */
+export function BookingQuestionsEditor({ fields = [], onChange, limit = FIELD_LIMIT, title = 'Booking questions', help = 'Asked when a customer books this vehicle, e.g. "Need loading help?". A tick box or a choice can add a charge; part of it can go to the driver.' }) {
+  const setField = (j, k, v) => onChange(fields.map((f, n) => (n === j ? { ...f, [k]: v } : f)));
+  const setOption = (j, o, k, v) => setField(j, 'options', (fields[j].options || []).map((x, n) => (n === o ? { ...x, [k]: v } : x)));
+  return <>
+    <h4>{title}</h4>
+    <small>{help || 'A tick box or a choice can add a charge; part of it can go to the driver.'} Up to {limit} questions. Switch a question off to stop asking it without losing it.</small>
+    {fields.map((f, j) => <fieldset key={f._key || j} className="parcel-settings-group"><legend>Question {j + 1}</legend>
+      <div className="parcel-vehicle-grid">
+        <label>Question shown to customers<input required maxLength={80} value={f.label || ''} onChange={e => setField(j, 'label', e.target.value)} /></label>
+        <label>Code<input required maxLength={40} pattern="[a-z0-9][a-z0-9_]*" value={f.key || ''} onChange={e => setField(j, 'key', e.target.value.toLowerCase())} placeholder="loading_help" /><small>Lower-case letters, numbers or _.</small></label>
+        <label>Type<select value={f.type} onChange={e => setField(j, 'type', e.target.value)}>{FIELD_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+        <label className="wide">Help text<input maxLength={200} value={f.help || ''} onChange={e => setField(j, 'help', e.target.value)} /></label>
+        <label className="parcel-check"><input type="checkbox" checked={f.enabled !== false} onChange={e => setField(j, 'enabled', e.target.checked)} />Ask this question</label>
+        <label className="parcel-check"><input type="checkbox" checked={f.enabled !== false && f.required === true} disabled={f.enabled === false} onChange={e => setField(j, 'required', e.target.checked)} />{f.type === 'checkbox' ? 'Must be ticked' : 'Answer required'}</label>
+        {['text', 'number', 'notes'].includes(f.type) && <label>Example shown in the box<input maxLength={80} value={f.placeholder || ''} onChange={e => setField(j, 'placeholder', e.target.value)} /></label>}
+        {['text', 'notes'].includes(f.type) && <><label>Shortest answer (characters)<input type="number" min="1" max={f.type === 'notes' ? 1000 : 300} step="1" value={f.minLength ?? ''} onChange={e => setField(j, 'minLength', e.target.value)} /></label><label>Longest answer (characters)<input type="number" min="1" max={f.type === 'notes' ? 1000 : 300} step="1" value={f.maxLength ?? ''} placeholder={f.type === 'notes' ? '1000' : '300'} onChange={e => setField(j, 'maxLength', e.target.value)} /></label></>}
+        {f.type === 'text' && <label>Check the answer<select value={f.validation || 'none'} onChange={e => setField(j, 'validation', e.target.value)}>{TEXT_CHECKS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>}
+        {f.type === 'datetime' && <><label className="parcel-check"><input type="checkbox" checked={f.futureOnly === true} onChange={e => setField(j, 'futureOnly', e.target.checked)} />Only a future date and time</label><label>Latest day allowed (days ahead)<input type="number" min="1" max="365" step="1" value={f.maxDaysAhead ?? ''} onChange={e => setField(j, 'maxDaysAhead', e.target.value)} /><small>Blank = no limit.</small></label></>}
+        {f.type === 'file' && <label>Files accepted<select value={f.accept || 'any'} onChange={e => setField(j, 'accept', e.target.value)}><option value="any">Photo or PDF</option><option value="image">Photo only</option><option value="pdf">PDF only</option></select><small>Up to 5 MB. Kept private: only the customer, the rider on the booking and admins can open it.</small></label>}
+        {NEW_FIELD_TYPES.includes(f.type) && f.required === true && f.enabled !== false && <small className="parcel-vehicle-warn wide">Customers on older app versions cannot answer this type. While it is required, they must update the app to book this vehicle.</small>}
+        {f.type === 'checkbox' && <><label>Charge (₹)<input type="number" min="0" step="0.01" value={rupees(f.feePaise)} onChange={e => setField(j, 'feePaise', paise(e.target.value))} /></label><label>Driver share (₹)<input type="number" min="0" step="0.01" value={rupees(f.driverPaise)} onChange={e => setField(j, 'driverPaise', paise(e.target.value))} /></label></>}
+        {f.type === 'number' && <><label>Lowest<input type="number" value={f.min ?? ''} onChange={e => setField(j, 'min', e.target.value)} /></label><label>Highest<input type="number" value={f.max ?? ''} onChange={e => setField(j, 'max', e.target.value)} /></label></>}
+      </div>
+      {f.type === 'select' && <div className="parcel-rows" role="table" aria-label={`Choices for question ${j + 1}`}>
+        <div className="parcel-rows-head" role="row"><span>#</span><span>Choice</span><span>Charge ₹</span><span>Driver ₹</span><span /></div>
+        {(f.options || []).map((o, k) => <div className="parcel-rows-row" role="row" key={k}><span className="parcel-rows-num">{k + 1}</span>
+          <input aria-label={`Choice ${k + 1}`} required maxLength={60} value={o.label || ''} onChange={e => { setOption(j, k, 'label', e.target.value); setOption(j, k, 'value', e.target.value); }} />
+          <input aria-label={`Choice ${k + 1} charge (₹)`} type="number" min="0" step="0.01" value={rupees(o.feePaise)} onChange={e => setOption(j, k, 'feePaise', paise(e.target.value))} />
+          <input aria-label={`Choice ${k + 1} driver share (₹)`} type="number" min="0" step="0.01" value={rupees(o.driverPaise)} onChange={e => setOption(j, k, 'driverPaise', paise(e.target.value))} />
+          <button type="button" className="parcel-mini danger" aria-label={`Remove choice ${k + 1}`} onClick={() => setField(j, 'options', f.options.filter((_, n) => n !== k))}>✕</button></div>)}
+        <button type="button" className="parcel-add-row" disabled={(f.options || []).length >= 10} onClick={() => setField(j, 'options', [...(f.options || []), { label: '', value: '', feePaise: '', driverPaise: '' }])}>+ Add choice</button>
+      </div>}
+      <button type="button" className="parcel-mini danger" onClick={() => onChange(fields.filter((_, n) => n !== j))}>Remove question</button>
+    </fieldset>)}
+    <button type="button" className="parcel-add-row" disabled={fields.length >= limit} onClick={() => onChange([...fields, { key: '', label: '', type: 'checkbox', required: false, feePaise: '', driverPaise: '', _key: crypto.randomUUID() }])}>+ Add booking question</button>
+  </>;
+}
+
 export default function VehicleCategoryExtras({ r, set, categories, areas, compliance, maxRouteKm, hidePicture = false }) {
   const [upload, setUpload] = useState({ busy: false, error: '' });
   const fields = r.bookingFields || [];
-  const setField = (j, k, v) => set('bookingFields', fields.map((f, n) => (n === j ? { ...f, [k]: v } : f)));
-  const setOption = (j, o, k, v) => setField(j, 'options', (fields[j].options || []).map((x, n) => (n === o ? { ...x, [k]: v } : x)));
   const documentTypes = [...BUILT_IN_DOCUMENTS, ...(compliance.documentTypes || []).map(t => [t.code, t.name])];
   const licenceClasses = (compliance.licenceClasses?.length ? compliance.licenceClasses : DEFAULT_LICENCE_CLASSES.map(([code, name]) => ({ code, name }))).map(c => [c.code, `${c.code} · ${c.name}`]);
   const uploadPicture = async file => {
@@ -92,37 +134,7 @@ export default function VehicleCategoryExtras({ r, set, categories, areas, compl
       <label>Kg included in the fare<input type="number" min="0" step="0.01" value={r.includedKg ?? ''} onChange={e => set('includedKg', e.target.value === '' ? '' : Number(e.target.value))} /></label>
     </div>
     <small>Charged on each kg above the kg included. If the customer leaves the weight blank, the vehicle's full capacity is charged.</small>
-    <h4>Booking questions</h4>
-    <small>Asked when a customer books this vehicle, e.g. "Need loading help?". A tick box or a choice can add a charge; part of it can go to the driver. Up to {FIELD_LIMIT} questions. Switch a question off to stop asking it without losing it.</small>
-    {fields.map((f, j) => <fieldset key={f._key || j} className="parcel-settings-group"><legend>Question {j + 1}</legend>
-      <div className="parcel-vehicle-grid">
-        <label>Question shown to customers<input required maxLength={80} value={f.label || ''} onChange={e => setField(j, 'label', e.target.value)} /></label>
-        <label>Code<input required maxLength={40} pattern="[a-z0-9][a-z0-9_]*" value={f.key || ''} onChange={e => setField(j, 'key', e.target.value.toLowerCase())} placeholder="loading_help" /><small>Lower-case letters, numbers or _.</small></label>
-        <label>Type<select value={f.type} onChange={e => setField(j, 'type', e.target.value)}>{FIELD_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-        <label className="wide">Help text<input maxLength={200} value={f.help || ''} onChange={e => setField(j, 'help', e.target.value)} /></label>
-        <label className="parcel-check"><input type="checkbox" checked={f.enabled !== false} onChange={e => setField(j, 'enabled', e.target.checked)} />Ask this question</label>
-        <label className="parcel-check"><input type="checkbox" checked={f.enabled !== false && f.required === true} disabled={f.enabled === false} onChange={e => setField(j, 'required', e.target.checked)} />{f.type === 'checkbox' ? 'Must be ticked' : 'Answer required'}</label>
-        {['text', 'number', 'notes'].includes(f.type) && <label>Example shown in the box<input maxLength={80} value={f.placeholder || ''} onChange={e => setField(j, 'placeholder', e.target.value)} /></label>}
-        {['text', 'notes'].includes(f.type) && <><label>Shortest answer (characters)<input type="number" min="1" max={f.type === 'notes' ? 1000 : 300} step="1" value={f.minLength ?? ''} onChange={e => setField(j, 'minLength', e.target.value)} /></label><label>Longest answer (characters)<input type="number" min="1" max={f.type === 'notes' ? 1000 : 300} step="1" value={f.maxLength ?? ''} placeholder={f.type === 'notes' ? '1000' : '300'} onChange={e => setField(j, 'maxLength', e.target.value)} /></label></>}
-        {f.type === 'text' && <label>Check the answer<select value={f.validation || 'none'} onChange={e => setField(j, 'validation', e.target.value)}>{TEXT_CHECKS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>}
-        {f.type === 'datetime' && <><label className="parcel-check"><input type="checkbox" checked={f.futureOnly === true} onChange={e => setField(j, 'futureOnly', e.target.checked)} />Only a future date and time</label><label>Latest day allowed (days ahead)<input type="number" min="1" max="365" step="1" value={f.maxDaysAhead ?? ''} onChange={e => setField(j, 'maxDaysAhead', e.target.value)} /><small>Blank = no limit.</small></label></>}
-        {f.type === 'file' && <label>Files accepted<select value={f.accept || 'any'} onChange={e => setField(j, 'accept', e.target.value)}><option value="any">Photo or PDF</option><option value="image">Photo only</option><option value="pdf">PDF only</option></select><small>Up to 5 MB. Kept private: only the customer, the rider on the booking and admins can open it.</small></label>}
-        {NEW_FIELD_TYPES.includes(f.type) && f.required === true && f.enabled !== false && <small className="parcel-vehicle-warn wide">Customers on older app versions cannot answer this type. While it is required, they must update the app to book this vehicle.</small>}
-        {f.type === 'checkbox' && <><label>Charge (₹)<input type="number" min="0" step="0.01" value={rupees(f.feePaise)} onChange={e => setField(j, 'feePaise', paise(e.target.value))} /></label><label>Driver share (₹)<input type="number" min="0" step="0.01" value={rupees(f.driverPaise)} onChange={e => setField(j, 'driverPaise', paise(e.target.value))} /></label></>}
-        {f.type === 'number' && <><label>Lowest<input type="number" value={f.min ?? ''} onChange={e => setField(j, 'min', e.target.value)} /></label><label>Highest<input type="number" value={f.max ?? ''} onChange={e => setField(j, 'max', e.target.value)} /></label></>}
-      </div>
-      {f.type === 'select' && <div className="parcel-rows" role="table" aria-label={`Choices for question ${j + 1}`}>
-        <div className="parcel-rows-head" role="row"><span>#</span><span>Choice</span><span>Charge ₹</span><span>Driver ₹</span><span /></div>
-        {(f.options || []).map((o, k) => <div className="parcel-rows-row" role="row" key={k}><span className="parcel-rows-num">{k + 1}</span>
-          <input aria-label={`Choice ${k + 1}`} required maxLength={60} value={o.label || ''} onChange={e => { setOption(j, k, 'label', e.target.value); setOption(j, k, 'value', e.target.value); }} />
-          <input aria-label={`Choice ${k + 1} charge (₹)`} type="number" min="0" step="0.01" value={rupees(o.feePaise)} onChange={e => setOption(j, k, 'feePaise', paise(e.target.value))} />
-          <input aria-label={`Choice ${k + 1} driver share (₹)`} type="number" min="0" step="0.01" value={rupees(o.driverPaise)} onChange={e => setOption(j, k, 'driverPaise', paise(e.target.value))} />
-          <button type="button" className="parcel-mini danger" aria-label={`Remove choice ${k + 1}`} onClick={() => setField(j, 'options', f.options.filter((_, n) => n !== k))}>✕</button></div>)}
-        <button type="button" className="parcel-add-row" disabled={(f.options || []).length >= 10} onClick={() => setField(j, 'options', [...(f.options || []), { label: '', value: '', feePaise: '', driverPaise: '' }])}>+ Add choice</button>
-      </div>}
-      <button type="button" className="parcel-mini danger" onClick={() => set('bookingFields', fields.filter((_, n) => n !== j))}>Remove question</button>
-    </fieldset>)}
-    <button type="button" className="parcel-add-row" disabled={fields.length >= FIELD_LIMIT} onClick={() => set('bookingFields', [...fields, { key: '', label: '', type: 'checkbox', required: false, feePaise: '', driverPaise: '', _key: crypto.randomUUID() }])}>+ Add booking question</button>
+    <BookingQuestionsEditor fields={fields} onChange={v => set('bookingFields', v)} />
     <h4>Documents riders need</h4>
     <small>Driving licence, RC and insurance are always required for motor vehicles (legal minimum, cannot be switched off). Tick the others this vehicle needs. Confirm with your compliance adviser which documents apply in each state.</small>
     <Chips label="Documents riders need" options={documentTypes.map(([code, name, floor]) => [code, floor ? `${name} (always)` : name])} value={[...new Set([...(r.requiredDocuments || []), 'rc', 'insurance'])]} onChange={v => set('requiredDocuments', v.filter(c => c !== 'rc' && c !== 'insurance'))} />

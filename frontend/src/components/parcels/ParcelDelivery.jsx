@@ -57,7 +57,7 @@ export default function ParcelDelivery() {
   const session = useContext(CustomerSessionContext);
   const [justBooked, setJustBooked] = useState(false);
   const [checkoutActive,setCheckoutActive]=useState(false);
-  const [path,setPath]=useState(window.location.pathname),[flags,setFlags]=useState({}),[policy,setPolicy]=useState(null),[addresses,setAddresses]=useState([]),[booking,setBooking]=useState(null),[rows,setRows]=useState([]),[page,setPage]=useState(1),[meta,setMeta]=useState({}),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[revision,refresh]=useState(0);
+  const [path,setPath]=useState(window.location.pathname),[bookingType,setBookingType]=useState(()=>new URLSearchParams(window.location.search).get('type')||''),[flags,setFlags]=useState({}),[policy,setPolicy]=useState(null),[addresses,setAddresses]=useState([]),[booking,setBooking]=useState(null),[rows,setRows]=useState([]),[page,setPage]=useState(1),[meta,setMeta]=useState({}),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[revision,refresh]=useState(0);
   const lock=useRef(false),paymentKey=useRef(crypto.randomUUID());
   const [cancelOpen,setCancelOpen]=useState(false),[cancelChoice,setCancelChoice]=useState(''),[cancelComment,setCancelComment]=useState(''),[cancelResult,setCancelResult]=useState('');
   const routePath=path.replace(/\/$/,'');
@@ -92,7 +92,7 @@ export default function ParcelDelivery() {
     // A background refresh of an already-loaded tracking or history page keeps the content on screen.
     const c=new AbortController();
     // Booking: the vehicles and rules saved from the last visit show at once; a fresh copy follows.
-    const saved=!track&&!history?savedParcelCatalogue():null;
+    const saved=!track&&!history?savedParcelCatalogue(bookingType):null;
     setLoading(track||history?loadedKey!==readKey:!saved);setReadError('');setError('');
     if(invalid){setLoading(false);return()=>c.abort();}
     async function load(){
@@ -111,7 +111,7 @@ export default function ParcelDelivery() {
         if(saved){setFlags(saved.flags);setPolicy(saved.policy);}
         // Both requests at once, shared with the Services page's load; prices and checks stay server-side.
         try{
-          const fresh=await loadParcelCatalogue();
+          const fresh=await loadParcelCatalogue(bookingType);
           if(c.signal.aborted)return;
           setFlags(fresh.flags);setPolicy(fresh.policy);
         }catch(e){if(!saved)throw e;/* offline: keep the saved copy; quotes still ask the server */}
@@ -120,8 +120,10 @@ export default function ParcelDelivery() {
     }
     load().catch(e=>{if(!c.signal.aborted)setReadError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
     return()=>c.abort();
-  },[readKey,invalid,revision]);
+  },[readKey,invalid,revision,bookingType]);
   useEffect(()=>{const c=new AbortController();boundedFetch(apiUrl('/api/users/addresses'),{headers:parcelHeaders('customer'),signal:c.signal}).then(r=>r.json()).then(b=>{if(!c.signal.aborted)setAddresses(Array.isArray(b.data)?b.data:[]);}).catch(()=>{});return()=>c.abort();},[addressRev]);
+  // ?type=<code>: the booking type chosen on the Services page (Home Shifting …); blank = Send Parcel.
+  const chooseBookingType=code=>{const u=new URL(window.location.href);if(code)u.searchParams.set('type',code);else u.searchParams.delete('type');u.searchParams.delete('vehicle');window.history.replaceState(window.history.state,'',u.pathname+u.search);setBookingType(code||'');};
   const run=async fn=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);lock.current=false;}};
   // Fare boost. Cash bookings add it to the cash due; online bookings pay it from the Bulkimart
   // wallet, and if the balance is short the shortfall can be added with Razorpay first. One request
@@ -220,7 +222,7 @@ export default function ParcelDelivery() {
       </ParcelSheet>}
       {cancelResult&&<div className="parcel-sheet-overlay parcel-result-overlay"><section className="parcel-result-dialog" role="alertdialog" aria-modal="true" aria-labelledby="parcel-cancel-result"><span className="parcel-result-icon" aria-hidden="true">✕</span><h2 id="parcel-cancel-result">{cancelResult==='cancelled'?'Booking cancelled':'Cancellation requested'}</h2><p>{cancelResult==='cancelled'?`Your booking with ${booking.reference} has been cancelled.${booking.refund?.toWallet?' The amount you paid is back in your Bulkimart wallet.':''}`:'Our team will review your request. We’ll update you here.'}</p><button type="button" className="parcel-primary" onClick={()=>{setCancelResult('');if(cancelResult==='cancelled')nav('/parcel-delivery/history');}}>Okay</button></section></div>}
     </>:history?<section className="parcel-card"><h2>Your parcel deliveries</h2>{!rows.length?<div className="parcel-empty-state"><div className="parcel-empty-icon" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div><p className="parcel-empty-title">No parcel bookings yet.</p><p className="parcel-empty-subtitle">When you book a parcel pickup or delivery, its status and tracking will appear here.</p><button type="button" className="parcel-btn-book-now" onClick={()=>nav('/parcel-delivery/book')}>Book a parcel →</button></div>:<>{rows.map(b=><ParcelOrderCard key={b._id} booking={b} onOpen={()=>nav(`/parcel-delivery/track/${b._id}`)} onBookAgain={['delivered','cancelled'].includes(b.status)?()=>bookAgain(b):undefined}/>)}{meta.pages>1&&<nav className="customer-service-pagination" aria-label="Pagination"><button type="button" disabled={page<=1} onClick={()=>setPage(x=>x-1)}>Previous</button><span> Page {page} </span><button type="button" disabled={page>=meta.pages} onClick={()=>setPage(x=>x+1)}>Next</button></nav>}</>}</section>:<>
-      <ParcelBookingFlow policy={policy} flags={flags} addresses={addresses} initialVehicle={new URLSearchParams(window.location.search).get('vehicle')||''} onInitialVehicleUsed={()=>{const u=new URL(window.location.href);u.searchParams.delete('vehicle');window.history.replaceState(window.history.state,'',u.pathname+u.search);}} onAddressSaved={()=>setAddressRev(n=>n+1)}onOpenHistory={()=>nav('/parcel-delivery/history')} onOpenTrip={id=>nav('/parcel-delivery/track/'+id)} profile={session?.profile} onBooked={b=>{setBooking(b);setJustBooked(b.paymentMethod==='online'?false:b._id);nav('/parcel-delivery/track/'+b._id);if(b.paymentMethod==='online')void payOnline(b);}}/>
+      <ParcelBookingFlow key={'type:'+(policy?.bookingType?.code||'')} onChooseBookingType={chooseBookingType} policy={policy} flags={flags} addresses={addresses} initialVehicle={new URLSearchParams(window.location.search).get('vehicle')||''} onInitialVehicleUsed={()=>{const u=new URL(window.location.href);u.searchParams.delete('vehicle');window.history.replaceState(window.history.state,'',u.pathname+u.search);}} onAddressSaved={()=>setAddressRev(n=>n+1)}onOpenHistory={()=>nav('/parcel-delivery/history')} onOpenTrip={id=>nav('/parcel-delivery/track/'+id)} profile={session?.profile} onBooked={b=>{setBooking(b);setJustBooked(b.paymentMethod==='online'?false:b._id);nav('/parcel-delivery/track/'+b._id);if(b.paymentMethod==='online')void payOnline(b);}}/>
     </>}
   </section>;
 }

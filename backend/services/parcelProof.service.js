@@ -46,6 +46,13 @@ export function validateProofConfig(input) {
 export function decideParcelProofPlan(b, partner, config, { random = n => crypto.randomInt(n), now = new Date() } = {}) {
   let cfg;
   try { cfg = validateProofConfig(config?.proof); } catch { cfg = validateProofConfig(undefined); }
+  // The booking type's own checks (Home Shifting: OTP at pickup …), frozen with the booking. Blank = live setting.
+  const typeProof = obj(b?.details?.bookingType?.proof);
+  if (typeof typeProof.pickupOtp === 'boolean') cfg = { ...cfg, pickupOtp: typeProof.pickupOtp };
+  if (typeof typeProof.deliveryOtp === 'boolean') cfg = { ...cfg, deliveryOtp: typeProof.deliveryOtp };
+  if (typeProof.photo === 'off') cfg = { ...cfg, photoProof: { enabled: false, percent: cfg.photoProof.percent } };
+  if (typeProof.photo === 'random') cfg = { ...cfg, photoProof: { enabled: true, percent: Number.isInteger(typeProof.photoPercent) ? typeProof.photoPercent : 20 } };
+  if (typeProof.photo === 'always') cfg = { ...cfg, photoProof: { enabled: true, percent: 100 } };
   const fare = Number(b.pricing?.totalPaise) || 0;
   const highValue = cfg.highValueOtp.enabled && fare >= cfg.highValueOtp.minFarePaise;
   const strict = partner?.parcelStrictChecks?.on === true;

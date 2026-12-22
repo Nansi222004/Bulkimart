@@ -459,3 +459,12 @@
   .parcel-form-field-row { grid-template-columns: 1fr; }
   .parcel-form-field-order { grid-auto-flow: column; justify-content: start; }
 }
+/* Booking types (Send Parcel, Home Shifting …) on the booking start screen. */
+.parcel-booking-type-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.parcel-booking-type-chip{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;border-radius:14px;border:1.5px solid var(--parcel-line,#e5e7eb);background:var(--parcel-card,#fff);cursor:pointer;color:inherit}
+.parcel-booking-type-chip>span[aria-hidden]{font-size:24px;line-height:1}
+.parcel-booking-type-chip img{object-fit:contain;border-radius:6px}
+.parcel-booking-type-chip strong{display:block;font-size:14px}
+.parcel-booking-type-chip small{display:block;font-size:12px;opacity:.7}
+.parcel-booking-type-chip.on{border-color:var(--primary-color,#0f766e);box-shadow:0 0 0 2px color-mix(in srgb,var(--primary-color,#0f766e) 18%,transparent)}
+.parcel-booking-type-form h4{margin-top:18px}

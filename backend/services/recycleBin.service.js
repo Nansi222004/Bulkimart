@@ -29,6 +29,8 @@ import RecycleBinItem from '../models/RecycleBinItem.js';
 import VehicleCategory from '../models/VehicleCategory.js';
 import RiderVehicleType from '../models/RiderVehicleType.js';
 import { restoreVehicleRecord, vehicleRecordDependencies } from './vehicleCatalog.service.js';
+import ParcelBookingType from '../models/ParcelBookingType.js';
+import { restoreBookingType, bookingTypeDependencies } from './parcelBookingTypes.service.js';
 import { ADMIN_MODULES, isSuperAdmin } from '../constants/adminPermissions.js';
 import { effectiveAccess, canDo } from './adminRbac.service.js';
 import { executeAccountAction } from './accountLifecycle.service.js';
@@ -69,6 +71,7 @@ const MODEL_FOR_TYPE = {
   training_video: TrainingVideo,
   vehicle_category: VehicleCategory,
   rider_vehicle_type: RiderVehicleType,
+  parcel_booking_type: ParcelBookingType,
 };
 
 export const MODULE_FOR_TYPE = {
@@ -88,6 +91,7 @@ export const MODULE_FOR_TYPE = {
   training_video: 'content',
   vehicle_category: 'parcels',
   rider_vehicle_type: 'parcels',
+  parcel_booking_type: 'parcels',
 };
 
 export const upsertRecycleBinEntry = async ({
@@ -233,6 +237,9 @@ export const checkPermanentDeleteDependencies = async (recordType, recordId) => 
   } else if (recordType === 'vehicle_category' || recordType === 'rider_vehicle_type') {
     // A code used by any booking or rider stays for ever, so it is never handed to a different vehicle.
     deps.push(...await vehicleRecordDependencies(recordType, id));
+  } else if (recordType === 'parcel_booking_type') {
+    // Bookings keep the type's code for ever, so it is never handed to a different type.
+    deps.push(...await bookingTypeDependencies(id));
   }
 
   if (deps.length > 0) {
@@ -359,9 +366,9 @@ export const executeRestoreRecord = async ({ recordType, recordId, actorId, acto
       return { recordType, recordId: id, restored: true, ...(pending ? { recycleBinPending: true } : {}) };
     }
 
-    if (recordType === 'vehicle_category' || recordType === 'rider_vehicle_type') {
-      // Restored and put back into the parcel policy in one transaction (a vehicle comes back hidden).
-      const { rec } = await restoreVehicleRecord(recordType, id, { actorId, reason });
+    if (recordType === 'vehicle_category' || recordType === 'rider_vehicle_type' || recordType === 'parcel_booking_type') {
+      // Restored and put back into the parcel policy in one transaction (a vehicle or booking type comes back hidden).
+      const { rec } = recordType === 'parcel_booking_type' ? await restoreBookingType(id, { actorId, reason }) : await restoreVehicleRecord(recordType, id, { actorId, reason });
       recordChanged = true;
       const pending = !(await completeBinItem(binItem, 'restoring', {
         status: 'restored', restoredBy: actorId || null, restoredAt: new Date(), restoreReason: String(reason || ''), restoreRequestId: requestId || null,

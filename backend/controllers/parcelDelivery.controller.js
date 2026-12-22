@@ -28,7 +28,7 @@ import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskAd
 import { parcelCustomerDues, payParcelDues, decideParcelCharge, decideParcelFraud, startParcelFraudWatch, notifyParcelFraud, riderCancellationsOverview, decideRiderStrike, parcelChargesSummary } from '../services/parcelCharges.service.js';
 import { recordRiderCancellation } from '../services/cancellationCharges.service.js';
 import { submitVehicleChange } from '../services/vehicleCatalog.service.js';
-import { parcelBookingForm } from '../services/parcelPolicy.service.js';
+import { parcelBookingForm, parcelBookingTypesView, effectiveParcelConfig, parcelServiceView } from '../services/parcelPolicy.service.js';
 
 const maskParcelDtoForAdmin = async (req, dtoOrList) => {
   if (req.parcelMode !== 'admin' && req.userType !== 'admin') return dtoOrList;
@@ -108,10 +108,20 @@ const dtoFor = (req,b) => {
   }
   return dto;
 };
-export async function catalogue(_req,res) {
+// ?bookingType=<code>: that booking type's own vehicles, goods, form, terms and payment options (absent = Send
+// Parcel, which is what apps released before booking types get). bookingTypes lists every type customers can pick.
+export async function catalogue(req,res) {
   requireParcel('catalogue');
   const p=await Policy.findById('parcel');
-  return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',charges:parcelChargesSummary(p.config),bookingForm:parcelBookingForm(p.config),ready:new Date(p.config.effectiveAt)<=new Date()}:null);
+  if(!p) return ok(res,null);
+  const types=parcelBookingTypesView(p.config);
+  const wanted=typeof req.query?.bookingType==='string'?req.query.bookingType:'';
+  let c=p.config;
+  // A type hidden since the customer opened it falls back to Send Parcel (the app sees bookingType missing); if that
+  // is hidden too, the plain settings are shown and the quote explains.
+  for(const code of [wanted,'']) { try { c=effectiveParcelConfig(p.config,code).config; break; } catch { c=p.config; } }
+  return ok(res,{version:p.version,terms:c.terms,categories:c.categories,prohibitedItems:c.prohibitedItems,maxWeightKg:c.typeMaxWeightKg||c.maxWeightKg,maxDimensionCm:c.maxDimensionCm,payDriverEnabled:c.payDriverEnabled,payDriverCategories:c.payDriverCategories,cashCollectionPoint:c.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(c),areas:c.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(c).map(publicVehicle),customerCancel:c.customerCancel||'instant_before_assignment',charges:parcelChargesSummary(c),bookingForm:parcelBookingForm(c),ready:new Date(c.effectiveAt)<=new Date(),
+    service:parcelServiceView(p.config),bookingTypes:types,...(c.bookingType?{bookingType:{code:c.bookingType.code,name:c.bookingType.name,icon:c.bookingType.icon}}:{})});
 }
 // What customers see of a vehicle. Booking questions go without the driver's share of their charges.
 const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',status:parcelVehicleStatus(v),description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm,
@@ -149,6 +159,11 @@ export async function list(req,res) {
   else if(req.parcelMode==='driver' && req.query.status==='active') filter.status={$in:RIDER_CONTACT_STATES};
   else if(req.query.status) filter.status=String(req.query.status);
   if(req.parcelMode==='admin' && req.query.reference) filter.reference=String(req.query.reference).slice(0,64);
+  // Booking type filter (Home Shifting …). "parcel" also finds bookings made before booking types existed.
+  if(req.parcelMode==='admin' && typeof req.query.bookingType==='string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(req.query.bookingType)) {
+    if(req.query.bookingType==='parcel') filter.$and=[...(filter.$and||[]),{$or:[{'details.bookingType.code':'parcel'},{'details.bookingType':{$exists:false}}]}];
+    else filter['details.bookingType.code']=req.query.bookingType;
+  }
   const effectiveFilter = req.parcelMode==='admin' ? (await buildScopedMongoFilter(req, 'parcels', filter)).filter : filter;
   const rows=await Parcel.find(effectiveFilter).sort({createdAt:-1}).skip(skip).limit(limit);
   const total=await Parcel.countDocuments(effectiveFilter);

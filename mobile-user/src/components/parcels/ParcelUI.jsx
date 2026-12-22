@@ -31,6 +31,7 @@ import { feedback } from '../../lib/feedback';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCharges';
 import { bookedParcelAddress, parcelCategoryText, parcelWeightText, initialParcelJourney, parcelAddressError, parcelCustomerStatus, parcelDraftKey, parcelGoodsError, parcelJourneyInput, parcelLocationLookup, parcelMoney, parcelRequest, parcelVehicleMode, parcelFormFields, parcelFormFieldBlank, uploadParcelFieldFile, readParcelDraft, saveParcelPickup, savedParcelAddress, validParcelLocation, writeParcelDraft } from './parcelLogic';
 import { formatDateTime, formatTime12h } from '../../utils/dateFormat';
+import { bookingTypeEmoji } from './bookingTypeIcons';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
 // A vehicle's booking questions (e.g. "Need loading help?"): the backend checks the answers and adds their charges.
@@ -489,7 +490,7 @@ export function ParcelStop({ kind, address: a, right }) {
   </View>;
 }
 
-export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBooked, onOpenHistory, onOpenTrip, onAddressSaved, initialVehicle = '', onInitialVehicleUsed }) {
+export function ParcelBookingFlow({ onChooseBookingType, policy, flags, addresses = [], profile, onBooked, onOpenHistory, onOpenTrip, onAddressSaved, initialVehicle = '', onInitialVehicleUsed }) {
   const { BLUE, TINT, SOFT } = useParcelColors();
   const storageKey = parcelDraftKey(profile?._id);
   const [state, setState] = useState(() => readParcelDraft(storageKey, initialParcelJourney(profile, policy)));
@@ -531,7 +532,8 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
     setDuesPaise(0); setError(''); setNotice('Pending charges paid. Loading your fare…');
   });
   const requestQuote = async () => {
-    const input = parcelJourneyInput(latest.current, policy), id = ++generation.current;
+    // The booking type this catalogue is for (Home Shifting …): the server prices its vehicles and applies its rules.
+    const input = { ...parcelJourneyInput(latest.current, policy), ...(policy?.bookingType?.code ? { bookingType: policy.bookingType.code } : {}) }, id = ++generation.current;
     controller.current?.abort(); controller.current = new AbortController();
     const body = await parcelRequest('/quotes', { method: 'POST', body: JSON.stringify(input), signal: controller.current.signal });
     if (!mounted.current || generation.current !== id) return null;
@@ -653,13 +655,20 @@ export function ParcelBookingFlow({ policy, flags, addresses = [], profile, onBo
     const next = validParcelLocation(state.pickup) ? (validParcelLocation(state.dropoff) ? 'vehicle' : 'dropoff') : 'pickup';
     const again = b => setState(s => ({ ...s, pickup: bookedParcelAddress(b.details.pickup), dropoff: bookedParcelAddress(b.details.dropoff), vehicleId: b.service?.id && b.service.id !== 'parcel' ? b.service.id : '', quote: null, pending: null, step: 'vehicle' }));
     const instant = (policy.customerCancel || 'instant_before_assignment') === 'instant_before_assignment';
-    const info = [[instant ? 'Free cancellation' : 'Easy cancellation', instant ? 'Cancel at once until a partner accepts. Paid fares go back to your wallet.' : 'Request cancellation any time before pickup.'], ['Cash or online', 'Pay the partner in cash or online with Razorpay.'], ['Safe handover', 'Pickup and delivery are confirmed with one-time codes.']];
+    const info = [[instant ? 'Free cancellation' : 'Easy cancellation', instant ? 'Cancel at once until a partner accepts. Paid fares go back to your wallet.' : 'Request cancellation any time before pickup.'], policy.payDriverEnabled === false ? ['Pay online', 'Pay securely online with Razorpay.'] : ['Cash or online', 'Pay the partner in cash or online with Razorpay.'], ['Safe handover', 'Pickup and delivery are confirmed with one-time codes.']];
     return <View>{messages}
       <Pressable onPress={() => go('pickup')} accessibilityRole="button" style={styles.pickupBar}>
         <Dot kind="pickup" />
         <View style={{ flex: 1 }}><Text style={{ fontSize: 12, color: MUTED }}>Pick up from</Text><Text style={{ fontWeight: '700' }} numberOfLines={1}>{state.pickup.address || 'Set your pickup location'}</Text></View>
         <ChevronRight size={20} color={MUTED} />
       </Pressable>
+      {(policy.bookingTypes || []).length > 1 && onChooseBookingType ? <View>
+        <Text style={styles.homeTitle}>What are you booking?</Text>
+        <View style={styles.tiles}>{policy.bookingTypes.map(t => { const on = (policy.bookingType?.code || 'parcel') === t.code; return <Pressable key={t.code} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={t.name} onPress={() => { if (!on) onChooseBookingType(t.code); }} style={[styles.tile, { minHeight: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }, on ? { borderColor: INK, borderWidth: 2 } : null]}>
+          {t.imageUrl ? <Image source={{ uri: t.imageUrl }} style={{ width: 30, height: 30 }} contentFit="contain" /> : <Text style={{ fontSize: 24 }}>{bookingTypeEmoji(t.icon)}</Text>}
+          <View style={{ flex: 1 }}><Text style={{ fontWeight: '700' }} numberOfLines={1}>{t.name}</Text>{t.description ? <Text style={{ fontSize: 12, color: MUTED }} numberOfLines={2}>{t.description}</Text> : null}</View>
+        </Pressable>; })}</View>
+      </View> : null}
       <Text style={styles.homeTitle}>Choose a vehicle</Text>
       <View style={styles.tiles}>{tiles.map(v => <Pressable key={v.id || 'parcel'} accessibilityRole="button" accessibilityLabel={`${v.name}, up to ${v.maxWeightKg} kg`} onPress={() => setState(s => ({ ...s, vehicleId: v.id, step: next }))} style={[styles.tile, { padding: 0, overflow: 'hidden', minHeight: 164 }]}>
         <View style={{ height: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: TINT, marginBottom: 8 }}><ParcelVehicleIcon icon={v.icon} imageUrl={v.imageUrl} size={58} /></View>

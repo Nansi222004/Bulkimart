@@ -107,6 +107,7 @@ export default function ParcelOfferPopup({ enabled, onAccepted }) {
           <div className="ping-detail-item"><span>Pickup area</span><strong>{booking.pickupArea || '—'}</strong></div>
           <div className="ping-detail-item"><span>Drop area</span><strong>{booking.dropoffArea || '—'}</strong></div>
           {booking.weightKg != null && <div className="ping-detail-item"><span>Weight</span><strong>{booking.weightStated===false?`Up to ${booking.weightKg} kg`:`${booking.weightKg} kg`}</strong></div>}
+          {booking.bookingType?.name && booking.bookingType.code !== 'parcel' && <div className="ping-detail-item"><span>Booking</span><strong>{booking.bookingType.name}</strong></div>}
           {booking.vehicle?.name && <div className="ping-detail-item"><span>Vehicle</span><strong>{booking.vehicle.name}</strong></div>}
         </div>
         <p className="parcel-offer-popup-note">Pickup address and contact are shown after you accept.</p>

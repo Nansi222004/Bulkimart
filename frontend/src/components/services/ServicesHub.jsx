@@ -3,12 +3,13 @@
 // selected service below. Colours come from the admin's storefront theme (CSS variables), never a fixed palette.
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronRight, ClipboardList, History, MapPin, Package, Scale, Search } from 'lucide-react';
-import { serviceIcon } from './serviceIcons';
+import { serviceIcon, serviceImageSrc } from './serviceIcons';
 import { apiUrl } from '../../utils/api';
 import { boundedFetch } from '../../utils/portalRequests';
 import { parcelMoney, parcelRequest } from '../parcels/parcelApi';
 import { parcelBookingEnabled } from '../parcels/parcelAvailability';
-import { loadParcelCatalogue, savedParcelCatalogue } from '../parcels/parcelCatalogue';
+import { loadParcelCatalogue, savedParcelCatalogue, parcelServiceName, parcelServiceShortName, PARCEL_CATALOGUE_EVENT } from '../parcels/parcelCatalogue';
+import { bookingTypeEmoji } from '../parcels/bookingTypeIcons';
 import { parcelCustomerStatus } from '../parcels/ParcelCustomerStatus';
 import { ParcelVehicleIcon } from '../parcels/ParcelBookingFlow';
 import { useLegalApi } from './LegalServices';
@@ -31,7 +32,19 @@ export const SERVICE_TABS = [
 // The bottom bar's Parcel tab sends this (detail: 'parcel') when the Services page is already open.
 export const SERVICES_TAB_EVENT = 'bulkimart:services-tab';
 
+/** The admin's name for the parcel service (Services tab, bottom bar), refreshed when the catalogue loads. */
+export function useParcelServiceName() {
+  const [names, setNames] = useState(() => ({ name: parcelServiceName(), shortName: parcelServiceShortName() }));
+  useEffect(() => {
+    const update = () => setNames({ name: parcelServiceName(), shortName: parcelServiceShortName() });
+    window.addEventListener(PARCEL_CATALOGUE_EVENT, update);
+    return () => window.removeEventListener(PARCEL_CATALOGUE_EVENT, update);
+  }, []);
+  return names;
+}
+
 export default function ServicesHub() {
+  const parcelNames = useParcelServiceName();
   // /services?tab=legal (the home page's Services tile) opens with Legal Services selected.
   const [tab, setTabState] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'legal' ? 'legal' : 'parcel');
   const setTab = (next) => {
@@ -65,7 +78,7 @@ export default function ServicesHub() {
         {SERVICE_TABS.map(([key, label, Icon]) => {
           const on = key === tab;
           return <button key={key} type="button" role="tab" aria-selected={on} className={on ? 'active' : ''} onClick={() => setTab(key)}>
-            <Icon size={24} aria-hidden="true" /><span>{label}</span>
+            <Icon size={24} aria-hidden="true" /><span>{key === 'parcel' ? parcelNames.shortName : label}</span>
           </button>;
         })}
       </div>
@@ -93,6 +106,8 @@ export function ParcelPanel() {
   // The answer saved from the last visit paints at once (vehicles and the Book button); a fresh one follows.
   const [state, setState] = useState(() => parcelPanelState(savedParcelCatalogue()));
   const [vehicles, setVehicles] = useState(() => savedParcelCatalogue()?.policy?.vehicles || []), [recent, setRecent] = useState([]);
+  // Booking types (Send Parcel, Home Shifting …). With more than one, the customer picks one first.
+  const [types, setTypes] = useState(() => savedParcelCatalogue()?.policy?.bookingTypes || []), [service, setService] = useState(() => savedParcelCatalogue()?.policy?.service || null);
   const loggedIn = signedIn();
   useEffect(() => {
     let stopped = false, timer;
@@ -101,6 +116,8 @@ export function ParcelPanel() {
       loadParcelCatalogue().then((answer) => {
         if (stopped) return;
         setVehicles(Array.isArray(answer.policy?.vehicles) ? answer.policy.vehicles : []);
+        setTypes(Array.isArray(answer.policy?.bookingTypes) ? answer.policy.bookingTypes : []);
+        setService(answer.policy?.service || null);
         setState(parcelPanelState(answer));
       }).catch(() => {
         if (stopped) return;
@@ -126,6 +143,11 @@ export function ParcelPanel() {
   const active = recent.find((b) => ACTIVE.includes(b.status));
   const past = recent.filter((b) => b !== active).slice(0, 2);
   const open = state === 'enabled';
+  const bookType = (code) => go(`/parcel-delivery/book?type=${encodeURIComponent(code)}`);
+  const choose = types.length > 1;
+  const availability = state === 'loading' ? <p className="services-hub-note" role="status">Checking availability…</p>
+    : state === 'error' ? <p className="services-hub-note" role="alert">Could not check availability. Trying again…</p>
+      : !open ? <p className="services-hub-note">New bookings are paused right now. Your existing bookings are still tracked.</p> : null;
 
   return <div className="services-hub-panel">
     {active ? <button type="button" className="services-hub-live" onClick={() => track(active._id)}>
@@ -134,8 +156,21 @@ export function ParcelPanel() {
       <span className="services-hub-live-track">Track</span><ChevronRight size={18} aria-hidden="true" />
     </button> : null}
 
+    {/* Several booking types: the customer picks what they are booking; each opens the same flow with its vehicles. */}
+    {choose && <Section title={service?.custom ? `Book ${service.name}` : 'What are you booking?'}>
+      {service?.tagline ? <p className="services-hub-muted services-hub-sub">{service.tagline}</p> : null}
+      <div className="services-hub-types">
+        {types.map((t) => <button type="button" key={t.code} className="services-hub-type" disabled={!open} onClick={() => bookType(t.code)} aria-label={`Book ${t.name}`}>
+          {t.imageUrl ? <img src={t.imageUrl} alt="" /> : <span className="services-hub-type-icon" aria-hidden="true">{bookingTypeEmoji(t.icon)}</span>}
+          <strong>{t.name}</strong>
+          {t.description ? <small className="services-hub-muted">{t.description}</small> : null}
+        </button>)}
+      </div>
+      {availability}
+    </Section>}
+
     {/* The customer's real task first: from where, to where. */}
-    <button type="button" className="services-hub-route" onClick={open ? book : undefined} disabled={!open} aria-label="Book a parcel: choose pickup and drop">
+    {!choose && <button type="button" className="services-hub-route" onClick={open ? book : undefined} disabled={!open} aria-label="Book a parcel: choose pickup and drop">
       <h2>Send a parcel</h2>
       <p className="services-hub-muted">Doorstep pickup, live tracking, cash or online payment</p>
       <span className="services-hub-route-row"><span className="services-hub-stop" aria-hidden="true" /><span className="services-hub-field">Pickup location</span></span>
@@ -145,9 +180,9 @@ export function ParcelPanel() {
         : state === 'error' ? <p className="services-hub-note" role="alert">Could not check availability. Trying again…</p>
           : !open ? <p className="services-hub-note">New bookings are paused right now. Your existing parcels are still tracked.</p>
             : <span className="services-hub-primary">Book a parcel</span>}
-    </button>
+    </button>}
 
-    {vehicles.length > 0 && <Section title="Vehicles">
+    {!choose && vehicles.length > 0 && <Section title="Vehicles">
       <p className="services-hub-muted services-hub-sub">Pick the one that fits your parcel while booking.</p>
       <div className="services-hub-vehicles">
         {vehicles.map((v) => <button type="button" key={v.id} className="services-hub-vehicle" disabled={!open} onClick={() => bookWith(v.id)} aria-label={`Book a ${v.name}${v.maxWeightKg ? `, up to ${v.maxWeightKg} kg` : ''}`}>
@@ -171,7 +206,7 @@ export function ParcelPanel() {
       {past.length ? past.map((b) => <button key={b._id} type="button" className="services-hub-recent" onClick={() => track(b._id)}>
         <ParcelVehicleIcon icon={b.service?.icon || 'parcel'} size={26} />
         <span className="services-hub-grow">
-          <strong>{b.service?.name || 'Parcel'} · {parcelMoney(b.feePaise)}</strong>
+          <strong>{b.bookingType?.name ? `${b.bookingType.name} · ` : ''}{b.service?.name || 'Parcel'} · {parcelMoney(b.feePaise)}</strong>
           <small className="services-hub-muted">{parcelCustomerStatus(b.status)} · {formatDate(b.createdAt)}</small>
         </span>
         <ChevronRight size={18} aria-hidden="true" />
@@ -209,10 +244,10 @@ export function LegalPanel() {
           : !items.length ? <p className="services-hub-muted">{search ? 'No service matches your search.' : 'No services are available right now.'}</p>
             : <div className="services-hub-list">
               {items.map((s) => {
-                const Icon = serviceIcon(s.name), paise = s.fee?.totalPaise;
+                const Icon = serviceIcon(s.name, s.icon), paise = s.fee?.totalPaise, picture = serviceImageSrc(s.imageUrl);
                 return <article key={s._id} className="services-hub-card">
                   <div className="services-hub-card-top">
-                    <span className="services-hub-icon-tile"><Icon size={22} aria-hidden="true" /></span>
+                    <span className={`services-hub-icon-tile${picture ? ' has-picture' : ''}`}>{picture ? <img src={picture} alt="" loading="lazy" /> : <Icon size={22} aria-hidden="true" />}</span>
                     <span className="services-hub-grow">
                       <strong>{s.name}</strong>
                       {s.description ? <small className="services-hub-muted">{s.description}</small> : null}

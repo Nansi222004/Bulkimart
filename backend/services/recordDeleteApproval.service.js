@@ -22,6 +22,8 @@ import RecycleBinItem from '../models/RecycleBinItem.js';
 import VehicleCategory from '../models/VehicleCategory.js';
 import RiderVehicleType from '../models/RiderVehicleType.js';
 import { softDeleteVehicleRecord } from './vehicleCatalog.service.js';
+import ParcelBookingType from '../models/ParcelBookingType.js';
+import { softDeleteBookingType } from './parcelBookingTypes.service.js';
 import { isSuperAdmin } from '../constants/adminPermissions.js';
 import { httpError } from '../utils/response.js';
 import { recordDomainAudit } from './auditDiff.service.js';
@@ -582,8 +584,9 @@ export const RECORD_TYPES = {
     label: 'Parcel Vehicle',
     requesterPermission: 'parcels.delete',
     async loadSnapshot(id) {
-      const doc = await VehicleCategory.findById(oid(id, 'vehicle')).select('code name status isDeleted version').lean();
+      const doc = await VehicleCategory.findById(oid(id, 'vehicle')).select('code name status isDeleted version builtIn versions.action').lean();
       if (!doc || doc.isDeleted) throw httpError(404, 'Vehicle not found');
+      if (doc.builtIn === true || doc.versions?.[0]?.action === 'imported') throw httpError(409, `${doc.name} is a built-in vehicle and cannot be deleted. Hide or archive it instead.`);
       return { recordName: doc.name, recordRef: doc.code, beforeSnapshot: { code: doc.code, name: doc.name, status: doc.status, version: doc.version } };
     },
     async executeDelete({ recordId, actorId, reason = '', requestId = null, approvedBy = null, approvedAt = null, soleSuperAdmin = false }) {
@@ -609,6 +612,26 @@ export const RECORD_TYPES = {
       const { rec, snapshot } = await softDeleteVehicleRecord('rider_vehicle_type', recordId, { actorId, reason, requestId });
       await recordSoftDelete({
         recordType: 'rider_vehicle_type', recordId: rec._id, module: 'parcels', recordName: rec.name, recordRef: rec.key,
+        actorId, reason, requestId, approvedBy, approvedAt, soleSuperAdmin, snapshot,
+      });
+      return { _id: rec._id, action: 'soft_deleted' };
+    },
+  },
+  // Booking types (Home Shifting …): deleting one also takes it out of the parcel settings (one transaction).
+  parcel_booking_type: {
+    module: 'parcels',
+    label: 'Parcel Booking Type',
+    requesterPermission: 'parcels.delete',
+    async loadSnapshot(id) {
+      const doc = await ParcelBookingType.findById(oid(id, 'booking type')).select('code name status builtIn isDeleted version').lean();
+      if (!doc || doc.isDeleted) throw httpError(404, 'Booking type not found');
+      if (doc.builtIn) throw httpError(409, 'Send Parcel is built in and cannot be deleted. Hide it instead.');
+      return { recordName: doc.name, recordRef: doc.code, beforeSnapshot: { code: doc.code, name: doc.name, status: doc.status, version: doc.version } };
+    },
+    async executeDelete({ recordId, actorId, reason = '', requestId = null, approvedBy = null, approvedAt = null, soleSuperAdmin = false }) {
+      const { rec, snapshot } = await softDeleteBookingType(recordId, { actorId, reason, requestId });
+      await recordSoftDelete({
+        recordType: 'parcel_booking_type', recordId: rec._id, module: 'parcels', recordName: rec.name, recordRef: rec.code,
         actorId, reason, requestId, approvedBy, approvedAt, soleSuperAdmin, snapshot,
       });
       return { _id: rec._id, action: 'soft_deleted' };

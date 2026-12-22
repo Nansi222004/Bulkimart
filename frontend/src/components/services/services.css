@@ -42,3 +42,6 @@
 /* Destructive admin action (delete service). */
 .sm-danger { color: #b91c1c; border-color: #fecaca; }
 .sm-danger:hover:not(:disabled) { background: #fef2f2; }
+
+/* Service icon / picture / display order (admin service form) */
+.sm-service-look{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin:12px 0}.sm-service-look .sm-grid{flex:1;margin:0}.sm-service-look-preview{width:64px;height:64px;border-radius:12px;background:#edf6f0;color:#174b34;display:grid;place-items:center;overflow:hidden;flex:none}.sm-service-look-preview img{width:100%;height:100%;object-fit:cover}

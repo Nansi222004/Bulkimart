@@ -154,6 +154,12 @@ export function validateParcelPolicy(input) {
   c.payDriverCategories = strings(input.payDriverCategories, 'pay-driver categories');
   if (c.payDriverCategories.some(x => !c.categories.includes(x)) || c.minimumPaise > c.maximumPaise || c.driverBasePaise > c.maximumPaise) failParcel('Inconsistent fare or category policy');
   if (c.maxActiveTasks !== 1 || c.categories.some(x => c.prohibitedItems.includes(x))) failParcel('Initial parcel policy requires exclusive single-task custody and disjoint allowed/prohibited categories');
+  // ---- The service's name as customers and riders see it, and the booking types (Send Parcel, Home Shifting …).
+  // Both are edited on their own admin screen (services/parcelBookingTypes.service.js); the settings form keeps them.
+  const service = validateParcelService(input.service);
+  if (service) c.service = service;
+  const bookingTypes = validateBookingTypes(input.bookingTypes, c);
+  if (bookingTypes.length) c.bookingTypes = bookingTypes;
   return c;
 }
 const blankValue = v => v === undefined || v === null || v === '';
@@ -308,10 +314,17 @@ function vehicleCategoryFields(v, c, label) {
     if (out.driverPerKgPaise > out.perKgPaise) failParcel(`${label}: driver earning per kg cannot be more than the charge per kg`);
     out.includedKg = blankValue(v.includedKg) ? 0 : nonNegative(Number(v.includedKg), `${label} kg included`, v.maxWeightKg);
   }
-  const rawFields = v.bookingFields ?? [];
-  if (!Array.isArray(rawFields) || rawFields.length > PARCEL_BOOKING_FIELD_LIMIT) failParcel(`${label}: at most ${PARCEL_BOOKING_FIELD_LIMIT} booking questions`);
+  const fields = validateBookingQuestions(v.bookingFields, label);
+  if (fields.length) out.bookingFields = fields;
+  Object.assign(out, validateVehicleCompliance(v, c.compliance, label));
+  return out;
+}
+/** Booking questions (a vehicle's or a booking type's), with optional charges and driver shares. */
+export function validateBookingQuestions(raw, label, limit = PARCEL_BOOKING_FIELD_LIMIT) {
+  const rawFields = raw ?? [];
+  if (!Array.isArray(rawFields) || rawFields.length > limit) failParcel(`${label}: at most ${limit} booking questions`);
   const keys = new Set();
-  const fields = rawFields.map((f, i) => {
+  return rawFields.map((f, i) => {
     const fl = `${label} question ${i + 1}`;
     if (!f || typeof f !== 'object') failParcel(`Invalid ${fl.toLowerCase()}`);
     const key = boundedText(f.key, `${fl} code`, 40).toLowerCase();
@@ -358,9 +371,6 @@ function vehicleCategoryFields(v, c, label) {
     }
     return field;
   });
-  if (fields.length) out.bookingFields = fields;
-  Object.assign(out, validateVehicleCompliance(v, c.compliance, label));
-  return out;
 }
 /** Why a vehicle cannot serve this booking (goods, area or route), or null. The customer sees it as unavailable. */
 export function parcelVehicleRestriction(details, v, c, distance, routeKm) {
@@ -665,3 +675,185 @@ export const parcelOperationalHold = b => Boolean(b.finance?.dispute
   || b.finance?.gatewayDisputes?.length
   || (b.finance?.refundStatus && b.finance.refundStatus !== 'none')
   || b.finance?.refundedPaise > 0);
+
+/* ------------------------------------------------------------------------------------------------------------
+ * Service name and booking types (client requirement 2026-12-22, docs/BOOKING_TYPES_FLOW.md).
+ *
+ * One parcel flow, many booking types: Send Parcel, Home Shifting, Wholesale Goods … Each type chooses its
+ * vehicles and may override switches the flow already has (pickup/delivery OTP, delivery photo, cash to the
+ * driver, goods categories, highest weight, form fields, extra paid questions, waiting/parking charges, fare
+ * boost, extra terms). Blank (null) = the main parcel setting.
+ *
+ * A quote builds the type's EFFECTIVE copy of the settings (effectiveParcelConfig) and freezes it in the quote
+ * and the booking, so pricing, charges, boost, cancellation and the apps follow the type with no change. The
+ * pickup/delivery checks read the live settings at acceptance; the type's overrides travel on the booking
+ * (details.bookingType.proof) and are applied there (services/parcelProof.service.js).
+ * ---------------------------------------------------------------------------------------------------------- */
+export const PARCEL_SERVICE_DEFAULT_NAME = 'Parcel';
+export const PARCEL_BOOKING_TYPE_ICONS = ['parcel', 'box', 'home', 'store', 'truck', 'van', 'bike', 'scooter', 'auto', 'car'];
+export const PARCEL_BUILT_IN_BOOKING_TYPE = Object.freeze({ code: 'parcel', name: 'Send Parcel', icon: 'parcel', description: 'Documents, boxes and small goods' });
+export const PARCEL_BOOKING_TYPE_LIMIT = 30;
+export const PARCEL_BOOKING_TYPE_QUESTION_LIMIT = 10;
+// Type questions are asked with the vehicle's own; their codes get this prefix so the two never clash.
+export const PARCEL_TYPE_QUESTION_PREFIX = 't_';
+const BOOKING_TYPE_CODE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const PHOTO_MODES = ['off', 'random', 'always'];
+
+/** The service's own name, short name (bottom bar), tagline and icon. Absent = "Parcel" as before. */
+export function validateParcelService(input) {
+  if (blankValue(input)) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) failParcel('Invalid service name settings');
+  const text = (k, max) => (typeof input[k] === 'string' && input[k].trim() ? input[k].trim().slice(0, max) : '');
+  const out = { name: text('name', 40), shortName: text('shortName', 12), tagline: text('tagline', 80) };
+  if (PARCEL_BOOKING_TYPE_ICONS.includes(input.icon)) out.icon = input.icon;
+  const imageUrl = uploadedPicture(input.imageUrl, 'Service');
+  if (imageUrl) out.imageUrl = imageUrl;
+  const kept = Object.fromEntries(Object.entries(out).filter(([, v]) => v));
+  return Object.keys(kept).length ? kept : undefined;
+}
+/** The service name as the apps show it, defaults filled in. */
+export const parcelServiceView = c => {
+  const s = c?.service || {};
+  const name = s.name || PARCEL_SERVICE_DEFAULT_NAME;
+  return { name, shortName: s.shortName || (name.length <= 12 ? name : PARCEL_SERVICE_DEFAULT_NAME), tagline: s.tagline || 'Doorstep pickup | Live tracking', icon: s.icon || 'parcel', ...(s.imageUrl ? { imageUrl: s.imageUrl } : {}), custom: Boolean(s.name) };
+};
+export const parcelServiceName = c => parcelServiceView(c).name;
+
+const tri = (v, label) => {
+  if (v === undefined || v === null || v === '' || v === 'main') return null;
+  if (v === true || v === 'on' || v === 'yes') return true;
+  if (v === false || v === 'off' || v === 'no') return false;
+  return failParcel(`${label}: choose main setting, on or off`);
+};
+
+/**
+ * Booking types as the parcel settings store them (rebuilt from the ParcelBookingType records on every change).
+ * Unknown vehicles and categories are dropped, not refused: a vehicle or category removed later must not stop the
+ * settings from saving. Exactly one built-in type (code "parcel") may exist; it can be hidden, never deleted.
+ */
+export function validateBookingTypes(input, c) {
+  const rows = input ?? [];
+  if (!Array.isArray(rows) || rows.length > PARCEL_BOOKING_TYPE_LIMIT) failParcel(`Provide at most ${PARCEL_BOOKING_TYPE_LIMIT} booking types`);
+  const codes = new Set(), names = new Set();
+  const vehicleIds = new Set((c?.vehicles || []).map(v => v.id));
+  const out = rows.map((t, i) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) failParcel(`Invalid booking type ${i + 1}`);
+    const code = String(t.code || '').trim().toLowerCase();
+    const label = `Booking type ${(typeof t.name === 'string' && t.name.trim()) || i + 1}`;
+    if (!BOOKING_TYPE_CODE.test(code)) failParcel(`${label}: the code may use only letters, numbers, - and _`);
+    if (codes.has(code)) failParcel(`Booking type code ${code} is used twice`);
+    codes.add(code);
+    const name = boundedText(t.name, `${label} name`, 40);
+    if (names.has(name.toLowerCase())) failParcel(`Two booking types are called ${name}`);
+    names.add(name.toLowerCase());
+    const builtIn = t.builtIn === true;
+    if (builtIn && code !== PARCEL_BUILT_IN_BOOKING_TYPE.code) failParcel('Only the Send Parcel type is built in');
+    const type = { code, name, builtIn, status: t.status === 'hidden' ? 'hidden' : 'shown', position: Number.isSafeInteger(t.position) ? t.position : i };
+    if (typeof t.description === 'string' && t.description.trim()) type.description = t.description.trim().slice(0, 120);
+    type.icon = PARCEL_BOOKING_TYPE_ICONS.includes(t.icon) ? t.icon : 'parcel';
+    const imageUrl = uploadedPicture(t.imageUrl, label);
+    if (imageUrl) type.imageUrl = imageUrl;
+    // Vehicles: 'all' (every vehicle, new ones included) or a list. The built-in type defaults to all.
+    if (t.vehicles === 'all' || (builtIn && t.vehicles === undefined)) type.vehicles = 'all';
+    else {
+      if (!Array.isArray(t.vehicles) || t.vehicles.length > 40) failParcel(`${label}: choose the vehicles it offers`);
+      if (!t.vehicles.length && !builtIn) failParcel(`${label}: choose at least one vehicle`);
+      // A vehicle deleted since drops out; a type left with none is simply not offered until the admin picks one.
+      type.vehicles = [...new Set(t.vehicles.map(x => String(x || '').trim().toLowerCase()))].filter(id => !vehicleIds.size || vehicleIds.has(id));
+    }
+    // Checks at pickup and delivery.
+    const p = t.proof && typeof t.proof === 'object' ? t.proof : {};
+    const proof = { pickupOtp: tri(p.pickupOtp, `${label} pickup OTP`), deliveryOtp: tri(p.deliveryOtp, `${label} delivery OTP`) };
+    if (!blankValue(p.photo) && p.photo !== 'main') {
+      if (!PHOTO_MODES.includes(p.photo)) failParcel(`${label}: delivery photo must be main setting, off, random or every booking`);
+      proof.photo = p.photo;
+      if (p.photo === 'random') proof.photoPercent = blankValue(p.photoPercent) ? 20 : integer(Number(p.photoPercent), `${label} photo share`, 1, 100);
+    }
+    const proofSet = Object.fromEntries(Object.entries(proof).filter(([, v]) => v !== null && v !== undefined));
+    if (Object.keys(proofSet).length) type.proof = proofSet;
+    const payDriver = tri(t.payDriver, `${label} cash to the driver`);
+    if (payDriver !== null) type.payDriver = payDriver;
+    const charges = tri(t.charges, `${label} waiting and parking charges`);
+    if (charges !== null) type.charges = charges;
+    const boost = tri(t.boost, `${label} fare boost`);
+    if (boost !== null) type.boost = boost;
+    if (Array.isArray(t.categories) && t.categories.length) {
+      const allowed = [...new Set(t.categories)].filter(x => (c?.categories || []).includes(x));
+      if (allowed.length) type.categories = allowed;
+    }
+    if (!blankValue(t.maxWeightKg)) type.maxWeightKg = positive(Number(t.maxWeightKg), `${label} highest weight`, 50000);
+    const bookingForm = validateBookingForm(t.bookingForm);
+    if (bookingForm) type.bookingForm = bookingForm;
+    const questions = validateBookingQuestions(t.questions, label, PARCEL_BOOKING_TYPE_QUESTION_LIMIT);
+    if (questions.length) type.questions = questions;
+    if (typeof t.terms === 'string' && t.terms.trim()) type.terms = boundedText(t.terms, `${label} terms`, 3000);
+    return type;
+  });
+  if (out.filter(t => t.builtIn).length > 1) failParcel('Only one built-in booking type is allowed');
+  return out.sort((a, b) => a.position - b.position);
+}
+
+const typeVehicles = (c, type) => (type.vehicles === 'all' ? (c.vehicles || []) : (c.vehicles || []).filter(v => type.vehicles.includes(v.id)));
+/** A type customers can pick: shown, with at least one vehicle they can see. */
+const typeOffered = (c, type) => type.status !== 'hidden' && parcelVehicles({ vehicles: typeVehicles(c, type) }).length > 0;
+
+/** The booking types customers see (in order), with the vehicles each offers. Empty = no types (one plain flow). */
+export function parcelBookingTypesView(c) {
+  if (!(c?.vehicles || []).length) return [];
+  return (c?.bookingTypes || []).filter(t => typeOffered(c, t)).map(t => ({
+    code: t.code, name: t.name, icon: t.icon || 'parcel', builtIn: Boolean(t.builtIn),
+    ...(t.description ? { description: t.description } : {}), ...(t.imageUrl ? { imageUrl: t.imageUrl } : {}),
+    vehicleIds: parcelVehicles({ vehicles: typeVehicles(c, t) }).map(v => v.id),
+  }));
+}
+
+/** What a booking records about its type: the name and icon shown everywhere, and the check overrides. */
+export const parcelBookingTypeSnapshot = t => (t ? { code: t.code, name: t.name, icon: t.icon || 'parcel', ...(t.proof ? { proof: { ...t.proof } } : {}) } : undefined);
+
+/**
+ * The parcel settings as they apply to one booking type. `code` absent (apps released before booking types) =
+ * the built-in Send Parcel type. Returns { config, type }; type is null when the settings have no booking types
+ * (everything then works exactly as before).
+ */
+export function effectiveParcelConfig(config, code, { allowHidden = false } = {}) {
+  const types = config?.bookingTypes || [];
+  const wanted = typeof code === 'string' && code.trim() ? code.trim().toLowerCase() : '';
+  if (!types.length || !(config?.vehicles || []).length) {
+    if (wanted && wanted !== PARCEL_BUILT_IN_BOOKING_TYPE.code) failParcel('This booking option is not available any more. Please choose again.', 409);
+    return { config, type: null };
+  }
+  const type = wanted ? types.find(t => t.code === wanted) : types.find(t => t.builtIn);
+  // No built-in type (never happens once types exist) and an older app: the plain flow, as before.
+  if (!type && !wanted) return { config, type: null };
+  if (!type || (!allowHidden && !typeOffered(config, type))) {
+    failParcel(wanted ? 'This booking option is not available any more. Please choose again.' : 'Please update the app to book.', 409);
+  }
+  const c = structuredClone(config);
+  delete c.bookingTypes;
+  c.vehicles = typeVehicles(c, type);
+  // Extra paid questions are asked with each vehicle's own questions (prefixed codes, so they never clash).
+  if (type.questions?.length) {
+    const asked = type.questions.map(q => ({ ...structuredClone(q), key: PARCEL_TYPE_QUESTION_PREFIX + q.key }));
+    c.vehicles = c.vehicles.map(v => ({ ...v, bookingFields: [...asked, ...(v.bookingFields || [])] }));
+  }
+  const pr = type.proof || {};
+  const proof = { ...(c.proof || {}) };
+  if (typeof pr.pickupOtp === 'boolean') proof.pickupOtp = pr.pickupOtp;
+  if (typeof pr.deliveryOtp === 'boolean') proof.deliveryOtp = pr.deliveryOtp;
+  if (pr.photo === 'off') proof.photoProof = { ...(proof.photoProof || {}), enabled: false };
+  if (pr.photo === 'random') proof.photoProof = { enabled: true, percent: pr.photoPercent || 20 };
+  if (pr.photo === 'always') proof.photoProof = { enabled: true, percent: 100 };
+  c.proof = proof;
+  if (typeof type.payDriver === 'boolean') c.payDriverEnabled = type.payDriver;
+  if (type.categories?.length) {
+    c.categories = c.categories.filter(x => type.categories.includes(x));
+    c.payDriverCategories = (c.payDriverCategories || []).filter(x => c.categories.includes(x));
+  }
+  if (type.maxWeightKg) c.typeMaxWeightKg = type.maxWeightKg;
+  if (typeof type.charges === 'boolean') c.charges = { ...(c.charges || {}), enabled: type.charges };
+  if (typeof type.boost === 'boolean') c.boostEnabled = type.boost && (c.boostOptionsPaise || []).length > 0;
+  if (type.bookingForm) c.bookingForm = type.bookingForm;
+  if (type.terms) c.terms = `${c.terms}\n\n${type.name}:\n${type.terms}`;
+  c.bookingType = parcelBookingTypeSnapshot(type);
+  return { config: c, type };
+}

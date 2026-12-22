@@ -320,6 +320,7 @@ export function ParcelDetailScreen({ route, navigation }) {
             {detail.details.descriptionStated !== false && detail.details.category ? <Text style={type.small}>Parcel: {String(detail.details.category).replace(/_/g, ' ')}</Text> : null}
             {detail.details.descriptionStated !== false && detail.details.description ? <Text style={type.small}>Contents: {detail.details.description}</Text> : null}
             {detail.details.weightKg != null ? <Text style={type.small}>Weight: {detail.details.weightStated === false ? `up to ${detail.details.weightKg} kg (not given by the customer)` : `${detail.details.weightKg} kg`}</Text> : null}
+            {detail.details.bookingType?.name ? <Text style={type.small}>Booking: {detail.details.bookingType.name}</Text> : null}
             {detail.details.vehicle?.name ? <Text style={type.small}>Vehicle: {detail.details.vehicle.name}</Text> : null}
             <BookingAnswers fields={detail.details.bookingFields} />
           </Card>

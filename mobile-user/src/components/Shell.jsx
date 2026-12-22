@@ -17,6 +17,7 @@ import { Text, Button, money } from './ui';
 import { ChevronRight, GridIcon, HomeIcon, OrdersIcon, TruckIcon, UserIcon } from './icons';
 import AuthPage from '../screens/AuthPage';
 import ErrorBoundary from './ErrorBoundary';
+import useParcelServiceName from './parcels/useParcelServiceName';
 
 export const BOTTOM_NAV_HEIGHT = 64;
 // The bottom nav floats over the page as a rounded bar: this gap sits between it and the screen's bottom edge
@@ -57,6 +58,8 @@ const NAV = [
 
 export function BottomNav() {
   const theme = useAppTheme();
+  // The admin may rename the parcel service (e.g. "Transport"); its short name labels this tab.
+  const parcelNames = useParcelServiceName();
   const insets = useSafeAreaInsets();
   const typing = useKeyboardVisible();
   const { activeNav, setActiveNav } = useUser();
@@ -72,7 +75,7 @@ export function BottomNav() {
       // The selected tab sits in a soft rounded highlight (icon and label together).
       return <Pressable key={id} onPress={open} style={[styles.navItem, active && { backgroundColor: alpha(theme.navActive, 0.12) }]} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}>
         <Icon size={23} color={color} filled={active} />
-        <Text style={[styles.navLabel, { color, fontWeight: active ? '800' : '600' }]} numberOfLines={1}>{label}</Text>
+        <Text style={[styles.navLabel, { color, fontWeight: active ? '800' : '600' }]} numberOfLines={1}>{id === 'services' ? parcelNames.shortName : label}</Text>
       </Pressable>;
     })}
   </View>

@@ -80,12 +80,21 @@ export const dispatchReady = b => !b.cancellation && !parcelOperationalHold(b) &
 const rupees = paise => { const r = (Number(paise) || 0) / 100; return `₹${Number.isInteger(r) ? r : r.toFixed(2)}`; };
 // The offer push is the whole offer for a rider whose phone is in their pocket, like an order's
 // RIDER_PING: what they earn and how long they have. No addresses (shared only after accepting).
+// "parcel", or the booking type the customer chose (Home Shifting …) so the rider knows what the job is.
+const typeName = b => (b.details?.bookingType && b.details.bookingType.code !== 'parcel' ? b.details.bookingType.name : '');
+const requestWord = b => typeName(b) || 'parcel';
+/** The customer texts below, for goods that are not a parcel (Home Shifting …): grammar kept right. */
+export const goodsWording = text => String(text || '')
+  .replace(/\byour parcel has been\b/gi, m => (m[0] === 'Y' ? 'Your' : 'your') + ' goods have been')
+  .replace(/\byour parcel is\b/gi, m => (m[0] === 'Y' ? 'Your' : 'your') + ' goods are')
+  .replace(/\bthe parcel\b/g, 'the goods').replace(/\byour parcel\b/gi, m => (m[0] === 'Y' ? 'Your' : 'your') + ' goods')
+  .replace(/^Parcel\b/, 'Goods').replace(/\bparcel booking\b/g, 'booking');
 export function parcelOfferNotice(b, rider) {
   const offer = b.assignment.offer, seconds = Math.max(0, Math.round((new Date(offer.expiresAt) - Date.now()) / 1000));
   return {
     event: 'PARCEL_OFFER',
     dedupeKey: `PARCEL_OFFER:${b._id}:${offer.token}:${rider}`,
-    title: parcelDriverBoostPaise(b) ? `Boosted parcel request — earn ${rupees(b.pricing?.driverPaise)} (incl. +${rupees(parcelDriverBoostPaise(b))} boost)` : `New parcel request — earn ${rupees(b.pricing?.driverPaise)}`,
+    title: parcelDriverBoostPaise(b) ? `Boosted ${requestWord(b)} request — earn ${rupees(b.pricing?.driverPaise)} (incl. +${rupees(parcelDriverBoostPaise(b))} boost)` : `New ${requestWord(b)} request — earn ${rupees(b.pricing?.driverPaise)}`,
     message: `Accept within ${seconds} seconds. Open the app to accept or decline.`,
     metadata: { parcelDeliveryId: String(b._id), expiresAt: new Date(offer.expiresAt).toISOString() },
     route: '/delivery/parcels',
@@ -121,9 +130,12 @@ export async function notifyParcel(b, { offered = [] } = {}) {
   const opts = { event:'PARCEL_UPDATED',dedupeKey:`PARCEL:${b._id}:${b.__v}:customer`,title:'Parcel delivery update',message:'Open Parcel Deliveries for the latest status.',metadata:{parcelDeliveryId:String(b._id)},route:`/parcel-delivery/track/${b._id}` };
   const last = b.history?.at(-1)?.action;
   const text = PARCEL_CUSTOMER_TEXT[last];
-  const [title, message] = (typeof text === 'function' ? text(b) : text) || [opts.title, opts.message];
+  const [plainTitle, message] = (typeof text === 'function' ? text(b) : text) || [opts.title, opts.message];
+  // A Home Shifting (or other non-parcel) booking says so in the title and talks about "goods", not "parcel".
+  const title = typeName(b) ? `${typeName(b)}: ${goodsWording(plainTitle)}` : plainTitle;
+  const body = typeName(b) ? goodsWording(message) : message;
   // Internal review steps are not news for the customer.
-  const jobs = PARCEL_SILENT_FOR_CUSTOMER.has(last) ? [] : [notifyUser(String(b.customerId),{ ...opts, title, message })];
+  const jobs = PARCEL_SILENT_FOR_CUSTOMER.has(last) ? [] : [notifyUser(String(b.customerId),{ ...opts, title, message:body })];
   // Riders who were just offered this booking get the offer itself, not a second "update" push.
   const fresh = new Set(b.assignment.offer ? offered.map(String) : []);
   for (const rider of fresh) jobs.push(notifyRider(rider, parcelOfferNotice(b, rider)));

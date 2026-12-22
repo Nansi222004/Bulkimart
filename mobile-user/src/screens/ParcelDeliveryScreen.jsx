@@ -83,6 +83,8 @@ function ParcelDelivery() {
   const sessionState = useSession();
   const { setActiveNav } = useUser();
   const view = String(params.view || 'book');
+  // ?type=<code>: the booking type chosen on the Parcel page (Home Shifting …); blank = Send Parcel.
+  const bookingType = String(params.type || '');
   const track = view === 'track' && ID.test(String(params.id || '')) ? String(params.id) : null;
   const history = view === 'history';
   const invalid = !track && !history && view !== 'book';
@@ -122,7 +124,7 @@ function ParcelDelivery() {
   useEffect(() => {
     const c = new AbortController();
     // Booking: the vehicles and rules saved from the last visit show at once; a fresh copy follows.
-    const saved = !track && !history ? savedParcelCatalogue() : null;
+    const saved = !track && !history ? savedParcelCatalogue(bookingType) : null;
     setLoading(track || history ? loadedKey !== readKey : !saved); setReadError(''); setError('');
     if (invalid) { setLoading(false); return () => c.abort(); }
     (async () => {
@@ -141,7 +143,7 @@ function ParcelDelivery() {
         if (saved) { setFlags(saved.flags); setPolicy(saved.policy); }
         // Shared with the Parcel page's load (both requests at once); prices and checks stay server-side.
         try {
-          const fresh = await loadParcelCatalogue();
+          const fresh = await loadParcelCatalogue(bookingType);
           if (c.signal.aborted) return;
           setFlags(fresh.flags); setPolicy(fresh.policy);
         } catch (e) { if (!saved) throw e; /* offline: keep the saved copy; quotes still ask the server */ }
@@ -149,7 +151,7 @@ function ParcelDelivery() {
       setLoadedKey(readKey);
     })().catch(e => { if (!c.signal.aborted && e.name !== 'AbortError') setReadError(e.message); }).finally(() => { if (!c.signal.aborted) setLoading(false); });
     return () => c.abort();
-  }, [readKey, invalid, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readKey, invalid, revision, bookingType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const c = new AbortController();
@@ -339,7 +341,7 @@ function ParcelDelivery() {
             </View>}
           </>}
         </PCard>
-          : <ParcelBookingFlow policy={policy} flags={flags} addresses={addresses}
+          : <ParcelBookingFlow key={'type:' + (policy?.bookingType?.code || '')} onChooseBookingType={code => router.setParams({ type: code || undefined, vehicle: undefined })} policy={policy} flags={flags} addresses={addresses}
             initialVehicle={String(params.vehicle || '')} onInitialVehicleUsed={() => router.setParams({ vehicle: undefined })} onAddressSaved={() => setAddressRev(n => n + 1)} profile={sessionState?.profile} onOpenHistory={() => nav('history')} onOpenTrip={id => nav('track', id)}
             onBooked={b => { setBooking(b); setJustBooked(b.paymentMethod === 'online' ? false : b._id); router.setParams({ view: 'track', id: b._id }); if (b.paymentMethod === 'online') void payOnline(b); }} />}
   </Shell>;

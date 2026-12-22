@@ -173,3 +173,12 @@
 .services-hub-shortcuts button svg { color: var(--hub-action); }
 .services-hub-shortcuts button span { font-size: 11px; font-weight: 600; color: var(--hub-muted); white-space: nowrap; }
 .services-hub-shortcuts button:active { background: var(--hub-soft); }
+
+/* Booking types (Send Parcel, Home Shifting …): one tile each; tapping starts that booking. */
+.services-hub-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.services-hub-type { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; border-radius: 14px; border: 1px solid var(--services-line, rgba(0,0,0,.08)); background: var(--services-card, #fff); text-align: left; cursor: pointer; color: inherit; }
+.services-hub-type:disabled { opacity: .55; cursor: default; }
+.services-hub-type-icon { font-size: 28px; line-height: 1; }
+.services-hub-type img { width: 36px; height: 36px; object-fit: contain; }
+.services-hub-icon-tile.has-picture { overflow: hidden; padding: 0; }
+.services-hub-icon-tile.has-picture img { width: 100%; height: 100%; object-fit: cover; }

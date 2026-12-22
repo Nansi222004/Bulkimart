@@ -11,7 +11,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { ChevronRight, FileText, Scale, Search } from 'lucide-react-native';
-import { apiUrl, boundedFetch, getToken } from '../../api/client';
+import { apiUrl, boundedFetch, getToken, mediaUrl } from '../../api/client';
+import { Image } from 'expo-image';
 import { session } from '../../lib/storage';
 import { initPushNotifications } from '../../lib/push';
 import { useRefreshHandler } from '../../lib/refresh';
@@ -236,7 +237,7 @@ export default function LegalServices({ view, id: routeId, embedded = false, buy
         {/* Service summary: what it is and what it costs. */}
         <View style={styles.dCard}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-            <View style={[styles.dIcon, { backgroundColor: theme.highlight }]}>{React.createElement(serviceIcon(detail.name), { size: 24, color: theme.highlightText || theme.action })}</View>
+            <View style={[styles.dIcon, { backgroundColor: theme.highlight, overflow: 'hidden' }]}>{detail.imageUrl ? <Image source={{ uri: mediaUrl(detail.imageUrl) }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} /> : React.createElement(serviceIcon(detail.name, detail.icon), { size: 24, color: theme.highlightText || theme.action })}</View>
             <View style={{ flex: 1 }}>
               <Text accessibilityRole="header" style={styles.dTitle}>{detail.name}</Text>
               {detail.description ? <Text style={styles.dMuted}>{detail.description}</Text> : null}

@@ -65,8 +65,21 @@ export function validateDefinition(body) {
     return field;
   });
   if (fields.filter(f => f.type === 'file').length > 10) fail('At most 10 document fields are supported');
-  return { name, slug, description, instructions, pricing: { mode, amount, currency, taxRate }, terms, cancellationWindowHours, fields, audiences, legalCategory };
+  // Display: icon (fixed set, blank = picked from the name), uploaded picture, order in the list (blank = last).
+  const icon = body.icon === undefined || body.icon === null || body.icon === '' ? undefined : String(body.icon);
+  if (icon !== undefined && !SERVICE_ICONS.includes(icon)) fail(`Icon must be one of: ${SERVICE_ICONS.join(', ')}`);
+  const imageUrl = text(body.imageUrl ?? '', 'Picture', 500);
+  if (imageUrl && !/^(https?:\/\/|\/uploads\/)/.test(imageUrl)) fail('The picture must be an uploaded image');
+  const rawOrder = body.sortOrder;
+  const sortOrder = rawOrder === undefined || rawOrder === null || rawOrder === '' ? undefined : rawOrder;
+  if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999)) fail('Display order must be a whole number from 0 to 9999');
+  return { name, slug, description, instructions, pricing: { mode, amount, currency, taxRate }, terms, cancellationWindowHours, fields, audiences, legalCategory,
+    icon, imageUrl: imageUrl || undefined, sortOrder };
 }
+/** Icons an admin can pick for a service (same keys as the apps' serviceIcons maps). */
+export const SERVICE_ICONS = ['building', 'trademark', 'food', 'factory', 'receipt', 'file', 'scale', 'shield', 'briefcase', 'globe', 'award'];
+/** List order: the admin's display order first (lower first), services without one after them, newest first. */
+export const SERVICE_ORDER_STAGES = [{ $addFields: { _order: { $ifNull: ['$sortOrder', 100000] } } }, { $sort: { _order: 1, createdAt: -1, _id: -1 } }];
 export function validateAnswers(fields, answers, files = []) {
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) fail('Answers must be an object');
   if (serializedAnswerBytes(answers) > SERVICE_ANSWER_BYTES) fail('Application answers exceed the 256 KiB total limit. Please shorten your answers.', 413);

@@ -46,6 +46,7 @@ const TYPE_LABELS = {
   training_video: 'Training Video',
   vehicle_category: 'Parcel Vehicle',
   rider_vehicle_type: 'Rider Vehicle Type',
+  parcel_booking_type: 'Parcel Booking Type',
 };
 
 const statusTone = (status) => {

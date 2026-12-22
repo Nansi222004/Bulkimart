@@ -36,6 +36,8 @@ const vehicleCategorySchema = new mongoose.Schema({
   code: { type: String, required: true, trim: true, lowercase: true, immutable: true, match: /^[a-z0-9][a-z0-9_-]{0,39}$/ },
   name: { type: String, required: true, trim: true, maxlength: 60 },
   status: { type: String, enum: VEHICLE_CATEGORY_STATUSES, default: 'active', index: true },
+  // Came over from the parcel settings at switch-on: hide or archive only, never delete (client 2026-12-22).
+  builtIn: { type: Boolean, default: false },
   // List order (the admin's arrows). The optional customer display order lives in config.sortOrder, as before.
   position: { type: Number, default: 0 },
   // Everything else the vehicle carries, exactly as the parcel policy validates it (rates, capacity, rider types,

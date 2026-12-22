@@ -5,6 +5,7 @@ import { asyncHandler } from '../middlewares/error.middleware.js';
 import { fail } from '../services/serviceForms.service.js';
 import { serviceUploadControls } from '../middlewares/serviceUpload.middleware.js';
 import * as c from '../controllers/serviceManagement.controller.js';
+import { uploadSingle } from '../middlewares/upload.middleware.js';
 export const serviceAdminPermission = (req, _res, next) => {
   if (req.user.role !== 'superAdmin' && !req.user.permissions?.includes('manage_services')) fail('Service management permission required', 403);
   next();
@@ -23,6 +24,8 @@ export function serviceRouter(isAdmin = false, uploads = serviceUploadControls) 
   r.get('/', asyncHandler(c.listServices));
   r.get('/:id', asyncHandler(c.getService));
   if (isAdmin) {
+    // Picture shown for a service in the customer list (JPEG, PNG or WebP), saved with the service form.
+    r.post('/image', uploadSingle('image'), asyncHandler(c.uploadServiceImage));
     r.post('/', asyncHandler(c.saveService));
     r.put('/:id', asyncHandler(c.saveService));
     r.post('/:id/publication', asyncHandler(c.publishService));

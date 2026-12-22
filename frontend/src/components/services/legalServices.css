@@ -76,3 +76,4 @@
 .legal-services.legal-detail-page .legal-detail-actions .legal-detail-primary { flex: 1; border: 0; background: var(--ld-action); color: var(--ld-on-action); }
 .legal-services.legal-detail-page .legal-detail-actions .legal-detail-secondary { flex: none; border: 1px solid #d5dde7; background: #fff; color: #172b4d; }
 .legal-services.legal-detail-page .legal-detail-actions .legal-detail-primary:disabled { opacity: .45; }
+.legal-detail-icon:has(img) { overflow: hidden; padding: 0; }

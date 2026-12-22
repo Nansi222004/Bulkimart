@@ -5,7 +5,7 @@ import Provider from '../models/LegalProvider.js';
 import User from '../models/User.js';
 import Commission from '../models/Commission.js';
 import Payment from '../models/Payment.js';
-import { fail, text, validateAnswers } from '../services/serviceForms.service.js';
+import { fail, text, validateAnswers, SERVICE_ORDER_STAGES } from '../services/serviceForms.service.js';
 import { storeServiceFiles, validateServiceFile, readServiceFile } from '../services/serviceStorage.service.js';
 import { cleanupUnreferenced } from './serviceManagement.controller.js';
 import { financialTransaction } from '../services/financeSafety.service.js';
@@ -24,6 +24,7 @@ import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAc
 export const send = (res, data, meta = {}) => res.json({ success: true, data, meta });
 const visibility = { status: 'published', audiences: 'customer' };
 const publicService = s => ({ _id: s._id, name: s.name, slug: s.slug, description: s.description, instructions: s.instructions,
+  ...(s.icon ? { icon: s.icon } : {}), ...(s.imageUrl ? { imageUrl: s.imageUrl } : {}), ...(Number.isInteger(s.sortOrder) ? { sortOrder: s.sortOrder } : {}),
   legalCategory: s.legalCategory || '', fields: s.fields, formVersion: s.formVersion, version: s.__v,
   startingPrice: s.pricing?.mode === 'fixed' ? { amount: s.pricing.amount, currency: s.pricing.currency } : null,
   // The exact checkout figures and terms, all from the admin's settings on this service.
@@ -61,7 +62,8 @@ export async function catalogue(req, res) {
   const { page: p, limit } = page(req), match = { ...visibility };
   if (req.query.q) { const q = text(req.query.q, 'Search', 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); match.$or = [{ name: { $regex: q, $options: 'i' } }, { description: { $regex: q, $options: 'i' } }]; }
   if (req.query.category) match.legalCategory = text(req.query.category, 'Category', 100);
-  const [items, total] = await Promise.all([Service.find(match).sort({ createdAt: -1, _id: -1 }).skip((p - 1) * limit).limit(limit), Service.countDocuments(match)]);
+  // The admin's display order first, then newest (services/serviceForms.service.js SERVICE_ORDER_STAGES).
+  const [items, total] = await Promise.all([Service.aggregate([{ $match: match }, ...SERVICE_ORDER_STAGES, { $skip: (p - 1) * limit }, { $limit: limit }]), Service.countDocuments(match)]);
   send(res, items.map(publicService), { total, page: p, limit });
 }
 export async function detail(req, res) {
