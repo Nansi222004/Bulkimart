@@ -22,7 +22,7 @@ jest.unstable_mockModule('../../services/notification.service.js', () => ({ stop
 jest.unstable_mockModule('../../socket/rooms.js', () => ({ emitToUser: jest.fn(), emitToSeller: jest.fn(), emitToRider: jest.fn() }));
 jest.unstable_mockModule('../../controllers/deliveryPartner.controller.js', () => ({ broadcastNewOrderToRiders: jest.fn(async () => {}) }));
 jest.unstable_mockModule('../../services/cloudinary.service.js', () => ({
-  uploadToCloudinary: jest.fn(async () => 'https://test.invalid/image.png'),
+  uploadFileWithMeta: jest.fn(async () => ({ url: 'https://example.test/file', publicId: 'test-file', resourceType: 'raw', size: 1, format: 'pdf' })), uploadToCloudinary: jest.fn(async () => 'https://test.invalid/image.png'),
   deleteFromCloudinary: jest.fn(async () => {}),
 }));
 

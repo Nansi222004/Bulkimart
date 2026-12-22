@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { istYmd } from '../utils/istYmd.js';
 import mongoose from 'mongoose';
 import Admin from '../models/Admin.js';
 import ApprovalPolicy, { APPROVAL_OPERATIONS, RECORD_APPROVAL_OPERATIONS } from '../models/ApprovalPolicy.js';
@@ -378,7 +379,7 @@ const oid = (value, label = 'id') => {
 };
 
 const requestNumber = () => {
-  const d = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const d = istYmd();
   return `APR-${d}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 };
 

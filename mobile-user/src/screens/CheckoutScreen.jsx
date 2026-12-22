@@ -403,7 +403,8 @@ export default function CheckoutScreen() {
       { label: 'Delivered', desc: 'Order successfully delivered.', status: 'delivered' },
     ].map(step => {
       const stepIndex = statusSequence.indexOf(step.status);
-      const entry = placedOrderDetails.timeline?.find(t => t.status === step.status);
+      // The rider's pickup is recorded as "picked_up": it is when the order went out (same as Track Order).
+      const entry = placedOrderDetails.timeline?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
       return { ...step, done: stepIndex !== -1 && stepIndex <= currentIndex, time: entry ? formatTime12h(entry.timestamp) : null };
     });
     const a = placedOrderDetails.shippingAddress || {};

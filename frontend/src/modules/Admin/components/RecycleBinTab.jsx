@@ -19,7 +19,7 @@ const MODULE_OPTIONS = [
   ['advertising', 'Advertising'],
   ['services', 'Services'],
   ['content', 'Content / Training'],
-  ['parcels', 'Parcel vehicles'],
+  ['parcels', 'Parcel vehicles & booking types'],
 ];
 
 const STATUS_OPTIONS = [

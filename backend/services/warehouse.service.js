@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { istYmd } from '../utils/istYmd.js';
 import Product from '../models/Product.js';
 import Seller from '../models/Seller.js';
 import Order from '../models/Order.js';
@@ -202,7 +203,7 @@ export const createReceipt = async ({ warehouseId, sellerId, lines, reference, n
     seen.add(lineKey);
     return receiptLine(raw, product);
   });
-  const receiptNo = `GRN-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${new mongoose.Types.ObjectId().toString().slice(-6).toUpperCase()}`;
+  const receiptNo = `GRN-${istYmd()}-${new mongoose.Types.ObjectId().toString().slice(-6).toUpperCase()}`;
   try {
     const receipt = await WarehouseReceipt.create({ receiptNo, idempotencyKey: key, warehouseId, sellerId, lines: parsed,
       reference: reference ? String(reference).slice(0, 100) : undefined, notes: notes ? String(notes).slice(0, 500) : undefined, createdBy: adminId });

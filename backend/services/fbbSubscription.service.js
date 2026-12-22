@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { istYmd } from '../utils/istYmd.js';
 import FbbPickupPlan, { BILLING_CYCLES, STANDARD_DURATION_DAYS } from '../models/FbbPickupPlan.js';
 import SellerFbbSubscription from '../models/SellerFbbSubscription.js';
 import FbbShipment from '../models/FbbShipment.js';
@@ -268,7 +269,7 @@ const snapshotOf = (plan) => ({
   durationDays: plan.durationDays, pricePaise: plan.pricePaise, includedPickups: plan.includedPickups ?? null,
   maxWeightKgPerPickup: plan.maxWeightKgPerPickup ?? null, benefits: plan.benefits || [], terms: plan.terms,
 });
-const subscriptionNo = () => `FBS-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomTail()}`;
+const subscriptionNo = () => `FBS-${istYmd()}-${randomTail()}`;
 
 /* ------------------------------------------------------------------ checkout ---------------------------------- */
 

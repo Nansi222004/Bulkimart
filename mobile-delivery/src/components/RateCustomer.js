@@ -23,6 +23,9 @@ export const CUSTOMER_RATING_TAGS = [
   ['asked_off_app', 'Asked to deal outside the app'],
 ];
 const STAR_TEXT = ['', 'Very bad', 'Bad', 'Okay', 'Good', 'Excellent'];
+const GOOD_TAGS = ['quick_handover', 'polite'];
+// Reasons that fit the chosen stars: praise for 4-5, problems for 1-3. An off-app deal is reported at any rating.
+const tagsFor = (stars) => CUSTOMER_RATING_TAGS.filter(([key]) => key === 'asked_off_app' || (stars >= 4) === GOOD_TAGS.includes(key));
 
 /** The rating form. `job`: { kind: 'order'|'parcel', id, label? }. onDone(rating) after saving; onSkip to close. */
 export function RateCustomerCard({ job, onDone, onSkip, title = 'Rate the customer' }) {
@@ -52,7 +55,7 @@ export function RateCustomerCard({ job, onDone, onSkip, title = 'Rate the custom
       <Text style={type.small}>{job.label ? `${job.label} · ` : ''}Only BulkiMart sees this. The customer is never told.</Text>
       <View style={styles.stars} accessibilityRole="radiogroup">
         {[1, 2, 3, 4, 5].map((n) => (
-          <Pressable key={n} onPress={() => setStars(n)} hitSlop={6} accessibilityRole="radio" accessibilityState={{ selected: stars === n }} accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`}>
+          <Pressable key={n} onPress={() => { setStars(n); setTags((t) => t.filter((k) => tagsFor(n).some(([key]) => key === k))); }} hitSlop={6} accessibilityRole="radio" accessibilityState={{ selected: stars === n }} accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`}>
             <Text style={[styles.star, n <= stars && styles.starOn]}>★</Text>
           </Pressable>
         ))}
@@ -60,7 +63,7 @@ export function RateCustomerCard({ job, onDone, onSkip, title = 'Rate the custom
       {stars ? <Text style={[type.label, styles.center]}>{STAR_TEXT[stars]}</Text> : null}
       {stars ? (
         <View style={styles.tags}>
-          {CUSTOMER_RATING_TAGS.map(([key, label]) => (
+          {tagsFor(stars).map(([key, label]) => (
             <Pressable key={key} onPress={() => toggle(key)} accessibilityRole="checkbox" accessibilityState={{ checked: tags.includes(key) }} style={[styles.tag, tags.includes(key) && styles.tagOn]}>
               <Text style={[styles.tagText, tags.includes(key) && styles.tagTextOn]}>{label}</Text>
             </Pressable>

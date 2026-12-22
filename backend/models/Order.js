@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { istYmd } from "../utils/istYmd.js";
 import { validateProductTaxSnapshot } from "../services/productGst.service.js";
 import { ORDER_TYPES, DELIVERY_TYPES, DELIVERY_MODES, DELIVERY_METHODS, FULFILLMENT_OWNERS, PAYMENT_METHODS, OFFER_ATTEMPT_STATUSES } from "../constants/enums.js";
 
@@ -755,8 +756,7 @@ orderSchema.pre("validate", async function () {
     }
   }
   if (!this.orderNo) {
-    const d = new Date();
-    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+    const ymd = istYmd();
     const rand = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, "0");
     this.orderNo = `ORD-${ymd}-${rand}`;
   }

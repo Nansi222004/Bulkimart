@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { istYmd } from '../utils/istYmd.js';
 import {
   RETURN_STATUS, RETURN_STATUSES, RETURN_REASONS, RESTOCK_DECISIONS,
   RESTOCK_STATUS, RESTOCK_STATUSES, RETURN_REFUND_STATUSES,
@@ -256,8 +257,7 @@ returnSchema.index({ 'pickup.partnerId': 1, 'pickup.status': 1 });
 // Same convention as Order.js's orderNo / PackagingOrder.js's orderNumber.
 returnSchema.pre('validate', async function () {
   if (!this.returnNumber) {
-    const d = new Date();
-    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const ymd = istYmd();
     const rand = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
     this.returnNumber = `RET-${ymd}-${rand}`;
   }

@@ -115,8 +115,9 @@ export const hasUsableLocation = (loc) =>
  * cannot mistake "unknown" for "right here".
  */
 export const distanceKm = (a, b) => {
-  if (a?.lat === undefined || a?.lng === undefined) return undefined;
-  if (b?.lat === undefined || b?.lng === undefined) return undefined;
+  // null (an emptied map point) is as unknown as undefined: subtracting nulls would report "0 km".
+  if (a?.lat == null || a?.lng == null || b?.lat == null || b?.lng == null) return undefined;
+  if (![a.lat, a.lng, b.lat, b.lng].every((v) => Number.isFinite(Number(v)))) return undefined;
 
   const R = 6371;
   const toRad = (d) => (d * Math.PI) / 180;

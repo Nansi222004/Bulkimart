@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { istYmd } from '../utils/istYmd.js';
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -85,8 +86,7 @@ packagingOrderSchema.index({ orderStatus: 1 });
 // Same convention as Order.js's orderNo (ORD-YYYYMMDD-RANDOM6).
 packagingOrderSchema.pre('validate', async function () {
   if (!this.orderNumber) {
-    const d = new Date();
-    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const ymd = istYmd();
     const rand = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
     this.orderNumber = `PKG-${ymd}-${rand}`;
   }

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { istYmd } from '../utils/istYmd.js';
 import FbbShipment, { PICKUP_SLOTS, PICKUP_SLOT_LABELS } from '../models/FbbShipment.js';
 import Product from '../models/Product.js';
 import Seller from '../models/Seller.js';
@@ -33,7 +34,7 @@ import {
  * (services/fbbPickupService.service.js); a pause never re-opens seller self-dispatch.
  */
 const text = (v, max) => (v == null ? undefined : String(v).trim().slice(0, max) || undefined);
-const shipmentNo = () => `SHP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${new mongoose.Types.ObjectId().toString().slice(-6).toUpperCase()}`;
+const shipmentNo = () => `SHP-${istYmd()}-${new mongoose.Types.ObjectId().toString().slice(-6).toUpperCase()}`;
 const histo = (status, action, actorType, actorId, note) => ({ at: new Date(), status, action, actorType, ...(actorId ? { actorId } : {}), ...(note ? { note: String(note).slice(0, 300) } : {}) });
 const OPEN_PICKUP = ['pickup_requested', 'pickup_scheduled'];
 const sellerLabel = (seller) => seller?.storeDetails?.name || seller?.businessName || 'A seller';

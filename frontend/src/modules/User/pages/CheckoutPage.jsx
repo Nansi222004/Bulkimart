@@ -685,7 +685,8 @@ const CheckoutPage = () => {
       // a row shifts every index below it and lights up steps not yet reached.
       const stepIndex = statusSequence.indexOf(step.status);
       const isDone = stepIndex !== -1 && stepIndex <= currentIndex;
-      const dbTimelineEntry = placedOrderDetails.timeline?.find(t => t.status === step.status);
+      // The rider's pickup is recorded as "picked_up": it is when the order went out (same as the tracking page).
+      const dbTimelineEntry = placedOrderDetails.timeline?.find(t => t.status === step.status || (step.status === 'out_for_delivery' && t.status === 'picked_up'));
       const timeText = dbTimelineEntry 
         ? formatTime12h(dbTimelineEntry.timestamp)
         : null;
