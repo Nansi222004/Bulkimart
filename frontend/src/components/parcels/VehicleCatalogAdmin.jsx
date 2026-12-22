@@ -19,7 +19,7 @@ const TABS = [['vehicles', 'Vehicles'], ['riders', 'Rider vehicle types'], ['blo
 const STATUS = { active: 'Active', inactive: 'Inactive', hidden: 'Hidden', archived: 'Archived' };
 const ACTION = { imported: 'Imported', create: 'Added', update: 'Edited', archive: 'Archived', unarchive: 'Back from archive', restore_version: 'Restored', reorder: 'Reordered', restored: 'Back from Recycle Bin', deleted: 'Moved to Recycle Bin' };
 const OPERATION = { vehicle_config_change: 'Vehicle or price change', vehicle_version_restore: 'Version restore', compliance_blocking_change: 'Document blocking' };
-const SOURCE = { settings: 'Settings form' };
+const SOURCE = { settings: 'Settings form', restore: 'Restored from an older version' };
 const sourceLabel = s => SOURCE[s] || (String(s).startsWith('vehicles:') ? `Vehicles · ${String(s).split(':').slice(1).join(' ').replace(/_/g, ' ')}` : s);
 const when = d => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const fmt = (k, v) => {
@@ -92,8 +92,8 @@ function Versions({ kind, code, busy, run, onDone }) {
   </>;
 }
 
-function History() {
-  const [data, setData] = useState(null), [open, setOpen] = useState(null), [error, setError] = useState('');
+function History({ busy, run, onDone }) {
+  const [data, setData] = useState(null), [open, setOpen] = useState(null), [error, setError] = useState(''), [restoring, setRestoring] = useState(false);
   useEffect(() => { request('admin', '/policy/history').then(r => setData(r.data)).catch(e => setError(e.message)); }, []);
   const show = v => { setError(''); request('admin', `/policy/history/${v}`).then(r => setOpen(r.data)).catch(e => setError(e.message)); };
   if (error && !data) return <p role="alert" className="parcel-error">{error}</p>;
@@ -110,7 +110,13 @@ function History() {
     {open && <Dialog title={`Version ${open.version} compared with now (version ${open.currentVersion})`} onClose={() => setOpen(null)}>
       <p><small>{when(open.at)}. Vehicles and rider vehicle types are compared on their own pages{open.vehiclesManagedSeparately ? ' (each has its own versions)' : ''}.</small></p>
       <Diff changedFields={open.changedFields} before={open.before} after={open.after} beforeTitle="Now" afterTitle={`Version ${open.version}`} />
+      {open.valid === false && <p className="parcel-error" role="alert">This version cannot be restored as it is: {open.problem}</p>}
+      {!open.vehiclesManagedSeparately && <p className="parcel-vehicle-help">Restoring also brings back that version's vehicles and rider vehicle types.</p>}
+      <p><small>Restoring saves these settings as a new version (version {open.currentVersion + 1}); history is never rewritten. The document-blocking switch is not changed. It needs Super Admin approval and is recorded in the audit log.</small></p>
+      <footer className="parcel-vehicle-detail-foot"><button type="button" className="parcel-add-vehicle" disabled={busy || open.valid === false || !open.changedFields.length} onClick={() => setRestoring(true)}>Restore this version</button></footer>
     </Dialog>}
+    {open && restoring && <ReasonDialog title={`Restore parcel settings version ${open.version}`} message="This may need Super Admin approval. Nothing changes until it is approved." confirmLabel="Restore" busy={busy} onClose={() => setRestoring(false)}
+      onConfirm={reason => run(async () => { const r = await request('admin', `/policy/history/${open.version}/restore`, { method: 'POST', body: JSON.stringify({ reason, baseVersion: open.currentVersion }) }); setRestoring(false); setOpen(null); onDone(r, `Parcel settings version ${open.version} restored`); })} />}
   </section>;
 }
 
@@ -304,7 +310,7 @@ export default function VehicleCatalogAdmin({ onOpenSettings }) {
       </li>)}</ul>}
     </section>}
 
-    {tab === 'history' && <History />}
+    {tab === 'history' && <History key={revision} busy={busy} run={run} onDone={done} />}
 
     {migrated && approval.isSuperAdmin && <details className="parcel-settings-advanced"><summary>Switch back (rollback)</summary>
       <p>Vehicles go back to being edited in Settings → Vehicles. Customers and riders notice nothing. The records stay and can be switched on again.</p>

@@ -93,6 +93,10 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/audit-logs\/export$/, methods: ['GET'], module: 'self', action: 'export' },
   { match: /^\/api\/admin\/module-reports\/[^/]+\/[^/]+\/export$/, methods: ['GET'], module: 'self', action: 'export' },
   { match: /^\/api\/admin\/module-reports(\/|$)/, methods: ['GET'], module: 'self', action: 'view' },
+  // Tax reports: the handlers check finance.view / finance.export (or reports.export) and Super Admin for settings.
+  { match: /^\/api\/admin\/tax-reports\/(annual\/export|[^/]+\/export)$/, methods: ['GET'], module: 'self', action: 'export' },
+  { match: /^\/api\/admin\/tax-reports\/settings$/, methods: ['PUT'], module: 'self', action: 'manage' },
+  { match: /^\/api\/admin\/tax-reports(\/|$)/, methods: ['GET'], module: 'finance', action: 'view' },
   { match: /^\/api\/admin\/recycle-bin(\/|$)/, module: 'self' },
   { match: /^\/api\/admin\/audit-logs(\/|$)/, module: 'self', action: 'view' },
   { match: /^\/api\/admin\/assignments\/orders(\/|$)/, module: 'orders', methods: ['GET'], action: 'view' },

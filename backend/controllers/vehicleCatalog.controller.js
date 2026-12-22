@@ -113,3 +113,8 @@ export async function blocking(req, res) {
 
 export async function history(_req, res) { return ok(res, await policyHistory()); }
 export async function historyVersion(req, res) { return ok(res, await policyHistoryVersion(Number(req.params.version))); }
+/** Restores an older parcel settings version as a new version (Super Admin approval: vehicle_version_restore). */
+export async function restorePolicyVersion(req, res) {
+  const out = await submitVehicleChange(req, { kind: 'policy', action: 'restore_version', version: Number(req.params.version), baseVersion: Number(req.body?.baseVersion) }, { reason: req.body?.reason });
+  return reply(res, out, `Version ${req.params.version} restored as a new version`);
+}

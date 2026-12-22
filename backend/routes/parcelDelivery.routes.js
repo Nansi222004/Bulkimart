@@ -64,7 +64,7 @@ adminParcelRouter.post('/riders/:partnerId/strict-checks',wrap(c.setRiderStrict)
 adminParcelRouter.get('/policy',permission('manage_finance'),wrap(c.policies)); adminParcelRouter.post('/policy',permission('manage_finance'),wrap(c.savePolicy));
 // Dynamic vehicle management: vehicle categories and rider vehicle types as records, with versions, approval and Recycle Bin.
 const fin=permission('manage_finance');
-adminParcelRouter.get('/policy/history',fin,wrap(vc.history)); adminParcelRouter.get('/policy/history/:version',fin,wrap(vc.historyVersion));
+adminParcelRouter.get('/policy/history',fin,wrap(vc.history)); adminParcelRouter.get('/policy/history/:version',fin,wrap(vc.historyVersion)); adminParcelRouter.post('/policy/history/:version/restore',fin,wrap(vc.restorePolicyVersion));
 adminParcelRouter.get('/vehicle-catalog',fin,wrap(vc.state));
 adminParcelRouter.post('/vehicle-catalog/switch',fin,wrap(vc.switchOn)); adminParcelRouter.post('/vehicle-catalog/switch-back',fin,wrap(vc.switchOff));
 adminParcelRouter.post('/vehicle-catalog/compliance-blocking',fin,wrap(vc.blocking));

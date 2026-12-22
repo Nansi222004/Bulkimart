@@ -48,7 +48,30 @@ export const buildXlsxReport = async ({ title, meta = [], generatedBy = '', colu
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Bulkimart Admin';
   wb.created = now;
-  const ws = wb.addWorksheet(safeSheetName(title), { views: [{ state: 'frozen', ySplit: 0 }] });
+  addReportSheet(wb, { title, meta, generatedBy, columns, rows, now });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+};
+
+/**
+ * Several reports in one workbook, one sheet each (same layout as buildXlsxReport), e.g. the annual CA export.
+ * @param {Array<{sheet?:string,title:string,meta?:Array,columns:Array,rows:Array}>} sheets
+ */
+export const buildXlsxWorkbook = async ({ sheets, generatedBy = '', now = new Date() }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Bulkimart Admin';
+  wb.created = now;
+  const used = new Set();
+  for (const s of sheets) {
+    let name = safeSheetName(s.sheet || s.title);
+    for (let i = 2; used.has(name.toLowerCase()); i += 1) name = `${safeSheetName(s.sheet || s.title).slice(0, 27)} (${i})`;
+    used.add(name.toLowerCase());
+    addReportSheet(wb, { ...s, sheetName: name, generatedBy, now });
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+};
+
+function addReportSheet(wb, { title, meta = [], generatedBy = '', columns, rows, now = new Date(), sheetName }) {
+  const ws = wb.addWorksheet(sheetName || safeSheetName(title), { views: [{ state: 'frozen', ySplit: 0 }] });
 
   const head = [
     [title],
@@ -89,9 +112,8 @@ export const buildXlsxReport = async ({ title, meta = [], generatedBy = '', colu
     ws.getColumn(i + 1).width = c.width || Math.min(48, Math.max(12, String(c.label).length + 4));
   });
   ws.autoFilter = { from: { row: headerRow.number, column: 1 }, to: { row: headerRow.number, column: columns.length } };
-
-  return Buffer.from(await wb.xlsx.writeBuffer());
-};
+  return ws;
+}
 
 /** Sends an xlsx buffer as a download (never cached). */
 export const sendXlsx = (res, buffer, filename) => {

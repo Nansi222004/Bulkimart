@@ -242,7 +242,7 @@ export async function switchBackToPolicy({ actor }) {
  */
 function normaliseOp(op) {
   if (!op || typeof op !== 'object') failParcel('Invalid change');
-  const kinds = { category: ['create', 'update', 'archive', 'unarchive', 'reorder', 'restore_version'], rider_type: ['create', 'update', 'reorder', 'restore_version'], blocking: ['set_blocking'], policy: ['save'] };
+  const kinds = { category: ['create', 'update', 'archive', 'unarchive', 'reorder', 'restore_version'], rider_type: ['create', 'update', 'reorder', 'restore_version'], blocking: ['set_blocking'], policy: ['save', 'restore_version'] };
   if (!kinds[op.kind]?.includes(op.action)) failParcel('Unsupported vehicle change');
   const code = op.code === undefined ? undefined : String(op.code).trim().toLowerCase();
   if (code !== undefined && !CODE.test(code)) failParcel('Codes may use only letters, numbers, - and _ (up to 40)');
@@ -255,7 +255,7 @@ async function applyOp(op, { actor, reason = '', requestId = null, soleSuperAdmi
   const note = String(reason || '').trim().slice(0, 500);
   const result = await financialTransaction(async session => {
     const p = await loadPolicy(session);
-    if (op.kind === 'policy') return applyPolicySave(p, op, { actor, note, session });
+    if (op.kind === 'policy') return op.action === 'restore_version' ? applyPolicyRestore(p, op, { actor, note, session }) : applyPolicySave(p, op, { actor, note, session });
     if (!catalogMigrated(p)) failParcel('Switch on vehicle records first (Admin → Parcel delivery → Vehicles)', 409);
     const { categories, riderTypes } = await loadRecords(session);
     const changed = [];
@@ -380,7 +380,7 @@ function bumpPolicy(p, config, { actor, note, source }) {
 }
 
 /** The parcel settings form save (the existing editor), with vehicles taken from the records once switched over. */
-async function applyPolicySave(p, op, { actor, note, session }) {
+async function applyPolicySave(p, op, { actor, note, session, source = 'settings', mustChange = false }) {
   if (op.baseVersion !== p.version) failParcel('Policy changed; reload', 409);
   const input = plain(op.input || {});
   // The document-blocking switch has its own approval-guarded endpoint; the form never changes it.
@@ -399,9 +399,28 @@ async function applyPolicySave(p, op, { actor, note, session }) {
     }
   }
   const before = plain(p.config || {});
-  bumpPolicy(p, config, { actor, note: note || config.approvalReference, source: 'settings' });
+  if (mustChange) {
+    const ignore = catalogMigrated(p) ? ['effectiveAt', 'vehicles', 'riderVehicleTypes'] : ['effectiveAt'];
+    if (canon(omit(before, ignore)) === canon(omit(plain(config), ignore))) failParcel('The settings are already the same as that version', 409);
+  }
+  bumpPolicy(p, config, { actor, note: note || config.approvalReference, source });
   await p.save({ session });
   return { p, kind: 'policy', before, after: plain(config) };
+}
+
+/**
+ * Brings back an older version of the whole parcel settings, saved as a NEW version (history is never rewritten).
+ * It goes through the same checks as a form save: the current version must still be the one the admin looked at,
+ * the old settings must pass today's rules, and the document-blocking switch is never changed by it. Once vehicles
+ * are records, vehicles and rider vehicle types stay as they are (each has its own versions).
+ */
+async function applyPolicyRestore(p, op, { actor, note, session }) {
+  const v = Number(op.version);
+  const h = (p.history || []).find(x => x.version === v) || failParcel('Version not found', 404);
+  if (v === p.version) failParcel('That is the current version', 409);
+  const text = `Restored version ${v}${note ? `: ${note}` : ''}`.slice(0, 500);
+  const out = await applyPolicySave(p, { ...op, input: plain(h.config) }, { actor, note: text, session, source: 'restore', mustChange: true });
+  return { ...out, restoredFrom: v };
 }
 
 async function afterPolicyChange(config) {
@@ -422,7 +441,7 @@ async function auditChange({ op, result, actor, note, req, requestId, soleSuperA
   const changedText = op.action === 'reorder' ? 'new order' : diff.changedFields.length ? `changed: ${diff.changedFields.slice(0, 12).join(', ')}` : '';
   await recordDomainAudit({
     req, actorId: actor?._id, actorName: actor ? actorName(actor) : undefined, actorRole: actor?.role,
-    module: 'parcels', action: kind === 'policy' ? 'parcels.policy_updated' : `parcels.${kind}.${op.action}`,
+    module: 'parcels', action: kind === 'policy' ? (op.action === 'restore_version' ? 'parcels.policy_restored' : 'parcels.policy_updated') : `parcels.${kind}.${op.action}`,
     recordType: kind === 'category' ? 'vehicle_category' : kind === 'rider_type' ? 'rider_vehicle_type' : 'parcel_policy',
     recordId: result.target?._id ? String(result.target._id) : 'parcel', recordName: name,
     before: op.action === 'create' ? null : diff.before, after: op.action === 'create' ? result.after : diff.after,
@@ -485,6 +504,11 @@ export async function submitVehicleChange(req, op, { reason = '' } = {}) {
   const actor = req.user;
   const note = String(reason || '').trim().slice(0, 500);
   if (op.kind === 'blocking' && !isSuperAdmin(actor)) failParcel('Only a Super Admin can switch document blocking on or off', 403);
+  if (op.kind === 'policy' && op.action === 'restore_version' && !req.internalApprovalExecution) {
+    // The admin compared against a version; if the settings moved on since, they must look again before restoring.
+    const cur = await ParcelPolicy.findById('parcel').select('version').lean();
+    if (!cur || Number(op.baseVersion) !== cur.version) failParcel(`The parcel settings changed since you opened this (now version ${cur?.version ?? 0}). Reload and compare again.`, 409);
+  }
   if (req.internalApprovalExecution) return { applied: await applyOp(op, { actor, reason: note, req }) };
   const operation = await approvalOperationFor(op);
   if (!operation) return { applied: await applyOp(op, { actor, reason: note, req }) };
@@ -520,7 +544,7 @@ export async function vehicleApprovalTarget(payload) {
   const op = normaliseOp(payload?.op);
   const rec = await recordFor(op);
   const what = op.kind === 'category' ? 'Vehicle' : op.kind === 'rider_type' ? 'Rider vehicle type' : op.kind === 'blocking' ? 'Document blocking' : 'Parcel settings';
-  const name = op.kind === 'blocking' ? `Document blocking ${op.on ? 'ON' : 'OFF'}` : rec?.name || op.input?.name || (op.kind === 'policy' ? 'Parcel settings' : op.code);
+  const name = op.kind === 'blocking' ? `Document blocking ${op.on ? 'ON' : 'OFF'}` : op.kind === 'policy' && op.action === 'restore_version' ? `restore version ${op.version}` : rec?.name || op.input?.name || (op.kind === 'policy' ? 'Parcel settings' : op.code);
   return {
     recordType: op.kind === 'category' ? 'vehicle_category' : op.kind === 'rider_type' ? 'rider_vehicle_type' : 'parcel_policy',
     recordName: `${what}: ${name}`.slice(0, 200), recordRef: op.code || 'parcel',
@@ -589,8 +613,11 @@ export async function policyHistoryVersion(version) {
   if (!h) failParcel('Version not found', 404);
   const current = await ParcelPolicy.findById('parcel').select('config').lean();
   const diff = flatDiff(omit(current.config, ['vehicles', 'riderVehicleTypes']), omit(h.config, ['vehicles', 'riderVehicleTypes']));
+  // Can it be restored as it is? Old settings must still pass today's rules.
+  let valid = true, problem = '';
+  try { validateParcelPolicy(plain(h.config)); } catch (e) { valid = false; problem = e.message || 'It does not pass the current rules'; }
   return { version: h.version, at: h.at, config: h.config, currentVersion: p.version, changedFields: diff.changedFields, before: diff.before, after: diff.after,
-    vehiclesManagedSeparately: catalogMigrated(p) };
+    vehiclesManagedSeparately: catalogMigrated(p), valid, problem };
 }
 
 /* ------------------------------------------------------------------ Recycle Bin hooks -------------------------- */
