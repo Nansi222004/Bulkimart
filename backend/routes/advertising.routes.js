@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import PromotionPackage from '../models/PromotionPackage.js';
 import SellerPromotion from '../models/SellerPromotion.js';
 import Product from '../models/Product.js';
+import Category from '../models/Category.js';
 import { channelVisibility } from '../utils/productChannels.js';
 import { advertisingChannel, advertisingId } from '../services/advertisingEligibility.service.js';
 import { protect, requireAdmin } from '../middlewares/auth.middleware.js';
@@ -159,28 +160,42 @@ export function advertisingRouter(admin = false) {
         const category = advertisingId(req.query.category);
         filter.$and.push({ $or: [{ type: channel, $or: [{ category }, { subCategory: category }] }, { channels: { $elemMatch: { type: channel, isActive: { $ne: false }, $or: [{ category }, { subCategory: category }] } } }] });
       }
-      const [rows, total] = await Promise.all([Product.find(filter).select('name images sku price stock variants category subCategory channels type status isActive fulfillmentType')
-        .populate('category', 'name parent').populate('subCategory', 'name parent').populate('channels.category', 'name parent').populate('channels.subCategory', 'name parent')
-        .sort({ _id: -1 }).skip(skip).limit(limit).lean(), Product.countDocuments(filter)]);
+      const [rows, total, storefrontCategories] = await Promise.all([Product.find(filter).select('name images sku price stock variants category subCategory channels type status isActive fulfillmentType')
+        .sort({ _id: -1 }).skip(skip).limit(limit).lean(), Product.countDocuments(filter),
+        Category.find({ type: channel, isDeleted: { $ne: true } }).select('name parent isActive type').lean()]);
+      const categoryById = new Map(storefrontCategories.map(c => [String(c._id), c]));
+      // A campaign category must be on, with every parent on, in this storefront: the same check the
+      // server makes when the campaign is saved, so the screens never offer a category it refuses.
+      const usable = id => {
+        let c = categoryById.get(String(id));
+        for (const seen = new Set(); c; c = categoryById.get(String(c.parent))) {
+          if (c.isActive === false || seen.has(String(c._id)) || seen.size >= 20) return false;
+          seen.add(String(c._id));
+          if (!c.parent) return true;
+        }
+        return false;
+      };
       const placements = p => [...(p.type === channel ? [p] : []), ...(p.channels || []).filter(c => c.type === channel && c.isActive !== false)];
       // Every category a campaign may use for this product (its category or sub-category in this
       // storefront), most specific first, each with its parent so the seller can merge groups.
       const adCategories = p => {
         const seen = new Map();
-        for (const { category, subCategory } of placements(p)) for (const c of [subCategory, category]) if (c?._id && !seen.has(String(c._id))) {
-          const parent = c === subCategory && category?._id && String(category._id) === String(c.parent) ? category : null;
-          seen.set(String(c._id), { id: c._id, name: c.name, parentId: c.parent || null, parentName: parent?.name || '' });
+        for (const { category, subCategory } of placements(p)) for (const id of [subCategory, category]) if (id && !seen.has(String(id)) && usable(id)) {
+          const c = categoryById.get(String(id)), parent = c.parent ? categoryById.get(String(c.parent)) : null;
+          seen.set(String(id), { id: c._id, name: c.name, parentId: c.parent || null, parentName: parent?.name || '' });
         }
         return [...seen.values()];
       };
+      // Campaigns in a storefront the store has not switched on are refused when saved, so say so here.
+      const storefrontOn = (req.seller.salesChannels || []).includes(channel);
       const data = rows.map(p => {
         const hasStock = p.variants?.length ? p.variants.some(v => Number(v.stock) > 0) : Number(p.stock) > 0;
         const cats = adCategories(p);
         return {
           id: p._id, name: p.name, image: p.images?.[0], sku: p.sku,
-          eligible: p.status === 'approved' && p.isActive && p.fulfillmentType !== 'digital' && hasStock && cats.length > 0,
-          reason: p.status !== 'approved' ? 'Product is not approved' : !p.isActive ? 'Product is inactive' : p.fulfillmentType === 'digital' ? 'Digital ads are outside this release' : !hasStock ? 'Out of stock' : !cats.length ? 'No active category assigned' : '',
-          categories: placements(p).map(c => c.category).filter(c => c?._id).map(c => ({ id: c._id, name: c.name })),
+          eligible: storefrontOn && p.status === 'approved' && p.isActive && p.fulfillmentType !== 'digital' && hasStock && cats.length > 0,
+          reason: !storefrontOn ? `Turn on ${channel === 'grocery' ? 'Quick Commerce' : 'Shop All'} for your store first` : p.status !== 'approved' ? 'Product is not approved' : !p.isActive ? 'Product is inactive' : p.fulfillmentType === 'digital' ? 'Digital ads are outside this release' : !hasStock ? 'Out of stock' : !cats.length ? 'Its category is turned off' : '',
+          categories: placements(p).map(c => categoryById.get(String(c.category))).filter(c => c && usable(c._id)).map(c => ({ id: c._id, name: c.name })),
           adCategories: cats,
           variants: (p.variants?.length ? p.variants : [{ name: 'Standard', price: p.price, stock: p.stock }]).map(v => ({ id: v._id, name: v.name, price: v.price, stock: v.stock })),
         };

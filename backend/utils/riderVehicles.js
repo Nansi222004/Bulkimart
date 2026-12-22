@@ -6,10 +6,12 @@
  * registrations, needs a driving licence, is a motor vehicle (RC + insurance), which licence classes and documents
  * it needs, and whether its riders take Quick or normal shop orders — comes from these settings.
  *
- * Built-in rules stay as they were: bicycle, bike, auto and car always open and take shop orders; van and mini
- * truck are for parcels only (owner decision 2026-12-11) and open only while the admin has an ACTIVE parcel vehicle
- * that they carry. The bike licence follows the "Driving licence required for bikes" switch. The admin may add a
- * picture, licence classes and documents to a built-in type, nothing else.
+ * Built-in defaults: bicycle, bike, auto and car always open and take shop orders; van and mini truck are for
+ * parcels only (owner decision 2026-12-11) and open only while the admin has an ACTIVE parcel vehicle that they
+ * carry. Since vehicle records (2026-12-21) the admin may change a built-in type's name, Quick / normal shop-order
+ * switches and registration (open / with a parcel vehicle / closed), plus its picture, licence classes and documents.
+ * Legal rules stay in code: bicycle is not a motor vehicle, the others are and need a licence (bike: the
+ * "Driving licence required for bikes" switch).
  *
  * Added types (owner decisions 2026-12-19): shop orders OFF by default (separate Quick / normal switches), driving
  * licence required by default (switch), licence classes and documents per type, open or closed for new
@@ -20,6 +22,16 @@ export const ALWAYS_OPEN_RIDER_VEHICLES = ['bicycle', 'bike', 'auto', 'car'];
 export const PARCEL_ONLY_RIDER_VEHICLES = ['van', 'truck'];
 export const RIDER_VEHICLE_LABELS = { bicycle: 'Bicycle', bike: 'Bike', auto: 'Auto', car: 'Car', van: 'Van', truck: 'Mini truck' };
 export const RIDER_VEHICLE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+// When a built-in type is open for new riders: always, only while an active parcel vehicle carries it, or never.
+export const BUILT_IN_REGISTRATIONS = ['open', 'parcel_vehicle', 'closed'];
+/** The built-in rules as they are with no admin changes (what the six types did before vehicle records). */
+export const builtInRiderVehicleDefaults = (key) => ({
+  name: RIDER_VEHICLE_LABELS[key],
+  quickOrders: !PARCEL_ONLY_RIDER_VEHICLES.includes(key), normalOrders: !PARCEL_ONLY_RIDER_VEHICLES.includes(key),
+  registration: PARCEL_ONLY_RIDER_VEHICLES.includes(key) ? 'parcel_vehicle' : 'open',
+});
+/** The cached policy config this process last saw (compliance switches are read from it synchronously). */
+export const cachedRiderVehicleConfig = () => cachedConfig;
 
 /** A parcel vehicle's state: 'active' | 'inactive' | 'hidden' (older policies only had enabled true/false). */
 export const parcelVehicleStatus = (v) => (['active', 'inactive', 'hidden'].includes(v?.status) ? v.status : v?.enabled === false ? 'hidden' : 'active');
@@ -49,7 +61,14 @@ export function riderVehicleTypes(config) {
   const bikeOptional = c.compliance?.bikeLicenceRequired === false;
   const builtIns = RIDER_VEHICLE_TYPES.map((key) => {
     const b = builtIn(key), o = byKey.get(key) || {};
-    return { ...b, licenceRequired: key === 'bike' ? !bikeOptional : b.licenceRequired, imageUrl: o.imageUrl || '',
+    // Admin overrides (vehicle records, 2026-12-21). Absent = today's rules. Motor vehicle and licence stay legal
+    // rules in code (bike: the licence switch).
+    const registration = BUILT_IN_REGISTRATIONS.includes(o.registration) ? o.registration : b.registration;
+    return { ...b, name: typeof o.name === 'string' && o.name.trim() ? o.name.trim() : b.name,
+      licenceRequired: key === 'bike' ? !bikeOptional : b.licenceRequired, imageUrl: o.imageUrl || '',
+      quickOrders: typeof o.quickOrders === 'boolean' ? o.quickOrders : b.quickOrders,
+      normalOrders: typeof o.normalOrders === 'boolean' ? o.normalOrders : b.normalOrders,
+      registration, status: registration === 'closed' ? 'closed' : 'open',
       licenceClasses: Array.isArray(o.licenceClasses) ? o.licenceClasses : [], requiredDocuments: Array.isArray(o.requiredDocuments) ? o.requiredDocuments : [] };
   });
   const added = rows.filter((r) => r && RIDER_VEHICLE_KEY.test(r.key || '') && !RIDER_VEHICLE_TYPES.includes(r.key)).map((r) => {

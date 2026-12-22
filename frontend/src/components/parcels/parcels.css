@@ -437,3 +437,25 @@
 .parcel-picture-picker .parcel-picture-tile.on{border-color:#0a77b8;background:#eef7fd;box-shadow:0 0 0 2px #0a77b833}
 .parcel-picture-picker .parcel-picture-tile.is-upload input{position:absolute;width:1px;height:1px;opacity:0}
 .parcel-picture-picker .parcel-picture-tile.is-upload{position:relative;border-style:dashed}
+
+/* Vehicles page (vehicle records): versions, comparisons, built-in form fields. */
+.parcel-vehicle-catalog .parcel-vehicle-tile-actions { flex-wrap: wrap; }
+.parcel-catalog-switch { display: grid; gap: 8px; }
+.parcel-version-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.parcel-version-list > li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; overflow-wrap: anywhere; }
+.parcel-version-list > li > button { justify-self: start; }
+.parcel-diff { display: grid; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; margin: 8px 0; font-size: 13px; }
+.parcel-diff-row { display: grid; grid-template-columns: minmax(110px, 1fr) 2fr 2fr; gap: 8px; padding: 8px 10px; border-top: 1px solid #eef2f7; overflow-wrap: anywhere; }
+.parcel-diff-row.is-head { border-top: 0; background: #f8fafc; font-weight: 700; }
+.parcel-form-field-list { display: grid; gap: 10px; margin: 10px 0; }
+.parcel-form-field-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px; border: 1px solid #e2e8f0; border-radius: 10px; }
+.parcel-form-field-row.is-hidden { opacity: .65; }
+.parcel-form-field-order { display: grid; gap: 4px; }
+@media (max-width: 640px) {
+  .parcel-diff-row { grid-template-columns: 1fr; gap: 2px; }
+  .parcel-diff-row.is-head { display: none; }
+  .parcel-diff-row > span:first-child { font-weight: 700; }
+  .parcel-diff-row > span[data-label]::before { content: attr(data-label) ': '; color: #64748b; }
+  .parcel-form-field-row { grid-template-columns: 1fr; }
+  .parcel-form-field-order { grid-auto-flow: column; justify-content: start; }
+}

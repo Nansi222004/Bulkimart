@@ -6,6 +6,7 @@ import Quote from '../models/ParcelQuote.js';
 import Policy from '../models/ParcelPolicy.js';
 import Partner from '../models/DeliveryPartner.js';
 import User from '../models/User.js';
+import Media from '../models/Media.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { parcelCashToWallet, parcelEarningToWallet } from './riderWallet.service.js';
 import { postLedgerEntry } from './sellerLedger.service.js';
@@ -143,6 +144,9 @@ export async function bookParcel(customerId, input, key) {
       if (!option.pricing) failParcel(({ goods_not_allowed:`${vehicle.name} does not carry this kind of goods; choose another vehicle`, area_not_served:`${vehicle.name} does not serve this pickup or drop area; choose another vehicle`, route_too_long:`This route is too long for ${vehicle.name}; choose another vehicle` })[option.unavailable] || 'This vehicle cannot carry your goods; choose another',409);
       // Booking questions (e.g. loading help): answers are checked and their charges added in the backend.
       const extras = parcelBookingExtras(vehicle, input.bookingFields);
+      // Files the customer attached must be their own uploads.
+      const fileIds = [...new Set(extras.answers.filter(a => (vehicle.bookingFields || []).some(f => f.key === a.key && f.type === 'file')).map(a => a.value.slice(6)))];
+      if (fileIds.length && await Media.countDocuments({ _id:{ $in:fileIds }, ownerId:customerId }).session(session) !== fileIds.length) failParcel('One of your files could not be found. Upload it again.',409);
       // Checked again now, not only when the fare was shown: a matching rider must be nearby to book this vehicle.
       const live = await parcelVehicleEtas(q.pricing.policy, q.details.pickup, [vehicle], q.details.weightKg ?? vehicle.maxWeightKg).catch(() => null);
       if (live && live[vehicle.id] === null) failParcel(`No ${vehicle.name} is available near the pickup right now. Choose another vehicle or try again in a few minutes.`,409);

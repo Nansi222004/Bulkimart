@@ -70,7 +70,7 @@ const audit = (actor, meta, action, { target, detail, before, after, recordId } 
 /* ------------------------------------------------------------------ defaults (the guide) ---------------------- */
 
 /**
- * Writes the guide's 8 departments and 16 role templates once. Insert-only: an edited or disabled record is never
+ * Writes the guide's 8 departments and 17 role templates (16 + Reporting Manager) once. Insert-only: an edited or disabled record is never
  * touched again, and a name the Super Admin already used is skipped.
  */
 export const ensureDefaults = async () => {
@@ -367,6 +367,7 @@ const manageable = async (adminId, actor, select = '') => {
 
 const summary = (admin, role, department) => ({
   role: role ? role.name : null, department: department ? department.name : null,
+  reportsTo: admin.rbac?.reportsTo || null,
   extraGrants: (admin.rbac?.extraGrants || []).map((g) => ({ permission: g.permission, expiresAt: g.expiresAt })),
   permissions: role || admin.rbac?.extraGrants?.length ? [...permissionSetFor(admin, role)].sort() : undefined,
 });
@@ -418,6 +419,7 @@ export const updateStaff = async ({ adminId, input, actor, meta }) => {
   ]);
   const before = summary(target, oldRole, oldDept);
   const set = {};
+  const oldReportsTo = target.rbac?.reportsTo || null;
   if (input?.name !== undefined) set.name = text(input.name, { label: 'Name', min: 2, max: 80 });
   if (input?.mobile !== undefined) {
     const mobile = text(input.mobile, { label: 'Mobile', max: 15 });
@@ -425,6 +427,23 @@ export const updateStaff = async ({ adminId, input, actor, meta }) => {
     set.mobile = mobile || null;
   }
   if (input?.employeeId !== undefined) set.employeeId = text(input.employeeId, { label: 'Employee ID', max: 40 }) || null;
+  if (input?.reportsTo !== undefined) {
+    if (input.reportsTo === null || input.reportsTo === '') set['rbac.reportsTo'] = null;
+    else {
+      const managerId = oid(input.reportsTo, 'reporting manager');
+      if (String(managerId) === String(target._id)) throw httpError(400, 'A staff member cannot report to themselves');
+      const manager = await Admin.findOne({ _id: managerId, isActive: true }).select('_id rbac.reportsTo').lean();
+      if (!manager) throw httpError(400, 'Reporting manager must be an active admin account');
+      let cursor = manager; const seen = new Set([String(target._id)]);
+      while (cursor) {
+        const key = String(cursor._id);
+        if (seen.has(key)) throw httpError(400, 'Reporting manager assignment would create a circular chain');
+        seen.add(key);
+        cursor = cursor.rbac?.reportsTo ? await Admin.findById(cursor.rbac.reportsTo).select('_id rbac.reportsTo').lean() : null;
+      }
+      set['rbac.reportsTo'] = managerId;
+    }
+  }
   let role = oldRole;
   let departmentId = target.rbac?.departmentId;
   if (input?.roleId !== undefined || input?.departmentId !== undefined) {
@@ -442,6 +461,10 @@ export const updateStaff = async ({ adminId, input, actor, meta }) => {
   const next = { rbac: { extraGrants } };
   set.permissions = derivedLegacyTags(permissionSetFor(next, role));
   const updated = await Admin.findByIdAndUpdate(target._id, { $set: set }, { returnDocument: 'after', runValidators: true }).select('name email rbac').lean();
+  if (input?.reportsTo !== undefined) {
+    await writeAudit({ actorId: actor._id, actorRole: actor.role, category: 'approval', action: 'approval.reporting_manager_changed', outcome: 'success', status: 200, targetAdminId: target._id,
+      detail: `${updated.name} reporting manager changed`, before: { reportsTo: oldReportsTo }, after: { reportsTo: updated.rbac?.reportsTo || null }, ...(meta || {}) }, { throwOnError: true });
+  }
   const dept = await AdminDepartment.findById(departmentId).select('name').lean();
   const after = summary(updated, role, dept);
   const roleChanged = String(oldRole?._id || '') !== String(role?._id || '');
@@ -460,6 +483,8 @@ export const disableStaff = async ({ adminId, reason, actor, meta }) => {
   if (!target.isActive) throw httpError(409, 'This account is already disabled');
   await Admin.updateOne({ _id: target._id }, { $set: { isActive: false, disabled: { at: new Date(), by: actor._id, reason: why } }, $unset: { passwordSetup: 1 } });
   const ended = await endAllAdminSessions({ adminId: target._id, by: actor._id, reason: 'account_disabled' });
+  const approval = await import('./approval.service.js');
+  await approval.reassignUnavailableApprovers({ adminIds: [target._id], reason: 'Approver disabled' });
   void audit(actor, meta, 'access.staff_disabled', { target: target._id, detail: `${target.name} disabled: ${why}. ${ended?.ended || 0} session(s) ended; older tokens stop working too.`,
     reason: why, before: { isActive: true }, after: { isActive: false, reason: why } });
   void (async () => {
@@ -650,6 +675,7 @@ export const staffDetails = async (admins) => {
       accessModel: isSuperAdmin(a) ? 'owner' : rbac ? 'rbac' : 'legacy',
       role: role ? { _id: role._id, name: role.name, level: role.level, status: role.status } : null,
       department: department ? { _id: department._id, name: department.name } : null,
+      reportsTo: a.rbac?.reportsTo || null,
       extraGrants: (a.rbac?.extraGrants || []).map((g) => ({ permission: g.permission, expiresAt: g.expiresAt, note: g.note || '', expired: new Date(g.expiresAt) <= now })),
       permissions: rbac ? [...permissionSetFor(a, role, now)].sort() : null,
       recordScopes: rbac ? { ...toPlainMap(role?.recordScopes), ...toPlainMap(a.rbac?.recordScopes) } : null,

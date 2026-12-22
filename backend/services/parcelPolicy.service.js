@@ -1,7 +1,7 @@
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { httpError } from '../utils/response.js';
 import { MAX_CHECKOUT_PAISE } from '../utils/money.js';
-import { RIDER_VEHICLE_TYPES, RIDER_VEHICLE_KEY, parcelVehicleStatus } from '../utils/riderVehicles.js';
+import { RIDER_VEHICLE_TYPES, RIDER_VEHICLE_KEY, BUILT_IN_REGISTRATIONS, builtInRiderVehicleDefaults, parcelVehicleStatus } from '../utils/riderVehicles.js';
 import { validateComplianceConfig, validateVehicleCompliance } from './vehicleCompliance.service.js';
 import { validateProofConfig } from './parcelProof.service.js';
 export { RIDER_VEHICLE_TYPES, parcelVehicleStatus };
@@ -95,6 +95,9 @@ export function validateParcelPolicy(input) {
   c.compliance = validateComplianceConfig(input.compliance);
   // ---- Pickup & delivery checks: codes on/off, high-value fares, random delivery photos (services/parcelProof.service.js).
   c.proof = validateProofConfig(input.proof);
+  // ---- Built-in form fields: show / hide / required / order / label (absent = today's form).
+  const bookingForm = validateBookingForm(input.bookingForm);
+  if (bookingForm) c.bookingForm = bookingForm;
   // ---- Rider vehicle types: pictures, documents and licence classes for the built-in six, and types the admin adds.
   c.riderVehicleTypes = validateRiderVehicleTypes(input.riderVehicleTypes, c.compliance);
   const riderKeys = [...RIDER_VEHICLE_TYPES, ...c.riderVehicleTypes.filter(t => !t.builtIn).map(t => t.key)];
@@ -169,7 +172,14 @@ const uploadedPicture = (value, label) => {
 export function validateRiderVehicleTypes(input, compliance) {
   const rows = input ?? [];
   if (!Array.isArray(rows) || rows.filter(t => !RIDER_VEHICLE_TYPES.includes(String(t?.key || '').trim().toLowerCase())).length > 30 || rows.length > RIDER_VEHICLE_TYPES.length + 30) failParcel('Provide at most 30 added rider vehicle types');
-  const seen = new Set(), names = new Set(Object.values({ bicycle: 'bicycle', bike: 'bike', auto: 'auto', car: 'car', van: 'van', truck: 'mini truck' }));
+  const seen = new Set();
+  // Names in use: each built-in type's (possibly renamed) name, so an added type can't take one.
+  const builtInName = key => {
+    const row = rows.find(t => String(t?.key || '').trim().toLowerCase() === key);
+    return (typeof row?.name === 'string' && row.name.trim() ? row.name.trim() : builtInRiderVehicleDefaults(key).name).toLowerCase();
+  };
+  const names = new Set(RIDER_VEHICLE_TYPES.map(builtInName));
+  if (names.size !== RIDER_VEHICLE_TYPES.length) failParcel('Two built-in rider vehicle types cannot have the same name');
   return rows.map((t, i) => {
     if (!t || typeof t !== 'object' || Array.isArray(t)) failParcel(`Invalid rider vehicle type ${i + 1}`);
     const key = String(t.key || '').trim().toLowerCase();
@@ -179,7 +189,18 @@ export function validateRiderVehicleTypes(input, compliance) {
     seen.add(key);
     const docs = validateVehicleCompliance(t, compliance, label);
     const imageUrl = uploadedPicture(t.imageUrl, label);
-    if (RIDER_VEHICLE_TYPES.includes(key)) return { key, builtIn: true, ...(imageUrl ? { imageUrl } : {}), ...docs };
+    if (RIDER_VEHICLE_TYPES.includes(key)) {
+      // Built-in: the legal rules stay in code; name, shop-order switches and registration may be changed.
+      // Only values that differ from the built-in defaults are stored, so an untouched type stays exactly as before.
+      const d = builtInRiderVehicleDefaults(key), out = { key, builtIn: true, ...(imageUrl ? { imageUrl } : {}), ...docs };
+      if (typeof t.name === 'string' && t.name.trim() && t.name.trim() !== d.name) out.name = boundedText(t.name, `${label} name`, 40);
+      for (const k of ['quickOrders', 'normalOrders']) if (typeof t[k] === 'boolean' && t[k] !== d[k]) out[k] = t[k];
+      if (t.registration !== undefined && t.registration !== null && t.registration !== '') {
+        if (!BUILT_IN_REGISTRATIONS.includes(t.registration)) failParcel(`${label}: registration must be open, with a parcel vehicle, or closed`);
+        if (t.registration !== d.registration) out.registration = t.registration;
+      }
+      return out;
+    }
     const name = boundedText(t.name, `${label} name`, 40);
     if (names.has(name.toLowerCase())) failParcel(`${label}: another rider vehicle type is already called ${name}`);
     names.add(name.toLowerCase());
@@ -192,7 +213,76 @@ export function validateRiderVehicleTypes(input, compliance) {
     };
   });
 }
-export const PARCEL_BOOKING_FIELD_TYPES = ['checkbox', 'select', 'text', 'number'];
+// Question types. checkbox/select may carry charges. datetime = a date and time; file = a photo or PDF the customer
+// uploads first (POST /api/parcel-delivery/field-files); location = a map point; notes = longer free text.
+export const PARCEL_BOOKING_FIELD_TYPES = ['checkbox', 'select', 'text', 'number', 'datetime', 'file', 'location', 'notes'];
+// Types the apps released before 2026-12-21 can't show. A required one would stop those customers booking.
+export const PARCEL_NEW_BOOKING_FIELD_TYPES = ['datetime', 'file', 'location', 'notes'];
+// Ready-made checks for text answers (no free-form patterns: a bad pattern could hang the server).
+export const PARCEL_TEXT_VALIDATIONS = {
+  none: null,
+  phone: { re: /^\+?[1-9]\d{9,14}$/, message: 'a valid mobile number' },
+  email: { re: /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i, message: 'a valid email address' },
+  pincode: { re: /^\d{6}$/, message: 'a 6-digit pincode' },
+  alphanumeric: { re: /^[a-z0-9 ]+$/i, message: 'letters and numbers only' },
+  vehicle_no: { re: /^[a-z]{2}[ -]?\d{1,2}[ -]?[a-z]{0,3}[ -]?\d{1,4}$/i, message: 'a vehicle number like MH12AB1234' },
+};
+export const PARCEL_BOOKING_FIELD_LIMIT = 20;
+// Built-in fields of the parcel form that the admin may show, hide, make required and reorder. Pickup and drop
+// (address, contact, phone, pincode, map pin), the goods category and the restrictions box are system fields:
+// always shown and required, because pricing, rider dispatch and the legal terms depend on them.
+export const PARCEL_FORM_FIELDS = Object.freeze([
+  { key: 'description', label: 'What are you sending?' },
+  { key: 'weightKg', label: 'Weight (kg)' },
+  { key: 'dimensions', label: 'Size (L × W × H cm)' },
+  { key: 'packages', label: 'Number of packages' },
+  { key: 'instructions', label: 'Instructions for the rider' },
+]);
+export const PARCEL_SYSTEM_FORM_FIELDS = Object.freeze([
+  { key: 'pickup', label: 'Pickup address and contact' },
+  { key: 'dropoff', label: 'Drop address and contact' },
+  { key: 'category', label: 'Goods category' },
+  { key: 'acceptRestrictions', label: 'Accept parcel restrictions' },
+]);
+/**
+ * The admin's settings for the built-in form fields. Missing = today's form: every field shown, all optional, in
+ * this order. Only used when the policy has vehicles (the older single-service form has its own fixed rules).
+ */
+export function validateBookingForm(input) {
+  if (blankValue(input)) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input) || !Array.isArray(input.fields)) failParcel('Invalid booking form settings');
+  const seen = new Set();
+  const fields = input.fields.map((f, i) => {
+    const def = PARCEL_FORM_FIELDS.find(x => x.key === f?.key);
+    if (!def) failParcel(PARCEL_SYSTEM_FORM_FIELDS.some(x => x.key === f?.key) ? `${f.key} is a system field and is always shown and required` : `Unknown booking form field ${f?.key ?? i + 1}`);
+    if (seen.has(def.key)) failParcel(`Booking form field ${def.key} is listed twice`);
+    seen.add(def.key);
+    const visible = f.visible !== false, required = f.required === true;
+    if (required && !visible) failParcel(`${def.label}: a hidden field cannot be required`);
+    const label = typeof f.label === 'string' && f.label.trim() ? f.label.trim().slice(0, 80) : '';
+    const placeholder = typeof f.placeholder === 'string' && f.placeholder.trim() ? f.placeholder.trim().slice(0, 80) : '';
+    return { key: def.key, visible, required, ...(label && label !== def.label ? { label } : {}), ...(placeholder ? { placeholder } : {}) };
+  });
+  // Fields the admin left out keep their default (shown, optional), after the listed ones.
+  for (const def of PARCEL_FORM_FIELDS) if (!seen.has(def.key)) fields.push({ key: def.key, visible: true, required: false });
+  return { fields };
+}
+/** The built-in form fields as customers see them (order, label, shown, required), defaults filled in. */
+export const parcelBookingForm = c => {
+  const listed = c?.bookingForm?.fields || [];
+  const byKey = new Map(listed.map(f => [f.key, f]));
+  const order = [...listed.map(f => f.key), ...PARCEL_FORM_FIELDS.map(f => f.key).filter(k => !byKey.has(k))];
+  return {
+    // false = the admin never changed the form: apps keep their own form exactly as before (with vehicles, the
+    // customer is not asked for these fields at all). true = ask the visible fields, in this order.
+    customised: Boolean(c?.bookingForm),
+    fields: order.map(key => {
+      const def = PARCEL_FORM_FIELDS.find(x => x.key === key), f = byKey.get(key) || {};
+      return { key, label: f.label || def.label, visible: f.visible !== false, required: f.required === true, system: false, ...(f.placeholder ? { placeholder: f.placeholder } : {}) };
+    }),
+    systemFields: PARCEL_SYSTEM_FORM_FIELDS.map(f => ({ ...f, visible: true, required: true, system: true })),
+  };
+};
 /**
  * Everything else a vehicle category carries, all optional so older policies are unchanged: classification and
  * picture, which goods and service areas it serves, its own longest route, a per-kg charge, booking questions
@@ -219,7 +309,7 @@ function vehicleCategoryFields(v, c, label) {
     out.includedKg = blankValue(v.includedKg) ? 0 : nonNegative(Number(v.includedKg), `${label} kg included`, v.maxWeightKg);
   }
   const rawFields = v.bookingFields ?? [];
-  if (!Array.isArray(rawFields) || rawFields.length > 10) failParcel(`${label}: at most 10 booking questions`);
+  if (!Array.isArray(rawFields) || rawFields.length > PARCEL_BOOKING_FIELD_LIMIT) failParcel(`${label}: at most ${PARCEL_BOOKING_FIELD_LIMIT} booking questions`);
   const keys = new Set();
   const fields = rawFields.map((f, i) => {
     const fl = `${label} question ${i + 1}`;
@@ -229,6 +319,23 @@ function vehicleCategoryFields(v, c, label) {
     keys.add(key);
     if (!PARCEL_BOOKING_FIELD_TYPES.includes(f.type)) failParcel(`${fl}: choose a type (${PARCEL_BOOKING_FIELD_TYPES.join(', ')})`);
     const field = { key, label: boundedText(f.label, `${fl} label`, 80), type: f.type, required: f.required === true, help: typeof f.help === 'string' ? f.help.trim().slice(0, 200) : '' };
+    // Off: not asked and not checked (kept so it can be switched back on). Stored only when off.
+    if (f.enabled === false) { field.enabled = false; field.required = false; }
+    if (typeof f.placeholder === 'string' && f.placeholder.trim() && ['text', 'number', 'notes'].includes(f.type)) field.placeholder = f.placeholder.trim().slice(0, 80);
+    if (f.type === 'text' || f.type === 'notes') {
+      const cap = f.type === 'notes' ? 1000 : 300;
+      if (!blankValue(f.maxLength)) field.maxLength = integer(Number(f.maxLength), `${fl} longest answer`, 1, cap);
+      if (!blankValue(f.minLength)) field.minLength = integer(Number(f.minLength), `${fl} shortest answer`, 1, field.maxLength || cap);
+      if (f.type === 'text' && !blankValue(f.validation) && f.validation !== 'none') {
+        if (!Object.hasOwn(PARCEL_TEXT_VALIDATIONS, f.validation)) failParcel(`${fl}: choose a check (${Object.keys(PARCEL_TEXT_VALIDATIONS).join(', ')})`);
+        field.validation = f.validation;
+      }
+    }
+    if (f.type === 'datetime') {
+      if (f.futureOnly === true) field.futureOnly = true;
+      if (!blankValue(f.maxDaysAhead)) field.maxDaysAhead = integer(Number(f.maxDaysAhead), `${fl} latest day`, 1, 365);
+    }
+    if (f.type === 'file') field.accept = ['image', 'pdf'].includes(f.accept) ? f.accept : 'any';
     const fee = (x, n) => {
       const feePaise = blankValue(x.feePaise) ? 0 : integer(x.feePaise, `${n} charge`), driverPaise = blankValue(x.driverPaise) ? 0 : integer(x.driverPaise, `${n} driver share`);
       if (driverPaise > feePaise) failParcel(`${n}: the driver share cannot exceed the charge`);
@@ -270,17 +377,29 @@ export function parcelVehicleRestriction(details, v, c, distance, routeKm) {
  * The customer's answers to a vehicle's booking questions, checked, with the charges they add.
  * Older apps send none: optional questions then stay unanswered (a required one is refused with its label).
  */
-export function parcelBookingExtras(vehicle, input) {
-  const fields = vehicle?.bookingFields || [];
+export function parcelBookingExtras(vehicle, input, now = new Date()) {
+  const all = vehicle?.bookingFields || [];
+  const fields = all.filter(f => f.enabled !== false);
   if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) failParcel('Invalid booking details');
   const given = input || {};
-  const unknown = Object.keys(given).find(k => !fields.some(f => f.key === k));
+  // An answer to a question the admin has switched off is ignored (an app may still show it from an older list).
+  const unknown = Object.keys(given).find(k => !all.some(f => f.key === k));
   if (unknown) failParcel('Unknown booking detail: ' + unknown);
   const answers = [], lines = [];
   for (const f of fields) {
     const raw = given[f.key];
-    const empty = raw === undefined || raw === null || raw === '' || (f.type === 'checkbox' && raw !== true);
-    if (empty) { if (f.required) failParcel(`${f.type === 'checkbox' ? 'Please confirm' : 'Please answer'}: ${f.label}`); continue; }
+    const empty = raw === undefined || raw === null || raw === '' || (f.type === 'checkbox' && raw !== true)
+      || (f.type === 'location' && (typeof raw !== 'object' || Array.isArray(raw)));
+    if (empty) { if (f.required) failParcel(`${f.type === 'checkbox' ? 'Please confirm' : f.type === 'file' ? 'Please add' : 'Please answer'}: ${f.label}`); continue; }
+    if (['datetime', 'file', 'location', 'notes'].includes(f.type)) { answers.push(newFieldAnswer(f, raw, now)); continue; }
+    if (f.type === 'text') {
+      const value = boundedText(String(raw), f.label, f.maxLength || 300);
+      if (f.minLength && value.length < f.minLength) failParcel(`${f.label} must be at least ${f.minLength} characters`);
+      const check = PARCEL_TEXT_VALIDATIONS[f.validation];
+      if (check && !check.re.test(value)) failParcel(`${f.label}: enter ${check.message}`);
+      answers.push({ key: f.key, label: f.label, value });
+      continue;
+    }
     if (f.type === 'checkbox') {
       answers.push({ key: f.key, label: f.label, value: true });
       if (f.feePaise) lines.push({ key: f.key, label: f.label, feePaise: f.feePaise, driverPaise: f.driverPaise || 0 });
@@ -296,6 +415,38 @@ export function parcelBookingExtras(vehicle, input) {
     } else answers.push({ key: f.key, label: f.label, value: boundedText(String(raw), f.label, 300) });
   }
   return { answers, lines, feePaise: lines.reduce((n, l) => n + l.feePaise, 0), driverPaise: lines.reduce((n, l) => n + l.driverPaise, 0) };
+}
+// Private files on our server are stored as `media:<id>`; older public uploads as /uploads/… paths.
+export const PARCEL_FIELD_FILE_REF = /^media:[a-f0-9]{24}$/;
+const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+const istDateTime = d => {
+  const x = new Date(d.getTime() + IST_OFFSET_MS);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(x.getUTCDate())}/${p(x.getUTCMonth() + 1)}/${x.getUTCFullYear()} ${p(x.getUTCHours())}:${p(x.getUTCMinutes())}`;
+};
+/** One answer to a date/time, file, location or notes question, checked. `display` is what riders and admins read. */
+function newFieldAnswer(f, raw, now) {
+  if (f.type === 'notes') {
+    const value = boundedText(String(raw), f.label, f.maxLength || 1000);
+    if (f.minLength && value.length < f.minLength) failParcel(`${f.label} must be at least ${f.minLength} characters`);
+    return { key: f.key, label: f.label, value };
+  }
+  if (f.type === 'datetime') {
+    const d = new Date(raw);
+    if (typeof raw !== 'string' || !Number.isFinite(d.getTime())) failParcel(`${f.label}: choose a date and time`);
+    if (f.futureOnly && d.getTime() < now.getTime() - 5 * 60000) failParcel(`${f.label} must be in the future`);
+    if (f.maxDaysAhead && d.getTime() > now.getTime() + f.maxDaysAhead * 86400000) failParcel(`${f.label} must be within ${f.maxDaysAhead} days`);
+    return { key: f.key, label: f.label, value: d.toISOString(), display: istDateTime(d) };
+  }
+  if (f.type === 'file') {
+    if (typeof raw !== 'string' || !PARCEL_FIELD_FILE_REF.test(raw)) failParcel(`${f.label}: upload the file again`);
+    return { key: f.key, label: f.label, value: raw, display: 'File attached' };
+  }
+  // location
+  const lat = Number(raw.lat), lng = Number(raw.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) failParcel(`${f.label}: choose a point on the map`);
+  const address = typeof raw.address === 'string' ? raw.address.trim().slice(0, 300) : '';
+  return { key: f.key, label: f.label, value: { lat, lng, ...(address ? { address } : {}) }, display: address || `${lat.toFixed(5)}, ${lng.toFixed(5)}` };
 }
 /** A frozen fare with booking-question charges added (GST stays included; total = GST + driver + platform). */
 export function parcelPricingWithExtras(pricing, extras) {
@@ -368,9 +519,19 @@ export function validateParcelDetails(input, c, distance) {
     return v;
   };
   if (!c.categories.includes(input.category) || input.acceptRestrictions !== true) failParcel('Select an approved category and accept parcel restrictions');
-  const instructions = typeof input.instructions === 'string' ? input.instructions.trim().slice(0, 500) : '';
   // Goods must fit a vehicle that can actually be booked (inactive vehicles are only shown).
   const vehicles = parcelBookableVehicles(c);
+  if (vehicles.length && c.bookingForm) {
+    // The admin's form settings: a hidden field is ignored (an older app may still send it), a required one must
+    // be filled in. Untouched settings = today's form (all shown, all optional).
+    const blank = v => v === undefined || v === null || v === '' || (typeof v === 'string' && !v.trim());
+    input = { ...input };
+    for (const f of parcelBookingForm(c).fields) {
+      if (!f.visible) { delete input[f.key]; continue; }
+      if (f.required && blank(input[f.key])) failParcel(`Please fill in: ${f.label}`);
+    }
+  }
+  const instructions = typeof input.instructions === 'string' ? input.instructions.trim().slice(0, 500) : '';
   if (vehicles.length) {
     // Vehicle bookings: goods default to "<category>, up to the vehicle's capacity, in the vehicle's
     // load space". A stated weight or size must fit at least one vehicle; the chosen one is checked at booking.

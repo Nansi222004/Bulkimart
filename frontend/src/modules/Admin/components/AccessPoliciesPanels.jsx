@@ -3,6 +3,7 @@ import { useAdmin } from '../context/AdminContext';
 import { adminPut, qs } from '../../../utils/adminApi';
 import { Badge, Btn, CardHead, PageControls, Refused, Table, useLoad, when, who } from './accessUi';
 import ApprovalsTab from './ApprovalsTab';
+import ApprovalChainsPanel from './ApprovalChainsPanel';
 
 export function MaskingPolicyPanel() {
   const { triggerToast } = useAdmin();
@@ -225,6 +226,7 @@ export function ApprovalConfigAndDashboardPanel() {
           </div>
         )}
       </section>
+      <ApprovalChainsPanel policy={data} onPolicySaved={reload} />
       <ApprovalsTab />
     </div>
   );

@@ -168,7 +168,13 @@ export default function AdvertisingWorkspace({ admin = false }) {
   const offered = packages.filter(p => p.module === draft?.module && p.isActive && !p.archivedAt);
   const pickedIds = [...new Set((draft?.items || []).map(i => i.productId))];
   const pickedLists = pickedIds.map(id => draft?.pickedCategories?.[id] || (p => p?.adCategories || p?.categories)(products.find(p => p.id === id))).filter(Boolean);
-  const categories = pickedLists.length ? pickedLists.reduce((common, list) => common.filter(c => list.some(x => x.id === c.id)), [...new Map(pickedLists[0].map(c => [c.id, c])).values()]) : [];
+  const shared = pickedLists.length ? pickedLists.reduce((common, list) => common.filter(c => list.some(x => String(x.id) === String(c.id))), [...new Map(pickedLists[0].map(c => [c.id, c])).values()]) : [];
+  // A saved campaign keeps its category on screen while some of its products are not on the loaded
+  // product page (their categories are unknown here); the server checks it again on save.
+  const allKnown = pickedLists.length === pickedIds.length;
+  const savedCategory = draft?.category?.id && String(draft.category.id) === String(draft.categoryId) ? { ...draft.category, id: String(draft.category.id) } : null;
+  const categories = savedCategory && !allKnown && !shared.some(c => String(c.id) === savedCategory.id)
+    && pickedLists.every(list => list.some(c => String(c.id) === savedCategory.id)) ? [savedCategory, ...shared] : shared;
   const categoryKey = categories.map(c => c.id).join('|');
   const selectedCatObj = categories.find(c => c.id === draft?.categoryId) || null;
   const inCategory = offered.filter(p => packageCoversCategory(p, draft?.categoryId, selectedCatObj?.parentId));
@@ -185,7 +191,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
   // One shared category is chosen for the seller; a choice that no longer fits is cleared.
   useEffect(() => {
     if (!draft) return;
-    const next = categories.length === 1 ? categories[0].id : categories.some(c => c.id === draft.categoryId) ? draft.categoryId : '';
+    const next = categories.length === 1 ? String(categories[0].id) : categories.some(c => String(c.id) === String(draft.categoryId)) ? draft.categoryId : '';
     if (next !== draft.categoryId) setDraft(d => d && ({ ...d, categoryId: next, packageId: '' }));
   }, [categoryKey, !!draft]); // eslint-disable-line react-hooks/exhaustive-deps
 

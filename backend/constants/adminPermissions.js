@@ -84,6 +84,9 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/access(\/|$)/, module: 'access' },
   { match: /^\/api\/admin\/security(\/|$)/, module: 'self' },
   { match: /^\/api\/admin\/approvals\/config(\/|$)/, module: 'access' },
+  { match: /^\/api\/admin\/approvals\/teams(\/|$)/, module: 'access' },
+  { match: /^\/api\/admin\/approvals\/monitor(\/|$)/, module: 'reports' },
+  { match: /^\/api\/admin\/approvals\/[^/]+\/(override|resolve-review|comments)$/, module: 'self', action: 'approve' },
   { match: /^\/api\/admin\/approvals(\/|$)/, module: 'self' },
   // Exports first so they are recorded as exports; each handler re-checks module permissions itself.
   { match: /^\/api\/admin\/recycle-bin\/export$/, methods: ['GET'], module: 'self', action: 'export' },

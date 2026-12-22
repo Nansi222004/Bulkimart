@@ -5,6 +5,7 @@ import { useAdmin } from "../context/AdminContext";
 import { boundedFetch } from '../../../utils/portalRequests';
 import { privacyPolicyError } from '../utils/privacyPolicy';
 import DateInput from '../../../components/DateInput';
+import { formatIsoToDmy } from '../../../utils/dateFormat';
 
 const ROLE_TABS = [
   {
@@ -642,7 +643,7 @@ export const PrivacyPolicyTab = () => {
                 {policyData.roleTitle || "Privacy Policy"}
               </h3>
               <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "10px" }}>
-                Version {policyData.version || "1.0.0"} • Effective {policyData.effectiveDate}
+                Version {policyData.version || "1.0.0"} • Effective {formatIsoToDmy(policyData.effectiveDate) || policyData.effectiveDate}
               </div>
               <p style={{ margin: 0, fontSize: "12px", color: "#475569", lineHeight: "1.6" }}>
                 {policyData.summary || "No summary specified."}

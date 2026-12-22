@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
 import Card from '../../components/Card';
@@ -18,7 +18,7 @@ import { formatTime } from '../../utils/format';
 import { PARCEL_ACTION_NOTICE, PARCEL_NEXT_STEP, PARCEL_PROBLEMS, parcelFriendlyError, parcelStatus, shortParcelNumber } from '../../utils/status';
 import { colors, radius, spacing, type } from '../../theme';
 import { confirmDialog } from '../../components/AppDialog';
-import { bookingAnswerList, bookingAnswerText } from '../../utils/bookingAnswers';
+import { bookingAnswerLink, bookingAnswerList, bookingAnswerText } from '../../utils/bookingAnswers';
 import { getCurrentPoint } from '../../services/geo';
 import { RateCustomerCard } from '../../components/RateCustomer';
 import { RiderCancelForm, RiderChargesList, RiderParkingForm, RiderWaitingCard } from './ParcelRiderCharges';
@@ -40,7 +40,10 @@ function BookingAnswers({ fields }) {
   return (
     <View style={styles.answers}>
       <Text style={type.label}>Customer asked for</Text>
-      {list.map((a, i) => <Text key={a.key || i} style={type.small}>{a.label}: {bookingAnswerText(a)}</Text>)}
+      {list.map((a, i) => {
+        const link = bookingAnswerLink(a);
+        return <Text key={a.key || i} style={type.small}>{a.label}: {bookingAnswerText(a)}{link ? <Text style={styles.answerLink} onPress={() => Linking.openURL(link).catch(() => {})}>{'  '}{typeof a.value === 'object' ? 'Open map' : 'Open file'}</Text> : null}</Text>;
+      })}
     </View>
   );
 }
@@ -362,6 +365,7 @@ export function ParcelDetailScreen({ route, navigation }) {
 
 const styles = StyleSheet.create({
   answers: { marginTop: spacing.sm, gap: 2 },
+  answerLink: { color: colors.primaryDark, fontWeight: '700' },
   flex: { flex: 1 },
   flex2: { flex: 2 },
   row: { flexDirection: 'row', gap: spacing.sm },

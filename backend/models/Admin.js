@@ -43,6 +43,7 @@ const adminSchema = new mongoose.Schema(
     rbac: {
       departmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'AdminDepartment' },
       roleId: { type: mongoose.Schema.Types.ObjectId, ref: 'AdminRole' },
+      reportsTo: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
       extraGrants: {
         type: [{
           permission: { type: String, required: true }, // 'reports.export'

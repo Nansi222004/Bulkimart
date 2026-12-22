@@ -1,7 +1,7 @@
 import { ADMIN_ACTIONS, ADMIN_MODULES } from './adminPermissions.js';
 
 /**
- * RBAC Phase 1 — default departments and the 16 role templates from Bulkimart_Super_Admin_Role_Permission_Guide_EN.pdf
+ * RBAC Phase 1 — default departments and the 16 role templates (plus Reporting Manager) from Bulkimart_Super_Admin_Role_Permission_Guide_EN.pdf
  * (section 3, "Department-wise roles & responsibilities"). They are written to the database once, when the Super
  * Admin first opens Roles or Departments, and are then ordinary records the Super Admin edits before assigning them.
  * Nothing here is ever re-applied over an edited record.
@@ -69,7 +69,7 @@ export const DEFAULT_DEPARTMENTS = [
   { code: 'delivery', name: 'Delivery', description: 'Delivery operations, delivery partners, tracking and delivery issues.' },
 ];
 
-/** The guide's 16 roles. `department` is a DEFAULT_DEPARTMENTS code (null = not tied to one department). */
+/** The guide's 16 roles, plus Reporting Manager (approval chains, 2026-12-22). `department` is a DEFAULT_DEPARTMENTS code (null = not tied to one department). */
 export const ROLE_TEMPLATES = [
   { code: 'hr_admin', name: 'HR Admin', department: 'hr', level: 'department_admin',
     description: 'Guide: manages employee profiles and HR team access. In this phase only the Super Admin creates staff and assigns roles, so this role has read access to the dashboard until HR tools exist.',
@@ -134,4 +134,8 @@ export const ROLE_TEMPLATES = [
     description: 'Views permitted reports only. No create, edit or delete.',
     permissions: [...some('reports', ['view']), ...some('dashboard', ['view'])],
     recordScopes: { reports: 'all' }, unmaskedFields: [] },
+  { code: 'reporting_manager', name: 'Reporting Manager', department: null, level: 'manager',
+    description: 'Manager that staff report to: approves their team\'s requests when an approval step is "Requester\'s manager", and follows approval tasks in the Task monitor with Excel export. Add view (and approve) for the modules whose tasks this manager should see; the monitor only shows tasks from modules the person can view.',
+    permissions: [...some('reports', ['view', 'export']), ...some('dashboard', ['view'])],
+    recordScopes: { reports: 'department' }, unmaskedFields: [] },
 ];

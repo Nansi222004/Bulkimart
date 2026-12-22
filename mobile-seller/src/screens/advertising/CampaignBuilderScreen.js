@@ -13,6 +13,14 @@ import TimePickerField from '../../components/TimePickerField';
 import { todayIso } from '../../utils/dateFormat';
 import { InlineNotice, LoadingView } from '../../components/StateViews';
 import { createCampaign, listAdvertisingPackages, listAdvertisingProducts, updateCampaign } from '../../services/advertising.api';
+import { getCategoryTree } from '../../services/product.api';
+
+const STOREFRONT_TYPE = { ECOMMERCE: 'ecommerce', QUICK: 'grocery' };
+// Every switched-on category of a storefront (the tree leaves out children of switched-off parents).
+const flattenTree = (nodes, parent = null) => (nodes || []).flatMap((n) => [
+  { value: String(n._id), label: parent ? `${parent} › ${n.name}` : n.name },
+  ...flattenTree(n.children, parent ? `${parent} › ${n.name}` : n.name),
+]);
 import { MODULE_LABEL, adMoney, istToIso, isoToIstParts } from '../../utils/advertising';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
@@ -35,6 +43,11 @@ export default function CampaignBuilderScreen({ route, navigation }) {
   const [packages, setPackages] = useState(null);
   const [products, setProducts] = useState(null);
   const [search, setSearch] = useState('');
+  // Picked products stay known after a search or filter replaces the list, so the Sponsored category
+  // picker keeps its choices instead of going blank.
+  const [picked, setPicked] = useState({});
+  const [filter, setFilter] = useState('');
+  const [filterOptions, setFilterOptions] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -43,10 +56,20 @@ export default function CampaignBuilderScreen({ route, navigation }) {
 
   const loadProducts = useCallback(async (q) => {
     setLoadError('');
-    try { setProducts(await listAdvertisingProducts(module, q)); } catch (e) { setProducts([]); setLoadError(e.message || 'Could not load your products'); }
-  }, [module]);
+    try { setProducts(await listAdvertisingProducts(module, q, filter)); } catch (e) { setProducts([]); setLoadError(e.message || 'Could not load your products'); }
+  }, [module, filter]);
   useEffect(() => { listAdvertisingPackages().then(setPackages).catch((e) => { setPackages([]); setLoadError(e.message); }); }, []);
-  useEffect(() => { setProducts(null); loadProducts(); }, [loadProducts]);
+  useEffect(() => { setProducts(null); loadProducts(search.trim()); }, [loadProducts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let alive = true;
+    setFilterOptions([]);
+    getCategoryTree(STOREFRONT_TYPE[module]).then((tree) => alive && setFilterOptions(flattenTree(tree))).catch(() => {});
+    return () => { alive = false; };
+  }, [module]);
+  useEffect(() => {
+    const fresh = (products || []).filter((p) => selected.includes(String(p.id)));
+    if (fresh.length) setPicked((current) => ({ ...current, ...Object.fromEntries(fresh.map((p) => [String(p.id), p])) }));
+  }, [products, selected]);
 
   // Products already in a draft (or saved without a variant) get their first in-stock variant once the list loads.
   useEffect(() => {
@@ -57,31 +80,41 @@ export default function CampaignBuilderScreen({ route, navigation }) {
 
   const modulePackages = useMemo(() => (packages || []).filter((p) => p.module === module), [packages, module]);
   const pkg = modulePackages.find((p) => String(p.id) === packageId) || null;
-  const chosen = useMemo(() => (products || []).filter((p) => selected.includes(String(p.id))), [products, selected]);
+  const chosen = useMemo(() => selected.map((id) => picked[id] || (products || []).find((p) => String(p.id) === id)).filter(Boolean), [products, selected, picked]);
+  const allKnown = chosen.length === selected.length;
   // Categories every selected product can advertise in (server-provided adCategories).
   // Keep every shared category visible in the Sponsored category picker even when a package
   // targets a parent category (or restricts categories) so the picker never goes blank or hidden.
   const categoryOptions = useMemo(() => {
-    if (!chosen.length) return [];
-    let common = chosen[0].adCategories || [];
+    const option = (c) => ({ value: String(c.id), parentId: c.parentId ? String(c.parentId) : null, label: c.parentName ? `${c.parentName} › ${c.name}` : c.name });
+    let common = chosen.length ? (chosen[0].adCategories || []) : [];
     for (const p of chosen.slice(1)) { const ids = new Set((p.adCategories || []).map((c) => String(c.id))); common = common.filter((c) => ids.has(String(c.id))); }
-    return common.map((c) => ({
-      value: String(c.id),
-      parentId: c.parentId ? String(c.parentId) : null,
-      label: c.parentName ? `${c.parentName} › ${c.name}` : c.name,
-    }));
-  }, [chosen]);
+    const list = common.map(option);
+    // An edited campaign keeps its saved category while some of its products are not in the list yet.
+    const saved = existing?.category?.id ? option(existing.category) : null;
+    if (saved && !allKnown && !list.some((o) => o.value === saved.value) && chosen.every((p) => (p.adCategories || []).some((c) => String(c.id) === saved.value))) list.unshift(saved);
+    return list;
+  }, [chosen, allKnown, existing]);
   const selectedCategoryOption = categoryOptions.find((o) => o.value === categoryId) || null;
   const packageSupportsCategory = !pkg?.categories?.length || !selectedCategoryOption || (() => {
     const allowed = new Set(pkg.categories.map(String));
     return allowed.has(selectedCategoryOption.value) || (selectedCategoryOption.parentId && allowed.has(selectedCategoryOption.parentId));
   })();
-  useEffect(() => { if (categoryId && !categoryOptions.some((o) => o.value === categoryId)) setCategoryId(''); }, [categoryOptions, categoryId]);
+  // A choice that no longer fits the picked products is cleared; one that is the only fit, or the
+  // category chosen in the product filter, is picked for the seller.
+  useEffect(() => {
+    if (categoryId && !categoryOptions.some((o) => o.value === categoryId)) { setCategoryId(''); return; }
+    if (!categoryId && categoryOptions.length) {
+      const auto = categoryOptions.length === 1 ? categoryOptions[0].value : categoryOptions.find((o) => o.value === filter)?.value;
+      if (auto) setCategoryId(auto);
+    }
+  }, [categoryOptions, categoryId, filter]);
 
   const toggle = (p) => {
     if (!p.eligible) return;
     const id = String(p.id);
     if (selected.includes(id)) { setSelected(selected.filter((x) => x !== id)); return; }
+    setPicked((current) => ({ ...current, [id]: p }));
     const firstInStock = (p.variants || []).find((v) => v.id && v.stock > 0);
     const max = pkg?.maxProducts || 20;
     if (selected.length >= max) { showAlert('Products', `This package allows up to ${max} ${max === 1 ? 'product' : 'products'} per ad.`); return; }
@@ -127,7 +160,7 @@ export default function CampaignBuilderScreen({ route, navigation }) {
         <AppInput label="Campaign name" required maxLength={200} value={name} editable={!busy} onChangeText={setName} />
         {existing ? <Text style={type.small}>Storefront: {MODULE_LABEL[module]}</Text> : (
           <ChipRow value={module} accessibilityLabel="Storefront" options={[{ value: 'ECOMMERCE', label: 'Shop All' }, { value: 'QUICK', label: 'Quick Commerce' }]}
-            onChange={(m) => { setModule(m); setPackageId(''); setSelected([]); setCategoryId(''); }} />
+            onChange={(m) => { setModule(m); setPackageId(''); setSelected([]); setPicked({}); setCategoryId(''); setFilter(''); }} />
         )}
       </Card>
 
@@ -151,7 +184,10 @@ export default function CampaignBuilderScreen({ route, navigation }) {
           <AppInput style={styles.flex} placeholder="Search name or SKU" value={search} onChangeText={setSearch} returnKeyType="search" onSubmitEditing={() => loadProducts(search.trim())} />
           <AppButton small variant="outline" title="Search" onPress={() => loadProducts(search.trim())} />
         </View>
+        <OptionPicker label="Show products from" value={filter} placeholder="All categories" disabled={busy}
+          options={[{ value: '', label: 'All categories' }, ...filterOptions]} onChange={setFilter} />
         {loadError ? <InlineNotice tone="error">{loadError}</InlineNotice> : null}
+        {products && !products.length && !loadError ? <Text style={type.small}>No products found{filter ? ' in this category' : ''} in {MODULE_LABEL[module]}.</Text> : null}
         {!products ? <Text style={type.small}>Loading products…</Text> : products.map((p) => {
           const id = String(p.id);
           const on = selected.includes(id);
@@ -173,12 +209,12 @@ export default function CampaignBuilderScreen({ route, navigation }) {
                   <Text style={type.small}>Variant to advertise</Text>
                   <View style={styles.variantRow}>
                     {choices.map((v) => {
-                      const picked = variantOf[id] === String(v.id);
+                      const isPicked = variantOf[id] === String(v.id);
                       const out = !(v.stock > 0);
                       return (
-                        <Pressable key={v.id} accessibilityRole="radio" accessibilityState={{ checked: picked, disabled: out }} disabled={out}
-                          onPress={() => setVariantOf({ ...variantOf, [id]: String(v.id) })} style={[styles.variant, picked && styles.optionOn, out && styles.disabled]}>
-                          <Text style={[type.small, picked && styles.variantOn]}>{v.name || 'Variant'}{out ? ' · out of stock' : ''}</Text>
+                        <Pressable key={v.id} accessibilityRole="radio" accessibilityState={{ checked: isPicked, disabled: out }} disabled={out}
+                          onPress={() => setVariantOf({ ...variantOf, [id]: String(v.id) })} style={[styles.variant, isPicked && styles.optionOn, out && styles.disabled]}>
+                          <Text style={[type.small, isPicked && styles.variantOn]}>{v.name || 'Variant'}{out ? ' · out of stock' : ''}</Text>
                         </Pressable>
                       );
                     })}
@@ -192,7 +228,8 @@ export default function CampaignBuilderScreen({ route, navigation }) {
 
       <Card title="Category and start">
         <OptionPicker label="Sponsored category" required value={categoryId} options={categoryOptions} disabled={busy || !categoryOptions.length}
-          placeholder={chosen.length ? (categoryOptions.length ? 'Choose a category' : 'The selected products share no category') : 'Select products first'} onChange={setCategoryId} />
+          placeholder={selected.length ? (categoryOptions.length ? 'Choose a category' : 'The selected products share no category') : 'Select products first'} onChange={setCategoryId} />
+        {selected.length > 1 && allKnown && !categoryOptions.length ? <InlineNotice tone="warning">One campaign shows products from one category. Keep only products from the same category, or make a separate campaign for each category.</InlineNotice> : null}
         {!packageSupportsCategory ? <InlineNotice tone="warning">The chosen package does not cover this category. Pick a package that covers it or choose its parent category.</InlineNotice> : null}
         <View style={styles.searchRow}>
           <DatePickerField style={styles.flex} label="Start date (IST)" value={date} minDate={todayIso()} disabled={busy} onChange={setDate} required />

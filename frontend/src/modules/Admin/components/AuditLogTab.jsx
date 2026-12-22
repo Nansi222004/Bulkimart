@@ -48,6 +48,36 @@ const outcomeLabel = (outcome) => {
   return outcome || 'Unknown';
 };
 
+const ACTION_LABELS = {
+  'record.delete_sole_super_admin': 'Direct Delete (Sole Super Admin)',
+  'record.delete_sole_super_admin_failed': 'Direct Delete Failed',
+  'record.permanent_delete_sole_super_admin': 'Permanent Delete (Sole Super Admin)',
+  'record.permanent_delete_sole_super_admin_failed': 'Permanent Delete Failed',
+  'record.restored': 'Restored from Recycle Bin',
+  'record.restore_failed': 'Restore Failed',
+  'record.permanently_deleted': 'Permanently Deleted',
+  'record.permanent_delete_failed': 'Permanent Delete Failed',
+  'recycle_bin.recovery_completed': 'System Recovery Completed',
+  'recycle_bin.recovery_rolled_back': 'System Recovery Rolled Back',
+  'recycle_bin.recovery_failed': 'System Recovery Failed',
+  'recycle_bin.file_cleanup_completed': 'Media Cleanup Completed',
+  'recycle_bin.file_cleanup_failed': 'Media Cleanup Failed',
+};
+
+const formatActionLabel = (action) => {
+  if (!action) return '—';
+  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
+  const parts = String(action).split('.');
+  const clean = (s) =>
+    s
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  if (parts.length === 2) {
+    return `${clean(parts[0])} · ${clean(parts[1])}`;
+  }
+  return clean(String(action));
+};
+
 const formatValue = (val) => {
   if (val === undefined) return '—';
   if (val === null) return 'null';
@@ -464,9 +494,9 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                 [
                   'Action',
                   (row) => (
-                    <code style={{ fontSize: 12, background: '#f1f5f9', padding: '2px 6px', borderRadius: 5 }}>
-                      {row.action}
-                    </code>
+                    <Badge tone="is-info" title={row.action}>
+                      {formatActionLabel(row.action)}
+                    </Badge>
                   ),
                 ],
                 [
@@ -590,7 +620,7 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
                       <div className="fbb-field-label">Module &amp; Action</div>
                       <strong style={{ fontSize: 13 }}>
                         {moduleLabelMap[detailModal.entry.module] || detailModal.entry.module || '—'} ·{' '}
-                        <code>{detailModal.entry.action}</code>
+                        {formatActionLabel(detailModal.entry.action)}
                       </strong>
                     </div>
                     <div>

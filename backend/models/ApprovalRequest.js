@@ -16,6 +16,7 @@ export const APPROVAL_STATUSES = [
   'executing',
   'executed',
   'execution_failed',
+  'needs_review',
   'cancelled',
 ];
 
@@ -24,6 +25,37 @@ const historySchema = new Schema({
   by: { type: Schema.Types.ObjectId, ref: 'Admin', required: true },
   at: { type: Date, default: Date.now },
   note: { type: String, maxlength: 500, default: '' },
+}, { _id: false });
+
+const stepHistorySchema = new Schema({
+  action: { type: String, required: true },
+  by: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
+  at: { type: Date, default: Date.now },
+  reason: { type: String, maxlength: 500, default: '' },
+  before: { type: Schema.Types.Mixed, default: undefined },
+  after: { type: Schema.Types.Mixed, default: undefined },
+}, { _id: false });
+
+const levelDecisionSchema = new Schema({
+  key: { type: String, required: true },
+  name: { type: String, required: true },
+  approverType: { type: String, enum: ['team', 'role', 'requester_manager', 'super_admin'], required: true },
+  teamId: { type: Schema.Types.ObjectId, ref: 'ApprovalTeam', default: null },
+  roleId: { type: Schema.Types.ObjectId, ref: 'AdminRole', default: null },
+  legacyPermission: { type: Boolean, default: false },
+  eligibleAdminIds: { type: [{ type: Schema.Types.ObjectId, ref: 'Admin' }], default: [] },
+  minAmount: { type: Number, default: 0 },
+  status: { type: String, enum: ['pending', 'approved', 'rejected', 'overridden', 'skipped', 'escalated'], default: 'pending' },
+  decidedBy: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
+  decisionReason: { type: String, maxlength: 500, default: '' },
+  decidedAt: { type: Date, default: null },
+  reminderAfterHours: { type: Number, default: 24, min: 1, max: 168 },
+  escalateAfterHours: { type: Number, default: 48, min: 1, max: 168 },
+  activeSince: { type: Date, default: Date.now },
+  nextReminderAt: { type: Date, default: null },
+  escalateAt: { type: Date, default: null },
+  history: { type: [stepHistorySchema], default: [] },
+  comments: { type: [{ by: { type: Schema.Types.ObjectId, ref: 'Admin', required: true }, at: { type: Date, default: Date.now }, text: { type: String, required: true, maxlength: 500 } }], default: [] },
 }, { _id: false });
 
 const approvalRequestSchema = new Schema({
@@ -43,6 +75,14 @@ const approvalRequestSchema = new Schema({
   requesterRole: { type: String, maxlength: 60, default: '' },
   status: { type: String, enum: APPROVAL_STATUSES, default: 'draft', index: true },
   submittedAt: { type: Date, default: null },
+  chainSnapshot: { type: Schema.Types.Mixed, default: undefined },
+  currentLevel: { type: Number, default: 0 },
+  levels: { type: [levelDecisionSchema], default: [] },
+  executionSafety: { type: String, enum: ['safe_to_retry', 'not_safe_to_retry'], default: undefined },
+  executionClaimId: { type: String, default: '' },
+  executionClaimedAt: { type: Date, default: null },
+  needsReviewAt: { type: Date, default: null },
+  needsReviewReason: { type: String, maxlength: 500, default: '' },
 
   decidedBy: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   decisionReason: { type: String, maxlength: 500, default: '' },

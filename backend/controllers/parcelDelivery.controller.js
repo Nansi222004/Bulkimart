@@ -27,6 +27,8 @@ import { buildScopedMongoFilter, assertRecordAccess } from '../services/recordAc
 import { resolveMaskedFieldsForRequest, getMaskingPolicy, maskPhoneValue, maskAddressValue } from '../services/masking.service.js';
 import { parcelCustomerDues, payParcelDues, decideParcelCharge, decideParcelFraud, startParcelFraudWatch, notifyParcelFraud, riderCancellationsOverview, decideRiderStrike, parcelChargesSummary } from '../services/parcelCharges.service.js';
 import { recordRiderCancellation } from '../services/cancellationCharges.service.js';
+import { submitVehicleChange } from '../services/vehicleCatalog.service.js';
+import { parcelBookingForm } from '../services/parcelPolicy.service.js';
 
 const maskParcelDtoForAdmin = async (req, dtoOrList) => {
   if (req.parcelMode !== 'admin' && req.userType !== 'admin') return dtoOrList;
@@ -109,13 +111,13 @@ const dtoFor = (req,b) => {
 export async function catalogue(_req,res) {
   requireParcel('catalogue');
   const p=await Policy.findById('parcel');
-  return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',charges:parcelChargesSummary(p.config),ready:new Date(p.config.effectiveAt)<=new Date()}:null);
+  return ok(res,p?{version:p.version,terms:p.config.terms,categories:p.config.categories,prohibitedItems:p.config.prohibitedItems,maxWeightKg:p.config.maxWeightKg,maxDimensionCm:p.config.maxDimensionCm,payDriverEnabled:p.config.payDriverEnabled,payDriverCategories:p.config.payDriverCategories,cashCollectionPoint:p.config.cashCollectionPoint,cashCollectionPoints:parcelCashCollectionPoints(p.config),areas:p.config.areas.map(a=>({name:a.name,pincodes:a.pincodes})),vehicles:parcelVehicles(p.config).map(publicVehicle),customerCancel:p.config.customerCancel||'instant_before_assignment',charges:parcelChargesSummary(p.config),bookingForm:parcelBookingForm(p.config),ready:new Date(p.config.effectiveAt)<=new Date()}:null);
 }
 // What customers see of a vehicle. Booking questions go without the driver's share of their charges.
 const publicVehicle=v=>({id:v.id,name:v.name,icon:v.icon||'bike',status:parcelVehicleStatus(v),description:v.description||'',maxWeightKg:v.maxWeightKg,dimensionsCm:v.dimensionsCm,
   ...(v.classification?{classification:v.classification}:{}),...(v.imageUrl?{imageUrl:v.imageUrl}:{}),...(v.intendedUsage?{intendedUsage:v.intendedUsage}:{}),
   ...(v.perKgPaise?{perKgPaise:v.perKgPaise,includedKg:v.includedKg||0}:{}),
-  ...(v.bookingFields?.length?{bookingFields:v.bookingFields.map(f=>({key:f.key,label:f.label,type:f.type,required:Boolean(f.required),help:f.help||'',...(f.type==='checkbox'?{feePaise:f.feePaise||0}:{}),...(f.type==='select'?{options:f.options.map(o=>({value:o.value,label:o.label,feePaise:o.feePaise||0}))}:{}),...(f.type==='number'?{min:f.min,max:f.max}:{})}))}:{})});
+  ...(v.bookingFields?.some(f=>f.enabled!==false)?{bookingFields:v.bookingFields.filter(f=>f.enabled!==false).map(f=>({key:f.key,label:f.label,type:f.type,required:Boolean(f.required),help:f.help||'',...(f.placeholder?{placeholder:f.placeholder}:{}),...(f.validation?{validation:f.validation}:{}),...(f.maxLength?{maxLength:f.maxLength}:{}),...(f.minLength?{minLength:f.minLength}:{}),...(f.futureOnly?{futureOnly:true}:{}),...(f.maxDaysAhead?{maxDaysAhead:f.maxDaysAhead}:{}),...(f.type==='file'?{accept:f.accept||'any'}:{}),...(f.type==='checkbox'?{feePaise:f.feePaise||0}:{}),...(f.type==='select'?{options:f.options.map(o=>({value:o.value,label:o.label,feePaise:o.feePaise||0}))}:{}),...(f.type==='number'?{min:f.min,max:f.max}:{})}))}:{})});
 const quotePricing=x=>({policyVersion:x.policyVersion,totalPaise:x.totalPaise,basePaise:x.basePaise,distancePaise:x.distancePaise,taxPaise:x.taxPaise,weightSurchargePaise:x.weightSurchargePaise||0,handlingFeePaise:x.handlingFeePaise||0,includedKm:x.includedKm||0,bands:x.bands||[],minimumAdjustmentPaise:x.totalPaise-x.basePaise-x.distancePaise-(x.weightSurchargePaise||0)-(x.handlingFeePaise||0),distanceMetres:x.distanceMetres,...(x.chargeableKg?{chargeableKg:x.chargeableKg,perKgPaise:x.perKgPaise}:{}),currency:'INR'});
 export async function quote(req,res) {
   const q=await quoteParcel(req.user._id,req.body);
@@ -296,51 +298,35 @@ export async function decideRiderCancellation(req,res) {
 // The rider's one-time UPI QR for a cash parcel's fare (POST shows or reuses it; GET is polled until paid).
 export async function upiQr(req,res) { return ok(res,await createParcelUpiQr({ id:req.params.id, partnerId:req.parcelPartner._id })); }
 export async function upiQrStatus(req,res) { return ok(res,await refreshParcelUpiQr({ id:req.params.id, partnerId:req.parcelPartner._id })); }
-export async function policies(_req,res) { return ok(res,await Policy.findById('parcel')); }
+// A customer's photo or PDF for a "file" booking question. Stored privately on our server under the customer's
+// ownership; the booking checks the reference belongs to them. Signed links are added to responses automatically.
+export async function uploadFieldFile(req,res) {
+  if(!req.file) failParcel('Choose a photo or PDF to upload.');
+  const { uploadToCloudinary }=await import('../services/cloudinary.service.js');
+  const { mediaContext }=await import('../services/media.service.js');
+  const ref=await uploadToCloudinary(req.file.buffer,`parcel-evidence/booking-files/${req.user._id}`,mediaContext(req,req.file));
+  if(!/^media:[a-f0-9]{24}$/.test(ref)) failParcel('This file could not be stored privately. Please try again.',503);
+  return created(res,{ ref, name:String(req.file.originalname||'file').slice(0,120), type:req.file.mimetype==='application/pdf'?'pdf':'image' },'File uploaded');
+}
+// The history (up to 150 full copies) has its own endpoint: /policy/history.
+export async function policies(_req,res) { return ok(res,await Policy.findById('parcel').select('-history')); }
 export async function savePolicy(req,res) {
-  const config=validateParcelPolicy(req.body.config);
-  let prevSummary = null;
-  const p=await financialTransaction(async session=>{
-    let p=await Policy.findById('parcel').session(session);
-    if(req.body.version !== (p?.version || 0)) failParcel('Policy changed; reload',409);
-    if (p) {
-      prevSummary = {
-        version: p.version,
-        enabled: p.config?.enabled,
-        commissionPercent: p.config?.commissionPercent,
-        vehicleCount: p.config?.vehicles?.length || 0,
-        riderVehicleTypeCount: p.config?.riderVehicleTypes?.length || 0,
-        documentTypeCount: p.config?.documentTypes?.length || 0,
-      };
-    }
-    // An added rider vehicle type a rider is registered with can be closed for new registrations, never deleted.
-    const kept=new Set(config.riderVehicleTypes.map(t=>t.key));
-    const removed=(p?.config?.riderVehicleTypes||[]).filter(t=>!t.builtIn && !kept.has(t.key));
-    for(const t of removed) {
-      const riders=await Partner.countDocuments({vehicleType:t.key}).session(session);
-      if(riders) failParcel(`${t.name||t.key} is used by ${riders} rider${riders===1?'':'s'}. Close it for new registrations instead of deleting it.`,409);
-    }
-    if(!p) p=new Policy({_id:'parcel',version:0,config});
-    p.version++; p.config=config; p.history.push({version:p.version,config,by:req.user._id,at:new Date()});
-    await p.save({session}); return p;
-  });
-  // The bike-licence switch takes effect at once in this process (other processes pick it up within a minute).
-  await import('../services/vehicleCompliance.service.js').then(m=>m.refreshRiderLicenceRule(p.config)).catch(()=>{});
-  const nextSummary = {
-    version: p.version,
-    enabled: p.config?.enabled,
-    commissionPercent: p.config?.commissionPercent,
-    vehicleCount: p.config?.vehicles?.length || 0,
-    riderVehicleTypeCount: p.config?.riderVehicleTypes?.length || 0,
-    documentTypeCount: p.config?.documentTypes?.length || 0,
-  };
-  await recordDomainAudit({
-    req, module: 'parcels', action: 'parcels.policy_updated', recordType: 'parcel_policy',
-    recordId: 'parcel', recordName: 'Parcel Policy',
-    before: prevSummary, after: nextSummary,
-    detail: `Updated parcel policy to version ${p.version}`,
-  });
-  return ok(res,p);
+  const existing=await Policy.findById('parcel').select('_id version').lean();
+  if(!existing) {
+    // The very first policy: nothing to approve against yet.
+    const config=validateParcelPolicy(req.body.config);
+    if(req.body.version !== 0) failParcel('Policy changed; reload',409);
+    const p=await Policy.create({_id:'parcel',version:1,config,history:[{version:1,config,by:req.user._id,at:new Date(),note:config.approvalReference,source:'settings'}]});
+    await import('../services/vehicleCompliance.service.js').then(m=>m.refreshRiderLicenceRule(p.config)).catch(()=>{});
+    await recordDomainAudit({ req, module:'parcels', action:'parcels.policy_updated', recordType:'parcel_policy', recordId:'parcel', recordName:'Parcel settings', after:{ version:1 }, detail:'Created the parcel settings (version 1)' });
+    return ok(res,p);
+  }
+  // Every save is versioned and audited with the changed fields. Pricing, eligibility and document changes need
+  // Super Admin approval when the approval policy asks for it (services/vehicleCatalog.service.js). Once vehicles
+  // are records, the vehicles in the request are ignored: they come from the vehicle records.
+  const out=await submitVehicleChange(req,{ kind:'policy', action:'save', input:req.body.config, baseVersion:req.body.version },{ reason:req.body.config?.approvalReference });
+  if(out.pendingApproval) return res.status(202).json({ success:true, message:`Sent for Super Admin approval (${out.pendingApproval.requestNo}). Nothing changes until it is approved.`, data:{ pendingApproval:out.pendingApproval } });
+  return ok(res,await Policy.findById('parcel').select('-history'));
 }
 export async function candidates(req,res) {
   await assertRecordAccess(req, 'parcels', req.params.id);

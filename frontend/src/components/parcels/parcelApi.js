@@ -33,6 +33,16 @@ export function parcelFormDetails(form) {
   return {pickup:a('pickup'),dropoff:a('dropoff'),category:form.get('category'),description:form.get('description'),weightKg:Number(form.get('weightKg')),dimensions:['length','width','height'].map(k=>Number(form.get(k))),instructions:form.get('instructions'),acceptRestrictions:form.get('restrictions')==='on'};
 }
 
+/** Customer: upload a file for a vehicle's "File or photo" booking question. Resolves { ref, name, type }; the ref goes in the answer. */
+export async function uploadParcelFieldFile(file) {
+  if (file.size > 5 * 1024 * 1024) throw new Error('The file must be 5 MB or smaller.');
+  const fd = new FormData(); fd.append('file', file);
+  const r = await boundedFetch(apiUrl('/api/parcel-delivery/field-files'), { method: 'POST', headers: { Authorization: parcelHeaders('customer').Authorization }, body: fd });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok || body.success === false || !body.data?.ref) throw new Error(body.message || 'The file could not be uploaded. Please try again.');
+  return body.data;
+}
+
 /** Rider: upload a photo for the current parcel (POST /api/delivery/parcel-evidence/:id, multipart 'photo'). Returns its URL. */
 export async function uploadParcelRiderPhoto(bookingId, file) {
   const fd = new FormData(); fd.append('photo', file);

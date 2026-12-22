@@ -19,10 +19,10 @@ export async function listAdvertisingPackages() {
   return Array.isArray(body?.data) ? body.data : [];
 }
 
-// Seller products for a storefront: module 'QUICK' | 'ECOMMERCE'.
+// Seller products for a storefront: module 'QUICK' | 'ECOMMERCE', optionally only one category.
 // → data[{ id, name, image, sku, eligible, reason, categories[], adCategories[{ id, name, parentId, parentName }], variants[] }]
-export async function listAdvertisingProducts(module, q) {
-  const body = await api.get(`${BASE}/products`, { params: { module, limit: 100, ...(q ? { q } : {}) } });
+export async function listAdvertisingProducts(module, q, category) {
+  const body = await api.get(`${BASE}/products`, { params: { module, limit: 100, ...(q ? { q } : {}), ...(category ? { category } : {}) } });
   return Array.isArray(body?.data) ? body.data : [];
 }
 

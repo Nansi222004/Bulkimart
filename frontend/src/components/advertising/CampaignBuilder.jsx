@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { advertisingApi, advertisingMoney } from './advertisingApi';
+import { apiUrl } from '../../utils/api';
 import { TERM_LABELS, campaignGroups, campaignName, earliestStart, packageCoversCategory, packagePrice, packagesFor, requestKey, validStart, defaultCategory } from './campaignGroups';
 import DateTimeInput from '../DateTimeInput';
 import { formatDateTime } from '../../utils/dateFormat';
 
 const STOREFRONT = { ECOMMERCE: 'Shop All', QUICK: 'Quick Commerce' };
+const CATEGORY_TYPE = { ECOMMERCE: 'ecommerce', QUICK: 'grocery' };
 const STEPS = ['Products', 'Groups', 'Packages', 'Review', 'Save & submit'];
 const plural = (n, word) => `${n} ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 const categoryLabel = c => !c ? 'No category' : c.parentName ? `${c.parentName} › ${c.name}` : c.name;
@@ -39,6 +41,21 @@ export default function CampaignBuilder({ onClose, onOpen }) {
     advertisingApi(false, '/packages?limit=100').then(b => alive && setPackages(b.data || [])).catch(e => alive && setError(e.message));
     return () => { alive = false; };
   }, []);
+  // The filter lists every category that is on in this storefront (a sub-category only while all its
+  // parents are on too), not just the categories of the products loaded so far.
+  useEffect(() => {
+    let alive = true;
+    fetch(apiUrl(`/api/categories?type=${CATEGORY_TYPE[module]}`)).then(r => r.json()).then(body => {
+      if (!alive) return;
+      const rows = (Array.isArray(body) ? body : body.data || []).filter(c => c.isActive !== false);
+      const byId = new Map(rows.map(c => [String(c._id), c]));
+      const reachable = c => { for (let n = c, i = 0; i < 20; i++) { if (!n.parent) return true; n = byId.get(String(n.parent)); if (!n) return false; } return false; };
+      const label = c => c.parent ? `${c.name} (${byId.get(String(c.parent)).name})` : c.name;
+      const list = rows.filter(reachable).map(c => [String(c._id), label(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+      setKnownCategories(known => ({ ...Object.fromEntries(list), ...known }));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [module]);
 
   const groups = campaignGroups(selected, assigned);
   const plans = groups.map(group => {
@@ -57,9 +74,14 @@ export default function CampaignBuilder({ onClose, onOpen }) {
 
   const switchModule = next => { setModule(next); setSelected([]); setAssigned({}); setPackageOf({}); setDateOf({}); setPage(1); setCategoryFilter(''); setKnownCategories({}); setPendingModule(''); setLimitNotice(''); };
 
+  // The category a product is advertised in: the one the seller moved it to, else the category chosen
+  // in the filter when the product can be shown there, else its most specific category.
+  const canUse = (product, id) => Boolean(id) && (product.adCategories || []).some(c => String(c.id) === String(id));
+  const groupOf = product => String(assigned[product.id] || defaultCategory(product));
+  const categoryOf = product => selected.some(i => i.product.id === product.id) ? groupOf(product) : canUse(product, categoryFilter) ? String(categoryFilter) : defaultCategory(product);
   const categoryLimitFor = (product) => {
-    const cat = (product.adCategories || product.categories || []).find(c => String(c.id) === defaultCategory(product));
-    const catId = cat ? String(cat.id) : defaultCategory(product);
+    const catId = categoryOf(product);
+    const cat = (product.adCategories || product.categories || []).find(c => String(c.id) === catId);
     const parentId = cat?.parentId ? String(cat.parentId) : null;
     const inCategory = packages.filter(p =>
       p.module === module &&
@@ -76,17 +98,18 @@ export default function CampaignBuilder({ onClose, onOpen }) {
   const tick = (product, variant, checked) => {
     setLimitNotice('');
     if (checked) {
-      const catId = defaultCategory(product);
+      const catId = categoryOf(product);
       const isAlready = selected.some(i => i.product.id === product.id);
       if (!isAlready) {
         const limit = categoryLimitFor(product);
-        const inCatCount = selected.filter(i => defaultCategory(i.product) === catId).length;
+        const inCatCount = selected.filter(i => groupOf(i.product) === catId).length;
         if (limit > 0 && inCatCount >= limit) {
           setLimitNotice(`Packages for this category allow up to ${plural(limit, 'product')} per ad. You cannot select more than ${limit} products for this category.`);
           return;
         }
       }
       setSelected(list => [...list.filter(i => i.product.id !== product.id), { product, variantId: variant.id }]);
+      if (!isAlready) setAssigned(a => ({ ...a, [product.id]: catId }));
     } else {
       setSelected(list => list.filter(i => i.product.id !== product.id));
     }
@@ -199,9 +222,9 @@ export default function CampaignBuilder({ onClose, onOpen }) {
           {!loading && !products.length && !loadError && <div className="ad-no-products"><p><strong>No products found in {STOREFRONT[module]}.</strong></p><small>Try another search or category, or switch the storefront above.</small></div>}
           <div className="ad-product-selection-list">
             {products.map(p => {
-              const catId = defaultCategory(p);
+              const catId = categoryOf(p);
               const limit = categoryLimitFor(p);
-              const inCatCount = selected.filter(i => defaultCategory(i.product) === catId).length;
+              const inCatCount = selected.filter(i => groupOf(i.product) === catId).length;
               const isSelected = selected.some(i => i.product.id === p.id);
               const limitReached = limit > 0 && inCatCount >= limit && !isSelected;
 
@@ -211,7 +234,7 @@ export default function CampaignBuilder({ onClose, onOpen }) {
                     {p.image && <img src={p.image} alt="" className="ad-product-img" />}
                     <div className="ad-product-info">
                       <strong>{p.name}</strong>{p.sku && <> · <span className="ad-sku">{p.sku}</span></>}
-                      <span className="ad-product-categories">{STOREFRONT[module]} · {categoryLabel((p.adCategories || p.categories || [])[0])}</span>
+                      <span className="ad-product-categories">{STOREFRONT[module]} · {categoryLabel((p.adCategories || p.categories || []).find(c => String(c.id) === catId) || (p.adCategories || p.categories || [])[0])}</span>
                       {limit > 0 && <span className="ad-product-categories" style={{ color: '#0369a1', marginLeft: 8 }}>· Max {limit} per ad</span>}
                       {p.reason && <span className="ad-product-ineligible"> ({p.reason})</span>}
                       {limitReached && <span className="ad-product-ineligible" style={{ color: '#b45309' }}> (Limit reached: max {limit} per ad)</span>}
@@ -247,7 +270,7 @@ export default function CampaignBuilder({ onClose, onOpen }) {
             <ul className="ad-group-products">{group.items.map(i => <li key={i.product.id}>{i.product.name}
               <button type="button" className="ad-link-btn" aria-label={`Remove ${i.product.name}`} onClick={() => removeProducts([i.product.id])}>Remove</button></li>)}</ul>
           </section>)}
-          {Object.keys(assigned).length > 0 && <button type="button" onClick={() => setAssigned({})}>Undo category changes</button>}
+          {selected.some(i => groupOf(i.product) !== defaultCategory(i.product)) && <button type="button" onClick={() => setAssigned({})}>Undo category changes</button>}
         </>}
 
         {step === 2 && <>

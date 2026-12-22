@@ -6,11 +6,13 @@ import { asyncHandler as wrap } from '../middlewares/error.middleware.js';
 import Partner from '../models/DeliveryPartner.js';
 import { productionParcel, requireParcel, failParcel, parcelPermission } from '../services/parcelPolicy.service.js';
 import * as c from '../controllers/parcelDelivery.controller.js';
+import * as vc from '../controllers/vehicleCatalog.controller.js';
+import { uploadCatalogFile } from '../middlewares/upload.middleware.js';
 const privacy=(_req,res,next)=>{res.set('Cache-Control','private, no-store');next();};
 const mutation=(req,_res,next)=>{if(req.method!=='GET' && productionParcel()) failParcel('Production parcel mutations are release-blocked',503);next();};
 // A POST with no body at all (the rider app's "UPI QR" button sends none) is an empty object, not an error;
 // a body that is present but not a JSON object is still refused.
-const body=(req,_res,next)=>{if(req.method==='POST'){const empty=req.body===undefined && !req.headers['content-length'] && !req.headers['transfer-encoding'];if(empty) req.body={};else if(!req.body || Array.isArray(req.body) || typeof req.body!=='object') failParcel('Object request body required');}next();};
+const body=(req,_res,next)=>{if(req.method==='POST' && !req.is('multipart/form-data')){const empty=req.body===undefined && !req.headers['content-length'] && !req.headers['transfer-encoding'];if(empty) req.body={};else if(!req.body || Array.isArray(req.body) || typeof req.body!=='object') failParcel('Object request body required');}next();};
 const mode=value=>(req,_res,next)=>{req.parcelMode=value;next();};
 const permission=key=>(req,_res,next)=>{parcelPermission(req,key);next();};
 const feature=key=>(_req,_res,next)=>{requireParcel(key);next();};
@@ -22,6 +24,8 @@ customerParcelRouter.get('/capabilities',c.capabilities);
 customerParcelRouter.get('/catalogue',wrap(c.catalogue));
 customerParcelRouter.use(protect,requireCustomerSession,(req,_res,next)=>{if(req.tokenRole==='delivery') failParcel('Customer portal session required',403);next();},mode('customer'));
 customerParcelRouter.post('/quotes',wrap(c.quote));
+// A photo or PDF for a "file" booking question (stored privately on our server; the booking sends back its reference).
+customerParcelRouter.post('/field-files',uploadCatalogFile,wrap(c.uploadFieldFile));
 customerParcelRouter.post('/bookings',wrap(c.book));
 customerParcelRouter.get('/bookings',wrap(c.list));
 customerParcelRouter.get('/bookings/:id',wrap(c.detail));
@@ -58,6 +62,18 @@ adminParcelRouter.post('/riders/:partnerId/cancellations',wrap(c.decideRiderCanc
 adminParcelRouter.get('/riders/:partnerId/strict-checks',wrap(c.riderStrictChecks));
 adminParcelRouter.post('/riders/:partnerId/strict-checks',wrap(c.setRiderStrict));
 adminParcelRouter.get('/policy',permission('manage_finance'),wrap(c.policies)); adminParcelRouter.post('/policy',permission('manage_finance'),wrap(c.savePolicy));
+// Dynamic vehicle management: vehicle categories and rider vehicle types as records, with versions, approval and Recycle Bin.
+const fin=permission('manage_finance');
+adminParcelRouter.get('/policy/history',fin,wrap(vc.history)); adminParcelRouter.get('/policy/history/:version',fin,wrap(vc.historyVersion));
+adminParcelRouter.get('/vehicle-catalog',fin,wrap(vc.state));
+adminParcelRouter.post('/vehicle-catalog/switch',fin,wrap(vc.switchOn)); adminParcelRouter.post('/vehicle-catalog/switch-back',fin,wrap(vc.switchOff));
+adminParcelRouter.post('/vehicle-catalog/compliance-blocking',fin,wrap(vc.blocking));
+adminParcelRouter.post('/vehicle-catalog/:kind',fin,wrap(vc.create)); adminParcelRouter.post('/vehicle-catalog/:kind/order',fin,wrap(vc.reorder));
+adminParcelRouter.put('/vehicle-catalog/:kind/:code',fin,wrap(vc.update)); adminParcelRouter.delete('/vehicle-catalog/:kind/:code',fin,wrap(vc.remove));
+adminParcelRouter.post('/vehicle-catalog/:kind/:code/archive',fin,wrap(vc.archive));
+adminParcelRouter.get('/vehicle-catalog/:kind/:code/versions',fin,wrap(vc.versions));
+adminParcelRouter.get('/vehicle-catalog/:kind/:code/versions/:version',fin,wrap(vc.preview));
+adminParcelRouter.post('/vehicle-catalog/:kind/:code/versions/:version/restore',fin,wrap(vc.restoreVersion));
 adminParcelRouter.post('/bookings/:id/refund',permission('manage_finance'),wrap(c.refund));
 adminParcelRouter.post('/bookings/:id/recover-payment',permission('manage_finance'),wrap(c.recover));
 adminParcelRouter.use(errors);

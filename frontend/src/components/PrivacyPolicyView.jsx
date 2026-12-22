@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiUrl } from '../utils/api';
+import { formatDate } from '../utils/dateFormat';
 
 /**
  * Read-only privacy policy (admin-managed CMS) for one audience:
@@ -44,7 +45,7 @@ const PrivacyPolicyView = ({ slug }) => {
       <div style={card}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{policy.roleTitle || 'Privacy policy'}</h2>
         <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
-          Version {policy.version || '1.0.0'}{Number.isNaN(updated.getTime()) ? '' : ` • Updated ${updated.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`}
+          Version {policy.version || '1.0.0'}{Number.isNaN(updated.getTime()) ? '' : ` • Updated ${formatDate(updated)}`}
         </p>
         {policy.summary && <p style={{ margin: '10px 0 0', fontSize: 13, lineHeight: 1.6, color: '#475569' }}>{policy.summary}</p>}
       </div>

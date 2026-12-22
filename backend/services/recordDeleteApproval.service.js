@@ -19,6 +19,9 @@ import ServiceApplication from '../models/ServiceApplication.js';
 import TrainingVideo from '../models/TrainingVideo.js';
 import ApprovalPolicy from '../models/ApprovalPolicy.js';
 import RecycleBinItem from '../models/RecycleBinItem.js';
+import VehicleCategory from '../models/VehicleCategory.js';
+import RiderVehicleType from '../models/RiderVehicleType.js';
+import { softDeleteVehicleRecord } from './vehicleCatalog.service.js';
 import { isSuperAdmin } from '../constants/adminPermissions.js';
 import { httpError } from '../utils/response.js';
 import { recordDomainAudit } from './auditDiff.service.js';
@@ -38,6 +41,7 @@ export const RECORD_DELETE_MODULES = [
   'advertising',
   'services',
   'content',
+  'parcels',
 ];
 
 const oid = (value, label = 'record') => {
@@ -70,6 +74,8 @@ export const countActiveSuperAdmins = async () => Admin.countDocuments({ role: '
 
 export const isRecordOperationRequired = async (operation, moduleKey) => {
   const saved = await ApprovalPolicy.findById('current').lean().catch(() => null);
+  const configured = saved?.chains?.[operation] || saved?.chains?.get?.(operation);
+  if (configured?.length) return true;
   if (saved && saved.enabled === false) return false;
   const modOverride = saved?.moduleRules?.[moduleKey]?.[operation];
   if (typeof modOverride === 'boolean') return modOverride;
@@ -568,6 +574,44 @@ export const RECORD_TYPES = {
         actorId, reason, requestId, approvedBy, approvedAt, soleSuperAdmin, snapshot,
       });
       return { _id: row._id, action: 'soft_deleted' };
+    },
+  },
+  // Dynamic vehicle management: deleting a record also takes it out of the parcel policy (one transaction).
+  vehicle_category: {
+    module: 'parcels',
+    label: 'Parcel Vehicle',
+    requesterPermission: 'parcels.delete',
+    async loadSnapshot(id) {
+      const doc = await VehicleCategory.findById(oid(id, 'vehicle')).select('code name status isDeleted version').lean();
+      if (!doc || doc.isDeleted) throw httpError(404, 'Vehicle not found');
+      return { recordName: doc.name, recordRef: doc.code, beforeSnapshot: { code: doc.code, name: doc.name, status: doc.status, version: doc.version } };
+    },
+    async executeDelete({ recordId, actorId, reason = '', requestId = null, approvedBy = null, approvedAt = null, soleSuperAdmin = false }) {
+      const { rec, snapshot } = await softDeleteVehicleRecord('vehicle_category', recordId, { actorId, reason, requestId });
+      await recordSoftDelete({
+        recordType: 'vehicle_category', recordId: rec._id, module: 'parcels', recordName: rec.name, recordRef: rec.code,
+        actorId, reason, requestId, approvedBy, approvedAt, soleSuperAdmin, snapshot,
+      });
+      return { _id: rec._id, action: 'soft_deleted' };
+    },
+  },
+  rider_vehicle_type: {
+    module: 'parcels',
+    label: 'Rider Vehicle Type',
+    requesterPermission: 'parcels.delete',
+    async loadSnapshot(id) {
+      const doc = await RiderVehicleType.findById(oid(id, 'rider vehicle type')).select('key name builtIn isDeleted version').lean();
+      if (!doc || doc.isDeleted) throw httpError(404, 'Rider vehicle type not found');
+      if (doc.builtIn) throw httpError(409, 'Built-in rider vehicle types cannot be deleted. Close them for new riders instead.');
+      return { recordName: doc.name, recordRef: doc.key, beforeSnapshot: { key: doc.key, name: doc.name, version: doc.version } };
+    },
+    async executeDelete({ recordId, actorId, reason = '', requestId = null, approvedBy = null, approvedAt = null, soleSuperAdmin = false }) {
+      const { rec, snapshot } = await softDeleteVehicleRecord('rider_vehicle_type', recordId, { actorId, reason, requestId });
+      await recordSoftDelete({
+        recordType: 'rider_vehicle_type', recordId: rec._id, module: 'parcels', recordName: rec.name, recordRef: rec.key,
+        actorId, reason, requestId, approvedBy, approvedAt, soleSuperAdmin, snapshot,
+      });
+      return { _id: rec._id, action: 'soft_deleted' };
     },
   },
 };

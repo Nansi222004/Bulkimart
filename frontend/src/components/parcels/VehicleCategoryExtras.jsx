@@ -10,7 +10,11 @@ export const BUILT_IN_DOCUMENTS = [
   ['fitness', 'Fitness certificate'], ['puc', 'Pollution under control (PUC)'],
 ];
 export const DEFAULT_LICENCE_CLASSES = [['MCWOG', 'Motorcycle without gear'], ['MCWG', 'Motorcycle with gear'], ['LMV', 'Light motor vehicle (non-transport)'], ['LMV-TR', 'Light motor vehicle (transport)'], ['E-RICKSHAW', 'E-rickshaw / e-cart'], ['TRANS', 'Transport vehicle (goods)'], ['HGMV', 'Heavy goods motor vehicle']];
-const FIELD_TYPES = [['checkbox', 'Tick box'], ['select', 'Choice'], ['text', 'Text'], ['number', 'Number']];
+const FIELD_TYPES = [['checkbox', 'Tick box'], ['select', 'Choice'], ['text', 'Text'], ['number', 'Number'], ['notes', 'Long text (notes)'], ['datetime', 'Date and time'], ['file', 'File or photo'], ['location', 'Map location']];
+// Shown/answered only by apps released after 2026-12-21; older apps cannot answer them.
+const NEW_FIELD_TYPES = ['notes', 'datetime', 'file', 'location'];
+const TEXT_CHECKS = [['none', 'No check'], ['phone', 'Mobile number'], ['email', 'Email address'], ['pincode', '6-digit pincode'], ['alphanumeric', 'Letters and numbers only'], ['vehicle_no', 'Vehicle number (MH12AB1234)']];
+const FIELD_LIMIT = 20;
 const rupees = p => (p === '' || p == null ? '' : p / 100);
 const paise = r => (r === '' || r == null ? '' : Math.round(Number(r) * 100));
 const toggle = (list, value, on) => (on ? [...new Set([...(list || []), value])] : (list || []).filter(x => x !== value));
@@ -26,7 +30,13 @@ export const vehicleExtrasToConfig = v => {
   };
   if (n(v.perKgPaise) !== undefined || n(v.driverPerKgPaise) !== undefined) Object.assign(out, { perKgPaise: n(v.perKgPaise) || 0, driverPerKgPaise: n(v.driverPerKgPaise) || 0, includedKg: n(v.includedKg) || 0 });
   if (v.bookingFields?.length) out.bookingFields = v.bookingFields.map(({ _key, ...f }) => ({
-    key: f.key, label: f.label, type: f.type, required: f.required === true, help: f.help || '',
+    key: f.key, label: f.label, type: f.type, required: f.enabled !== false && f.required === true, help: f.help || '',
+    ...(f.enabled === false ? { enabled: false } : {}),
+    ...(['text', 'number', 'notes'].includes(f.type) && f.placeholder ? { placeholder: f.placeholder } : {}),
+    ...(['text', 'notes'].includes(f.type) ? { ...(n(f.minLength) !== undefined ? { minLength: n(f.minLength) } : {}), ...(n(f.maxLength) !== undefined ? { maxLength: n(f.maxLength) } : {}) } : {}),
+    ...(f.type === 'text' && f.validation && f.validation !== 'none' ? { validation: f.validation } : {}),
+    ...(f.type === 'datetime' ? { ...(f.futureOnly ? { futureOnly: true } : {}), ...(n(f.maxDaysAhead) !== undefined ? { maxDaysAhead: n(f.maxDaysAhead) } : {}) } : {}),
+    ...(f.type === 'file' ? { accept: ['image', 'pdf'].includes(f.accept) ? f.accept : 'any' } : {}),
     ...(f.type === 'checkbox' ? { feePaise: n(f.feePaise) || 0, driverPaise: n(f.driverPaise) || 0 } : {}),
     ...(f.type === 'select' ? { options: (f.options || []).map(o => ({ value: o.value || o.label, label: o.label, feePaise: n(o.feePaise) || 0, driverPaise: n(o.driverPaise) || 0 })) } : {}),
     ...(f.type === 'number' ? { min: n(f.min) ?? 0, max: n(f.max) ?? 100000 } : {}),
@@ -83,14 +93,21 @@ export default function VehicleCategoryExtras({ r, set, categories, areas, compl
     </div>
     <small>Charged on each kg above the kg included. If the customer leaves the weight blank, the vehicle's full capacity is charged.</small>
     <h4>Booking questions</h4>
-    <small>Asked when a customer books this vehicle, e.g. "Need loading help?". A tick box or a choice can add a charge; part of it can go to the driver.</small>
+    <small>Asked when a customer books this vehicle, e.g. "Need loading help?". A tick box or a choice can add a charge; part of it can go to the driver. Up to {FIELD_LIMIT} questions. Switch a question off to stop asking it without losing it.</small>
     {fields.map((f, j) => <fieldset key={f._key || j} className="parcel-settings-group"><legend>Question {j + 1}</legend>
       <div className="parcel-vehicle-grid">
         <label>Question shown to customers<input required maxLength={80} value={f.label || ''} onChange={e => setField(j, 'label', e.target.value)} /></label>
         <label>Code<input required maxLength={40} pattern="[a-z0-9][a-z0-9_]*" value={f.key || ''} onChange={e => setField(j, 'key', e.target.value.toLowerCase())} placeholder="loading_help" /><small>Lower-case letters, numbers or _.</small></label>
         <label>Type<select value={f.type} onChange={e => setField(j, 'type', e.target.value)}>{FIELD_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
         <label className="wide">Help text<input maxLength={200} value={f.help || ''} onChange={e => setField(j, 'help', e.target.value)} /></label>
-        <label className="parcel-check"><input type="checkbox" checked={f.required === true} onChange={e => setField(j, 'required', e.target.checked)} />{f.type === 'checkbox' ? 'Must be ticked' : 'Answer required'}</label>
+        <label className="parcel-check"><input type="checkbox" checked={f.enabled !== false} onChange={e => setField(j, 'enabled', e.target.checked)} />Ask this question</label>
+        <label className="parcel-check"><input type="checkbox" checked={f.enabled !== false && f.required === true} disabled={f.enabled === false} onChange={e => setField(j, 'required', e.target.checked)} />{f.type === 'checkbox' ? 'Must be ticked' : 'Answer required'}</label>
+        {['text', 'number', 'notes'].includes(f.type) && <label>Example shown in the box<input maxLength={80} value={f.placeholder || ''} onChange={e => setField(j, 'placeholder', e.target.value)} /></label>}
+        {['text', 'notes'].includes(f.type) && <><label>Shortest answer (characters)<input type="number" min="1" max={f.type === 'notes' ? 1000 : 300} step="1" value={f.minLength ?? ''} onChange={e => setField(j, 'minLength', e.target.value)} /></label><label>Longest answer (characters)<input type="number" min="1" max={f.type === 'notes' ? 1000 : 300} step="1" value={f.maxLength ?? ''} placeholder={f.type === 'notes' ? '1000' : '300'} onChange={e => setField(j, 'maxLength', e.target.value)} /></label></>}
+        {f.type === 'text' && <label>Check the answer<select value={f.validation || 'none'} onChange={e => setField(j, 'validation', e.target.value)}>{TEXT_CHECKS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>}
+        {f.type === 'datetime' && <><label className="parcel-check"><input type="checkbox" checked={f.futureOnly === true} onChange={e => setField(j, 'futureOnly', e.target.checked)} />Only a future date and time</label><label>Latest day allowed (days ahead)<input type="number" min="1" max="365" step="1" value={f.maxDaysAhead ?? ''} onChange={e => setField(j, 'maxDaysAhead', e.target.value)} /><small>Blank = no limit.</small></label></>}
+        {f.type === 'file' && <label>Files accepted<select value={f.accept || 'any'} onChange={e => setField(j, 'accept', e.target.value)}><option value="any">Photo or PDF</option><option value="image">Photo only</option><option value="pdf">PDF only</option></select><small>Up to 5 MB. Kept private: only the customer, the rider on the booking and admins can open it.</small></label>}
+        {NEW_FIELD_TYPES.includes(f.type) && f.required === true && f.enabled !== false && <small className="parcel-vehicle-warn wide">Customers on older app versions cannot answer this type. While it is required, they must update the app to book this vehicle.</small>}
         {f.type === 'checkbox' && <><label>Charge (₹)<input type="number" min="0" step="0.01" value={rupees(f.feePaise)} onChange={e => setField(j, 'feePaise', paise(e.target.value))} /></label><label>Driver share (₹)<input type="number" min="0" step="0.01" value={rupees(f.driverPaise)} onChange={e => setField(j, 'driverPaise', paise(e.target.value))} /></label></>}
         {f.type === 'number' && <><label>Lowest<input type="number" value={f.min ?? ''} onChange={e => setField(j, 'min', e.target.value)} /></label><label>Highest<input type="number" value={f.max ?? ''} onChange={e => setField(j, 'max', e.target.value)} /></label></>}
       </div>
@@ -105,7 +122,7 @@ export default function VehicleCategoryExtras({ r, set, categories, areas, compl
       </div>}
       <button type="button" className="parcel-mini danger" onClick={() => set('bookingFields', fields.filter((_, n) => n !== j))}>Remove question</button>
     </fieldset>)}
-    <button type="button" className="parcel-add-row" disabled={fields.length >= 10} onClick={() => set('bookingFields', [...fields, { key: '', label: '', type: 'checkbox', required: false, feePaise: '', driverPaise: '', _key: crypto.randomUUID() }])}>+ Add booking question</button>
+    <button type="button" className="parcel-add-row" disabled={fields.length >= FIELD_LIMIT} onClick={() => set('bookingFields', [...fields, { key: '', label: '', type: 'checkbox', required: false, feePaise: '', driverPaise: '', _key: crypto.randomUUID() }])}>+ Add booking question</button>
     <h4>Documents riders need</h4>
     <small>Driving licence, RC and insurance are always required for motor vehicles (legal minimum, cannot be switched off). Tick the others this vehicle needs. Confirm with your compliance adviser which documents apply in each state.</small>
     <Chips label="Documents riders need" options={documentTypes.map(([code, name, floor]) => [code, floor ? `${name} (always)` : name])} value={[...new Set([...(r.requiredDocuments || []), 'rc', 'insurance'])]} onChange={v => set('requiredDocuments', v.filter(c => c !== 'rc' && c !== 'insurance'))} />

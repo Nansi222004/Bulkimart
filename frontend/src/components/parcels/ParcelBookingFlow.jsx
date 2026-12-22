@@ -3,25 +3,52 @@ import { ArrowLeft, ArrowDownUp, ChevronRight, ChevronDown, Clock, Info, Pencil,
 import { VEHICLE_ART_VIEWBOX, vehicleArt } from './vehicleArt';
 import { VEHICLE_PICTURES } from './vehiclePictures';
 import ParcelLocationPicker from './ParcelLocationPicker';
+import DateTimeInput from '../DateTimeInput';
 import ParcelMap from './ParcelMap';
-import { parcelRequest, parcelMoney, validParcelLocation, saveParcelPickup } from './parcelApi';
+import { parcelRequest, parcelMoney, validParcelLocation, saveParcelPickup, uploadParcelFieldFile } from './parcelApi';
 import { useFeedback } from '../feedback/FeedbackProvider';
 import { parcelChargeTermLines, payParcelDuesWithTopUp } from './ParcelCustomerCharges';
-import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, PARCEL_STEPS } from './parcelJourney';
+import { initialParcelJourney, parcelDraftKey, readParcelDraft, writeParcelDraft, savedParcelAddress, bookedParcelAddress, parcelJourneyInput, parcelAddressError, parcelGoodsError, parcelVehicleMode, parcelFormFields, parcelFormFieldBlank, PARCEL_STEPS } from './parcelJourney';
 import { formatDateTime, formatTime12h } from '../../utils/dateFormat';
 // Why a vehicle can't be chosen. inactive = turned off by admin; no_rider_nearby = none online near the pickup.
 const vehicleUnavailableText = reason => reason === 'too_large' ? 'Can’t carry these goods' : reason === 'goods_not_allowed' ? 'Doesn’t carry this kind of goods' : reason === 'area_not_served' ? 'Doesn’t serve this area' : reason === 'inactive' ? 'Not available' : reason === 'no_rider_nearby' ? 'Not available right now' : 'Not available on this route';
 // The vehicle's booking questions (e.g. "Need loading help?"): answers go with the booking; the backend checks them
 // and adds their charges. Returns the message for the first required question left unanswered.
-const missingBookingAnswer = (fields, answers) => fields.find(f => f.required && (f.type === 'checkbox' ? answers[f.key] !== true : answers[f.key] === undefined || answers[f.key] === ''));
+const answered = (f, v) => f.type === 'checkbox' ? v === true : f.type === 'location' ? Boolean(v && Number.isFinite(Number(v.lat)) && v.lat !== '' && Number.isFinite(Number(v.lng)) && v.lng !== '') : v !== undefined && v !== null && !(typeof v === 'string' && !v.trim());
+const missingBookingAnswer = (fields, answers) => fields.find(f => f.required && !answered(f, answers[f.key]));
 const bookingExtrasPaise = (fields, answers) => fields.reduce((sum, f) => sum + (f.type === 'checkbox' && answers[f.key] === true ? f.feePaise || 0 : f.type === 'select' ? (f.options || []).find(o => o.value === answers[f.key])?.feePaise || 0 : 0), 0);
+// The answers sent with the booking: only questions the customer answered.
+const bookingAnswers = (fields, answers) => Object.fromEntries(fields.filter(f => answered(f, answers[f.key])).map(f => [f.key, f.type === 'location' ? { lat: Number(answers[f.key].lat), lng: Number(answers[f.key].lng), ...(answers[f.key].address ? { address: answers[f.key].address } : {}) } : answers[f.key]]));
+const TEXT_INPUT = { phone: ['tel', 'tel'], email: ['email', 'email'], pincode: ['text', 'numeric'] };
+const FILE_ACCEPT = { image: 'image/jpeg,image/png,image/webp', pdf: 'application/pdf', any: 'image/jpeg,image/png,image/webp,application/pdf' };
+const localInput = iso => { if (!iso) return ''; const d = new Date(iso); return Number.isFinite(d.getTime()) ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; };
+function FileAnswer({ f, value, name, disabled, onChange }) {
+  const [state, setState] = useState({ busy: false, error: '' });
+  const pick = async file => {
+    if (!file) return;
+    setState({ busy: true, error: '' });
+    try { const up = await uploadParcelFieldFile(file); onChange(up.ref, up.name); setState({ busy: false, error: '' }); }
+    catch (e) { setState({ busy: false, error: e.message }); }
+  };
+  return <div className="parcel-file-answer">
+    <input type="file" aria-label={f.label} accept={FILE_ACCEPT[f.accept] || FILE_ACCEPT.any} disabled={disabled || state.busy} onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }}/>
+    {state.busy && <small role="status">Uploading…</small>}
+    {value && !state.busy && <small>✓ {name || 'File attached'} <button type="button" className="parcel-text-button" disabled={disabled} onClick={() => onChange(undefined, undefined)}>Remove</button></small>}
+    {state.error && <small role="alert" className="parcel-error">{state.error}</small>}
+  </div>;
+}
 function BookingQuestions({ fields, answers, onChange, disabled }) {
   if (!fields.length) return null;
   const set = (k, v) => onChange({ ...answers, [k]: v });
+  const now = new Date();
   return <section className="parcel-card parcel-booking-questions"><h3>Extra details</h3>{fields.map(f => <div key={f.key} className="parcel-booking-question">
     {f.type === 'checkbox' ? <label className="parcel-check"><input type="checkbox" disabled={disabled} checked={answers[f.key] === true} onChange={e => set(f.key, e.target.checked)}/>{f.label}{f.feePaise ? ` (+${parcelMoney(f.feePaise)})` : ''}{f.required ? ' *' : ''}</label>
+      : f.type === 'file' ? <div className="parcel-field-label"><span>{f.label}{f.required ? ' *' : ''}</span><FileAnswer f={f} value={answers[f.key]} name={answers['_name_' + f.key]} disabled={disabled} onChange={(ref, name) => onChange({ ...answers, [f.key]: ref, ['_name_' + f.key]: name })}/></div>
+      : f.type === 'location' ? <div className="parcel-field-label"><span>{f.label}{f.required ? ' *' : ''}</span><ParcelLocationPicker idPrefix={'parcel-q-' + f.key} label="Search address or landmark" value={answers[f.key] || { lat: '', lng: '' }} onChange={point => set(f.key, { lat: point.lat, lng: point.lng, address: point.address || '' })}/>{answered(f, answers[f.key]) && <small>✓ {answers[f.key].address || `${Number(answers[f.key].lat).toFixed(5)}, ${Number(answers[f.key].lng).toFixed(5)}`}</small>}</div>
       : <label>{f.label}{f.required ? ' *' : ''}{f.type === 'select' ? <select disabled={disabled} value={answers[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}><option value="">Choose</option>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}{o.feePaise ? ` (+${parcelMoney(o.feePaise)})` : ''}</option>)}</select>
-        : <input disabled={disabled} type={f.type === 'number' ? 'number' : 'text'} min={f.min} max={f.max} maxLength={f.type === 'text' ? 300 : undefined} value={answers[f.key] ?? ''} onChange={e => set(f.key, f.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)}/>}</label>}
+        : f.type === 'notes' ? <textarea disabled={disabled} rows={3} maxLength={f.maxLength || 1000} minLength={f.minLength} placeholder={f.placeholder} value={answers[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}/>
+        : f.type === 'datetime' ? <DateTimeInput aria-label={f.label} disabled={disabled} min={f.futureOnly ? localInput(now.toISOString()) : undefined} max={f.maxDaysAhead ? localInput(new Date(now.getTime() + f.maxDaysAhead * 86400000).toISOString()) : undefined} value={localInput(answers[f.key])} onChange={e => set(f.key, e.target.value ? new Date(e.target.value).toISOString() : undefined)}/>
+        : <input disabled={disabled} type={f.type === 'number' ? 'number' : TEXT_INPUT[f.validation]?.[0] || 'text'} inputMode={TEXT_INPUT[f.validation]?.[1]} min={f.min} max={f.max} minLength={f.minLength} maxLength={f.type === 'text' ? f.maxLength || 300 : undefined} placeholder={f.placeholder} value={answers[f.key] ?? ''} onChange={e => set(f.key, f.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)}/>}</label>}
     {f.help && <small>{f.help}</small>}</div>)}</section>;
 }
 const NO_RIDER_NEARBY_TEXT = 'No delivery partner is nearby right now. Please try again in a few minutes.';
@@ -177,6 +204,9 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
   const fare = option?.pricing || (quote && !quote.vehicleOptions ? quote.pricing : null);
   const vehicle = option?.vehicle || policy.vehicles?.find(v => v.id === state.vehicleId);
   const questions = option?.vehicle.bookingFields || [];
+  // The built-in fields the admin asks for (Settings → Booking form), only once the form was changed.
+  const formFields = parcelFormFields(policy);
+  const formMissing = formFields.length ? parcelGoodsError(state.parcel, policy) : '';
   const answers = state.answers?.[state.vehicleId || ''] || {};
   const extrasPaise = bookingExtrasPaise(questions, answers);
   const vehicleName = option?.vehicle.name || (vehicleMode ? vehicle?.name || 'vehicle' : quote?.service?.name || 'Doorstep delivery');
@@ -201,7 +231,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
         setNotice('Your fare has been refreshed. Check it, then tap Book again.');
         return;
       }
-      attempt = { key: crypto.randomUUID(), payload: { quoteId: quote._id, policyVersion: fare.policyVersion ?? quote.pricing.policyVersion, paymentMethod, ...(paymentMethod === 'pay_driver' ? { cashCollectionPoint: cashPoint } : {}), ...(quote.vehicleOptions ? { vehicleId: state.vehicleId } : {}), ...(questions.length ? { bookingFields: Object.fromEntries(questions.filter(f => answers[f.key] !== undefined && answers[f.key] !== '' && !(f.type === 'checkbox' && answers[f.key] !== true)).map(f => [f.key, answers[f.key]])) } : {}), acceptTerms: true } };
+      attempt = { key: crypto.randomUUID(), payload: { quoteId: quote._id, policyVersion: fare.policyVersion ?? quote.pricing.policyVersion, paymentMethod, ...(paymentMethod === 'pay_driver' ? { cashCollectionPoint: cashPoint } : {}), ...(quote.vehicleOptions ? { vehicleId: state.vehicleId } : {}), ...(questions.length ? { bookingFields: bookingAnswers(questions, answers) } : {}), acceptTerms: true } };
       const snapshot = { ...latest.current, pending: attempt };
       // Persist before sending: a timeout/reload must retry the same quote and key.
       if (storageKey) writeParcelDraft(sessionStorage, storageKey, snapshot);
@@ -322,6 +352,7 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
     return <div className="parcel-booking-flow parcel-vehicle-screen">{header('Select Vehicle')}{tripCard}{messages}
       {!vehicleMode && <section className="parcel-card"><h3>What are you sending?</h3><p>Up to {policy.maxWeightKg} kg · Each side up to {policy.maxDimensionCm} cm</p>{goodsFields(state.parcel, p => change({ parcel: p }), policy, null)}
         <p>Prohibited items: {policy.prohibitedItems.join(', ')}.</p><label className="parcel-check"><input type="checkbox" checked={state.parcel.acceptRestrictions} onChange={e => change({ parcel: { ...state.parcel, acceptRestrictions: e.target.checked } })}/>My parcel meets these restrictions and limits.</label></section>}
+      {formFields.length > 0 && <section className="parcel-card parcel-goods-card"><h3>Parcel details</h3><div className="parcel-goods-row"><span><strong>{formSummary(state.parcel, formFields) || 'Nothing added yet'}</strong>{formMissing && <small>{formMissing}. Add it to see prices.</small>}</span><button type="button" className="parcel-text-button" disabled={busy || !!state.pending} onClick={() => { setError(''); setGoodsDraft({ ...state.parcel }); setSheet({ type: 'formFields' }); }}>{formSummary(state.parcel, formFields) ? 'Change' : 'Add'} <ChevronRight size={14} aria-hidden="true"/></button></div></section>}
       {busy && !quote && <p role="status" className="parcel-loading-line">Finding prices for your route…</p>}
       {quote && <ParcelRouteSummary quote={quote}/>}
       {options.length > 0 && !options.some(o => o.available) && options.some(o => o.reason === 'no_rider_nearby') && <p role="status" className="parcel-loading-line">{NO_RIDER_NEARBY_TEXT}</p>}
@@ -336,6 +367,11 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
       {quote && !expired && <p className="parcel-quote-status">Fare valid until {formatTime12h(quote.expiresAt)}.</p>}
       {expired && <p className="parcel-quote-status" role="status">These prices have expired. <button type="button" className="parcel-text-button" disabled={busy} onClick={() => change({})}>Refresh prices</button></p>}
       <div className="parcel-sticky-action"><button type="button" className="parcel-primary" disabled={busy || !fare || expired} onClick={() => go('review')}>{fare ? `Proceed with ${vehicleName}` : busy ? 'Loading prices…' : 'Choose a vehicle'}</button></div>
+      {sheet?.type === 'formFields' && goodsDraft && <ParcelSheet title="Parcel details" onClose={() => setSheet(null)} footer={<button type="button" className="parcel-primary" onClick={() => {
+        const message = parcelGoodsError(goodsDraft, policy);
+        if (message) { setError(message); return; }
+        setError(''); setSheet(null); change({ parcel: goodsDraft });
+      }}>Save</button>}>{error && <p role="alert" className="parcel-error">{error}</p>}{formFieldInputs(goodsDraft, setGoodsDraft, formFields, policy)}</ParcelSheet>}
       {info && <ParcelSheet label={info.name} onClose={() => setSheet(null)} footer={<button type="button" className="parcel-primary" onClick={() => setSheet(null)}>Done</button>}>
         <div className="parcel-vehicle-hero"><ParcelVehicleIcon icon={info.icon} imageUrl={info.imageUrl} size={96}/></div><h2>{info.name}</h2>{info.classification && <p className="parcel-vehicle-spec">{info.classification}</p>}<p className="parcel-vehicle-spec">{info.maxWeightKg} kg · {info.dimensionsCm.join(' cm × ')} cm</p>{info.description && <p className="parcel-vehicle-desc">{info.description}</p>}{info.intendedUsage && <p className="parcel-vehicle-desc">Good for: {info.intendedUsage}</p>}{info.perKgPaise > 0 && <p className="parcel-vehicle-desc">{parcelMoney(info.perKgPaise)} per kg above {info.includedKg || 0} kg. If you leave the weight blank, the full {info.maxWeightKg} kg is charged.</p>}
       </ParcelSheet>}
@@ -388,6 +424,23 @@ export default function ParcelBookingFlow({ policy, flags, addresses = [], profi
     }}>Save</button>}>{error && <p role="alert" className="parcel-error">{error}</p>}{goodsFields(goodsDraft, setGoodsDraft, policy, vehicle)}</ParcelSheet>}
     {termsOpen && <ParcelTermsDialog terms={quote?.terms || policy.terms} policy={policy} onClose={() => setTermsOpen(false)}/>}
   </div>;
+}
+const SIZE_SIDES = ['length', 'width', 'height'];
+// A short line of what the customer filled in, e.g. "2 cartons · 4 kg · 40 × 30 × 20 cm".
+function formSummary(parcel, fields) {
+  return fields.filter(f => !parcelFormFieldBlank(parcel, f.key)).map(f => f.key === 'dimensions' ? `${SIZE_SIDES.map(k => Number(parcel[k])).join(' × ')} cm` : f.key === 'weightKg' ? `${Number(parcel.weightKg)} kg` : f.key === 'packages' ? `${Number(parcel.packages)} package${Number(parcel.packages) > 1 ? 's' : ''}` : String(parcel[f.key]).trim()).join(' · ');
+}
+/** The admin's built-in fields (with vehicles), in the admin's order, with the admin's labels. */
+function formFieldInputs(parcel, onChange, fields, policy) {
+  const set = (key, value) => onChange({ ...parcel, [key]: value });
+  const title = f => `${f.label}${f.required ? '' : ' (optional)'}`;
+  const maxKg = Math.max(...policy.vehicles.map(v => v.maxWeightKg));
+  return <div className="parcel-goods-fields">{fields.map(f => {
+    if (f.key === 'dimensions') return <fieldset key={f.key} className="parcel-measurements"><legend>{title(f)}</legend>{SIZE_SIDES.map(k => <label key={k}>{k[0].toUpperCase() + k.slice(1)} (cm)<input name={k} type="number" inputMode="decimal" step="0.01" min="0.01" max="1000" required={f.required} value={parcel[k] ?? ''} onChange={e => set(k, e.target.value)}/></label>)}</fieldset>;
+    if (f.key === 'weightKg') return <label key={f.key}>{title(f)}<input name="weightKg" type="number" inputMode="decimal" step="0.01" min="0.01" max={maxKg} required={f.required} placeholder={f.placeholder || `Up to ${maxKg}`} value={parcel.weightKg ?? ''} onChange={e => set('weightKg', e.target.value)}/></label>;
+    if (f.key === 'packages') return <label key={f.key}>{title(f)}<input name="packages" type="number" inputMode="numeric" min="1" max="99" step="1" required={f.required} placeholder={f.placeholder} value={parcel.packages ?? ''} onChange={e => set('packages', e.target.value)}/></label>;
+    return <label key={f.key}>{title(f)}<input name={f.key} maxLength={500} required={f.required} placeholder={f.placeholder || (f.key === 'description' ? 'e.g. 2 cartons of T-shirts' : '')} value={parcel[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}/></label>;
+  })}{fields.some(f => f.key === 'weightKg') && <small>If you leave the weight empty, the vehicle's full capacity is used for the fare.</small>}</div>;
 }
 /** Goods inputs: category, description, weight and packages (plus all three sides without vehicles). */
 function goodsFields(parcel, onChange, policy, vehicle) {

@@ -1,6 +1,6 @@
 // Ports of components/parcels/parcelApi.js and parcelJourney.js (customer side). Rules and messages unchanged;
 // sessionStorage becomes the app's in-memory session store.
-import { authHeaders, boundedFetch } from '../../api/client';
+import { authHeaders, boundedFetch, request } from '../../api/client';
 import { session } from '../../lib/storage';
 
 // Whole rupees without decimals (₹40), anything with paise to two places (₹79.50), with Indian digit grouping.
@@ -20,6 +20,15 @@ export async function parcelRequest(path, options = {}) {
   const body = await r.json().catch(() => ({}));
   if (!r.ok || body.success === false) { const error = new Error(body.message || 'Unable to load parcel delivery'); error.status = r.status; error.meta = body.meta; throw error; }
   return body;
+}
+/** Uploads a file picked for a vehicle's "File or photo" booking question; resolves { ref, name, type } (ref goes in the answer). */
+export async function uploadParcelFieldFile(asset) {
+  if (asset.size && asset.size > 5 * 1024 * 1024) throw new Error('The file must be 5 MB or smaller.');
+  const fd = new FormData();
+  fd.append('file', { uri: asset.uri, name: asset.name || 'file', type: asset.mimeType || asset.type || 'application/octet-stream' });
+  const { ok, body } = await request('/api/parcel-delivery/field-files', { method: 'POST', form: fd });
+  if (!ok || body?.success === false || !body?.data?.ref) throw new Error(body.message || 'The file could not be uploaded. Please try again.');
+  return body.data;
 }
 export async function saveParcelPickup(address) {
   const response = await boundedFetch('/api/users/addresses', { method: 'POST', headers: parcelHeaders(), body: JSON.stringify({ label: address.label || 'Other', line1: [address.building, address.address, address.landmark].filter(Boolean).join(', '), pincode: address.pincode, lat: Number(address.lat), lng: Number(address.lng), locationSource: 'manual' }) });
@@ -45,6 +54,14 @@ export function parcelAddressError(address) {
   return '';
 }
 export const parcelVehicleMode = policy => Array.isArray(policy?.vehicles) && policy.vehicles.length > 0;
+/**
+ * The built-in parcel fields the admin chose to ask (Settings → Booking form), in their order. Only with vehicles and
+ * only once the admin changed the form: untouched, customers are not asked for them at all (as before).
+ */
+export const parcelFormFields = policy => (parcelVehicleMode(policy) && policy.bookingForm?.customised ? (policy.bookingForm.fields || []).filter(f => f.visible) : []);
+const SIDES = ['length', 'width', 'height'];
+const blankValue = v => v === '' || v === null || v === undefined || (typeof v === 'string' && !v.trim());
+export const parcelFormFieldBlank = (parcel, key) => (key === 'dimensions' ? SIDES.some(k => blankValue(parcel[k])) : blankValue(parcel[key]));
 /** Goods as the customer described them; with vehicles, weight is optional ("up to the vehicle's capacity"). */
 export function parcelGoodsError(parcel, policy) {
   if (!policy.categories.includes(parcel.category)) return 'Choose what you are sending.';
@@ -53,6 +70,14 @@ export function parcelGoodsError(parcel, policy) {
     const max = Math.max(...policy.vehicles.map(v => v.maxWeightKg));
     if (!blank(parcel.weightKg) && !(Number(parcel.weightKg) > 0 && Number(parcel.weightKg) <= max)) return `Enter a weight up to ${max} kg, or leave it empty.`;
     if (!blank(parcel.packages) && !(Number.isInteger(Number(parcel.packages)) && Number(parcel.packages) >= 1 && Number(parcel.packages) <= 99)) return 'Enter between 1 and 99 packages.';
+    const fields = parcelFormFields(policy);
+    if (fields.some(f => f.key === 'dimensions')) {
+      const filled = SIDES.filter(k => !blank(parcel[k]));
+      if (filled.length && filled.length < 3) return 'Enter all three sides of the parcel, or leave them empty.';
+      if (filled.length === 3 && SIDES.some(k => !(Number(parcel[k]) > 0 && Number(parcel[k]) <= 1000))) return 'Enter each side in cm (up to 1000).';
+    }
+    const missing = fields.find(f => f.required && parcelFormFieldBlank(parcel, f.key));
+    if (missing) return `Please fill in: ${missing.label}`;
     return '';
   }
   if (!parcel.description?.trim()) return 'Describe what you are sending.';
@@ -73,7 +98,8 @@ export function parcelJourneyInput(state, policy) {
   const address = a => ({ address: [a.building?.trim(), a.address.trim(), a.landmark?.trim()].filter(Boolean).join(', '), name: a.name.trim(), phone: a.phone, pincode: a.pincode, lat: Number(a.lat), lng: Number(a.lng) });
   const base = { pickup: address(state.pickup), dropoff: address(state.dropoff), category: parcel.category, instructions: parcel.instructions || '', acceptRestrictions: true };
   if (parcelVehicleMode(policy)) {
-    return { ...base, ...(parcel.description?.trim() ? { description: parcel.description.trim() } : {}), ...(parcel.weightKg !== '' && parcel.weightKg != null ? { weightKg: Number(parcel.weightKg) } : {}), packages: Number(parcel.packages) || 1 };
+    const sizeAsked = parcelFormFields(policy).some(f => f.key === 'dimensions') && !parcelFormFieldBlank(parcel, 'dimensions');
+    return { ...base, ...(parcel.description?.trim() ? { description: parcel.description.trim() } : {}), ...(parcel.weightKg !== '' && parcel.weightKg != null ? { weightKg: Number(parcel.weightKg) } : {}), packages: Number(parcel.packages) || 1, ...(sizeAsked ? { dimensions: SIDES.map(k => Number(parcel[k])) } : {}) };
   }
   return { ...base, description: parcel.description.trim(), weightKg: Number(parcel.weightKg), dimensions: ['length', 'width', 'height'].map(k => Number(parcel[k])) };
 }

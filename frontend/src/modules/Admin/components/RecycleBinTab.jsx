@@ -19,6 +19,7 @@ const MODULE_OPTIONS = [
   ['advertising', 'Advertising'],
   ['services', 'Services'],
   ['content', 'Content / Training'],
+  ['parcels', 'Parcel vehicles'],
 ];
 
 const STATUS_OPTIONS = [
@@ -43,6 +44,8 @@ const TYPE_LABELS = {
   storefront_experience: 'Storefront Experience',
   service: 'Service',
   training_video: 'Training Video',
+  vehicle_category: 'Parcel Vehicle',
+  rider_vehicle_type: 'Rider Vehicle Type',
 };
 
 const statusTone = (status) => {

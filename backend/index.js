@@ -128,6 +128,7 @@ const start = async () => {
   startOrderSweeper();
   // RBAC Phase 1: removes expired extra admin permissions (they already stop working at expiry).
   import('./services/adminStaff.service.js').then((m) => m.startAdminGrantSweeper()).catch((e) => console.warn('[ADMIN ACCESS] sweeper not started:', e.message));
+  import('./services/approval.service.js').then((m) => m.startApprovalSweeper()).catch((e) => console.warn('[APPROVAL] sweeper not started:', e.message));
   // Rider pay rates into memory once, so the offer screen never waits on a
   // query. Admin saves refresh this; a failure leaves the env defaults.
   await loadRates().catch((e) => console.warn('[RATES] using env defaults:', e.message));

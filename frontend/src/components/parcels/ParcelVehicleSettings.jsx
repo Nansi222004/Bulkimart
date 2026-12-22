@@ -36,6 +36,10 @@ export function VehiclePicture({ r, size = 64 }) {
  * vehicle; "+ Add vehicle" and "Edit" open a separate page with the vehicle's form. The rows live in the parcel
  * settings form, so "Save vehicle" saves the whole settings (one new version) and Cancel puts the row back.
  */
+/** One vehicle's form on its own (Vehicles screen with vehicle records). The caller wraps it in a <form>. */
+export function VehicleEditor({ riderTypes = RIDER_VEHICLE_TYPES, ...props }) {
+  return <RiderTypes.Provider value={riderTypes}><VehicleEditPage {...props} /></RiderTypes.Provider>;
+}
 export default function ParcelVehicleSettings({ riderTypes = RIDER_VEHICLE_TYPES, ...props }) {
   return <RiderTypes.Provider value={riderTypes}><VehicleSettings {...props} /></RiderTypes.Provider>;
 }
@@ -142,7 +146,7 @@ function PicturePicker({ r, set }) {
   </div>;
 }
 
-function VehicleEditPage({ r, isNew, set, onCancel, busy, charges, categories, areas, compliance, maxRouteKm }) {
+function VehicleEditPage({ r, isNew, set, onCancel, busy, charges, categories, areas, compliance, maxRouteKm, codeLocked = false, saveNote = 'Saving publishes the parcel settings as a new version.' }) {
   const riderTypes = useContext(RiderTypes);
   useEffect(() => { window.scrollTo?.({ top: 0, behavior: 'smooth' }); }, []);
   // Kept open while it holds booking questions: their required inputs must be reachable when the form checks them.
@@ -150,11 +154,11 @@ function VehicleEditPage({ r, isNew, set, onCancel, busy, charges, categories, a
   const field = ([k, title, money]) => <label key={k}>{title}<input type="number" required={money !== false} min={k === 'minimumPaise' ? 0.01 : 0} step="0.01" value={r[k] ?? ''} onChange={e => set(k, num(e.target.value))} /></label>;
   return <section className="parcel-settings-group parcel-vehicle-page" aria-label={isNew ? 'Add vehicle' : `Edit ${r.name || 'vehicle'}`}>
     <button type="button" className="parcel-back-link" onClick={onCancel}>← All vehicles</button>
-    <header className="parcel-vehicle-page-head"><VehiclePicture r={r} size={56} /><div><h3>{isNew ? 'Add vehicle' : `Edit ${r.name || 'vehicle'}`}</h3><small>Fill in the details, then choose Save vehicle. Saving publishes the parcel settings as a new version.</small></div></header>
+    <header className="parcel-vehicle-page-head"><VehiclePicture r={r} size={56} /><div><h3>{isNew ? 'Add vehicle' : `Edit ${r.name || 'vehicle'}`}</h3><small>Fill in the details, then choose Save vehicle. {saveNote}</small></div></header>
     <h4>Details</h4>
     <div className="parcel-vehicle-grid">
       <label>Name shown to customers<input required maxLength={60} value={r.name} onChange={e => set('name', e.target.value)} placeholder="2 Wheeler" /></label>
-      <label>Code<input required maxLength={40} pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" value={r.id} onChange={e => set('id', e.target.value)} placeholder="two_wheeler" /><small>Letters, numbers, - or _. Don't change once booked.</small></label>
+      <label>Code<input required maxLength={40} pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" value={r.id} disabled={codeLocked} onChange={e => set('id', e.target.value)} placeholder="two_wheeler" /><small>{codeLocked ? 'Cannot be changed. Codes are never reused.' : "Letters, numbers, - or _. Don't change once booked."}</small></label>
       <label>Status<select value={vehicleStatus(r)} onChange={e => { set('status', e.target.value); set('enabled', e.target.value !== 'hidden'); }}>{VEHICLE_STATUSES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
       <label className="wide">Short description<input maxLength={200} value={r.description || ''} onChange={e => set('description', e.target.value)} placeholder="Fleet includes all 2 wheeler vehicles" /></label>
     </div>

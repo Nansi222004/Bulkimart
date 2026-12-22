@@ -24,6 +24,8 @@ import StorefrontExperience from '../models/StorefrontExperience.js';
 import Service from '../models/Service.js';
 import TrainingVideo from '../models/TrainingVideo.js';
 import RecycleBinItem from '../models/RecycleBinItem.js';
+import VehicleCategory from '../models/VehicleCategory.js';
+import RiderVehicleType from '../models/RiderVehicleType.js';
 import { recordDomainAudit } from './auditDiff.service.js';
 import { removeByReference } from './media.service.js';
 
@@ -66,6 +68,8 @@ const MODELS = {
   storefront_experience: StorefrontExperience,
   service: Service,
   training_video: TrainingVideo,
+  vehicle_category: VehicleCategory,
+  rider_vehicle_type: RiderVehicleType,
 };
 
 export const CLEAR_LEASE_FIELDS = {

@@ -3,32 +3,11 @@ import { useAdmin } from '../context/AdminContext';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { adminGetBlob, adminPost, qs } from '../../../utils/adminApi';
 import { Badge, Btn, CardHead, Refused, Table, useLoad, when, who } from './accessUi';
+import ApprovalRequestDetail, { OP_LABEL, STATUS_TONE, statusText, stepText } from './ApprovalRequestDetail';
+import ApprovalTaskMonitor from './ApprovalTaskMonitor';
+import { useAdminAccess } from '../context/AdminAccessContext';
+import { canDo } from '../utils/adminAccess';
 import './FbbTab.css';
-
-const STATUS_TONE = {
-  draft: '',
-  submitted: 'is-info',
-  pending_approval: 'is-warn',
-  approved: 'is-info',
-  rejected: 'is-bad',
-  executing: 'is-info',
-  executed: 'is-good',
-  execution_failed: 'is-bad',
-  cancelled: 'is-bad',
-};
-
-const OP_LABEL = {
-  customer_refund: 'Customer Refund',
-  cod_settlement: 'Manual COD Settlement',
-  refund_recovery: 'Payment Refund Recovery',
-  seller_payout: 'Seller Payout',
-  rider_payout: 'Rider Payout',
-  financial_adjustment: 'Financial Adjustment',
-  sensitive_export: 'Sensitive Export',
-  record_delete: 'Record Delete',
-  record_restore: 'Record Restore',
-  record_permanent_delete: 'Permanent Delete',
-};
 
 const RECORD_OPS = new Set(['record_delete', 'record_restore', 'record_permanent_delete']);
 
@@ -181,10 +160,14 @@ function NewApprovalForm({ onDone, onCancel }) {
 export default function ApprovalsTab() {
   const ui = useFeedback();
   const { triggerToast } = useAdmin();
-  const [view, setView] = useState('pending'); // pending | mine | history
+  const access = useAdminAccess();
+  const canMonitor = canDo(access, 'reports.view');
+  const [view, setView] = useState('pending'); // pending | mine | history | monitor
   const [statusFilter, setStatusFilter] = useState('all');
   const [moduleFilter, setModuleFilter] = useState('all');
   const [showNew, setShowNew] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  const [detailKey, setDetailKey] = useState(0);
 
   const policy = useLoad('/approvals/policy');
   const pending = useLoad(view === 'pending' ? '/approvals/pending' : null);
@@ -193,6 +176,7 @@ export default function ApprovalsTab() {
 
   const reloadCurrent = async () => {
     setShowNew(false);
+    setDetailKey((k) => k + 1);
     await Promise.all([pending.reload(), mine.reload(), history.reload()]);
   };
 
@@ -215,13 +199,18 @@ export default function ApprovalsTab() {
     },
   });
 
-  const approveReq = (r) => ui.collect(
-    `${OP_LABEL[r.operation] || r.operation} · ${r.recordName || r.recordRef || r.recordId || 'Export'}${r.amount != null ? ` · ${money(r.amount)}` : ''}. Requested by ${who(r.requestedBy)}. Reason: ${r.reason}`,
+  // A step before the last only moves the request on; the last step (or a single approval) also runs the action.
+  const approveReq = (r) => {
+    const levels = r.levels || [];
+    const cur = r.currentLevel || 0;
+    const midStep = levels.length > 1 && cur < levels.length - 1;
+    return ui.collect(
+    `${OP_LABEL[r.operation] || r.operation} · ${r.recordName || r.recordRef || r.recordId || 'Export'}${r.amount != null ? ` · ${money(r.amount)}` : ''}. Requested by ${who(r.requestedBy)}. Reason: ${r.reason}${midStep ? ` After you approve, it goes to step ${cur + 2}: ${levels[cur + 1].name}.` : ''}`,
     {
-      title: `Approve & execute ${r.requestNo}?`,
+      title: midStep ? `Approve step ${cur + 1} of ${levels.length} for ${r.requestNo}?` : `Approve & execute ${r.requestNo}?`,
       inputLabel: 'Approval comment (optional)',
       required: false,
-      confirmLabel: 'Approve & Execute',
+      confirmLabel: midStep ? 'Approve step' : 'Approve & Execute',
       action: async (comment) => {
         try {
           const res = await adminPost(`/approvals/${r._id}/approve`, { reason: comment || '', executeNow: true });
@@ -236,6 +225,7 @@ export default function ApprovalsTab() {
       },
     },
   );
+  };
 
   const cancelReq = (r) => ui.collect(`Cancel ${r.requestNo} (${OP_LABEL[r.operation] || r.operation})?`, {
     title: 'Cancel request',
@@ -321,8 +311,13 @@ export default function ApprovalsTab() {
         <button type="button" className={`fbb-tab${view === 'pending' ? ' is-active' : ''}`} onClick={() => setView('pending')}>Pending My Approval</button>
         <button type="button" className={`fbb-tab${view === 'mine' ? ' is-active' : ''}`} onClick={() => setView('mine')}>My Requests</button>
         <button type="button" className={`fbb-tab${view === 'history' ? ' is-active' : ''}`} onClick={() => setView('history')}>Approval History</button>
+        {canMonitor && <button type="button" className={`fbb-tab${view === 'monitor' ? ' is-active' : ''}`} onClick={() => setView('monitor')}>Task monitor</button>}
       </nav>
 
+      {view === 'monitor' && openId && (
+        <ApprovalRequestDetail key={`${openId}:${detailKey}`} requestId={openId} onClose={() => setOpenId(null)} onApprove={approveReq} onReject={rejectReq} />
+      )}
+      {view === 'monitor' ? <ApprovalTaskMonitor key={detailKey} onOpen={setOpenId} /> : (
       <section className="fbb-card">
         <CardHead
           title={view === 'pending' ? 'Pending My Approval' : view === 'mine' ? 'My Requests' : 'Approval History'}
@@ -342,6 +337,17 @@ export default function ApprovalsTab() {
 
         {showNew && <NewApprovalForm onDone={reloadCurrent} onCancel={() => setShowNew(false)} />}
 
+        {openId && (
+          <ApprovalRequestDetail
+            key={`${openId}:${detailKey}`}
+            requestId={openId}
+            onClose={() => setOpenId(null)}
+            onChanged={() => Promise.all([pending.reload(), mine.reload(), history.reload()])}
+            onApprove={approveReq}
+            onReject={rejectReq}
+          />
+        )}
+
         {(view === 'mine' || view === 'history') && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
             <select className="fbb-input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
@@ -352,6 +358,7 @@ export default function ApprovalsTab() {
               <option value="rejected">Rejected</option>
               <option value="executed">Executed</option>
               <option value="execution_failed">Execution failed</option>
+              <option value="needs_review">Needs review</option>
               <option value="cancelled">Cancelled</option>
             </select>
             {view === 'history' && (
@@ -378,10 +385,12 @@ export default function ApprovalsTab() {
             ['Record', (r) => <>{r.recordName || r.recordRef || r.recordId || '—'}{r.recordType ? <div className="fbb-sub">{r.recordType.replace(/_/g, ' ')}</div> : null}{r.amount != null ? <div className="fbb-sub">{money(r.amount)}</div> : null}</>],
             ['Requester', (r) => <>{who(r.requestedBy)}{r.requesterRole ? <div className="fbb-sub">{r.requesterRole}</div> : null}<div className="fbb-sub">{when(r.submittedAt || r.createdAt)}</div></>],
             ['Reason', (r) => <div style={{ maxWidth: 260 }}>{r.reason || '—'}{r.decisionReason ? <div className="fbb-sub">Decision: {r.decisionReason}</div> : null}{r.cancelReason ? <div className="fbb-sub">Cancelled: {r.cancelReason}</div> : null}{r.executionError ? <div className="fbb-sub" style={{ color: '#b42318' }}>Error: {r.executionError}</div> : null}</div>],
-            ['Status', (r) => <Badge tone={STATUS_TONE[r.status] || ''}>{String(r.status || '').replace(/_/g, ' ')}</Badge>],
+            ['Step', (r) => { const st = stepText(r); return st ? <>{st.main}{st.sub ? <div className="fbb-sub">{st.sub}</div> : null}</> : '—'; }],
+            ['Status', (r) => <Badge tone={STATUS_TONE[r.status] || ''}>{statusText(r.status)}</Badge>],
             ['Approver / Executed', (r) => <>{r.decidedBy ? who(r.decidedBy) : '—'}{r.executedAt ? <div className="fbb-sub">Executed {when(r.executedAt)}</div> : null}</>],
             ['Actions', (r) => (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {r.status !== 'draft' && <Btn onClick={() => setOpenId(String(r._id))}>{openId === String(r._id) ? 'Showing' : 'View'}</Btn>}
                 {view === 'pending' && r.status === 'pending_approval' && (
                   <>
                     <Btn primary onClick={() => approveReq(r)}>Approve</Btn>
@@ -402,6 +411,7 @@ export default function ApprovalsTab() {
           ]}
         />
       </section>
+      )}
     </div>
   );
 }

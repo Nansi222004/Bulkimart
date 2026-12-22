@@ -44,9 +44,13 @@ export const routeShape = (path) => {
   return { route: route.slice(0, 300), recordId };
 };
 
-export const writeAudit = (entry) => {
-  if (!dbReady()) return Promise.resolve();
-  return AdminAuditLog.create(entry).catch((error) => console.error('[ADMIN AUDIT] write failed:', error.message));
+export const writeAudit = (entry, { throwOnError = false } = {}) => {
+  if (!dbReady()) return throwOnError ? Promise.reject(new Error('Admin audit database is unavailable')) : Promise.resolve();
+  return AdminAuditLog.create(entry).catch((error) => {
+    console.error('[ADMIN AUDIT] write failed:', error.message);
+    if (throwOnError) throw error;
+    return null;
+  });
 };
 
 /* ------------------------------------------------------------------ sessions ---------------------------------- */

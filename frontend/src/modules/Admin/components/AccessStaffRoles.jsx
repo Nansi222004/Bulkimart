@@ -291,7 +291,7 @@ export function Roles() {
   return (
     <section className="fbb-card">
       <CardHead title="Roles" action={catalogue ? <Btn primary onClick={() => setEditing('new')}>New role</Btn> : null}>
-        A role is what a staff member may do: each module and action is a separate permission. The 16 roles from the Super Admin guide are ready to use;
+        A role is what a staff member may do: each module and action is a separate permission. The 16 roles from the Super Admin guide, plus Reporting Manager, are ready to use;
         edit them to match how Bulkimart works before giving them to staff. Every change is logged with the permissions before and after.
       </CardHead>
       <Refused error={error || departments.error} />
@@ -424,13 +424,14 @@ function ExtraGrants({ catalogue, value, onChange, rolePermissions, disabled }) 
   );
 }
 
-export function StaffForm({ account, roles, departments, catalogue, onDone, onCancel }) {
+export function StaffForm({ account, roles, departments, catalogue, accounts = [], onDone, onCancel }) {
   const ui = useFeedback();
   const run = useRun();
   const editing = Boolean(account);
   const [form, setForm] = useState(() => ({
     name: account?.name || '', email: account?.email || '', mobile: account?.staff?.mobile || '', employeeId: account?.staff?.employeeId || '',
     roleId: account?.staff?.role?._id || '', departmentId: account?.staff?.department?._id || '',
+    reportsTo: account?.staff?.reportsTo ? String(account.staff.reportsTo) : '',
     recordScopes: account?.staff?.recordScopes || {},
     unmaskedFields: account?.staff?.unmaskedFields || [],
     extraGrants: (account?.staff?.extraGrants || []).filter((g) => !g.expired).map((g) => ({ permission: g.permission, expiresOn: isoDay(g.expiresAt), note: g.note || '', expiresAt: g.expiresAt })),
@@ -515,6 +516,9 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
     return [...byModule.entries()];
   }, [role, catalogue]);
   const departmentName = departments.find((d) => d._id === form.departmentId)?.name;
+  // Possible managers: active accounts other than this person (the server also refuses circular chains).
+  const managerOptions = useMemo(() => accounts.filter((a) => (a.isActive || String(a._id) === form.reportsTo) && String(a._id) !== String(account?._id || ''))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name))), [accounts, account, form.reportsTo]);
   const missing = form.name.trim().length < 2 ? 'Enter the name.' : !editing && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) ? 'Enter a valid email.'
     : !form.roleId ? 'Choose a role.' : !form.departmentId ? 'Choose a department.' : form.extraGrants.some((g) => !g.permission || !g.expiresOn) ? 'Finish or remove the extra permission.' : null;
   const editDiff = useMemo(() => {
@@ -560,6 +564,7 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
       roleId: form.roleId,
       departmentId: form.departmentId,
       extraGrants: grants,
+      ...(editing && form.reportsTo !== (account?.staff?.reportsTo ? String(account.staff.reportsTo) : '') ? { reportsTo: form.reportsTo || null } : {}),
       ...(editing || Object.keys(form.recordScopes || {}).length ? { recordScopes: form.recordScopes } : {}),
       ...(editing || (form.unmaskedFields || []).length ? { unmaskedFields: form.unmaskedFields } : {}),
     };
@@ -606,6 +611,14 @@ export function StaffForm({ account, roles, departments, catalogue, onDone, onCa
           </select>
         </Field>
       </div>
+      {editing && (
+        <Field label="Reports to (optional)" hint="Their manager. Used when an approval chain has a “Requester’s manager” level; if empty, that level goes to Super Admin.">
+          <select className="fbb-input" value={form.reportsTo} onChange={(e) => set('reportsTo', e.target.value)} disabled={busy} aria-label="Reports to">
+            <option value="">No manager</option>
+            {managerOptions.map((a) => <option key={a._id} value={String(a._id)}>{a.name}{a.role === 'superAdmin' ? ' · Super Admin' : a.staff?.role?.name ? ` · ${a.staff.role.name}` : ''}</option>)}
+          </select>
+        </Field>
+      )}
       {role && (
         <div style={roleCard}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -878,7 +891,7 @@ export function Staff() {
       {panel && panel.kind === 'detail' && <StaffDetailPanel account={panel.account} catalogue={catalogue} onClose={() => setPanel(null)} onChanged={() => accounts.reload()} />}
       {panel && panel.kind !== 'detail' && ready && (panel.kind === 'move'
         ? <MoveToRole account={panel.account} roles={roles.data.rows} departments={departments.data} catalogue={catalogue} onDone={reload} onCancel={() => setPanel(null)} />
-        : <StaffForm account={panel.account} roles={roles.data.rows} departments={departments.data} catalogue={catalogue} onDone={reload} onCancel={() => setPanel(null)} />)}
+        : <StaffForm account={panel.account} roles={roles.data.rows} departments={departments.data} catalogue={catalogue} accounts={accounts.data?.rows || []} onDone={reload} onCancel={() => setPanel(null)} />)}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8, marginBottom: 12 }}>
         <input className="fbb-input" placeholder="Search name, email, employee ID…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search staff" />
         <select className="fbb-input" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="Filter by department">

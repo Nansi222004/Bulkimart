@@ -20,7 +20,7 @@
 import RiderDocument from '../models/RiderDocument.js';
 import { httpError } from '../utils/response.js';
 import { licenceExpired, setBikeLicenceOptional } from './riderEligibility.service.js';
-import { parcelVehicleStatus, riderVehicleType, isMotorRiderVehicle, riderVehicleNeedsLicence, riderVehicleTakesShopOrder, setRiderVehicleConfig } from '../utils/riderVehicles.js';
+import { parcelVehicleStatus, riderVehicleType, isMotorRiderVehicle, riderVehicleNeedsLicence, riderVehicleTakesShopOrder, setRiderVehicleConfig, cachedRiderVehicleConfig } from '../utils/riderVehicles.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const fail = (message, status = 400) => { throw httpError(status, message); };
@@ -114,7 +114,10 @@ export function validateComplianceConfig(input) {
   if (!Number.isInteger(expiryAlertDays) || expiryAlertDays < 1 || expiryAlertDays > 90) fail('Expiry reminder must be 1 to 90 days before');
   // On unless the admin turns it off. Off: bike riders register and work without a driving licence (RC still needed).
   const bikeLicenceRequired = x.bikeLicenceRequired !== false;
-  return { documentTypes, licenceClasses, expiryAlertDays, bikeLicenceRequired };
+  // Block riders whose documents are missing, rejected or expired (off = warn only, the owner's 2026-12-19 choice).
+  // Changed only by a Super Admin through its own endpoint (and approval), never through the settings form.
+  const blockWork = x.blockWork === true;
+  return { documentTypes, licenceClasses, expiryAlertDays, bikeLicenceRequired, ...(blockWork ? { blockWork } : {}) };
 }
 
 /** All document types under a (frozen or current) policy config: built-in ones first, then the admin's. */
@@ -139,13 +142,15 @@ export function validateVehicleCompliance(v, compliance, label) {
 }
 
 /**
- * Whether document checks block work. False = warn only (owner decision 2026-12-19). Change it here, in code, to
- * start blocking; tests can switch it with setComplianceBlocksForTests.
+ * Whether document checks block work. Default false = warn only (owner decision 2026-12-19). Since 2026-12-21 it is
+ * the parcel setting `compliance.blockWork`, switched by a Super Admin (Admin → Parcel delivery → Vehicles →
+ * Rules), read from the config this process caches (refreshed on every save and each sweeper minute).
+ * Tests can force it with setComplianceBlocksForTests.
  */
 export const COMPLIANCE_BLOCKS_WORK = false;
 let testOverride = null;
 export const setComplianceBlocksForTests = value => { testOverride = value === null ? null : Boolean(value); };
-export const complianceEnforced = () => testOverride ?? COMPLIANCE_BLOCKS_WORK;
+export const complianceEnforced = () => testOverride ?? (cachedRiderVehicleConfig()?.compliance?.blockWork === true || COMPLIANCE_BLOCKS_WORK);
 
 /** A document is valid through its expiry date and counts as expired from the next day (as the licence does). */
 export const documentExpired = (expiryDate, now = new Date()) => {

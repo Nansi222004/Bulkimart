@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { VEHICLE_PICTURES } from './vehiclePictures';
 import { BUILT_IN_DOCUMENTS, DEFAULT_LICENCE_CLASSES, uploadVehiclePicture } from './VehicleCategoryExtras';
 
-// The six built-in rider vehicles. Their rules are fixed in code (backend utils/riderVehicles.js); the admin may
-// add a picture, documents and licence classes.
+// The six built-in rider vehicles. Their legal rules (motor vehicle, licence) are fixed in code (backend
+// utils/riderVehicles.js); the admin may change the name, the shop-order switches and registration, and add a picture,
+// documents and licence classes.
 export const BUILT_IN_RIDER_TYPES = [
   { key: 'bicycle', name: 'Bicycle', rules: ['Not a motor vehicle: no licence, RC or insurance', 'Takes Quick and normal shop orders', 'Always open for registration'] },
   { key: 'bike', name: 'Bike', rules: ['Driving licence: follows "Driving licence required for bikes" (Compliance)', 'Takes Quick and normal shop orders', 'Always open for registration'] },
@@ -13,13 +14,24 @@ export const BUILT_IN_RIDER_TYPES = [
   { key: 'truck', name: 'Mini truck', rules: ['Driving licence, RC and insurance required', 'Parcels only (no shop orders)', 'Open only while an Active customer vehicle uses it'] },
 ];
 const BUILT_IN_KEYS = BUILT_IN_RIDER_TYPES.map(t => t.key);
+const PARCEL_ONLY = ['van', 'truck'];
+/** A built-in type's settings with no admin changes (same as backend builtInRiderVehicleDefaults). */
+export const builtInDefaults = key => ({ name: BUILT_IN_RIDER_TYPES.find(t => t.key === key)?.name || key, quickOrders: !PARCEL_ONLY.includes(key), normalOrders: !PARCEL_ONLY.includes(key), registration: PARCEL_ONLY.includes(key) ? 'parcel_vehicle' : 'open' });
+const REGISTRATIONS = [['open', 'Open: riders can always choose it'], ['parcel_vehicle', 'Open only while an Active customer vehicle uses it'], ['closed', 'Closed: riders already on it keep it']];
+const builtInRules = t => {
+  const licence = t.key === 'bicycle' ? 'Not a motor vehicle: no licence, RC or insurance' : t.key === 'bike' ? 'Driving licence: follows "Driving licence required for bikes" (Compliance)' : 'Driving licence, RC and insurance required';
+  const shop = t.quickOrders && t.normalOrders ? 'Takes Quick and normal shop orders' : t.quickOrders ? 'Takes Quick shop orders only' : t.normalOrders ? 'Takes normal shop orders only' : 'Parcels only (no shop orders)';
+  const reg = t.registration === 'closed' ? 'Closed for new registrations' : t.registration === 'parcel_vehicle' ? 'Open only while an Active customer vehicle uses it' : 'Always open for registration';
+  return [licence, shop, reg];
+};
 const STANDARD_PICTURES = [['bike', 'Motorbike'], ['scooter', 'Scooter'], ['auto', 'Auto rickshaw'], ['car', 'Car'], ['van', 'Van'], ['truck', 'Truck']];
 const BUILT_IN_PICTURE = { bicycle: 'bike', bike: 'bike', auto: 'auto', car: 'car', van: 'van', truck: 'truck' };
 
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && o[k] !== undefined && o[k] !== null && o[k] !== '').map(k => [k, o[k]]));
 /** Rows for the editor: every built-in type (with any saved picture, documents, classes) then the added ones. */
 export const riderTypesFromConfig = config => {
   const saved = new Map((config?.riderVehicleTypes || []).map(t => [t.key, t]));
-  const builtIns = BUILT_IN_RIDER_TYPES.map(b => ({ ...b, builtIn: true, imageUrl: saved.get(b.key)?.imageUrl || '', licenceClasses: saved.get(b.key)?.licenceClasses || [], requiredDocuments: saved.get(b.key)?.requiredDocuments || [], _key: b.key }));
+  const builtIns = BUILT_IN_RIDER_TYPES.map(b => ({ ...b, ...builtInDefaults(b.key), ...pick(saved.get(b.key), ['name', 'quickOrders', 'normalOrders', 'registration']), builtIn: true, imageUrl: saved.get(b.key)?.imageUrl || '', licenceClasses: saved.get(b.key)?.licenceClasses || [], requiredDocuments: saved.get(b.key)?.requiredDocuments || [], _key: b.key }));
   const added = (config?.riderVehicleTypes || []).filter(t => !BUILT_IN_KEYS.includes(t.key)).map(t => ({ ...t, builtIn: false, _key: crypto.randomUUID() }));
   return [...builtIns, ...added];
 };
@@ -27,7 +39,13 @@ export const riderTypesFromConfig = config => {
 export const riderTypesToConfig = rows => rows.flatMap(({ _key, rules, ...t }) => {
   const docs = { licenceClasses: t.licenceClasses || [], requiredDocuments: (t.requiredDocuments || []).filter(c => c !== 'rc' && c !== 'insurance') };
   if (t.builtIn && t.key === 'bicycle') docs.licenceClasses = [];
-  if (t.builtIn) return t.imageUrl || docs.licenceClasses.length || docs.requiredDocuments.length ? [{ key: t.key, ...(t.imageUrl ? { imageUrl: t.imageUrl } : {}), ...docs }] : [];
+  if (t.builtIn) {
+    // Only what differs from the built-in defaults is stored; an untouched type is left out.
+    const d = builtInDefaults(t.key), name = String(t.name || '').trim();
+    const changes = { ...(name && name !== d.name ? { name } : {}), ...(t.quickOrders !== undefined && t.quickOrders !== d.quickOrders ? { quickOrders: t.quickOrders } : {}),
+      ...(t.normalOrders !== undefined && t.normalOrders !== d.normalOrders ? { normalOrders: t.normalOrders } : {}), ...(t.registration && t.registration !== d.registration ? { registration: t.registration } : {}) };
+    return t.imageUrl || docs.licenceClasses.length || docs.requiredDocuments.length || Object.keys(changes).length ? [{ key: t.key, ...changes, ...(t.imageUrl ? { imageUrl: t.imageUrl } : {}), ...docs }] : [];
+  }
   const motor = t.motor !== false;
   if (!motor || t.licenceRequired === false) docs.licenceClasses = [];
   return [{ key: String(t.key || '').trim().toLowerCase(), name: t.name, motor, licenceRequired: motor && t.licenceRequired !== false, quickOrders: t.quickOrders === true, normalOrders: t.normalOrders === true,
@@ -46,7 +64,7 @@ function TypePicture({ t, size = 56 }) {
 function Chips({ label, options, value, onChange, fixed = [] }) {
   return <div className="parcel-rider-chips" role="group" aria-label={label}>{options.map(([key, title]) => { const on = fixed.includes(key) || (value || []).includes(key); return <label key={key} className={'parcel-rider-chip' + (on ? ' on' : '')}><input type="checkbox" checked={on} disabled={fixed.includes(key)} onChange={e => onChange(toggle(value, key, e.target.checked))} />{on ? '✓ ' : ''}{title}</label>; })}</div>;
 }
-const summary = t => t.builtIn ? t.rules : [
+const summary = t => t.builtIn ? builtInRules(t) : [
   t.motor === false ? 'Not a motor vehicle: no licence, RC or insurance' : t.licenceRequired === false ? 'No driving licence needed (RC and insurance required)' : 'Driving licence, RC and insurance required',
   t.quickOrders && t.normalOrders ? 'Takes Quick and normal shop orders' : t.quickOrders ? 'Takes Quick shop orders only' : t.normalOrders ? 'Takes normal shop orders only' : 'Parcels only (no shop orders)',
   t.status === 'closed' ? 'Closed for new registrations' : 'Open for new registrations',
@@ -82,11 +100,11 @@ export default function RiderVehicleTypeSettings({ rows, setRows, compliance, us
       <button type="button" className="parcel-add-vehicle" disabled={rows.filter(r => !r.builtIn).length >= 30} onClick={startAdd}>+ Add rider vehicle type</button>
     </div>
     <div className="parcel-admin-vehicle-list">{rows.map(t => {
-      const closed = !t.builtIn && t.status === 'closed';
+      const closed = t.builtIn ? t.registration === 'closed' : t.status === 'closed';
       return <article key={t._key} className={'parcel-admin-vehicle-tile' + (closed ? ' is-hidden' : '')} aria-label={t.name || 'New rider vehicle type'}>
         <TypePicture t={t} />
         <div className="parcel-vehicle-tile-body">
-          <div className="parcel-vehicle-tile-title"><strong>{t.name || 'New type'}</strong><span className={'parcel-status-pill is-' + (closed ? 'hidden' : 'active')}>{t.builtIn ? 'Built-in' : closed ? 'Closed' : 'Open'}</span></div>
+          <div className="parcel-vehicle-tile-title"><strong>{t.name || 'New type'}</strong><span className={'parcel-status-pill is-' + (closed ? 'hidden' : 'active')}>{t.builtIn ? (closed ? 'Built-in · closed' : 'Built-in') : closed ? 'Closed' : 'Open'}</span></div>
           {summary(t).slice(0, 2).map(line => <small key={line}>{line}</small>)}
         </div>
         <div className="parcel-vehicle-tile-actions"><button type="button" className="parcel-mini" onClick={() => setViewing(t._key)}>View details</button></div>
@@ -94,6 +112,13 @@ export default function RiderVehicleTypeSettings({ rows, setRows, compliance, us
     })}</div>
     {shown && <TypeDetails t={shown} used={usedBy(shown)} documentTypes={documentTypes} onClose={() => setViewing(null)} onEdit={() => startEdit(shown._key)} onRemove={() => remove(shown._key)} />}
   </fieldset>;
+}
+
+/** One rider vehicle type's form on its own (Vehicles screen with vehicle records). The caller wraps it in a <form>. */
+export function RiderTypeEditor({ t, isNew, set, onCancel, busy, compliance, codeTaken = () => false, saveNote }) {
+  const documentTypes = [...BUILT_IN_DOCUMENTS, ...(compliance?.documentTypes || []).map(x => [x.code, x.name])];
+  const licenceClasses = (compliance?.licenceClasses?.length ? compliance.licenceClasses : DEFAULT_LICENCE_CLASSES.map(([code, name]) => ({ code, name }))).map(c => [c.code, `${c.code} · ${c.name}`]);
+  return <TypeEditPage t={t} isNew={isNew} set={set} onCancel={onCancel} busy={busy} documentTypes={documentTypes} licenceClasses={licenceClasses} codeTaken={codeTaken} saveNote={saveNote} />;
 }
 
 function TypeDetails({ t, used, documentTypes, onClose, onEdit, onRemove }) {
@@ -145,16 +170,25 @@ function PicturePicker({ t, set }) {
   </div>;
 }
 
-function TypeEditPage({ t, isNew, set, onCancel, busy, documentTypes, licenceClasses, codeTaken }) {
+function TypeEditPage({ t, isNew, set, onCancel, busy, documentTypes, licenceClasses, codeTaken, saveNote = 'Saving publishes the parcel settings as a new version. Riders see the change at once.' }) {
   useEffect(() => { window.scrollTo?.({ top: 0, behavior: 'smooth' }); }, []);
   const code = String(t.key || '').trim().toLowerCase();
   const codeProblem = !t.builtIn && code && (BUILT_IN_KEYS.includes(code) || codeTaken(code)) ? 'This code is already used by another type.' : '';
   const motor = t.builtIn ? t.key !== 'bicycle' : t.motor !== false;
   return <section className="parcel-settings-group parcel-vehicle-page" aria-label={isNew ? 'Add rider vehicle type' : `Edit ${t.name || 'rider vehicle type'}`}>
     <button type="button" className="parcel-back-link" onClick={onCancel}>← All rider vehicle types</button>
-    <header className="parcel-vehicle-page-head"><TypePicture t={t} /><div><h3>{isNew ? 'Add rider vehicle type' : `Edit ${t.name || 'rider vehicle type'}`}</h3><small>Saving publishes the parcel settings as a new version. Riders see the change at once.</small></div></header>
+    <header className="parcel-vehicle-page-head"><TypePicture t={t} /><div><h3>{isNew ? 'Add rider vehicle type' : `Edit ${t.name || 'rider vehicle type'}`}</h3><small>{saveNote}</small></div></header>
     {t.builtIn ? <>
-      <h4>Rules (fixed for built-in types)</h4><ul className="parcel-vehicle-rules">{t.rules.map(line => <li key={line}>{line}</li>)}</ul>
+      <h4>Details</h4>
+      <div className="parcel-vehicle-grid">
+        <label>Name riders see<input maxLength={40} value={t.name || ''} placeholder={builtInDefaults(t.key).name} onChange={e => set('name', e.target.value)} /><small>Blank = {builtInDefaults(t.key).name}. Code: {t.key} (fixed).</small></label>
+        <label>New registrations<select value={t.registration || builtInDefaults(t.key).registration} onChange={e => set('registration', e.target.value)}>{REGISTRATIONS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+      </div>
+      <h4>Licence and vehicle papers (fixed by law)</h4><ul className="parcel-vehicle-rules"><li>{builtInRules(t)[0]}</li></ul>
+      <h4>Shop orders</h4>
+      <label className="parcel-check"><input type="checkbox" checked={t.quickOrders === true} onChange={e => set('quickOrders', e.target.checked)} />Riders with this vehicle take Quick orders</label>
+      <label className="parcel-check"><input type="checkbox" checked={t.normalOrders === true} onChange={e => set('normalOrders', e.target.checked)} />Riders with this vehicle take normal shop orders</label>
+      <small>Both off = parcels only.</small>
     </> : <>
       <h4>Details</h4>
       <div className="parcel-vehicle-grid">

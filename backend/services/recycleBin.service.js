@@ -26,6 +26,9 @@ import DeliveryPayout from '../models/DeliveryPayout.js';
 import WalletLedger from '../models/WalletLedger.js';
 import SellerLedgerEntry from '../models/SellerLedgerEntry.js';
 import RecycleBinItem from '../models/RecycleBinItem.js';
+import VehicleCategory from '../models/VehicleCategory.js';
+import RiderVehicleType from '../models/RiderVehicleType.js';
+import { restoreVehicleRecord, vehicleRecordDependencies } from './vehicleCatalog.service.js';
 import { ADMIN_MODULES, isSuperAdmin } from '../constants/adminPermissions.js';
 import { effectiveAccess, canDo } from './adminRbac.service.js';
 import { executeAccountAction } from './accountLifecycle.service.js';
@@ -64,6 +67,8 @@ const MODEL_FOR_TYPE = {
   storefront_experience: StorefrontExperience,
   service: Service,
   training_video: TrainingVideo,
+  vehicle_category: VehicleCategory,
+  rider_vehicle_type: RiderVehicleType,
 };
 
 export const MODULE_FOR_TYPE = {
@@ -81,6 +86,8 @@ export const MODULE_FOR_TYPE = {
   storefront_experience: 'marketing',
   service: 'services',
   training_video: 'content',
+  vehicle_category: 'parcels',
+  rider_vehicle_type: 'parcels',
 };
 
 export const upsertRecycleBinEntry = async ({
@@ -223,6 +230,9 @@ export const checkPermanentDeleteDependencies = async (recordType, recordId) => 
     await check('seller promotions', SellerPromotion.countDocuments({ packageId: id }));
   } else if (recordType === 'service') {
     await check('service applications', ServiceApplication.countDocuments({ service: id }));
+  } else if (recordType === 'vehicle_category' || recordType === 'rider_vehicle_type') {
+    // A code used by any booking or rider stays for ever, so it is never handed to a different vehicle.
+    deps.push(...await vehicleRecordDependencies(recordType, id));
   }
 
   if (deps.length > 0) {
@@ -346,6 +356,21 @@ export const executeRestoreRecord = async ({ recordType, recordId, actorId, acto
         detail: `Restored Customer Review (${id}) from Recycle Bin.${pending ? PENDING_NOTE : ''}`,
       });
 
+      return { recordType, recordId: id, restored: true, ...(pending ? { recycleBinPending: true } : {}) };
+    }
+
+    if (recordType === 'vehicle_category' || recordType === 'rider_vehicle_type') {
+      // Restored and put back into the parcel policy in one transaction (a vehicle comes back hidden).
+      const { rec } = await restoreVehicleRecord(recordType, id, { actorId, reason });
+      recordChanged = true;
+      const pending = !(await completeBinItem(binItem, 'restoring', {
+        status: 'restored', restoredBy: actorId || null, restoredAt: new Date(), restoreReason: String(reason || ''), restoreRequestId: requestId || null,
+      }));
+      await recordDomainAudit({
+        req, actorId, actorRole, source: 'approval', category: 'approval', action: 'record.restored', module: 'parcels', recordType,
+        recordId: String(id), recordName: binItem?.recordName || rec.name, outcome: 'success', status: 200, reason: reason || undefined,
+        detail: `Restored ${recordType} (${binItem?.recordName || rec.name}) from Recycle Bin.${pending ? PENDING_NOTE : ''}`,
+      });
       return { recordType, recordId: id, restored: true, ...(pending ? { recycleBinPending: true } : {}) };
     }
 
