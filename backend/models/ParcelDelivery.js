@@ -39,7 +39,11 @@ const schema = new mongoose.Schema({
 }, { timestamps: true, optimisticConcurrency: true, minimize: false, autoIndex: false, autoCreate: false });
 schema.index({ reference: 1 }, { unique: true });
 schema.index({ customerId: 1, createdAt: -1 });
-schema.index({ partnerId: 1, status: 1 });
+// Rider lookups: the 10 s offer poll ("assigned to me"), earnings (this week's deliveries, newest first, and
+// lifetime totals), referral counts and per-booking actions. Equality on rider + status, then the delivered time
+// for the week range and its sort. Replaces { partnerId, status }, which is this index's prefix.
+// autoIndex is off for this model: create with  node scripts/prepareParcelIndexes.mjs --apply
+schema.index({ partnerId: 1, status: 1, 'proof.delivery.verifiedAt': -1 });
 schema.index({ status: 1, 'assignment.offer.expiresAt': 1 });
 schema.index({ customerId: 1, 'charges.duePaise': 1 });
 schema.index({ 'fraudWatches.status': 1 });

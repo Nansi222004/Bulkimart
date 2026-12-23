@@ -40,16 +40,26 @@ const visibleNotifications = req => ({
   ] } : {}),
 });
 
-async function visibleNotificationFilter(req) {
+// `within` narrows which notifications the caller will read (e.g. { isRead: false } for the badge). It only
+// limits the order check below; the caller still applies its own conditions to the returned filter.
+async function visibleNotificationFilter(req, within = {}) {
   const filter = visibleNotifications(req);
   if (req.tokenRole !== 'seller') return filter;
   const seller = await Seller.findOne({ userId: req.user._id }).select('_id').lean();
   if (!seller) return filter;
   // Old builds may have persisted premature alerts. Do not delete history,
   // but prevent those rows inflating the seller badge or reappearing as work.
+  // Only orders this seller actually holds a visible "new order" alert for can hide anything, so check just
+  // those instead of every prepaid order the seller ever had. Only ObjectId order ids are taken: the hiding
+  // rule below casts to ObjectId, so a row holding any other type was never hidden and still is not.
+  const alerted = await Notification.distinct('metadata.orderId', {
+    $and: [filter, within, { event: 'ORDER_CREATED', 'metadata.orderId': { $type: 'objectId' } }],
+  });
+  if (!alerted.length) return filter;
   const unpaid = await Order.aggregate([
-    { $match: { 'items.sellerId': seller._id, paymentMethod: { $ne: 'cod' } } },
+    { $match: { _id: { $in: alerted }, 'items.sellerId': seller._id, paymentMethod: { $ne: 'cod' } } },
     { $lookup: { from: 'payments', localField: 'paymentId', foreignField: '_id', as: 'payment' } },
+    // A missing payment record leaves `payment` empty, which matches here: such orders count as unpaid.
     { $match: { 'payment.status': { $nin: ['paid', 'partial_refund', 'refunded'] } } }, { $project: { _id: 1 } },
   ]);
   if (unpaid.length) filter.$nor.push({ event: 'ORDER_CREATED', 'metadata.orderId': { $in: unpaid.map(o => o._id) } });
@@ -114,7 +124,8 @@ export const getMyNotifications = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query, 20, 50);
   // req.user._id — never a client-supplied id — is the only identity this
   // query is ever scoped to, so one user can never page into another's list.
-  const filter = await visibleNotificationFilter(req);
+  const readFilter = req.query.isRead === "true" ? { isRead: true } : req.query.isRead === "false" ? { isRead: false } : {};
+  const filter = await visibleNotificationFilter(req, readFilter);
   if (req.query.isRead === "true") filter.isRead = true;
   if (req.query.isRead === "false") filter.isRead = false;
   if (req.query.event) {
@@ -135,7 +146,7 @@ export const getMyNotifications = asyncHandler(async (req, res) => {
 // @access  Private
 export const getUnreadCount = asyncHandler(async (req, res) => {
   const count = await Notification.countDocuments({
-    ...await visibleNotificationFilter(req),
+    ...await visibleNotificationFilter(req, { isRead: false }),
     isRead: false,
   });
   ok(res, { count });
@@ -168,7 +179,7 @@ export const markNotificationRead = asyncHandler(async (req, res) => {
 export const markAllNotificationsRead = asyncHandler(async (req, res) => {
   const result = await Notification.updateMany(
     // Only this app's list: "mark all read" in the seller app leaves the customer app's unread badge alone.
-    { ...await visibleNotificationFilter(req), isRead: false },
+    { ...await visibleNotificationFilter(req, { isRead: false }), isRead: false },
     { $set: { isRead: true } }
   );
   ok(res, { modified: result.modifiedCount }, "All notifications marked as read");
