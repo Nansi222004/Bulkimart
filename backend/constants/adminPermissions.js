@@ -155,6 +155,9 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/fbb\/orders\/labels$/, methods: ['POST'], module: 'inventory_fbb', action: 'view' },
   { match: /^\/api\/admin\/fbb(\/|$)/, module: 'inventory_fbb' },
   { match: /^\/api\/admin\/orders\/[^/]+\/financial-breakdown$/, module: 'finance', action: 'view' },
+  // Cancelling a booked Shiprocket shipment cancels and refunds the order, and declining a customer's or store's
+  // request is a decision: both are approvals, not plain edits.
+  { match: /^\/api\/admin\/shiprocket\/shipments\/[^/]+\/(cancel|cancel-request\/reject)$/, methods: ['POST'], module: 'orders', action: 'approve' },
   { match: /^\/api\/admin\/(orders|vendor-orders|shiprocket)(\/|$)/, module: 'orders' },
   { match: /^\/api\/admin\/returns\/[^/]+\/(refund|cod-settle)$/, module: 'finance', action: 'approve' },
   // Shipment exceptions are gated by manage_finance today (admin.routes.js), so they sit under finance.

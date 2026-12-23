@@ -19,6 +19,9 @@ const TYPE_LABEL = {
 const FINAL = ['RTO_DELIVERED', 'LOST', 'DAMAGED', 'DESTROYED', 'CANCELLED'];
 const RESTOCKABLE = ['RTO_DELIVERED', 'CANCELLED'];
 const when = (value) => (value ? formatDateTime(value) : '—');
+// open → waiting for an admin; resolving → a decision is running (claimed once); resolved → done.
+const STATE_LABEL = { open: 'Needs review', resolving: 'Processing…', resolved: 'Completed' };
+const STATE_COLOR = { open: '#b45309', resolving: '#1d4ed8', resolved: '#166534' };
 
 export const ShipmentExceptionsTab = () => {
   const { triggerToast } = useAdmin();
@@ -92,7 +95,7 @@ export const ShipmentExceptionsTab = () => {
               {rows.map((row) => (
                 <tr key={row._id}>
                   <td><b>{row.orderNo}</b>{row.exchange ? <div style={{ fontSize: 11, color: '#075985' }}>Exchange replacement</div> : null}<div style={{ fontSize: 11, color: '#64748b' }}>{row.status}</div></td>
-                  <td>{TYPE_LABEL[row.shiprocket?.exception?.type] || row.shiprocket?.exception?.type}<div style={{ fontSize: 11, color: '#64748b' }}>{row.shiprocket?.exception?.providerStatus}</div></td>
+                  <td>{TYPE_LABEL[row.shiprocket?.exception?.type] || row.shiprocket?.exception?.type}<div style={{ fontSize: 11, color: '#64748b' }}>{row.shiprocket?.exception?.providerStatus}</div><div style={{ fontSize: 11, fontWeight: 700, color: STATE_COLOR[row.shiprocket?.exception?.status] || '#64748b' }}>{STATE_LABEL[row.shiprocket?.exception?.status] || ''}</div></td>
                   <td>{row.shiprocket?.courier || '—'}<div style={{ fontSize: 11 }}>{row.shiprocket?.awb}</div></td>
                   <td>{row.userId?.name || '—'}</td>
                   <td>₹{row.pricing?.totalAmount ?? 0} · {String(row.paymentMethod || '').toUpperCase()}</td>

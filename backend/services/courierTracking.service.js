@@ -121,6 +121,8 @@ export const stampDelivered = (order, deliveredAt = new Date()) => {
   }
 };
 
+// Cancellation states in which a cancelled scan belongs to Bulkimart's own cancellation (not an external one).
+const OWN_CANCELLATION_STATES = ['cancelling', 'awaiting_provider', 'uncertain', 'confirmed', 'completed'];
 const ACTIVE_ORDER_STATES = [ORDER_STATUS.PREPARING, ORDER_STATUS.DISPATCHED, ORDER_STATUS.OUT_FOR_DELIVERY];
 const JOURNEY = [ORDER_STATUS.PREPARING, ORDER_STATUS.DISPATCHED, ORDER_STATUS.OUT_FOR_DELIVERY, ORDER_STATUS.DELIVERED];
 
@@ -207,7 +209,7 @@ export async function applyForwardTracking({ awb, shipmentId, statusId, status, 
     else outcome = 'applied';
 
     sr.webhookEvents.push({ eventId: key, status: status || mapped?.key, receivedAt: now, statusId: resolvedId || undefined, source, outcome });
-    let statusChanged = null, exceptionOpened = false, exceptionClosed = false;
+    let statusChanged = null, exceptionOpened = false, exceptionClosed = false, cancellationConfirmed = false;
     if (outcome !== 'stale') {
       sr.trackingStatus = status || mapped?.key;
       sr.trackingUpdatedAt = now;
@@ -218,7 +220,18 @@ export async function applyForwardTracking({ awb, shipmentId, statusId, status, 
       sr.trackingStatusId = resolvedId;
       sr.trackingRank = mapped.rank;
       if (mapped.order) statusChanged = advanceOrder(order, mapped.order, status || mapped.key, now);
-      if (mapped.exception) exceptionOpened = flagException(order, mapped.exception, resolvedId, status || mapped.key, now);
+      // A cancelled scan for a cancellation an admin started (shipmentCancellation.service.js) is its confirmation,
+      // not a new problem: it never opens an exception, and refund/stock run once through the cancellation claim.
+      const ownCancellation = mapped.exception === 'CANCELLED' && OWN_CANCELLATION_STATES.includes(sr.cancellation?.state);
+      if (ownCancellation) {
+        if (!['confirmed', 'completed'].includes(sr.cancellation.state)) {
+          sr.cancellation.state = 'confirmed';
+          sr.cancellation.confirmedAt = now;
+          sr.cancellation.confirmedVia = 'webhook';
+          sr.cancellation.history.push({ state: 'confirmed', at: now, by: 'shiprocket', note: `Cancelled scan (${status || mapped.key})` });
+          cancellationConfirmed = true;
+        }
+      } else if (mapped.exception) exceptionOpened = flagException(order, mapped.exception, resolvedId, status || mapped.key, now);
       // An exception an admin is deciding right now ('resolving') is left to that decision.
       if (statusChanged === ORDER_STATUS.DELIVERED && sr.exception?.status === 'open') {
         // Delivered after a failed attempt or a lost scan: the problem resolved itself.
@@ -237,7 +250,8 @@ export async function applyForwardTracking({ awb, shipmentId, statusId, status, 
       if (['DocumentNotFoundError', 'VersionError'].includes(error.name)) continue; // another scan won; re-read
       throw error;
     }
-    await logCourierEvent({ ...base, orderId: order._id, outcome, detail: [statusChanged && `order → ${statusChanged}`, exceptionOpened && `exception ${sr.exception.type}`, exceptionClosed && 'exception closed by delivery'].filter(Boolean).join('; ') || undefined });
+    await logCourierEvent({ ...base, orderId: order._id, outcome, detail: [statusChanged && `order → ${statusChanged}`, exceptionOpened && `exception ${sr.exception.type}`, exceptionClosed && 'exception closed by delivery', cancellationConfirmed && 'confirmed the admin cancellation'].filter(Boolean).join('; ') || undefined });
+    if (cancellationConfirmed) await import('./shipmentCancellation.service.js').then(({ finishAfterWebhook }) => finishAfterWebhook(order._id));
 
     // FBB: the courier's first pickup scan is when the parcel left the warehouse (recorded once).
     if (statusChanged && order.deliveryMethod === 'fbb' && !order.fbb?.handedOverAt) {
@@ -266,6 +280,26 @@ export async function applyForwardTracking({ awb, shipmentId, statusId, status, 
 }
 
 /**
+ * Poll Shiprocket once for one forward shipment and apply its latest status through the same path as a webhook.
+ * Used by the scheduled reconciliation and by the admin "Check now" button. Returns null when Shiprocket has no
+ * status yet; otherwise the applyForwardTracking result (a repeated poll of an unchanged status is a duplicate).
+ */
+export async function pollForwardShipment({ order, provider, environment, now = new Date() }) {
+  await Order.updateOne({ _id: order._id }, { $set: { 'shiprocket.trackingCheckedAt': now } });
+  const data = await provider.trackForwardShipment(order.shiprocket.shipmentId);
+  const tracking = data?.tracking_data;
+  const track = (tracking?.shipment_track || []).find((row) => String(row.shipment_id) === String(order.shiprocket.shipmentId)) || tracking?.shipment_track?.[0];
+  const statusId = tracking?.shipment_status ?? track?.current_status_id;
+  if (!track && !statusId) return null;
+  return applyForwardTracking({
+    awb: track?.awb_code || order.shiprocket.awb, shipmentId: order.shiprocket.shipmentId, statusId, status: track?.current_status,
+    eventId: `RECON:${order.shiprocket.shipmentId}:${resolveStatusId(statusId, track?.current_status) || clean(track?.current_status)}`,
+    environment: order.shiprocket.environment || environment, source: 'reconciliation',
+    payload: { shipment_status: String(statusId ?? ''), current_status: clean(track?.current_status).slice(0, 200) },
+  });
+}
+
+/**
  * Scheduled reconciliation for shipments whose webhooks were missed: poll Shiprocket for Shiprocket-booked
  * orders still on their way that have not been checked recently, and apply the latest status through the same
  * path as a webhook. A repeated poll of an unchanged status is a duplicate and does nothing.
@@ -283,20 +317,9 @@ export async function reconcileForwardTracking({ limit = 10, staleMs = 2 * 60 * 
   const summary = { checked: 0, applied: 0, failed: 0 };
   for (const order of orders) {
     summary.checked += 1;
-    await Order.updateOne({ _id: order._id }, { $set: { 'shiprocket.trackingCheckedAt': now } });
     try {
-      const data = await provider.trackForwardShipment(order.shiprocket.shipmentId);
-      const tracking = data?.tracking_data;
-      const track = (tracking?.shipment_track || []).find((row) => String(row.shipment_id) === String(order.shiprocket.shipmentId)) || tracking?.shipment_track?.[0];
-      const statusId = tracking?.shipment_status ?? track?.current_status_id;
-      if (!track && !statusId) continue;
-      const result = await applyForwardTracking({
-        awb: track?.awb_code || order.shiprocket.awb, shipmentId: order.shiprocket.shipmentId, statusId, status: track?.current_status,
-        eventId: `RECON:${order.shiprocket.shipmentId}:${resolveStatusId(statusId, track?.current_status) || clean(track?.current_status)}`,
-        environment: order.shiprocket.environment || environment, source: 'reconciliation',
-        payload: { shipment_status: String(statusId ?? ''), current_status: clean(track?.current_status).slice(0, 200) },
-      });
-      if (result.applied) summary.applied += 1;
+      const result = await pollForwardShipment({ order, provider, environment, now });
+      if (result?.applied) summary.applied += 1;
     } catch (err) {
       summary.failed += 1;
       console.warn(`[COURIER TRACKING] reconciliation for shipment ${order.shiprocket.shipmentId} failed: ${err.message}`);
@@ -356,6 +379,11 @@ export async function resolveShipmentException({ orderId, adminId, decision, res
       throw httpError(409, result.reason || 'The order could not be cancelled');
     }
     outcome = restock ? 'cancelled_refunded_restocked' : 'cancelled_refunded';
+    // A customer/seller request that was satisfied by cancelling in the Shiprocket panel is now done.
+    await Order.updateOne({ _id: orderId, 'shiprocket.cancellation.state': { $in: ['requested', 'request_rejected', 'provider_rejected', 'provider_error'] } }, {
+      $set: { 'shiprocket.cancellation.state': 'completed', 'shiprocket.cancellation.completedAt': new Date(), 'shiprocket.cancellation.processedBy': adminId },
+      $push: { 'shiprocket.cancellation.history': { state: 'completed', at: new Date(), by: `admin:${adminId}`, note: 'Resolved through Shipment Exceptions (cancelled at Shiprocket)' } },
+    });
   }
   await Order.updateOne({ _id: orderId, 'shiprocket.exception.resolution.token': token }, {
     $set: { 'shiprocket.exception.status': 'resolved', 'shiprocket.exception.resolution.outcome': outcome, 'shiprocket.exception.updatedAt': new Date() },
@@ -369,6 +397,60 @@ export async function resolveShipmentException({ orderId, adminId, decision, res
     }).catch(() => {});
   }
   return Order.findById(orderId).select('orderNo status shiprocket timeline pricing paymentMethod');
+}
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const FORWARD_BUCKETS = {
+  all: {},
+  not_booked: { $or: [{ 'shiprocket.awb': { $in: [null, ''] } }, { 'shiprocket.status': { $in: SETUP_LOCK_STATES } }] },
+  in_transit: { status: { $in: ACTIVE_ORDER_STATES }, 'shiprocket.awb': { $nin: [null, ''] }, 'shiprocket.exception.status': { $nin: ['open', 'resolving'] } },
+  delivered: { status: ORDER_STATUS.DELIVERED },
+  problem: { 'shiprocket.exception.status': { $in: ['open', 'resolving'] } },
+  // Customer/store cancellation requests and admin cancellations not finished yet.
+  cancellation: { 'shiprocket.cancellation.state': { $in: ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'provider_error', 'confirmed'] } },
+};
+const RETURN_BUCKETS = {
+  all: {},
+  not_booked: { 'reverseBooking.state': { $in: ['creating', null] } },
+  in_transit: { 'reverseBooking.state': 'booked', 'reverseBooking.deliveredAt': null },
+  delivered: { 'reverseBooking.deliveredAt': { $ne: null } },
+  problem: { 'reverseBooking.state': { $in: ['uncertain', 'failed', 'cancel_pending'] } },
+  cancellation: { _id: null }, // forward shipments only
+};
+export const COURIER_SHIPMENT_BUCKETS = Object.keys(FORWARD_BUCKETS);
+
+/**
+ * Every Shiprocket shipment for the admin tracking screen: deliveries (orders booked with Shiprocket) or return
+ * pickups. Read-only and without customer names, phones or street addresses: only the order/return number,
+ * courier, AWB, tracking state, destination city/PIN and the seller's store name.
+ */
+export async function listCourierShipments({ direction = 'forward', bucket = 'all', q = '', page = 1, limit = 25, allowedIds } = {}) {
+  const search = String(q || '').trim().slice(0, 64);
+  const searchRegex = search ? new RegExp(`^${escapeRegex(search)}`, 'i') : null;
+  if (direction === 'return') {
+    const { default: Return } = await import('../models/Return.js');
+    const filter = { pickupMethod: 'SHIPROCKET', ...RETURN_BUCKETS[bucket] };
+    if (searchRegex) filter.$and = [{ $or: [{ returnNumber: searchRegex }, { awbNumber: search }, { 'reverseBooking.shipmentId': search }] }];
+    if (Array.isArray(allowedIds)) filter._id = { $in: allowedIds };
+    const [rows, total] = await Promise.all([
+      Return.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit)
+        .select('returnNumber status orderId sellerId awbNumber courierName trackingUrl pickupScheduledAt pickedUpAt inTransitAt reverseBooking.state reverseBooking.environment reverseBooking.shipmentId reverseBooking.providerStatus reverseBooking.trackingState reverseBooking.deliveredAt reverseBooking.error reverseBooking.events requestedAt updatedAt')
+        .populate('orderId', 'orderNo').populate('sellerId', 'storeDetails.name businessName').lean(),
+      Return.countDocuments(filter),
+    ]);
+    return { rows: rows.map((row) => ({ ...row, events: (row.reverseBooking?.events || []).slice(-20) })), total, page, limit };
+  }
+  const filter = { deliveryType: 'shiprocket', ...FORWARD_BUCKETS[bucket] };
+  if (searchRegex) filter.$and = [{ $or: [{ orderNo: searchRegex }, { 'shiprocket.awb': search }, { 'shiprocket.shipmentId': search }] }];
+  if (Array.isArray(allowedIds)) filter._id = { $in: allowedIds };
+  const [rows, total] = await Promise.all([
+    Order.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit)
+      .select('orderNo status type paymentMethod pricing.totalAmount items.sellerId shippingAddress.city shippingAddress.pincode codFinance.status createdAt updatedAt shiprocket.environment shiprocket.orderId shiprocket.shipmentId shiprocket.awb shiprocket.courier shiprocket.trackingUrl shiprocket.status shiprocket.trackingStatus shiprocket.trackingStatusId shiprocket.trackingUpdatedAt shiprocket.trackingCheckedAt shiprocket.deliveredConfirmedAt shiprocket.exception.status shiprocket.exception.type shiprocket.lastError shiprocket.trackingRank shiprocket.cancellation.state shiprocket.cancellation.requestedBy.kind shiprocket.cancellation.requestReason shiprocket.cancellation.requestedAt shiprocket.cancellation.completionError')
+      .populate('items.sellerId', 'storeDetails.name businessName').lean(),
+    Order.countDocuments(filter),
+  ]);
+  // One order is one seller's parcel: show its store instead of the item list.
+  return { rows: rows.map(({ items, ...row }) => ({ ...row, sellerId: items?.find((item) => item.sellerId)?.sellerId || null })), total, page, limit };
 }
 
 /** Admin list of shipment exceptions (open first). */

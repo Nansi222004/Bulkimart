@@ -52,6 +52,7 @@ import CampaignsTab from '../components/CampaignsTab';
 import AdvertisingWorkspace from '../../../components/advertising/AdvertisingWorkspace';
 import ReturnsTab from '../components/ReturnsTab';
 import ShipmentExceptionsTab from '../components/ShipmentExceptionsTab';
+import CourierTrackingTab from '../components/CourierTrackingTab';
 import FbbTab from '../components/FbbTab';
 import AccessSecurityTab from '../components/AccessSecurityTab';
 import ApprovalsTab from '../components/ApprovalsTab';
@@ -153,6 +154,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'campaigns':          return <CampaignsTab />;
       case 'returns':            return <ReturnsTab />;
       case 'shipment-exceptions': return <ShipmentExceptionsTab />;
+      case 'courier-tracking':   return <PageErrorBoundary name="admin-courier-tracking"><CourierTrackingTab /></PageErrorBoundary>;
       case 'fbb':                return <PageErrorBoundary name="admin-fbb"><FbbTab /></PageErrorBoundary>;
       // RBAC Phase 0 — Super Admin only (the server refuses everyone else).
       case 'access-security':    return <PageErrorBoundary name="admin-access-security"><AccessSecurityTab /></PageErrorBoundary>;

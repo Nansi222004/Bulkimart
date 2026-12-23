@@ -86,6 +86,7 @@ export const LeftSidebar = ({ collapsed, setCollapsed }) => {
         { id: 'qcom-orders', label: 'Quick Commerce Orders', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg> },
         { id: 'wholesale-orders', label: 'Wholesale Orders', icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="12" width="8" height="8" rx="1" /><rect x="13" y="12" width="8" height="8" rx="1" /><rect x="8" y="3" width="8" height="8" rx="1" /></svg> },
         { id: 'fbb', label: 'FBB Warehouse & Orders', icon: <span aria-hidden="true">🏬</span> },
+        { id: 'courier-tracking', label: 'Shiprocket Tracking', icon: <span aria-hidden="true">🚚</span> },
       ]
     },
     {

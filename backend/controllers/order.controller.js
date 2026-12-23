@@ -82,6 +82,7 @@ import { distanceKm } from '../utils/geo.js';
 import { mutateInventory, resolveInventoryItem } from '../services/inventory.service.js';
 import { orderHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
 import { moveCodFeeFromCancelledOrder } from '../services/codFeeTransfer.service.js';
+import { customerCancellationView } from '../services/shipmentCancellation.service.js';
 import {
   createOrdersFromGroups,
   validateGroupsStock,
@@ -206,6 +207,20 @@ const claimCourierExceptionCancellation = async (order, reason, token, session) 
   const result = await Order.updateOne(
     { _id: order._id, status: { $in: [ORDER_STATUS.PREPARING, ORDER_STATUS.DISPATCHED, ORDER_STATUS.OUT_FOR_DELIVERY] },
       'shiprocket.exception.status': 'resolving', 'shiprocket.exception.resolution.token': token },
+    { $set: { status: ORDER_STATUS.CANCELLED, cancelReason: reason }, $push: { timeline: { status: ORDER_STATUS.CANCELLED, timestamp: new Date(), note: reason } } },
+    { session }
+  );
+  if (result.modifiedCount !== 1) throw httpError(409, 'This order has already changed and cannot be cancelled again');
+};
+
+/**
+ * Shiprocket confirmed the forward shipment was cancelled (shipmentCancellation.service.js). The status move and the
+ * 'confirmed' marker are the claim: exactly one caller cancels the order, so refund and stock run once.
+ */
+const claimProviderCancellation = async (order, reason, session) => {
+  const result = await Order.updateOne(
+    { _id: order._id, status: { $in: [ORDER_STATUS.PLACED, ORDER_STATUS.CONFIRMED, ORDER_STATUS.PREPARING, ORDER_STATUS.DISPATCHED] },
+      deliveryType: 'shiprocket', 'shiprocket.cancellation.state': 'confirmed' },
     { $set: { status: ORDER_STATUS.CANCELLED, cancelReason: reason }, $push: { timeline: { status: ORDER_STATUS.CANCELLED, timestamp: new Date(), note: reason } } },
     { session }
   );
@@ -1126,6 +1141,10 @@ export const createUnifiedOrder = asyncHandler(async (req, res) => {
 const CUSTOMER_HIDDEN_ORDER_FIELDS = ['fbb.chargeTerms', 'fbb.acceptedBy', 'fbb.packedBy', 'fbb.handoffSource', 'fbb.returnInspection',
   'externalShipment.deliveryFeePayee', 'externalShipment.enteredBy', 'externalShipment.dispute.resolvedBy'];
 const withoutHiddenOrderFields = (order) => {
+  if (order?.shiprocket?.orderId || order?.shiprocket?.cancellation) {
+    Object.assign(order, customerCancellationView(order));
+    delete order.shiprocket.cancellation;
+  }
   for (const path of CUSTOMER_HIDDEN_ORDER_FIELDS) {
     const keys = path.split('.');
     const parent = keys.slice(0, -1).reduce((node, key) => (node && typeof node === 'object' ? node[key] : undefined), order);
@@ -1248,6 +1267,8 @@ export const trackOrder = asyncHandler(async (req, res) => {
   return ok(res, {
     orderNo: order.orderNo,
     status: order.status,
+    // Booked with Shiprocket: whether the customer may ask to cancel, and where that request stands.
+    ...(order.shiprocket?.orderId ? customerCancellationView(order) : {}),
     // Which storefront this came from. Live tracking is a Quick Commerce idea —
     // a Shop All parcel travels by courier for days and has no rider to follow —
     // so the client needs this to decide whether a map means anything.
@@ -1380,8 +1401,16 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   if (!CANCELLABLE_STATUSES.includes(order.status)) {
     throw httpError(400, `An order that is already "${order.status}" cannot be cancelled`);
   }
-  if (order.shiprocket?.orderId || ['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)) {
-    throw httpError(409, 'This order already has a courier shipment. Cancel it with the provider before cancelling the Bulkimart order.');
+  // Shiprocket is booking the courier right now: wait for it to finish, then the request flow below applies.
+  if (['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)) {
+    throw httpError(409, 'We are booking the courier for this order right now. Please try again in a few minutes.', { code: 'COURIER_BOOKING_IN_PROGRESS' });
+  }
+  // Already booked with Shiprocket: the courier booking must be cancelled first, so this becomes a request that
+  // Bulkimart processes (shipmentCancellation.service.js). The customer is never sent to Shiprocket.
+  if (order.shiprocket?.orderId) {
+    const { requestShipmentCancellation, customerCancellationView } = await import('../services/shipmentCancellation.service.js');
+    const result = await requestShipmentCancellation({ orderId: order._id, kind: 'customer', actorId: req.user._id, reason: req.body?.reason });
+    return res.status(202).json({ success: true, message: result.message, data: { cancellationRequested: true, ...customerCancellationView(result.order) } });
   }
   // An FBB parcel already on its way cannot be put back on sale by a cancellation; it comes back as an RTO and is inspected.
   if (order.fbb?.handedOverAt) throw httpError(409, 'This order has already left the Bulkimart warehouse and can no longer be cancelled.');
@@ -1543,14 +1572,14 @@ export const reportNotReceived = asyncHandler(async (req, res) => {
   return ok(res, { status: order.status, dispute: order.externalShipment?.dispute }, 'Thanks — we will check with the seller and update you.');
 });
 
-export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, cancelledBy, vendorDecision, suppressNotification = false, courierException = null, externalCourier = null, riderUnclaimed = false }) => {
+export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, cancelledBy, vendorDecision, suppressNotification = false, courierException = null, externalCourier = null, providerCancellation = null, riderUnclaimed = false }) => {
   const order = await Order.findById(orderId);
   if (!order) return { ok: false, reason: 'Order not found' };
 
   if (allowedFrom && !allowedFrom.includes(order.status)) {
     return { ok: false, reason: `An order that is already ${order.status} cannot be cancelled` };
   }
-  if (!courierException && (order.shiprocket?.orderId || ['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status))) {
+  if (!courierException && !(providerCancellation && order.shiprocket?.cancellation?.state === 'confirmed') && (order.shiprocket?.orderId || ['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status))) {
     return { ok: false, reason: 'A courier shipment already exists; provider cancellation must be confirmed first' };
   }
 
@@ -1561,6 +1590,7 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
     await session.withTransaction(async () => {
       if (courierException) await claimCourierExceptionCancellation(order, reason, courierException.token, session);
       else if (externalCourier) await claimExternalCourierCancellation(order, reason, externalCourier, session);
+      else if (providerCancellation) await claimProviderCancellation(order, reason, session);
       else await claimCancellation(order, reason, session, vendorDecision ? { vendorDecision } : {}, { riderUnclaimed });
       order.cancelReason = reason;
       // Put every unit back (for a courier exception, only when the admin confirmed the parcel is back).
@@ -1583,7 +1613,7 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
           quarantined.push({ productId: item.productId, variantId: item.variantId, sellerId: item.sellerId, qty: item.qty });
           continue;
         }
-        if ((courierException && !courierException.restock) || (externalCourier && !externalCourier.restock)) continue;
+        if ((courierException && !courierException.restock) || (externalCourier && !externalCourier.restock) || (providerCancellation && !providerCancellation.restock)) continue;
         if (item.fulfillmentType !== 'digital' || item.stockReserved) await mutateInventory({ productId: item.productId, variantId: item.variantId, quantity: item.qty, session, restore: true,
           deliveryMethod: item.deliveryMethod, warehouseId: order.origin?.warehouseId, fbbHandedOver: handedOver, reference });
       }

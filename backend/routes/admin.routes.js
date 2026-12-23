@@ -95,6 +95,7 @@ import { getManualAssignmentQueue, assignDeliveryPartner, setStorePickupLocation
 import { listRiderDocumentsAdmin, getRiderDocumentsAdmin, reviewRiderDocumentAdmin, uploadParcelVehicleImage } from '../controllers/riderDocument.controller.js';
 import { getLiveDispatch, getDeliveryHistory, exportDeliveryHistory } from '../controllers/adminDeliveryOps.controller.js';
 import { getShipmentExceptions, getShipmentEvents, resolveShipmentExceptionAdmin, getExternalShipmentIssues, resolveExternalShipmentAdmin } from '../controllers/shipmentException.controller.js';
+import { getCourierShipments, getCourierShipmentEvents, refreshCourierShipment, getShipmentCancellation, cancelShipmentAdmin, rejectShipmentCancellationAdmin } from '../controllers/courierShipments.controller.js';
 import adminFbbRoutes from './adminFbb.routes.js';
 import {
   listSellerLedgerAdmin, getSellerBalancesAdmin, getOrderFinanceAdmin,
@@ -244,6 +245,14 @@ router.get('/delivery-assignments', getManualAssignmentQueue);
 // Live trips, riders on shift and today's outcomes (Live Dispatch, Active Deliveries, Tracking).
 router.get('/delivery-live', getLiveDispatch);
 router.get('/shiprocket/environment', (_req, res) => res.json({ success: true, data: getShiprocketCapabilities() }));
+// Shiprocket tracking screen: every courier delivery and return pickup (orders permission, record scope applied).
+router.get('/shiprocket/shipments', getCourierShipments);
+router.get('/shiprocket/shipments/:orderId/events', getCourierShipmentEvents);
+router.post('/shiprocket/shipments/:orderId/refresh', refreshCourierShipment);
+// Cancelling a booked forward shipment (Shiprocket first, then the order): approval-level orders permission.
+router.get('/shiprocket/shipments/:orderId/cancellation', getShipmentCancellation);
+router.post('/shiprocket/shipments/:orderId/cancel', cancelShipmentAdmin);
+router.post('/shiprocket/shipments/:orderId/cancel-request/reject', rejectShipmentCancellationAdmin);
 router.post('/delivery-assignments/:id', assignDeliveryPartner);
 router.patch('/sellers/:id/pickup-location', setStorePickupLocation);
 

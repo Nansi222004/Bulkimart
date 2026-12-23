@@ -165,10 +165,13 @@ export default function OrderTrackingScreen() {
 
 function TrackingBody({ selectedOrder, close, theme, insets }) {
   const ui = useFeedback();
-  const { activeRider, returnPickupOtp, setReviewProductId, addToCart, replaceNav, switchCartChannel, setActiveMode, fetchOrders } = useUser();
+  const { activeRider, returnPickupOtp, setReviewProductId, addToCart, replaceNav, switchCartChannel, setActiveMode, fetchOrders, cancelOrder } = useUser();
   const primary = theme.primaryColor;
   const orderId = selectedOrder._id;
   const [track, setTrack] = useState(null);
+  // Booked with Shiprocket: the customer asks to cancel; Bulkimart cancels the courier booking first.
+  const [cancelForm, setCancelForm] = useState(null); // null | { reason, busy, error }
+  const [cancelOutcome, setCancelOutcome] = useState(null);
   const [riderLive, setRiderLive] = useState(null);
 
   const loadTrack = useCallback(async () => {
@@ -395,6 +398,43 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
         {activeRider.otp ? <View style={[styles.otpInline, { borderColor: primary }]}><Text style={{ fontSize: 11, fontWeight: '700', color: '#94a3b8' }}>DELIVERY OTP</Text><Text style={{ fontSize: 20, fontWeight: '900', color: primary, letterSpacing: 3 }}>{activeRider.otp}</Text></View> : null}
       </View>}
 
+      {(() => {
+        const view = cancelOutcome || track || selectedOrder;
+        const request = view?.cancellationRequest;
+        const canRequest = view?.canRequestCancellation && request?.status !== 'pending' && !isCancelled;
+        if (!request && !canRequest) return null;
+        const tone = request?.status === 'pending' ? ['#fffbeb', '#92400e'] : request?.status === 'cancelled' ? ['#f0fdf4', '#166534'] : ['#f8fafc', '#334155'];
+        const submit = async () => {
+          const reason = (cancelForm?.reason || '').trim();
+          if (reason.length < 3) { setCancelForm(f => ({ ...f, error: 'Please tell us why you want to cancel.' })); return; }
+          setCancelForm(f => ({ ...f, busy: true, error: '' }));
+          const result = await cancelOrder(orderId, reason);
+          if (!result.ok) { setCancelForm(f => ({ ...f, busy: false, error: result.message || 'Could not send your request' })); return; }
+          setCancelForm(null);
+          setCancelOutcome({ canRequestCancellation: false, cancellationRequest: { status: 'pending', message: result.message } });
+          loadTrack();
+        };
+        return (
+          <Card style={request ? { backgroundColor: tone[0] } : undefined}>
+            {request ? <Text accessibilityRole="text" style={{ fontSize: 13, fontWeight: '700', color: tone[1] }}>{request.message}</Text> : null}
+            {canRequest && !cancelForm ? <>
+              <Text style={{ fontSize: 12.5, color: '#64748b', marginTop: request ? 8 : 0 }}>This order has already been packed and booked with the courier. You can still ask to cancel it before the courier picks it up.</Text>
+              <Pressable accessibilityRole="button" onPress={() => setCancelForm({ reason: '', busy: false, error: '' })} style={[styles.cancelBtn, { marginTop: 10 }]}><Text style={{ fontWeight: '800', color: '#0f172a' }}>Request cancellation</Text></Pressable>
+            </> : null}
+            {cancelForm ? <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '800' }}>Why do you want to cancel?</Text>
+              <TextInput value={cancelForm.reason} onChangeText={v => setCancelForm(f => ({ ...f, reason: v.slice(0, 500) }))} multiline numberOfLines={2} placeholderTextColor="#94a3b8" style={[styles.input, { minHeight: 60, textAlignVertical: 'top' }]} />
+              <Text style={{ fontSize: 11.5, color: '#64748b' }}>We will ask the courier to cancel the booking. Your order is cancelled, and any refund started, only once the courier confirms.</Text>
+              {cancelForm.error ? <Text accessibilityRole="alert" style={{ fontSize: 12, color: '#b91c1c' }}>{cancelForm.error}</Text> : null}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable accessibilityRole="button" disabled={cancelForm.busy} onPress={submit} style={[styles.cancelBtn, { backgroundColor: '#dc2626', borderColor: '#dc2626', flex: 1 }]}><Text style={{ fontWeight: '800', color: '#fff' }}>{cancelForm.busy ? 'Sending…' : 'Send request'}</Text></Pressable>
+                <Pressable accessibilityRole="button" disabled={cancelForm.busy} onPress={() => setCancelForm(null)} style={[styles.cancelBtn, { flex: 1 }]}><Text style={{ fontWeight: '800', color: '#0f172a' }}>Keep my order</Text></Pressable>
+              </View>
+            </View> : null}
+          </Card>
+        );
+      })()}
+
       <Card>
         <Eyebrow style={{ marginBottom: 16 }}>Fulfillment Live Timeline</Eyebrow>
         <View style={{ gap: 20 }}>
@@ -561,6 +601,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
 
 
 const styles = StyleSheet.create({
+  cancelBtn: { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   chatSupport: { alignSelf: 'flex-start', marginTop: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1.5, borderColor: '#078ccb', backgroundColor: '#eaf9fe' },
   chatSupportText: { fontSize: 13, fontWeight: '800', color: '#078ccb' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 20, backgroundColor: '#f8fafc' },

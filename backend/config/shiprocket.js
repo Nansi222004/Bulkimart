@@ -6,6 +6,9 @@ let shiprocketToken = null;
 let tokenExpiry = null;
 let tokenEnvironment = null;
 
+/** Forget the cached token (Shiprocket answered 401), so the next call logs in again. */
+export const resetShiprocketToken = () => { shiprocketToken = null; tokenExpiry = null; tokenEnvironment = null; };
+
 /**
  * Get cached/fresh authorization token from Shiprocket API
  */

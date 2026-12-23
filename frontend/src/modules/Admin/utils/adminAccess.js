@@ -22,7 +22,7 @@ const MODULE_TABS = {
   products: ['products', 'vendor-products', 'wholesale'],
   catalog: ['categories', 'categories-all', 'categories-header', 'categories-main', 'categories-sub', 'categories-fields', 'return-policies'],
   inventory_fbb: ['fbb', 'inventory'],
-  orders: ['ecom-orders', 'qcom-orders', 'wholesale-orders', 'vendor-orders', 'vendor-order-history'],
+  orders: ['ecom-orders', 'qcom-orders', 'wholesale-orders', 'vendor-orders', 'vendor-order-history', 'courier-tracking'],
   returns: ['returns'],
   delivery: ['delivery-partners', 'delivery-all', 'delivery-pending', 'delivery-active', 'delivery-suspended', 'delivery-dashboard', 'delivery-active-ops',
     'delivery-assignment', 'cancellations', 'seller-cancellations', 'cancellation-rules', 'delivery-tracking', 'delivery-history', 'delivery-performance', 'delivery-zones', 'vehicle-documents'],

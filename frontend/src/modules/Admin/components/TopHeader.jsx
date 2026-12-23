@@ -55,6 +55,7 @@ const resolveSearchTab = (query) => {
   if (/training|coaching|tutorial/.test(q)) return 'training-videos';
   if (/notification|broadcast/.test(q)) return 'notifications';
   if (/rto|shipment exception|lost parcel|damaged parcel/.test(q)) return 'shipment-exceptions';
+  if (/shiprocket|courier|awb/.test(q)) return 'courier-tracking';
   if (/return|refund/.test(q)) return 'returns';
   if (/review|rating/.test(q)) return 'user-reviews';
   return null;

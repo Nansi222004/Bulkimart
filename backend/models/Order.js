@@ -505,6 +505,38 @@ const orderSchema = new Schema(
           outcome: String,
         },
       },
+      /**
+       * Cancelling a booked forward shipment (services/shipmentCancellation.service.js). Shiprocket is the source
+       * of truth: the Bulkimart order is cancelled (refund + stock, once) only after Shiprocket confirms.
+       *   requested         customer or seller asked; waits for an admin
+       *   request_rejected  an admin declined the request (order unchanged)
+       *   cancelling        an admin's cancel call to Shiprocket is in flight (claimed by `token`)
+       *   awaiting_provider Shiprocket accepted the request but has not confirmed it yet
+       *   uncertain         the call timed out / failed mid-way: check Shiprocket before trying again
+       *   provider_rejected Shiprocket refused (e.g. already picked up); order unchanged
+       *   provider_error    the call never reached Shiprocket (login failed); safe to retry
+       *   confirmed         Shiprocket confirmed; finishing the Bulkimart cancellation (retryable)
+       *   completed         order cancelled, refund and stock handled
+       */
+      cancellation: {
+        state: { type: String, enum: ['requested', 'request_rejected', 'cancelling', 'awaiting_provider', 'uncertain', 'provider_rejected', 'provider_error', 'confirmed', 'completed'] },
+        requestedBy: { kind: { type: String, enum: ['customer', 'seller', 'admin'] }, id: ObjectId },
+        requestReason: String,
+        requestedAt: Date,
+        processedBy: { type: ObjectId, ref: 'Admin' },
+        reason: String,
+        decisionNote: String,
+        restock: Boolean,
+        token: String,
+        attempts: { type: Number, default: 0 },
+        lastAttemptAt: Date,
+        providerMessage: String,
+        confirmedAt: Date,
+        confirmedVia: { type: String, enum: ['api', 'order_lookup', 'webhook'] },
+        completedAt: Date,
+        completionError: String,
+        history: [{ _id: false, state: String, at: Date, by: String, note: String }],
+      },
       idempotencyKey: String,
       operationId: String,
       requestedAt: Date,
@@ -695,6 +727,9 @@ orderSchema.index({ 'items.sellerId': 1, createdAt: -1 });
 orderSchema.index({ deliveryPartnerId: 1, status: 1 });
 // Duplicate external tracking-number check (Self Delivery courier hand-off). Sparse: only those orders carry it.
 orderSchema.index({ 'externalShipment.awb': 1 }, { sparse: true });
+// Shiprocket webhooks, COD remittance lines and the admin tracking search all look orders up by AWB.
+orderSchema.index({ 'shiprocket.awb': 1 }, { sparse: true });
+orderSchema.index({ deliveryType: 1, updatedAt: -1 });
 
 const itemFinancialEvidence = items => JSON.stringify((items || []).map(item => ({ id: String(item._id), product: String(item.productId), seller: String(item.sellerId || ''), variant: String(item.variantId || ''), qty: item.qty, price: item.price, tax: item.productTax })));
 orderSchema.pre('save', async function () {

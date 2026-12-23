@@ -991,7 +991,10 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   const heldDeliveryId = releasedTrip ? null : order.deliveryId;
   // Sent to riders but none has taken it: the seller may still cancel (the "No rider has taken this order" screen).
   const unclaimedDispatch = status === 'cancelled' && unclaimedRiderDispatch({ ...order.toObject(), deliveryId: heldDeliveryId });
-  if (status === 'cancelled' && (shipmentLocked(order) || heldDeliveryId || order.deliveryPartnerId)) throw httpError(409, 'Delivery assignment or shipment exists. Contact support to cancel safely.');
+  // A booked Shiprocket shipment (setup finished, no rider) goes to the cancellation-request flow below instead.
+  const shiprocketRequest = status === 'cancelled' && order.shiprocket?.orderId && !['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)
+    && !heldDeliveryId && !order.deliveryPartnerId;
+  if (status === 'cancelled' && !shiprocketRequest && (shipmentLocked(order) || heldDeliveryId || order.deliveryPartnerId)) throw httpError(409, 'Delivery assignment or shipment exists. Contact support to cancel safely.');
   if (status === 'preparing' && order.vendorDecision?.status !== 'accepted') throw httpError(409, 'Accept this order first');
   const currentStatus = order.status;
   // Include the state and courier lock in save's atomic predicate, so a stale
@@ -1081,6 +1084,14 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     if (!reason) {
       res.status(400);
       throw new Error('Please give a reason — the customer is shown this');
+    }
+
+    // Booked with Shiprocket: the courier booking must be cancelled first, so the store's cancel becomes a request
+    // that Bulkimart processes (shipmentCancellation.service.js). Ownership was checked when the order was loaded.
+    if (order.shiprocket?.orderId) {
+      const { requestShipmentCancellation } = await import('../services/shipmentCancellation.service.js');
+      const result = await requestShipmentCancellation({ orderId: order._id, kind: 'seller', actorId: seller._id, reason });
+      return res.status(202).json({ success: true, message: result.message, data: await Order.findById(order._id), cancellationRequested: true });
     }
 
     // Cancelling an order the store had already accepted is counted (and may carry a penalty, admin is alerted).

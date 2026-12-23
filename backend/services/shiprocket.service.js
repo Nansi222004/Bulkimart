@@ -1,4 +1,4 @@
-import { getShiprocketToken } from '../config/shiprocket.js';
+import { getShiprocketToken, resetShiprocketToken } from '../config/shiprocket.js';
 import axios from 'axios';
 import { isMockIntegrationEnabled } from '../config/runtime.js';
 import { shiprocketEnvironment } from '../config/shiprocketEnvironment.js';
@@ -55,6 +55,36 @@ export const cancelReverseOrder = async orderId => {
   await prepareReverseClient();
   return (await axios.post(`${baseUrl()}/v1/external/orders/cancel`, { ids: [orderId] }, await authenticated())).data;
 };
+/**
+ * Forward (delivery) order cancellation — a separate operation from return-pickup cancellation above, though
+ * Shiprocket uses the same endpoint (POST /v1/external/orders/cancel { ids: [<Shiprocket order id>] }). A 401 drops
+ * the cached login and retries once. Errors are rethrown untouched: the caller tells a refusal (4xx) apart from a
+ * timeout / outage, where the cancel may still have gone through and Shiprocket must be checked before retrying.
+ * Mock mode records the cancellation in memory only, so local flows can be exercised without a real courier.
+ */
+const mockCancelledOrders = new Set();
+const withLoginRetry = async (call) => {
+  try { return await call(await authenticated()); } catch (error) {
+    if (error?.response?.status !== 401) throw error;
+    resetShiprocketToken();
+    return call(await authenticated());
+  }
+};
+export const cancelForwardOrder = async (orderId) => {
+  if (isMockIntegrationEnabled('SHIPROCKET_MODE')) { mockCancelledOrders.add(String(orderId)); return { mock: true, message: 'Mock cancellation recorded' }; }
+  return (await withLoginRetry((config) => axios.post(`${baseUrl()}/v1/external/orders/cancel`, { ids: [orderId] }, config))).data;
+};
+/** The forward order as Shiprocket holds it now (status text such as "CANCELED"), or null when not found. */
+export const getForwardOrder = async (orderId) => {
+  if (isMockIntegrationEnabled('SHIPROCKET_MODE')) return { id: orderId, status: mockCancelledOrders.has(String(orderId)) ? 'CANCELED' : 'NEW' };
+  try {
+    return (await withLoginRetry((config) => axios.get(`${baseUrl()}/v1/external/orders/show/${encodeURIComponent(orderId)}`, config))).data?.data || null;
+  } catch (error) {
+    if (error?.response?.status === 404) return null;
+    throw error;
+  }
+};
+
 // Forward shipment tracking poll for scheduled reconciliation (missed webhooks). Mock mode has nothing to report.
 export const trackForwardShipment = async shipmentId => {
   if (isMockIntegrationEnabled('SHIPROCKET_MODE')) return null;
