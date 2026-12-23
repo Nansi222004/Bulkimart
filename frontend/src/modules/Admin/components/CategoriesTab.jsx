@@ -302,7 +302,8 @@ export const CategoriesTab = ({ subTab }) => {
     setTreeError('');
     try {
       const [treeRes, statsRes] = await Promise.all([
-        authGet(`/api/categories/tree?type=${channel}`),
+        // Admin tree: also inactive categories, so they can be found and switched back on.
+        authGet(`/api/categories/admin/tree?type=${channel}`),
         authGet('/api/categories/stats').catch(() => ({ data: null })),
       ]);
       setTree(Array.isArray(treeRes.data) ? treeRes.data : []);
@@ -575,7 +576,8 @@ export const CategoriesTab = ({ subTab }) => {
       return;
     }
 
-    const parent = mainCategories.find((m) => m.name === newSubcategory.parentL2);
+    // parentL2 holds the Level 2 category's id: names can repeat under different headers.
+    const parent = mainCategories.find((m) => m.id === newSubcategory.parentL2);
     if (!parent) { triggerToast('Parent category not found.'); return; }
 
     try {
@@ -2081,9 +2083,14 @@ export const CategoriesTab = ({ subTab }) => {
                   >
                     <option value="">Select Parent Category</option>
                     {mainCategories.map(c => (
-                      <option key={c.id} value={c.name}>{c.name}</option>
+                      <option key={c.id} value={c.id}>{c.parent} › {c.name}{c.status === 'inactive' ? ' (inactive)' : ''}</option>
                     ))}
                   </select>
+                  <span style={{ fontSize: 11.5, color: '#64748b' }}>
+                    {mainCategories.length === 0
+                      ? `The ${sectionLabel} catalogue has no Level 2 categories yet. Add one under Categories → Main Categories first, then add subcategories to it.`
+                      : `Only Level 2 categories are listed. To use another header, first add a Level 2 category under it (Main Categories).`}
+                  </span>
                 </div>
 
                 {/* Name */}
@@ -2275,7 +2282,7 @@ export const CategoriesTab = ({ subTab }) => {
                       <option value="">Select Parent</option>
                       {editingCategory.level === 2 
                         ? headerCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)
-                        : mainCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)
+                        : mainCategories.map(c => <option key={c.id} value={c.id}>{c.parent} › {c.name}{c.status === 'inactive' ? ' (inactive)' : ''}</option>)
                       }
                     </select>
                   </div>

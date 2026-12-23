@@ -76,11 +76,12 @@ export const getCategories = asyncHandler(async (req, res) => {
 // @desc    Get category tree hierarchy (parent-child nested)
 // @route   GET /api/categories/tree
 // @access  Public
-export const getCategoryTree = asyncHandler(async (req, res) => {
-  const { type } = req.query;
-  const filter = { isActive: true, isDeleted: { $ne: true }, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
+/** Level 1 → 2 → 3 tree. The shop sees active categories only; the admin screens also see switched-off ones. */
+const categoryTree = async (type, { includeInactive = false } = {}) => {
+  const filter = { isDeleted: { $ne: true }, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
+  if (!includeInactive) filter.isActive = true;
   if (type) {
-    if (![CHANNEL.GROCERY, CHANNEL.ECOM].includes(type)) return res.status(200).json([]);
+    if (![CHANNEL.GROCERY, CHANNEL.ECOM].includes(type)) return [];
     filter.type = type;
   }
 
@@ -103,9 +104,19 @@ export const getCategoryTree = asyncHandler(async (req, res) => {
       children: level < 3 ? build(String(cat._id), level + 1) : [],
     }));
 
-  const tree = build('root', 1);
+  return build('root', 1);
+};
 
-  res.status(200).json(tree);
+export const getCategoryTree = asyncHandler(async (req, res) => {
+  res.status(200).json(await categoryTree(req.query.type));
+});
+
+// @desc    Category tree for the admin Categories screens, including inactive categories, so a switched-off
+//          category can still be found and switched back on. Deleted ones stay in the Recycle Bin.
+// @route   GET /api/categories/admin/tree
+// @access  Admin
+export const getCategoryTreeAdmin = asyncHandler(async (req, res) => {
+  res.status(200).json(await categoryTree(req.query.type, { includeInactive: true }));
 });
 
 // @desc    Get QCommerce (grocery) categories

@@ -2,6 +2,7 @@ import express from 'express';
 import {
   getCategories,
   getCategoryTree,
+  getCategoryTreeAdmin,
   getGroceryCategories,
   getSelectableCategories,
   getCategoryStats,
@@ -11,7 +12,7 @@ import {
   deleteCategory
 } from '../controllers/category.controller.js';
 import { protect, requireAdmin } from '../middlewares/auth.middleware.js';
-import { uploadFields } from '../middlewares/upload.middleware.js';
+import { uploadFields } from '../middlewares/upload.middleware.js';
 import { requireCatalogPermission } from '../middlewares/catalogPermission.middleware.js';
 
 const router = express.Router();
@@ -19,6 +20,8 @@ const router = express.Router();
 // Public routes
 router.get('/', getCategories);
 router.get('/tree', getCategoryTree);
+// admin Categories screens: also inactive categories
+router.get('/admin/tree', protect, requireAdmin, getCategoryTreeAdmin);
 router.get('/grocery', getGroceryCategories);
 // leaves only, with full paths — used by the vendor product form
 router.get('/selectable', getSelectableCategories);
