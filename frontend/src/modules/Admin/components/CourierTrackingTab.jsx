@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ExternalLink, History, PackageSearch, RefreshCw, Search, Truck, XCircle } from 'lucide-react';
 import ModalPortal from '../../../components/ModalPortal';
 import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
+import './CourierTrackingTab.css';
 
 /**
  * Every Shiprocket shipment in one place: courier deliveries (orders booked with Shiprocket) and return pickups.
@@ -16,7 +18,6 @@ const CANCEL_STATE = {
   provider_rejected: ['red', 'Shiprocket refused to cancel'], provider_error: ['red', 'Cancel not sent: Shiprocket login'],
   confirmed: ['red', 'Cancelled at Shiprocket: finish'], completed: ['green', 'Cancelled'],
 };
-const OPEN_CANCEL = ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'provider_error', 'confirmed'];
 // Same rule the server enforces (shipmentCancellation.service.js); the server re-checks every request.
 const cancelAction = (row) => {
   const sr = row.shiprocket || {};
@@ -35,12 +36,9 @@ const BOOKING = { creating: 'Booking…', booked: 'Booked', uncertain: 'Booking 
 const when = (value) => (value ? formatDateTime(value) : '—');
 const store = (seller) => seller?.storeDetails?.name || seller?.businessName || '—';
 const trackLink = (url, awb) => (/^https?:\/\//i.test(url || '') ? url : awb ? `https://shiprocket.co/tracking/${encodeURIComponent(awb)}` : null);
-const muted = { fontSize: 11, color: '#64748b' };
+const cancelLabel = (state) => (CANCEL_STATE[state] || [state, state])[1];
 
-const Badge = ({ tone = 'slate', children }) => {
-  const colors = { green: ['#f0fdf4', '#166534'], red: ['#fef2f2', '#b91c1c'], amber: ['#fffbeb', '#92400e'], blue: ['#eff6ff', '#1d4ed8'], slate: ['#f1f5f9', '#334155'] }[tone];
-  return <span style={{ display: 'inline-block', background: colors[0], color: colors[1], borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 700 }}>{children}</span>;
-};
+const Badge = ({ tone = 'slate', children }) => <span className={`ct-badge ${tone}`}>{children}</span>;
 
 const forwardState = (row) => {
   const sr = row.shiprocket || {};
@@ -59,6 +57,8 @@ const returnState = (row) => {
   if (rb.state === 'booked') return <Badge tone="blue">{row.inTransitAt ? 'On the way' : row.pickedUpAt ? 'Picked up' : 'Pickup booked'}</Badge>;
   return <Badge tone="amber">Not booked yet</Badge>;
 };
+
+const Fact = ({ label, children }) => <div className="ct-fact"><span>{label}</span><b>{children || '—'}</b></div>;
 
 /**
  * Cancel a booked forward shipment: Shiprocket first, then the order (refund + stock once). Also reviews a
@@ -97,60 +97,73 @@ const CancelShipmentDialog = ({ row, onClose, onDone }) => {
     } finally { setBusy(false); }
   };
   const label = c?.state === 'confirmed' ? 'Finish cancellation' : followUp ? 'Check Shiprocket again' : 'Cancel shipment and order';
-  const field = { display: 'block', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: '#64748b', margin: '10px 0 4px' };
+  const disabled = busy || (mode === 'decline' ? declineNote.trim().length < 5 : (!followUp && reason.trim().length < 5));
   return (
     <ModalPortal className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={`Cancel shipment ${row.orderNo}`}>
-      <div className="admin-modal" style={{ maxWidth: 560 }}>
+      <div className="admin-modal" style={{ maxWidth: 580 }}>
         <div className="admin-modal-header">
           <h3 className="admin-modal-title">Cancel shipment · {row.orderNo}</h3>
           <button type="button" className="admin-modal-close" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        {!info ? <p>Loading…</p> : (
-          <div style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <p style={{ margin: 0 }}><b>Shipment:</b> {info.shipment.shipmentId || '—'} · <b>AWB:</b> {info.shipment.awb || '—'} · <b>Courier:</b> {info.shipment.courier || '—'}</p>
-            <p style={{ margin: 0 }}><b>Order:</b> {ORDER_STATUS[info.status] || info.status} · ₹{info.amount ?? 0} {String(info.paymentMethod || '').toUpperCase()} · <b>Shiprocket says:</b> {info.shipment.trackingStatus || '—'}</p>
-            {c?.state && <p style={{ margin: 0 }}><b>Cancellation:</b> <Badge tone={(CANCEL_STATE[c.state] || [])[0]}>{(CANCEL_STATE[c.state] || [c.state, c.state])[1]}</Badge>{c.attempts ? ` · ${c.attempts} attempt(s)` : ''}</p>}
-            {c?.state === 'requested' && <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 10, padding: 10 }}><b>The {c.requestedBy === 'seller' ? 'store' : 'customer'} asked to cancel</b> {c.requestedAt ? `on ${when(c.requestedAt)}` : ''}: {c.requestReason}</div>}
-            {c?.providerMessage && <p style={{ margin: 0, ...muted }}>Shiprocket said: {c.providerMessage}</p>}
-            {c?.completionError && <p style={{ margin: 0, color: '#b91c1c' }}>Last attempt to finish failed: {c.completionError}</p>}
+        {!info ? <p className="ct-muted">Loading…</p> : (
+          <div className="ct-dialog">
+            <div className="ct-facts">
+              <Fact label="Shipment">{info.shipment.shipmentId}</Fact>
+              <Fact label="AWB">{info.shipment.awb}</Fact>
+              <Fact label="Courier">{info.shipment.courier}</Fact>
+              <Fact label="Order">{ORDER_STATUS[info.status] || info.status}</Fact>
+              <Fact label="Amount">₹{info.amount ?? 0} {String(info.paymentMethod || '').toUpperCase()}</Fact>
+              <Fact label="Shiprocket says">{info.shipment.trackingStatus}</Fact>
+            </div>
+            {c?.state && <div><Badge tone={(CANCEL_STATE[c.state] || [])[0]}>{cancelLabel(c.state)}</Badge>{c.attempts ? <span className="ct-muted"> · {c.attempts} attempt(s)</span> : null}</div>}
+            {c?.state === 'requested' && <div className="ct-box amber"><b>The {c.requestedBy === 'seller' ? 'store' : 'customer'} asked to cancel</b> {c.requestedAt ? `on ${when(c.requestedAt)}` : ''}: {c.requestReason}</div>}
+            {c?.providerMessage && <div className="ct-muted">Shiprocket said: {c.providerMessage}</div>}
+            {c?.completionError && <div className="ct-box red">Last attempt to finish failed: {c.completionError}</div>}
             {blocked ? (
-              <div style={{ background: '#f1f5f9', borderRadius: 10, padding: 10 }}><b>Can’t cancel here.</b> {info.eligibility?.reason} {info.eligibility?.nextStep}</div>
+              <div className="ct-box slate"><b>Can’t cancel here.</b> {info.eligibility?.reason} {info.eligibility?.nextStep}</div>
             ) : (
               <>
                 {c?.state === 'requested' && (
-                  <div style={{ display: 'flex', gap: 14, marginTop: 6 }}>
-                    <label><input type="radio" checked={mode === 'cancel'} onChange={() => setMode('cancel')} /> Approve: cancel it</label>
-                    <label><input type="radio" checked={mode === 'decline'} onChange={() => setMode('decline')} /> Decline the request</label>
+                  <div className="ct-choice">
+                    <label className={mode === 'cancel' ? 'on' : ''}><input type="radio" checked={mode === 'cancel'} onChange={() => setMode('cancel')} /> Approve: cancel it</label>
+                    <label className={mode === 'decline' ? 'on' : ''}><input type="radio" checked={mode === 'decline'} onChange={() => setMode('decline')} /> Decline the request</label>
                   </div>
                 )}
                 {mode === 'decline' ? (
-                  <>
-                    <span style={field}>Why it is declined (the requester sees this)</span>
-                    <textarea className="sa-input" rows={2} maxLength={500} value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} />
-                  </>
+                  <div>
+                    <span className="ct-label">Why it is declined (the requester sees this)</span>
+                    <textarea className="ct-input" rows={3} maxLength={500} value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} />
+                  </div>
                 ) : followUp ? (
-                  <p style={{ margin: '6px 0 0' }}>{c.state === 'confirmed' ? 'Shiprocket has already cancelled the shipment. This finishes the Bulkimart side: cancels the order, refunds the customer and returns stock (once).' : 'Bulkimart first asks Shiprocket whether the shipment is already cancelled, and only sends the cancel again if it is not. Nothing is refunded until Shiprocket confirms.'}</p>
+                  <div className="ct-box info">{c.state === 'confirmed' ? 'Shiprocket has already cancelled the shipment. This finishes the Bulkimart side: cancels the order, refunds the customer and returns stock (once).' : 'Bulkimart first asks Shiprocket whether the shipment is already cancelled, and only sends the cancel again if it is not. Nothing is refunded until Shiprocket confirms.'}</div>
                 ) : (
                   <>
-                    <p style={{ margin: '6px 0 0' }}>Bulkimart asks Shiprocket to cancel this shipment. Only when Shiprocket confirms is the order cancelled, the customer refunded (usual rules) and notified. If Shiprocket refuses or does not answer, nothing changes.</p>
-                    <span style={field}>Reason (shown to the customer)</span>
-                    <textarea className="sa-input" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer asked to cancel before pickup" />
-                    <label style={{ marginTop: 6 }}><input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} /> Put the items back in stock (the parcel has not left the seller)</label>
+                    <div className="ct-box info">Bulkimart asks Shiprocket to cancel this shipment. Only when Shiprocket confirms is the order cancelled, the customer refunded (usual rules) and notified. If Shiprocket refuses or does not answer, nothing changes.</div>
+                    <div>
+                      <span className="ct-label">Reason (shown to the customer)</span>
+                      <textarea className="ct-input" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer asked to cancel before pickup" />
+                    </div>
+                    <label className="ct-check"><input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} /> Put the items back in stock (the parcel has not left the seller)</label>
                   </>
                 )}
-                {result && <div role="status" style={{ background: result.tone === 'amber' ? '#fffbeb' : '#fef2f2', color: result.tone === 'amber' ? '#92400e' : '#b91c1c', borderRadius: 10, padding: 10 }}>{result.text}</div>}
-                <button type="button" className="sa-btn-primary" style={{ marginTop: 8, background: mode === 'decline' ? undefined : '#b91c1c' }} disabled={busy || (mode === 'decline' ? declineNote.trim().length < 5 : (!followUp && reason.trim().length < 5))} onClick={submit}>
+                {result && <div role="status" className={`ct-box ${result.tone}`}>{result.text}</div>}
+                <button type="button" className={`ct-btn block ${mode === 'decline' ? 'primary' : 'danger-solid'}`} disabled={disabled} onClick={submit}>
                   {busy ? 'Working…' : mode === 'decline' ? 'Decline request' : label}
                 </button>
               </>
             )}
             {c?.history?.length > 0 && (
-              <>
-                <span style={field}>Cancellation history</span>
-                <div style={{ maxHeight: 140, overflowY: 'auto', fontSize: 11.5 }}>
-                  {c.history.slice().reverse().map((h, i) => <div key={i} style={{ borderBottom: '1px solid #f1f5f9', padding: '3px 0' }}>{when(h.at)} · {(CANCEL_STATE[h.state] || [h.state, h.state])[1]} · {h.by}{h.note ? ` — ${h.note}` : ''}</div>)}
+              <div>
+                <span className="ct-label">Cancellation history</span>
+                <div className="ct-timeline">
+                  {c.history.slice().reverse().map((h, i) => (
+                    <div key={i} className="ct-timeline-item">
+                      <b>{cancelLabel(h.state)}</b>
+                      <div className="ct-muted">{when(h.at)} · {h.by}{h.note ? ` — ${h.note}` : ''}</div>
+                    </div>
+                  ))}
                 </div>
-              </>
+              </div>
             )}
           </div>
         )}
@@ -216,99 +229,141 @@ export const CourierTrackingTab = () => {
   const submitSearch = (event) => { event.preventDefault(); setPage(1); setSearch(query.trim()); };
   const rows = data?.rows || [];
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
-  const pill = (active) => ({ border: '1px solid ' + (active ? '#4f46e5' : '#e2e8f0'), background: active ? '#eef2ff' : '#fff', color: active ? '#3730a3' : '#334155', borderRadius: 999, padding: '5px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' });
+  const kind = direction === 'return' ? 'return pickups' : 'shipments';
+  const bucketName = (BUCKETS.find(([value]) => value === bucket) || [])[1];
 
   return (
-    <div className="sa-card" style={{ padding: 16 }}>
-      <div style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 18 }}>Shiprocket Tracking</h2>
-        <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
-          Every parcel sent with Shiprocket. Status updates arrive automatically from Shiprocket; use “Check now” if one looks stuck.
-          Problem parcels are decided in Shipment Exceptions, and COD cash is recorded in Finance Center → Courier COD.
-        </p>
+    <div className="ct-page">
+      <div className="ct-head">
+        <div>
+          <h2 className="ct-title"><Truck size={22} aria-hidden="true" /> Shiprocket Tracking</h2>
+          <p className="ct-subtitle">
+            Every parcel sent with Shiprocket. Status updates arrive automatically; use “Check now” if one looks stuck.
+            Problem parcels are decided in Shipment Exceptions, and COD cash is recorded in Finance Center → Courier COD.
+          </p>
+        </div>
+        <div className="ct-head-actions">
+          {data?.mode && <span className={`ct-mode ${data.mode === 'live' ? 'live' : 'test'}`}>{data.mode === 'live' ? 'Live' : data.mode === 'mock' ? 'Test mode' : data.mode === 'sandbox' ? 'Sandbox' : 'Not configured'}</span>}
+          <button type="button" className="ct-btn" onClick={load} disabled={loading}><RefreshCw size={14} aria-hidden="true" /> {loading ? 'Loading…' : 'Refresh'}</button>
+        </div>
       </div>
 
       {data?.mode && data.mode !== 'live' && (
-        <div role="status" style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 10, padding: '8px 12px', fontSize: 12.5, marginBottom: 12 }}>
+        <div role="status" className="ct-notice">
           {data.mode === 'mock' ? 'Shiprocket is in test (mock) mode on this server: shipments listed here were not booked with a real courier.'
             : data.mode === 'sandbox' ? 'Shiprocket is in sandbox mode on this server.' : 'Shiprocket is not configured on this server.'}
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>
-        {[['forward', 'Deliveries'], ['return', 'Return pickups']].map(([value, text]) => (
-          <button key={value} type="button" aria-pressed={direction === value} style={pill(direction === value)} onClick={() => { setDirection(value); setPage(1); }}>{text}</button>
-        ))}
-        <span style={{ width: 1, height: 20, background: '#e2e8f0', margin: '0 4px' }} />
-        {BUCKETS.map(([value, text]) => (
-          <button key={value} type="button" aria-pressed={bucket === value} style={pill(bucket === value)} onClick={() => { setBucket(value); setPage(1); }}>{text}</button>
-        ))}
-        <form onSubmit={submitSearch} style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-          <input className="sa-input" style={{ width: 220 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={direction === 'return' ? 'Return no., AWB or shipment ID' : 'Order no., AWB or shipment ID'} aria-label="Search shipments" />
-          <button type="submit" className="sa-action-btn">Search</button>
-          {search && <button type="button" className="sa-action-btn" onClick={() => { setQuery(''); setSearch(''); setPage(1); }}>Clear</button>}
-        </form>
+      <div className="ct-card">
+        <div className="ct-toolbar">
+          <div className="ct-segment" role="group" aria-label="Shipment type">
+            {[['forward', 'Deliveries'], ['return', 'Return pickups']].map(([value, text]) => (
+              <button key={value} type="button" aria-pressed={direction === value} onClick={() => { setDirection(value); setPage(1); }}>{text}</button>
+            ))}
+          </div>
+          <form onSubmit={submitSearch} className="ct-search">
+            <div className="ct-search-box">
+              <Search size={15} aria-hidden="true" />
+              <input className="ct-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={direction === 'return' ? 'Return no., AWB or shipment ID' : 'Order no., AWB or shipment ID'} aria-label="Search shipments" />
+            </div>
+            <button type="submit" className="ct-btn primary">Search</button>
+            {search && <button type="button" className="ct-btn" onClick={() => { setQuery(''); setSearch(''); setPage(1); }}>Clear</button>}
+          </form>
+        </div>
+
+        <div className="ct-chips" role="group" aria-label="Filter by status">
+          {BUCKETS.map(([value, text]) => (
+            <button key={value} type="button" className="ct-chip" aria-pressed={bucket === value} onClick={() => { setBucket(value); setPage(1); }}>{text}</button>
+          ))}
+        </div>
+
+        {loading && !data ? (
+          <div className="ct-empty"><p>Loading {kind}…</p></div>
+        ) : !rows.length ? (
+          <div className="ct-empty">
+            <div className="ct-empty-icon"><PackageSearch size={28} aria-hidden="true" /></div>
+            <h3>No Shiprocket {kind} {search ? `matching “${search}”` : bucket === 'all' ? 'yet' : `in “${bucketName}”`}</h3>
+            <p>{search ? 'Check the number and try again, or clear the search.' : direction === 'return' ? 'Return pickups booked with Shiprocket will appear here.' : 'Orders booked with Shiprocket will appear here as soon as a seller accepts them.'}</p>
+          </div>
+        ) : (
+          <div className="ct-table-wrap" style={{ opacity: loading ? 0.6 : 1 }}>
+            <table className="ct-table">
+              <thead>
+                {direction === 'return'
+                  ? <tr><th>Return</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller</th><th>Updated</th><th aria-label="Actions" /></tr>
+                  : <tr><th>Order</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller → Destination</th><th>Amount</th><th>Last update</th><th aria-label="Actions" /></tr>}
+              </thead>
+              <tbody>
+                {direction === 'return' ? rows.map((row) => {
+                  const link = trackLink(row.trackingUrl, row.awbNumber);
+                  return (
+                    <tr key={row._id}>
+                      <td><span className="ct-strong">{row.returnNumber}</span><div className="ct-muted">Order {row.orderId?.orderNo || '—'}</div></td>
+                      <td>{returnState(row)}{row.reverseBooking?.error && <div className="ct-error-text">{row.reverseBooking.error}</div>}</td>
+                      <td>{row.courierName || '—'}<div className="ct-muted">{row.awbNumber || 'No AWB yet'}</div></td>
+                      <td>{row.reverseBooking?.providerStatus || row.reverseBooking?.trackingState || '—'}</td>
+                      <td>{store(row.sellerId)}</td>
+                      <td>{when(row.updatedAt)}</td>
+                      <td>
+                        <div className="ct-actions">
+                          {link && <a className="ct-btn" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} aria-hidden="true" /> Track</a>}
+                          <button type="button" className="ct-btn" onClick={() => openHistory(row)}><History size={13} aria-hidden="true" /> History</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }) : rows.map((row) => {
+                  const sr = row.shiprocket || {};
+                  const link = trackLink(sr.trackingUrl, sr.awb);
+                  const canCheck = sr.shipmentId && !['delivered', 'cancelled'].includes(row.status);
+                  const action = cancelAction(row);
+                  return (
+                    <tr key={row._id}>
+                      <td><span className="ct-strong">{row.orderNo}</span><div className="ct-muted">{row.type === 'grocery' ? 'Quick Commerce' : 'Shop All'} · {when(row.createdAt)}</div></td>
+                      <td>
+                        {forwardState(row)}
+                        {sr.cancellation?.state && CANCEL_STATE[sr.cancellation.state] && (
+                          <div style={{ marginTop: 5 }}>
+                            <Badge tone={CANCEL_STATE[sr.cancellation.state][0]}>{CANCEL_STATE[sr.cancellation.state][1]}</Badge>
+                            {sr.cancellation.state === 'requested' && <div className="ct-muted">by {sr.cancellation.requestedBy?.kind === 'seller' ? 'store' : 'customer'}: {sr.cancellation.requestReason}</div>}
+                          </div>
+                        )}
+                        {sr.lastError && <div className="ct-error-text">{sr.lastError}</div>}
+                      </td>
+                      <td>{sr.courier || '—'}<div className="ct-muted">{sr.awb || 'No AWB yet'}</div></td>
+                      <td>{sr.trackingStatus || '—'}{sr.environment && sr.environment !== 'live' && <div className="ct-muted">{sr.environment}</div>}</td>
+                      <td>{store(row.sellerId)}<div className="ct-muted">→ {[row.shippingAddress?.city, row.shippingAddress?.pincode].filter(Boolean).join(' ') || '—'}</div></td>
+                      <td><span className="ct-strong">₹{row.pricing?.totalAmount ?? 0}</span><div className="ct-muted">{String(row.paymentMethod || '').toUpperCase()}{row.paymentMethod === 'cod' && row.codFinance?.status ? ` · ${['verified', 'allocated'].includes(row.codFinance.status) ? 'cash received' : 'cash pending'}` : ''}</div></td>
+                      <td>{when(sr.trackingUpdatedAt)}<div className="ct-muted">Checked {when(sr.trackingCheckedAt)}</div></td>
+                      <td>
+                        <div className="ct-actions">
+                          {link && <a className="ct-btn" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} aria-hidden="true" /> Track</a>}
+                          {canCheck && <button type="button" className="ct-btn" disabled={checking === row._id} onClick={() => checkNow(row)}><RefreshCw size={13} aria-hidden="true" /> {checking === row._id ? 'Checking…' : 'Check now'}</button>}
+                          <button type="button" className="ct-btn" onClick={() => openHistory(row)}><History size={13} aria-hidden="true" /> History</button>
+                          {action && <button type="button" className="ct-btn danger" onClick={() => setCancelling(row)}><XCircle size={13} aria-hidden="true" /> {action}</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {data && data.total > 0 && (
+          <div className="ct-pager">
+            <span>{data.total} {kind}{data.total > data.limit ? ` · page ${page} of ${pages}` : ''}</span>
+            {data.total > data.limit && (
+              <div className="ct-pager-buttons">
+                <button type="button" className="ct-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <button type="button" className="ct-btn" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
-
-      {loading && !data ? <p>Loading…</p> : !rows.length ? <p style={{ color: '#64748b' }}>No Shiprocket {direction === 'return' ? 'return pickups' : 'shipments'} here{search ? ` matching “${search}”` : ''}.</p> : (
-        <div style={{ overflowX: 'auto', opacity: loading ? 0.6 : 1 }}>
-          <table className="sa-table" style={{ width: '100%', fontSize: 12.5 }}>
-            <thead>
-              {direction === 'return'
-                ? <tr><th>Return</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller</th><th>Updated</th><th /></tr>
-                : <tr><th>Order</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller → Destination</th><th>Amount</th><th>Last update</th><th /></tr>}
-            </thead>
-            <tbody>
-              {direction === 'return' ? rows.map((row) => {
-                const link = trackLink(row.trackingUrl, row.awbNumber);
-                return (
-                  <tr key={row._id}>
-                    <td><b>{row.returnNumber}</b><div style={muted}>Order {row.orderId?.orderNo || '—'}</div></td>
-                    <td>{returnState(row)}{row.reverseBooking?.error && <div style={{ ...muted, color: '#b91c1c' }}>{row.reverseBooking.error}</div>}</td>
-                    <td>{row.courierName || '—'}<div style={muted}>{row.awbNumber || 'No AWB yet'}</div></td>
-                    <td>{row.reverseBooking?.providerStatus || row.reverseBooking?.trackingState || '—'}</td>
-                    <td>{store(row.sellerId)}</td>
-                    <td>{when(row.updatedAt)}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      {link && <a className="sa-action-btn" href={link} target="_blank" rel="noopener noreferrer">Track</a>}{' '}
-                      <button type="button" className="sa-action-btn" onClick={() => openHistory(row)}>History</button>
-                    </td>
-                  </tr>
-                );
-              }) : rows.map((row) => {
-                const sr = row.shiprocket || {};
-                const link = trackLink(sr.trackingUrl, sr.awb);
-                const canCheck = sr.shipmentId && !['delivered', 'cancelled'].includes(row.status);
-                return (
-                  <tr key={row._id}>
-                    <td><b>{row.orderNo}</b><div style={muted}>{row.type === 'grocery' ? 'Quick Commerce' : 'Shop All'} · {when(row.createdAt)}</div></td>
-                    <td>{forwardState(row)}{sr.cancellation?.state && CANCEL_STATE[sr.cancellation.state] && <div style={{ marginTop: 3 }}><Badge tone={CANCEL_STATE[sr.cancellation.state][0]}>{CANCEL_STATE[sr.cancellation.state][1]}</Badge>{sr.cancellation.state === 'requested' && <div style={muted}>by {sr.cancellation.requestedBy?.kind === 'seller' ? 'store' : 'customer'}: {sr.cancellation.requestReason}</div>}</div>}{sr.lastError && <div style={{ ...muted, color: '#b91c1c' }}>{sr.lastError}</div>}</td>
-                    <td>{sr.courier || '—'}<div style={muted}>{sr.awb || 'No AWB yet'}</div></td>
-                    <td>{sr.trackingStatus || '—'}{sr.environment && sr.environment !== 'live' && <div style={muted}>{sr.environment}</div>}</td>
-                    <td>{store(row.sellerId)}<div style={muted}>→ {[row.shippingAddress?.city, row.shippingAddress?.pincode].filter(Boolean).join(' ') || '—'}</div></td>
-                    <td>₹{row.pricing?.totalAmount ?? 0}<div style={muted}>{String(row.paymentMethod || '').toUpperCase()}{row.paymentMethod === 'cod' && row.codFinance?.status ? ` · ${['verified', 'allocated'].includes(row.codFinance.status) ? 'cash received' : 'cash pending'}` : ''}</div></td>
-                    <td>{when(sr.trackingUpdatedAt)}<div style={muted}>Checked {when(sr.trackingCheckedAt)}</div></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      {link && <a className="sa-action-btn" href={link} target="_blank" rel="noopener noreferrer">Track</a>}{' '}
-                      {canCheck && <button type="button" className="sa-action-btn" disabled={checking === row._id} onClick={() => checkNow(row)}>{checking === row._id ? 'Checking…' : 'Check now'}</button>}{' '}
-                      <button type="button" className="sa-action-btn" onClick={() => openHistory(row)}>History</button>{' '}
-                      {cancelAction(row) && <button type="button" className="sa-action-btn" style={{ color: '#b91c1c' }} onClick={() => setCancelling(row)}>{cancelAction(row)}</button>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {data && data.total > data.limit && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', marginTop: 10, fontSize: 12.5 }}>
-          <button type="button" className="sa-action-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-          <span>Page {page} of {pages} · {data.total} shipments</span>
-          <button type="button" className="sa-action-btn" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
-        </div>
-      )}
 
       {cancelling && <CancelShipmentDialog row={cancelling} onClose={() => setCancelling(null)} onDone={() => { setCancelling(null); load(); }} />}
 
@@ -319,14 +374,21 @@ export const CourierTrackingTab = () => {
               <h3 className="admin-modal-title">{history.title} · courier history</h3>
               <button type="button" className="admin-modal-close" onClick={() => setHistory(null)} aria-label="Close">✕</button>
             </div>
-            <div style={{ maxHeight: 360, overflowY: 'auto', fontSize: 12 }}>
-              {history.events === null ? <p>Loading…</p> : !history.events.length ? <p style={{ color: '#64748b' }}>No courier events recorded yet.</p> : history.events.map((e) => (
-                <div key={e._id} style={{ borderBottom: '1px solid #f1f5f9', padding: '6px 0' }}>
-                  <b>{when(e.createdAt)}</b> · {e.kind === 'admin_action' ? `Admin: ${e.outcome}` : `${e.status || e.statusId || 'Status'}`}
-                  {e.kind && e.kind !== 'admin_action' && e.outcome && <span style={muted}> · {e.kind === 'webhook' ? 'webhook' : 'check'} · {e.outcome}</span>}
-                  {e.detail && <div style={muted}>{e.detail}</div>}
+            <div style={{ maxHeight: 380, overflowY: 'auto', padding: '4px 2px' }}>
+              {history.events === null ? <p className="ct-muted">Loading…</p> : !history.events.length ? <p className="ct-muted">No courier events recorded yet.</p> : (
+                <div className="ct-timeline" style={{ maxHeight: 'none' }}>
+                  {history.events.map((e) => (
+                    <div key={e._id} className="ct-timeline-item">
+                      <b>{e.kind === 'admin_action' ? `Admin: ${e.outcome}` : `${e.status || e.statusId || 'Status'}`}</b>
+                      <div className="ct-muted">
+                        {when(e.createdAt)}
+                        {e.kind && e.kind !== 'admin_action' && e.outcome ? ` · ${e.kind === 'webhook' ? 'webhook' : 'check'} · ${e.outcome}` : ''}
+                      </div>
+                      {e.detail && <div className="ct-muted">{e.detail}</div>}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           </div>
         </ModalPortal>
