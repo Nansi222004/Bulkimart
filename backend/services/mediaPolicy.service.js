@@ -32,6 +32,8 @@ export const MEDIA_CATEGORIES = Object.freeze({
   'delivery.photo':    { visibility: 'private',     dir: 'rider-photos',       accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 1024, output: 'webp' },
   'delivery.evidence': { visibility: 'private',     dir: 'parcel-evidence',    accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 2560, output: 'webp' },
   'delivery.deposit':  { visibility: 'private',     dir: 'rider-deposits',     accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 2560, output: 'webp' },
+  // Tax records' supporting documents (purchase bills, challans, filing acknowledgements, TDS certificates): admin only, signed links.
+  'admin.taxdoc':      { visibility: 'private',     dir: 'tax-documents',      accept: [...IMAGES, 'pdf'],        maxBytes: 5 * MB, maxSide: 3000, output: 'jpeg' },
   'admin.banner':      { visibility: 'public',      dir: 'banners',            accept: IMAGES,                    maxBytes: 5 * MB, maxSide: 3000, output: 'webp' },
   'admin.avatar':      { visibility: 'public',      dir: 'admin-avatars',      accept: IMAGES,                    maxBytes: 2 * MB, maxSide: 512,  output: 'webp' },
   'admin.storefront':  { visibility: 'public',      dir: 'storefront',         accept: [...IMAGES, 'mp4'],        maxBytes: 15 * MB, maxSide: 3000, output: 'webp' },

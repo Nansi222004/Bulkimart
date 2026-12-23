@@ -10,8 +10,9 @@ import SellerPromotion from '../models/SellerPromotion.js';
 import SellerFbbSubscription from '../models/SellerFbbSubscription.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import TaxSettings from '../models/TaxSettings.js';
+import BulkimartInvoice from '../models/BulkimartInvoice.js';
 import { SELLER_COURIER_OBLIGATION_TYPES } from '../models/SellerLedgerEntry.js';
-import { isSuperAdmin } from '../constants/adminPermissions.js';
+import { isSuperAdmin, explicitModulesFor } from '../constants/adminPermissions.js';
 import { canDo, effectiveAccess } from './adminRbac.service.js';
 import { indianStateByCode, resolveIndianState, INDIAN_STATE_NAMES } from '../utils/indianStates.js';
 import { istDate, istDateTime } from '../utils/xlsxReport.js';
@@ -38,11 +39,11 @@ const IST_MS = 330 * 60 * 1000;
 export const MAX_RANGE_DAYS = 400; // one financial year plus a little
 export const MAX_ROWS = 20000;
 
-const paise = (amount) => Math.round(Number(amount) * 100);
-const signed = (e) => (e.direction === 'credit' ? 1 : -1) * paise(e.amount);
-const istMonth = (d) => { const t = new Date(new Date(d).getTime() + IST_MS); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`; };
-const monthLabel = (m) => { const [y, mo] = m.split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mo) - 1]} ${y}`; };
-const sellerName = (s) => s?.storeDetails?.name || s?.businessName || '';
+export const paise = (amount) => Math.round(Number(amount) * 100);
+export const signed = (e) => (e.direction === 'credit' ? 1 : -1) * paise(e.amount);
+export const istMonth = (d) => { const t = new Date(new Date(d).getTime() + IST_MS); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`; };
+export const monthLabel = (m) => { const [y, mo] = m.split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mo) - 1]} ${y}`; };
+export const sellerName = (s) => s?.storeDetails?.name || s?.businessName || '';
 const oid = (v) => (v && mongoose.isValidObjectId(String(v)) ? String(v) : null);
 const STANDARD_RATES = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 12, 18, 28];
 
@@ -119,8 +120,8 @@ export const classifyEntry = (e) => {
 
 const DAY_RX = /^\d{4}-\d{2}-\d{2}$/;
 const DMY_RX = /^(\d{2})-(\d{2})-(\d{4})$/;
-const toIsoDay = (v) => { const s = String(v || '').trim(); if (!s) return ''; if (DAY_RX.test(s)) return s; const m = s.match(DMY_RX); if (m) return `${m[3]}-${m[2]}-${m[1]}`; throw httpError(400, 'Dates must be in DD-MM-YYYY format'); };
-const validDay = (iso) => { const d = new Date(`${iso}T00:00:00.000+05:30`); const t = new Date(d.getTime() + IST_MS); return !Number.isNaN(d.getTime()) && t.toISOString().slice(0, 10) === iso; };
+export const toIsoDay = (v) => { const s = String(v || '').trim(); if (!s) return ''; if (DAY_RX.test(s)) return s; const m = s.match(DMY_RX); if (m) return `${m[3]}-${m[2]}-${m[1]}`; throw httpError(400, 'Dates must be in DD-MM-YYYY format'); };
+export const validDay = (iso) => { const d = new Date(`${iso}T00:00:00.000+05:30`); const t = new Date(d.getTime() + IST_MS); return !Number.isNaN(d.getTime()) && t.toISOString().slice(0, 10) === iso; };
 
 /** "2026-27" → its April–March range; the current FY when none is given. */
 export const financialYearRange = (fy, now = new Date()) => {
@@ -157,62 +158,110 @@ export const parseTaxFilters = (query = {}, now = new Date()) => {
   const gst = ['recorded', 'not_recorded'].includes(query.gst) ? query.gst : '';
   const kind = ['earned', 'reversed'].includes(query.kind) ? query.kind : '';
   const missing = ['gstin', 'pan', 'any'].includes(query.missing) ? query.missing : '';
+  const section = /^[a-z0-9_]{1,20}$/.test(String(query.section || '')) ? String(query.section) : '';
   return { fy: query.fy ? fyRange.fy : '', from, to, fromAt, toAt, stream: stream === 'all' ? '' : stream, gst, kind, missing,
-    search: String(query.search || '').trim().slice(0, 80) };
+    section, search: String(query.search || '').trim().slice(0, 80) };
 };
 
 /* ------------------------------------------------------------------------------------------- settings */
 
 const GSTIN_RX = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const PAN_RX = /^[A-Z]{5}\d{4}[A-Z]$/;
+const TAN_RX = /^[A-Z]{4}\d{5}[A-Z]$/;
 export const isValidGstin = (v) => GSTIN_RX.test(String(v || '').trim().toUpperCase());
 export const isValidPan = (v) => PAN_RX.test(String(v || '').trim().toUpperCase());
+export const isValidTan = (v) => TAN_RX.test(String(v || '').trim().toUpperCase());
+/** Invoice prefix: letters, digits, / and -, optionally with {FY} (replaced by e.g. 26-27). */
+const PREFIX_RX = /^[A-Z0-9/-]*(\{FY\})?[A-Z0-9/-]*$/;
+
+const EMPTY_SETTINGS = { legalName: '', gstin: '', pan: '', tan: '', panDate: '', stateCode: '', address: '', invoicePrefix: '', creditNotePrefix: '', invoiceMode: '',
+  b2clThresholdPaise: null, caApprovedForFiling: false, caApprovalNote: '', version: 0, history: [] };
 
 export const getTaxSettings = async () => {
   const s = await TaxSettings.findById('bulkimart').lean();
-  const view = s || { legalName: '', gstin: '', pan: '', stateCode: '', address: '', version: 0, history: [] };
+  const view = { ...EMPTY_SETTINGS, ...(s || {}) };
   return { ...view, stateName: indianStateByCode(view.stateCode)?.name || '', states: INDIAN_STATE_NAMES.map((name) => ({ name, code: resolveIndianState(name)?.code })) };
+};
+
+/** Fields saved by saveTaxSettings, normalised (exported for tests). */
+export const normaliseTaxSettings = (input = {}) => {
+  const up = (k, max) => String(input[k] ?? '').trim().toUpperCase().slice(0, max);
+  const gstin = up('gstin', 15), pan = up('pan', 10), tan = up('tan', 10);
+  const legalName = String(input.legalName || '').trim().slice(0, 200);
+  const address = String(input.address || '').trim().slice(0, 500);
+  const panDate = input.panDate ? toIsoDay(input.panDate) : '';
+  const invoicePrefix = up('invoicePrefix', 12).replace('{fy}', '{FY}'), creditNotePrefix = up('creditNotePrefix', 12).replace('{fy}', '{FY}');
+  const invoiceMode = ['transaction', 'monthly'].includes(input.invoiceMode) ? input.invoiceMode : '';
+  const raw = input.b2clThreshold;
+  const b2clThresholdPaise = raw === '' || raw === null || raw === undefined ? null : paise(raw);
+  const caApprovedForFiling = input.caApprovedForFiling === true || input.caApprovedForFiling === 'true';
+  const caApprovalNote = String(input.caApprovalNote || '').trim().slice(0, 500);
+  let stateCode = String(input.stateCode || '').trim();
+  if (gstin && !isValidGstin(gstin)) throw httpError(400, 'That GSTIN does not look right (15 characters, e.g. 27ABCDE1234F1Z5)');
+  if (pan && !isValidPan(pan)) throw httpError(400, 'That PAN does not look right (10 characters, e.g. ABCDE1234F)');
+  if (tan && !isValidTan(tan)) throw httpError(400, 'That TAN does not look right (10 characters, e.g. ABCD12345E)');
+  if (panDate && !validDay(panDate)) throw httpError(400, 'That PAN date does not exist');
+  if (gstin && !stateCode) stateCode = gstin.slice(0, 2);
+  if (stateCode && !indianStateByCode(stateCode)) throw httpError(400, 'Choose a state from the list');
+  if (gstin && stateCode && gstin.slice(0, 2) !== stateCode) throw httpError(400, 'The GSTIN\'s first two digits must match the state code');
+  if (gstin && pan && gstin.slice(2, 12) !== pan) throw httpError(400, 'The PAN must be the 10 characters inside the GSTIN');
+  for (const [label, p] of [['Invoice prefix', invoicePrefix], ['Credit note prefix', creditNotePrefix]]) {
+    if (p && !PREFIX_RX.test(p)) throw httpError(400, `${label}: use letters, digits, / and - only (and {FY} for the financial year)`);
+    // GST invoice numbers may be at most 16 characters; leave room for a 5-digit running number.
+    if (p && p.replace('{FY}', '26-27').length > 11) throw httpError(400, `${label} is too long: with the running number the invoice number must fit in 16 characters`);
+  }
+  if (invoicePrefix && creditNotePrefix && invoicePrefix === creditNotePrefix) throw httpError(400, 'Invoices and credit notes need different prefixes');
+  if (b2clThresholdPaise !== null && (!Number.isSafeInteger(b2clThresholdPaise) || b2clThresholdPaise <= 0)) throw httpError(400, 'The B2CL threshold must be a positive amount');
+  if (caApprovedForFiling && caApprovalNote.length < 5) throw httpError(400, 'Say how the CA approved filing (at least 5 characters), e.g. the CA\'s name and the date');
+  return { legalName, gstin, pan, tan, panDate, stateCode, address, invoicePrefix, creditNotePrefix, invoiceMode, b2clThresholdPaise, caApprovedForFiling, caApprovalNote };
 };
 
 export const saveTaxSettings = async ({ input = {}, actor }) => {
   if (!isSuperAdmin(actor)) throw httpError(403, 'Only a Super Admin can change Bulkimart\'s tax registration');
   const reason = String(input.reason || '').trim().slice(0, 500);
   if (reason.length < 5) throw httpError(400, 'Give a reason (at least 5 characters)');
-  const gstin = String(input.gstin || '').trim().toUpperCase();
-  const pan = String(input.pan || '').trim().toUpperCase();
-  const legalName = String(input.legalName || '').trim().slice(0, 200);
-  const address = String(input.address || '').trim().slice(0, 500);
-  let stateCode = String(input.stateCode || '').trim();
-  if (gstin && !isValidGstin(gstin)) throw httpError(400, 'That GSTIN does not look right (15 characters, e.g. 27ABCDE1234F1Z5)');
-  if (pan && !isValidPan(pan)) throw httpError(400, 'That PAN does not look right (10 characters, e.g. ABCDE1234F)');
-  if (gstin && !stateCode) stateCode = gstin.slice(0, 2);
-  if (stateCode && !indianStateByCode(stateCode)) throw httpError(400, 'Choose a state from the list');
-  if (gstin && stateCode && gstin.slice(0, 2) !== stateCode) throw httpError(400, 'The GSTIN\'s first two digits must match the state code');
-  if (gstin && pan && gstin.slice(2, 12) !== pan) throw httpError(400, 'The PAN must be the 10 characters inside the GSTIN');
+  const next = normaliseTaxSettings(input);
   const before = await TaxSettings.findById('bulkimart').lean();
   if (input.baseVersion !== undefined && Number(input.baseVersion) !== (before?.version || 0)) throw httpError(409, 'Someone else changed these settings. Reload and try again.');
-  const next = { legalName, gstin, pan, stateCode, address };
-  if (before && ['legalName', 'gstin', 'pan', 'stateCode', 'address'].every((k) => (before[k] || '') === next[k])) throw httpError(409, 'Nothing changed');
+  const same = (k) => (before?.[k] ?? EMPTY_SETTINGS[k]) === next[k];
+  if (before && Object.keys(next).every(same)) throw httpError(409, 'Nothing changed');
+  // The series cannot change once a number has been issued from it this financial year.
+  for (const [k, kind] of [['invoicePrefix', 'invoice'], ['creditNotePrefix', 'credit_note']]) {
+    if (before?.[k] && before[k] !== next[k]) {
+      if (await BulkimartInvoice.exists({ kind, financialYear: financialYearRange().fy })) throw httpError(409, `The ${kind === 'invoice' ? 'invoice' : 'credit note'} prefix cannot change in a financial year that already has numbers issued`);
+    }
+  }
   const version = (before?.version || 0) + 1;
   const doc = await TaxSettings.findOneAndUpdate({ _id: 'bulkimart', version: before?.version || 0 },
     { $set: { ...next, version, updatedBy: actor._id }, $push: { history: { $each: [{ ...next, version, by: actor._id, byName: actor.name || actor.email || '', at: new Date(), reason }], $slice: -50 } } },
     { upsert: !before, returnDocument: 'after' }).lean().catch((e) => { if (e.code === 11000) return null; throw e; });
   if (!doc) throw httpError(409, 'Someone else changed these settings. Reload and try again.');
-  return { doc, before: before ? Object.fromEntries(Object.keys(next).map((k) => [k, before[k] || ''])) : null, after: next, reason };
+  return { doc, before: before ? Object.fromEntries(Object.keys(next).map((k) => [k, before[k] ?? EMPTY_SETTINGS[k]])) : null, after: next, reason };
 };
 
 /* ------------------------------------------------------------------------------------------- access */
 
+/**
+ * Who may do what (PDF section 5): a Super Admin keeps company settings; accounts staff (finance.create / edit)
+ * enter records and propose tax rules (finance.manage); a different admin with finance.approve checks them;
+ * the CA / Reporting Manager reviews and exports (finance.view + finance.export or reports.export).
+ */
 export const taxAccess = async (admin) => {
-  if (isSuperAdmin(admin)) return { view: true, export: true, settings: true };
+  if (isSuperAdmin(admin)) return { view: true, export: true, settings: true, enter: true, approve: true, rules: true, invoices: true };
   const access = await effectiveAccess(admin);
+  // A legacy (pre-roles) account reaches tax data only with its finance permission string (manage_finance).
+  if (access.model === 'legacy' && !explicitModulesFor(admin).includes('finance')) return { view: false, export: false, settings: false, enter: false, approve: false, rules: false, invoices: false };
   const view = canDo(access, 'finance.view');
-  return { view, export: view && (canDo(access, 'finance.export') || canDo(access, 'reports.export')), settings: false };
+  return { view, export: view && (canDo(access, 'finance.export') || canDo(access, 'reports.export')), settings: false,
+    enter: view && (canDo(access, 'finance.create') || canDo(access, 'finance.edit')),
+    approve: view && canDo(access, 'finance.approve'),
+    rules: view && canDo(access, 'finance.manage'),
+    invoices: view && canDo(access, 'finance.manage') };
 };
 
 /* ------------------------------------------------------------------------------------------- income register */
 
-const ledgerRows = (match, select) => SellerLedgerEntry.find(match).select(select).sort({ createdAt: 1, _id: 1 }).lean();
+export const ledgerRows = (match, select) => SellerLedgerEntry.find(match).select(select).sort({ createdAt: 1, _id: 1 }).lean();
 
 /**
  * Bulkimart's income, one row per (income type, document, month): taxable value, GST, total, Bulkimart's own share,
@@ -361,8 +410,8 @@ const matchesRow = (r, f) => (!f.stream || r.stream === f.stream)
 
 /* ------------------------------------------------------------------------------------------- report catalogue */
 
-const inr = (p) => (p === null || p === undefined ? null : p / 100);
-const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
+export const inr = (p) => (p === null || p === undefined ? null : p / 100);
+export const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
 
 const registerColumns = [
   { label: 'Date', type: 'date', get: (r) => r.date },
@@ -692,7 +741,7 @@ export const TAX_REPORTS = [
   marketplaceReconReport,
 ];
 
-const findReport = (key) => TAX_REPORTS.find((r) => r.key === key) || (() => { throw httpError(404, 'Unknown tax report'); })();
+export const findReport = (key) => TAX_REPORTS.find((r) => r.key === key) || (() => { throw httpError(404, 'Unknown tax report'); })();
 
 /* ------------------------------------------------------------------------------------------- running */
 
@@ -710,12 +759,9 @@ export const taxReportCatalogue = async (admin) => {
   return {
     access,
     reports: TAX_REPORTS.map((r) => ({ key: r.key, number: r.number, label: r.label, description: r.description, group: r.group, filters: r.filters,
-      streams: (r.streams || (r.key === 'own_summary' || r.key === 'output_gst' ? ALL_STREAMS : [])).map((s) => ({ key: s, label: STREAMS[s].label })) })),
-    pending: [
-      { numbers: [10, 15, 16, 25, 27, 29], label: 'Purchases, ITC, challans, filing calendar, expenses, TDS receivable', reason: 'Need registers for the accounts team to enter purchase and payment data (Phase 2).' },
-      { numbers: [11, 12, 13, 14, 17, 18], label: 'Invoice register, GST reconciliation, GSTR-1 / 3B / 9, audit export', reason: 'Built on Phase 2, and on Bulkimart issuing its own GST invoices for its fees (a CA question).' },
-      { numbers: [21, 22, 26, 28], label: 'GST TCS, GSTR-8, TDS deducted, TDS challans / 26Q', reason: 'Waiting for the CA to confirm whether TCS and TDS apply, and at what rates.' },
-    ],
+      streams: (r.streams || (r.filters.includes('stream') ? ALL_STREAMS : [])).map((s) => ({ key: s, label: STREAMS[s].label })), sections: r.sections || [] })),
+    draft: !(await TaxSettings.findById('bulkimart').select('caApprovedForFiling').lean())?.caApprovedForFiling,
+    pending: [],
   };
 };
 
@@ -726,22 +772,28 @@ export const runTaxReport = async ({ req, key, query = {}, exportAll = false, no
   if (!access.view) throw httpError(403, 'You do not have permission to view tax reports');
   if (exportAll && !access.export) throw httpError(403, 'You do not have permission to download tax reports');
   const f = parseTaxFilters(query, now);
-  const out = await report.run(f);
+  const out = await report.run(f, { now });
+  const settings = await TaxSettings.findById('bulkimart').select('caApprovedForFiling caApprovalNote').lean();
+  const draft = !settings?.caApprovedForFiling;
+  if (draft) out.notes = [DRAFT_NOTE, ...(out.notes || [])];
   if (out.rows.length > MAX_ROWS) throw httpError(413, `This report has ${out.rows.length} rows. Narrow the period to download it.`, { code: 'EXPORT_TOO_LARGE' });
   const limit = exportAll ? out.rows.length || 1 : Math.min(Math.max(Number(query.limit) || 50, 1), 200);
   const page = exportAll ? 1 : Math.max(Number(query.page) || 1, 1);
   const slice = out.rows.slice((page - 1) * limit, page * limit);
   return {
     report: { key: report.key, number: report.number, label: report.label, description: report.description },
-    filters: { fy: f.fy, from: f.from, to: f.to, stream: f.stream, gst: f.gst, kind: f.kind, missing: f.missing, search: f.search },
+    filters: { fy: f.fy, from: f.from, to: f.to, stream: f.stream, gst: f.gst, kind: f.kind, missing: f.missing, section: f.section, search: f.search },
     columns: out.columns.map((c) => ({ label: c.label, type: c.type || 'text', width: c.width })),
     rows: slice.map((r) => out.columns.map((c) => cell(c, r))),
     totals: out.totals,
     notes: out.notes || [],
     total: out.rows.length, page, limit, pages: Math.max(1, Math.ceil(out.rows.length / limit)),
     canExport: access.export,
+    draft,
   };
 };
+
+export const DRAFT_NOTE = 'DRAFT – Pending CA Review: not for statutory filing until a Super Admin marks the tax set-up as CA-approved (Tax settings).';
 
 const dmy = (iso) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
 export const describeTaxFilters = (out) => {
@@ -751,6 +803,7 @@ export const describeTaxFilters = (out) => {
   if (f.gst) parts.push(f.gst === 'recorded' ? 'GST booked only' : 'GST not booked only');
   if (f.kind) parts.push(f.kind === 'earned' ? 'Earned only' : 'Refunds / reversals only');
   if (f.missing) parts.push(`Missing: ${f.missing === 'any' ? 'any detail' : f.missing.toUpperCase()}`);
+  if (f.section) parts.push(`Table: ${(findReport(out.report.key).sections || []).find((x) => x.key === f.section)?.label || f.section}`);
   if (f.search) parts.push(`Search: "${f.search}"`);
   return parts.join(' · ');
 };
@@ -763,14 +816,15 @@ export const annualCaExport = async ({ req, fy, now = new Date() }) => {
   const settings = await getTaxSettings();
   const sheets = [{
     sheet: 'About', title: `Bulkimart annual tax summary FY ${range.fy}`,
-    meta: [['Bulkimart', settings.legalName || '(legal name not set)'], ['GSTIN', settings.gstin || '(not set)'], ['PAN', settings.pan || '(not set)'], ['State', settings.stateName || '(not set)'],
-      ['Period', `${dmy(range.from)} to ${dmy(range.to)}`]],
+    meta: [['Legal name', settings.legalName || '(not set)'], ['GSTIN', settings.gstin || '(not set)'], ['PAN', settings.pan || '(not set)'], ['TAN', settings.tan || '(not set)'],
+      ['State', settings.stateName || '(not set)'], ['Address', settings.address || '(not set)'], ['Period', `${dmy(range.from)} to ${dmy(range.to)}`],
+      ['Status', settings.caApprovedForFiling ? `CA-approved for filing: ${settings.caApprovalNote}` : DRAFT_NOTE]],
     columns: [{ label: 'Note', width: 120 }],
     rows: [['Figures are exactly as booked in Bulkimart\'s financial ledger, for CA review. Not a tax opinion.'],
-      ['Bulkimart sells no goods of its own. Its own taxable income is its services (sheets 1, 9). Sellers\' sales (sheets 19, 20, 24) are not Bulkimart\'s turnover.'],
-      ['Not included yet: purchases / ITC, challans, Bulkimart\'s own invoices, GSTR-1/3B/9, TCS / GSTR-8 and TDS (waiting for CA answers or data entry).']],
+      ['Bulkimart sells no goods of its own. Its own taxable income is its services (sheets 1–9). Sellers\' sales (sheets 19–24) are not Bulkimart\'s turnover.'],
+      ['Purchases, challans, filings, TDS certificates, expenses and payee invoices count once approved (staff entries need approval by a different admin; Super Admin entries apply at once). Rates come from the approved tax rules; rules marked "Pending CA Review" are labelled.']],
   }];
-  for (const key of ['own_summary', 'output_gst', 'commission_gst', 'parcel_gst', 'legal_gst', 'platform_fees', 'registration_fees', 'subscription_fees', 'other_income', 'vendor_sales', 'vendor_settlement', 'vendor_tax_profile', 'marketplace_recon']) {
+  for (const key of TAX_REPORTS.map((r) => r.key)) {
     const out = await runTaxReport({ req, key, query: { fy: range.fy }, exportAll: true, now });
     sheets.push({ sheet: `${out.report.number} ${out.report.label}`.slice(0, 31), title: `Report ${out.report.number}: ${out.report.label}`,
       meta: [['Filters', describeTaxFilters(out)], ...out.notes.map((n) => ['Note', n])], columns: out.columns, rows: out.rows });

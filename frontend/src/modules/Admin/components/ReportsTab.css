@@ -182,3 +182,38 @@
 .sa-tax-settings-form label { flex: 1 1 220px; }
 .sa-tax-settings-form input, .sa-tax-settings-form textarea { min-height: 40px; padding: 8px 10px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; font: inherit; font-size: 14px; }
 .sa-tax-settings-form .sa-tax-wide { flex-basis: 100%; }
+
+/* Tax reports: draft banner, setup screens (rules, accounts entries, invoices) */
+.sa-tax-draft { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.sa-tax-subhead { margin: 8px 0 0; font-size: 14px; font-weight: 800; }
+.sa-tax-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.sa-tax-check input { width: 16px; height: 16px; min-height: 0; }
+.sa-tax-settings-form select { min-height: 40px; padding: 8px 10px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; font: inherit; font-size: 14px; }
+.sa-tax-settings-form small { display: block; margin-top: 2px; }
+.sa-tax-fieldset { display: flex; flex-wrap: wrap; gap: 14px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; padding: 8px 12px; }
+.sa-tax-fieldset legend { font-size: 12.5px; font-weight: 700; padding: 0 4px; }
+.sa-tax-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.sa-tax-tabs button { padding: 7px 12px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 999px; background: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.sa-tax-tabs button.is-active { background: #0f172a; border-color: #0f172a; color: #fff; }
+.sa-tax-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.sa-tax-chip.is-amber { background: #fffbeb; color: #92400e; }
+.sa-tax-chip.is-green { background: #ecfdf5; color: #065f46; }
+.sa-tax-chip.is-red { background: #fef2f2; color: #991b1b; }
+.sa-tax-chip.is-slate { background: #f1f5f9; color: #475569; }
+.sa-tax-sub { color: var(--sa-text-muted, #64748b); font-size: 12px; }
+.sa-tax-warn { color: #b45309; font-size: 12px; }
+.sa-tax-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.sa-tax-row-actions button { padding: 4px 10px; font-size: 12.5px; }
+.sa-report-table tr.is-muted td { opacity: 0.55; }
+.sa-tax-link { padding: 0; border: 0; background: none; color: #2563eb; font: inherit; font-weight: 600; text-align: left; cursor: pointer; text-decoration: underline; }
+.sa-tax-dialog { display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 2px; font-size: 13.5px; }
+.sa-tax-dialog label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.sa-tax-dialog textarea { padding: 8px 10px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; font: inherit; }
+.sa-tax-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 14px; margin: 0; }
+.sa-tax-facts dt { font-size: 11.5px; font-weight: 700; color: var(--sa-text-muted, #64748b); }
+.sa-tax-facts dd { margin: 1px 0 0; word-break: break-word; }
+.sa-tax-docs, .sa-tax-history-list { margin: 0; padding-left: 18px; line-height: 1.6; }
+.sa-tax-docs li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.sa-tax-upload { font-size: 12.5px; }
+.sa-report-danger { padding: 8px 14px; border: 0; border-radius: 10px; background: #dc2626; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.sa-report-danger:disabled { opacity: 0.6; cursor: default; }
