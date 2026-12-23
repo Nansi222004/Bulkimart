@@ -22,6 +22,7 @@ temp_interactive_push.bat
 # Test directories: kept on the developer machine only, never pushed to GitHub or the server.
 test/
 tests/
+/loadtest/
 
 # Local-only QA sources and reports
 /forntend/tests/

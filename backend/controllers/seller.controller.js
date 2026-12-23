@@ -627,16 +627,16 @@ export const getDashboard = asyncHandler(async (req, res) => {
   const channel = CHANNELS.includes(req.query.type) ? req.query.type : null;
   const scope = { sellerId: seller._id, isDeleted: false, ...(channel ? { type: channel } : {}) };
 
-  const [productCount, liveCount, lowStockCount, outOfStockCount] = await Promise.all([
+  // Product counters, order metrics and the delayed-Quick list are independent reads: fetched together.
+  const [productCount, liveCount, lowStockCount, outOfStockCount, metrics, quickDelayed] = await Promise.all([
     Product.countDocuments(scope),
     Product.countDocuments({ ...scope, status: 'approved', isActive: true }),
     Product.countDocuments({ ...scope, stock: { $gt: 0, $lt: LOW_STOCK_THRESHOLD } }),
     Product.countDocuments({ ...scope, stock: 0 }),
+    sellerDashboardMetrics(seller._id, channel),
+    // Quick orders accepted but not packed in time (the same rule as the "order is delayed" ring).
+    channel === CHANNEL.ECOM ? [] : sellerDelayedQuickOrders(seller._id),
   ]);
-
-  const metrics = await sellerDashboardMetrics(seller._id, channel);
-  // Quick orders accepted but not packed in time (the same rule as the "order is delayed" ring).
-  const quickDelayed = channel === CHANNEL.ECOM ? [] : await sellerDelayedQuickOrders(seller._id);
   res.status(200).json({
     success: true, channel,
     kpis: { ...metrics.kpis, rating: seller.rating, productCount, liveCount, lowStockCount, outOfStockCount },

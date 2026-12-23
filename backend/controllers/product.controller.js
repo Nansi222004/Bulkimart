@@ -291,14 +291,16 @@ export const getProducts = asyncHandler(async (req, res) => {
     }
   }
 
-  let products = await Product.find(filter).select('-digital.file')
-    .populate('category', 'name')
-    .populate('sellerId', 'storeDetails businessName serviceRadiusKm')
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(Number(limit));
-
-  const total = await Product.countDocuments(filter);
+  // The page and the total are independent reads of the same filter: run them together.
+  let [products, total] = await Promise.all([
+    Product.find(filter).select('-digital.file')
+      .populate('category', 'name')
+      .populate('sellerId', 'storeDetails businessName serviceRadiusKm')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(Number(limit)),
+    Product.countDocuments(filter),
+  ]);
 
   // Old products may have variants saved before subdocument IDs were added to
   // the schema. Persist the IDs Mongoose assigned during this read before
@@ -487,7 +489,18 @@ export const getProductById = asyncHandler(async (req, res) => {
   if (data.ratings?.reviews) data.ratings.reviews = data.ratings.reviews.filter((r) => r.status === 'approved' && !r.isDeleted);
   if (data.faqs) data.faqs = data.faqs.filter((f) => f.status === 'answered');
 
-  const deal = await resolveCampaignPriceForProduct(product._id);
+  // The campaign deal, return policy and specification table don't depend on one another, so they are
+  // fetched together. Results are applied below in the original order, so the response is unchanged.
+  const hasReturnPolicy = [CHANNEL.GROCERY, CHANNEL.ECOM].includes(product.type) && product.fulfillmentType !== 'digital';
+  const [deal, policy, specifications] = await Promise.all([
+    resolveCampaignPriceForProduct(product._id),
+    // `product.category` is populated above (for the `{name}` display field), so the raw id has to be
+    // pulled back out — resolveReturnPolicyForCategory walks the category TREE and needs the id.
+    hasReturnPolicy ? resolveReturnPolicyForCategory(product.category?._id || product.category) : null,
+    // Specification table for the product page (option labels, Admin order and groups, hidden fields left out).
+    // Reads only specs, variants and category, none of which the steps below change.
+    displaySpecifications(data).catch(() => []),
+  ]);
   if (deal) {
     data.campaignPrice = deal.campaignPrice;
     data.campaignDiscountValue = deal.discountValue;
@@ -499,11 +512,7 @@ export const getProductById = asyncHandler(async (req, res) => {
    * Resolve the live policy shown to physical retail customers. Seller settings
    * can narrow the category window; order-time terms are frozen separately.
    */
-  if ([CHANNEL.GROCERY, CHANNEL.ECOM].includes(product.type) && product.fulfillmentType !== 'digital') {
-    // `product.category` is populated above (for the `{name}` display field),
-    // so the raw id has to be pulled back out — resolveReturnPolicyForCategory
-    // walks the category TREE and needs the id, not the populated doc.
-    const policy = await resolveReturnPolicyForCategory(product.category?._id || product.category);
+  if (hasReturnPolicy) {
     const resolved = applyProductReturnSettings(product, policy);
     const eligible = resolved.returnEligible;
     data.returnable = resolved.sellerReturnable;
@@ -519,8 +528,7 @@ export const getProductById = asyncHandler(async (req, res) => {
     }
   }
 
-  // Specification table for the product page (option labels, Admin order and groups, hidden fields left out).
-  data.specifications = await displaySpecifications(data).catch(() => []);
+  data.specifications = specifications;
   res.status(200).json(publicProduct(data));
 });
 

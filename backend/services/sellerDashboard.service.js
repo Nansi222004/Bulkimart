@@ -14,6 +14,12 @@ export async function sellerDashboardMetrics(sellerId, channel, now = new Date()
   for (let offset = 29; offset >= 0; offset--) {
     days.set(dayKey(new Date(now.getTime() - offset * 86400000)), { ecommerce: 0, grocery: 0 });
   }
+  // The pending-work count is independent of the sales history below, so it runs alongside it.
+  const pendingCount = Order.aggregate([
+    { $match: { 'items.sellerId': sellerId, status: { $in: SELLER_PENDING_STATUSES }, ...(channel ? { type: channel } : {}) } },
+    ...eligiblePaymentStages(), { $count: 'count' },
+  ]).exec();
+  pendingCount.catch(() => {}); // awaited below; this only stops an early failure being reported as unhandled
   const cursor = Order.aggregate([
     // Exchange replacements (₹0, no finance snapshot) are not new sales: counting them inflated orders and left
     // revenue "pending" forever (audit P4). They still appear in the seller's pending work queue below.
@@ -48,10 +54,7 @@ export async function sellerDashboardMetrics(sellerId, channel, now = new Date()
   const total = empty();
   for (const row of Object.values(byChannel)) for (const key of Object.keys(total)) total[key] += row[key];
   const scoped = channel ? byChannel[channel] : total;
-  const [pending] = await Order.aggregate([
-    { $match: { 'items.sellerId': sellerId, status: { $in: SELLER_PENDING_STATUSES }, ...(channel ? { type: channel } : {}) } },
-    ...eligiblePaymentStages(), { $count: 'count' },
-  ]);
+  const [pending] = await pendingCount;
   return {
     kpis: { totalOrders: scoped.orders, totalRevenue: scoped.revenuePendingOrders ? null : scoped.revenue / 100,
       grossSales: scoped.revenuePendingOrders ? null : scoped.grossSales / 100,

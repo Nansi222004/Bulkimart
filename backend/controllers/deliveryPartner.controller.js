@@ -552,10 +552,14 @@ export const getMyProfile = asyncHandler(async (req, res) => {
   // rider needs them next to the partner data, so send them together.
   // Parcel cancellations: a running suspension (with the text to show) and how many count right now.
   const { riderSuspended, riderSuspensionText, parcelRiderRules } = await import('../services/parcelCharges.service.js');
-  const rules = await parcelRiderRules().catch(() => null);
+  // Cancellation rules, the vehicle-type settings and the money summary are independent: fetched together.
+  // (The vehicle-type settings describe the rider's type, so the apps need no fixed list of types.)
+  const [rules, policyConfig, finance] = await Promise.all([
+    parcelRiderRules().catch(() => null),
+    registrationPolicyConfig(),
+    riderFinancialSummary(partner),
+  ]);
   const since = rules ? Date.now() - rules.strikeWindowDays * 86400000 : 0;
-  // The rider's vehicle type as the settings describe it, so the apps need no fixed list of types.
-  const policyConfig = await registrationPolicyConfig();
   const ownType = partner.vehicleType ? riderVehicleType(partner.vehicleType, policyConfig) : null;
   return ok(res, {
     ...partner.toObject(),
@@ -567,7 +571,7 @@ export const getMyProfile = asyncHandler(async (req, res) => {
     } : null,
     suspension: riderSuspended(partner) ? { ...partner.toObject().suspension, text: riderSuspensionText(partner) } : null,
     cancellations: rules ? { counted: (partner.cancelStrikes || []).filter((s) => s.status === 'counted' && new Date(s.at).getTime() >= since).length, windowDays: rules.strikeWindowDays, warnAt: rules.warnAt, suspendDayAt: rules.suspendDayAt, suspendWeekAt: rules.suspendWeekAt } : null,
-    finance: await riderFinancialSummary(partner),
+    finance,
     name: req.user.name,
     phone: req.user.phone,
   });
@@ -2594,12 +2598,20 @@ export const getEarningsSummary = asyncHandler(async (req, res) => {
   const weekdayIndex = (new Date(now.getTime() + IST_OFFSET_MS).getUTCDay() + 6) % 7;
   const weekStart = new Date(todayStart.getTime() - weekdayIndex * DAY_MS);
 
-  const deliveries = await Delivery.find({ partnerId: req.partner._id, status: 'delivered', endTime: { $gte: weekStart, $lte: now } })
-    .select('orderId returnId direction endTime partnerEarnings partnerTip')
-    .populate('orderId', 'orderNo paymentMethod pricing.totalAmount')
-    .populate('returnId', 'returnNumber')
-    .sort({ endTime: -1 })
-    .lean();
+  // The week's trips, the week's parcels, lifetime parcel totals and all delivered parcels (for the wallet
+  // check below) are independent reads: fetched together instead of one after another.
+  const [deliveries, weekParcels, [lifetimeParcels = { trips: 0, paise: 0 }], deliveredParcels] = await Promise.all([
+    Delivery.find({ partnerId: req.partner._id, status: 'delivered', endTime: { $gte: weekStart, $lte: now } })
+      .select('orderId returnId direction endTime partnerEarnings partnerTip')
+      .populate('orderId', 'orderNo paymentMethod pricing.totalAmount')
+      .populate('returnId', 'returnNumber')
+      .sort({ endTime: -1 })
+      .lean(),
+    Parcel.find({ partnerId: req.partner._id, status: 'delivered', 'proof.delivery.verifiedAt': { $gte: weekStart, $lte: now } })
+      .select('reference pricing.driverPaise proof.delivery.verifiedAt paymentMethod cash').sort({ 'proof.delivery.verifiedAt': -1 }).lean(),
+    Parcel.aggregate([{ $match: { partnerId: req.partner._id, status: 'delivered' } }, { $group: { _id: null, trips: { $sum: 1 }, paise: { $sum: '$pricing.driverPaise' } } }]),
+    Parcel.find({ partnerId: req.partner._id, status: 'delivered' }).select('_id pricing.driverPaise').lean(),
+  ]);
 
   const paise = (value) => Math.round((Number(value) || 0) * 100);
   const daily = { trips: 0, totalPaise: 0, tipsPaise: 0, breakdown: [] };
@@ -2629,11 +2641,6 @@ export const getEarningsSummary = asyncHandler(async (req, res) => {
 
   // Parcel jobs pay the rider's fixed earning at delivery. They count towards the same totals; the
   // parcel figures are also returned on their own because parcel pay is released after review.
-  const [weekParcels, [lifetimeParcels = { trips: 0, paise: 0 }]] = await Promise.all([
-    Parcel.find({ partnerId: req.partner._id, status: 'delivered', 'proof.delivery.verifiedAt': { $gte: weekStart, $lte: now } })
-      .select('reference pricing.driverPaise proof.delivery.verifiedAt paymentMethod cash').sort({ 'proof.delivery.verifiedAt': -1 }).lean(),
-    Parcel.aggregate([{ $match: { partnerId: req.partner._id, status: 'delivered' } }, { $group: { _id: null, trips: { $sum: 1 }, paise: { $sum: '$pricing.driverPaise' } } }]),
-  ]);
   let weekParcelPaise = 0;
   for (const parcel of weekParcels) {
     const amountPaise = parcel.pricing?.driverPaise || 0, completedAt = parcel.proof.delivery.verifiedAt;
@@ -2652,7 +2659,6 @@ export const getEarningsSummary = asyncHandler(async (req, res) => {
   // earning is also added to earnings.total at delivery (riderWallet.service.js); older parcels are not in
   // it. Adding every parcel on top of earnings.total (as the app did) counted the newer ones twice, so
   // only parcels whose earning was never posted to the wallet are added here.
-  const deliveredParcels = await Parcel.find({ partnerId: req.partner._id, status: 'delivered' }).select('_id pricing.driverPaise').lean();
   const walletKey = (parcel) => `RIDER_WALLET:PARCEL:${parcel._id}:EARNING`;
   const postedParcelKeys = deliveredParcels.length
     ? new Set((await SellerLedgerEntry.find({ idempotencyKey: { $in: deliveredParcels.map(walletKey) } }).select('idempotencyKey').lean()).map((entry) => entry.idempotencyKey))

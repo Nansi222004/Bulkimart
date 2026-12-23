@@ -688,6 +688,11 @@ const orderSchema = new Schema(
 
 orderSchema.index({ userId: 1, createdAt: -1 });
 orderSchema.index({ status: 1 });
+// Seller screens (order list newest first, dashboard, delayed Quick orders) look orders up by the seller on
+// their items; without this every seller request read the whole collection (load test 2026-12-23).
+orderSchema.index({ 'items.sellerId': 1, createdAt: -1 });
+// Rider screens and the rider money summary look orders up by the assigned rider (profile refresh every 30 s).
+orderSchema.index({ deliveryPartnerId: 1, status: 1 });
 // Duplicate external tracking-number check (Self Delivery courier hand-off). Sparse: only those orders carry it.
 orderSchema.index({ 'externalShipment.awb': 1 }, { sparse: true });
 

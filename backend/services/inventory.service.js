@@ -18,15 +18,32 @@ const hasVariants = (product) => Array.isArray(product?.variants) && product.var
 export const persistLegacyVariantIds = async (product) => {
   if (!product?._id || !hasVariants(product)) return product;
 
+  // Fast path (no database read): a hydrated Mongoose document records which
+  // variant `_id`s were generated as defaults during this load. When none were,
+  // every stored variant already has its durable ID and there is nothing to
+  // repair. Plain objects (no $isDefault) still take the full check below.
+  const canTell = product.variants.every((variant) => typeof variant?.$isDefault === 'function');
+  if (canTell && !product.variants.some((variant) => variant.$isDefault('_id'))) return product;
+
   const stored = await Product.collection.findOne(
     { _id: product._id },
     { projection: { variants: 1 } },
   );
   if (!stored?.variants?.length) return product;
 
+  // A variant ID this load made up (or any ID, when the caller passed a plain object).
+  const generatedHere = (index) => !canTell || product.variants[index]?.$isDefault('_id');
+
   let raced = false;
   for (let index = 0; index < stored.variants.length; index += 1) {
-    if (stored.variants[index]?._id) continue;
+    const storedId = stored.variants[index]?._id;
+    if (storedId) {
+      // Already durable — possibly saved by a concurrent request between this
+      // document's load and the read above. Return the stored ID, never the
+      // one invented here, or this response would carry an ID the cart rejects.
+      if (product.variants[index] && generatedHere(index)) product.variants[index]._id = storedId;
+      continue;
+    }
     const generatedId = product.variants[index]?._id;
     if (!generatedId) continue;
     const result = await Product.collection.updateOne(
