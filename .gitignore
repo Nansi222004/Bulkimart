@@ -133,3 +133,7 @@ PASSWORDS-README.txt
 
 # Local Gradle download cache (never commit)
 .gradle-workspace/
+
+# Client tax sheets (contain company PAN/TAN) - keep local only
+Bulkimart_Tax_Reports_Developer_Reply_Sheet_Address_Updated.pdf
+Pending Tax details sheet.pdf

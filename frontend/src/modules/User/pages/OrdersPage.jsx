@@ -19,8 +19,7 @@ import { formatDate } from '../../../utils/dateFormat';
  *
  * The stored values are `grocery` / `ecommerce`; these are the names people
  * actually see in the app. Kept in one place so the badge, and anything else
- * that needs to name a channel, cannot drift apart. (The retired SHG store has
- * no label or filter; a historical order of that type reads as "Order".)
+ * that needs to name a channel, cannot drift apart.
  */
 const CHANNEL_LABEL = {
   grocery: 'Quick',

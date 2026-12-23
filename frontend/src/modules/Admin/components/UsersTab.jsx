@@ -148,7 +148,19 @@ export const UsersTab = ({ defaultStatusFilter }) => {
           filteredUsers.map(user => (
             <div key={user.id} className="admin-item-card">
               <div className="admin-item-header">
-                <h3 className="admin-item-title">{user.name}</h3>
+                <div style={{ minWidth: 0 }}>
+                  <h3 className="admin-item-title">{user.name}</h3>
+                  {/* Same phone = same account: this customer also sells or delivers. */}
+                  {user.raw?.alsoRoles?.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                      {user.raw.alsoRoles.map((r) => (
+                        <span key={r.role} style={{ background: '#eef2ff', color: '#3730a3', borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 700 }}>
+                          {r.role === 'seller' ? `Also a seller${r.name ? `: ${r.name}` : ''}` : 'Also a rider'}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <span className="admin-status-pill approved" style={{ background: '#f1f5f9', color: '#475569' }}>
                   Registered
                 </span>

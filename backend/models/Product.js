@@ -34,8 +34,7 @@ const productSameDaySchema = new Schema(
  * sellingChannels, when present, restricts storefront visibility independently
  * of this category taxonomy (a Wholesale-only product has no retail permission).
  * A product's primary `type`/`category` never move — that stays the channel it
- * was created in (an SHG product stays `shg`, a seller's stays whichever they
- * picked). This array is how it additionally shows up in Quick (`grocery`)
+ * was created in (whichever channel the seller picked). This array is how it additionally shows up in Quick (`grocery`)
  * and/or Shop All (`ecommerce`) sections, each with its own category, since
  * categories are channel-scoped and a grocery leaf means nothing to the
  * ecommerce tree.
@@ -174,7 +173,7 @@ const faqSchema = new Schema({
 
 const productSchema = new Schema(
   {
-    type: { type: String, enum: ["ecommerce", "grocery", "shg"], required: true },
+    type: { type: String, enum: ["ecommerce", "grocery"], required: true },
     // Optional restriction; absent legacy products keep type/channels visibility.
     // type remains the category/fulfilment taxonomy, not retail permission.
     sellingChannels: { type: [{ type: String, enum: ['ecommerce', 'grocery', 'wholesale'] }], default: undefined },
@@ -182,7 +181,6 @@ const productSchema = new Schema(
     fulfillmentType: { type: String, enum: ["physical", "digital"], default: "physical" },
     digital: { type: digitalProductSchema, default: undefined },
     sellerId: { type: ObjectId, ref: "Seller" },
-    shgStoreId: { type: ObjectId, ref: "SHGStore" },
 
     name: { type: String, required: true },
     slug: String,
@@ -265,11 +263,6 @@ const productSchema = new Schema(
     // channel, same shape as every product created before this existed.
     channels: { type: [productChannelSchema], default: undefined },
 
-    // Set by an SHG group on every listing they create — "made by our own
-    // members", shown as a badge on the storefront card. Never true for a
-    // regular Seller listing.
-    isHandmade: { type: Boolean, default: false },
-
     isActive: { type: Boolean, default: true }, // goes live immediately upon creation (no admin pre-verification)
     isDeleted: { type: Boolean, default: false }, // soft delete — kept separate from isActive
     ...softDeleteMetadataFields(),
@@ -285,7 +278,6 @@ const productSchema = new Schema(
      * rename their shop). MongoDB's `$text` index can only search within
      * one collection — this is what lets a single product-collection text
      * search also match on shop name, without a cross-collection join.
-     * Absent for SHG-owned products (no `sellerId`).
      */
     sellerName: { type: String },
 
@@ -318,7 +310,6 @@ const productSchema = new Schema(
 productSchema.index({ type: 1, category: 1 });
 productSchema.index({ "channels.type": 1, "channels.category": 1 });
 productSchema.index({ sellerId: 1, createdAt: -1 });
-productSchema.index({ shgStoreId: 1, createdAt: -1 });
 productSchema.index({ status: 1 });
 // Category filters (attr.<code>=value) match product details and variant options.
 productSchema.index({ category: 1, 'specs.code': 1, 'specs.value': 1 });

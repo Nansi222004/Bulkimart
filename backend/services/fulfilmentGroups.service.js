@@ -45,7 +45,7 @@ import { quoteWholesaleVariant } from './wholesaleEligibility.service.js';
  * even from the same shop.
  */
 const groupKeyFor = (line) =>
-  [line.channel, String(line.sellerId || line.shgStoreId || 'none'), line.deliveryMode || 'default',
+  [line.channel, String(line.sellerId || 'none'), line.deliveryMode || 'default',
     // Delivery method, because Easy Ship, Self Delivery and FBB are fulfilled differently even from
     // one seller. Easy Ship adds nothing, so every basket that existed before keeps its exact key.
     ...(line.deliveryMethod && line.deliveryMethod !== DELIVERY_METHOD.EASY_SHIP ? [line.deliveryMethod] : []),
@@ -142,7 +142,7 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
    * — its price and stock were true when it was added and may not be now.
    */
   const productIds = [...new Set(lines.map((l) => String(l.productId)))];
-  let productQuery = Product.find({ _id: { $in: productIds } }).select('name price stock sku unit variants type category fulfillmentType deliveryMethod sellerId shgStoreId sameDay images isActive isDeleted status sellingChannels gstRate gstPriceType easyReturns');
+  let productQuery = Product.find({ _id: { $in: productIds } }).select('name price stock sku unit variants type category fulfillmentType deliveryMethod sellerId sameDay images isActive isDeleted status sellingChannels gstRate gstPriceType easyReturns');
   if (purchaseMode === 'wholesale') productQuery = Product.find({ _id: { $in: productIds } }).select('+variants.wholesalePricing').populate('category', 'name isActive');
   if (session) productQuery = productQuery.session(session);
   const products = new Map((await productQuery.lean()).map((p) => [String(p._id), p]));
@@ -191,7 +191,6 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
       // sellerIds: a stale/missing stored sellerId must not silently orphan
       // the line into a seller-less group.
       sellerId: product?.sellerId ?? line.sellerId,
-      shgStoreId: product?.shgStoreId ?? line.shgStoreId,
       deliveryMode: modeFor(line),
       // Ordinary delivery needs no customer-selected carrier. Same-Day, when
       // explicitly requested, is still revalidated before checkout.
@@ -210,7 +209,7 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
       wholesaleSnapshot: wholesaleQuote?.wholesaleSnapshot,
       originalPrice: inventory?.price,
       campaignId: deal ? deal.campaignId : undefined,
-      available: Boolean(product && (purchaseMode === 'wholesale' || channelAllowed(product, line.channel)) && product.type === line.channel && product.type !== 'shg' && !product.shgStoreId
+      available: Boolean(product && (purchaseMode === 'wholesale' || channelAllowed(product, line.channel)) && product.type === line.channel
         && (includeDigital || product.fulfillmentType !== 'digital') && product.isActive && !product.isDeleted
         && product.status === 'approved' && inventory && (includeDigital && product.fulfillmentType === 'digital' ? line.qty === 1 && (isUnlimitedDigital(product) || inventory.stock >= 1) : inventory.stock >= line.qty)
         // FBB stock is sold only while FBB (and its charging) is switched on (stock is the warehouse's verified sellable units).
@@ -380,7 +379,6 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
           stock: l.inventory?.stock,
           type: l.product?.type || l.channel,
           sellerId: l.product?.sellerId || l.sellerId,
-          shgStoreId: l.shgStoreId,
           additionalMessage: l.additionalMessage || '',
           // Frozen Easy Returns terms; createOrdersFromGroups applies easyReturnPolicy to the order item.
           ...(l.returnOption ? (({ returnPolicy, ...fields }) => ({ ...fields, easyReturnPolicy: returnPolicy }))(easyReturnOrderFields(l.product, l.returnOption, l.price)) : {}),

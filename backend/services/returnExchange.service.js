@@ -120,7 +120,6 @@ const replacementLine = (item, ret) => {
     // The value of the goods (for the courier's declared value and receipts); the order total is ₹0.
     price: item.price,
     sellerId: item.sellerId,
-    shgStoreId: item.shgStoreId,
     type: item.type,
     fulfillmentType: 'physical',
     // Fulfilled the way the original purchase was (delivery methods); absent on older lines.

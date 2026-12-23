@@ -33,7 +33,7 @@ const hasCustomerAccount = (user) => user?.roles?.includes('buyer') && user.cust
 
 const checkCustomerEntry = (user, isLogin) => {
   if (user && !user.isActive) throw httpError(403, 'Access denied — user account is deactivated');
-  if (user && (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'shg', 'delivery'].includes(role)))) {
+  if (user && (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'delivery'].includes(role)))) {
     throw httpError(403, 'Account has no supported login role. Please contact support.');
   }
   if (isLogin === true && !hasCustomerAccount(user)) {
@@ -356,7 +356,7 @@ const deliveryEntry = async (req, verify) => {
   const partner = user ? await DeliveryPartner.findOne({ userId: user._id }) : null;
   if (intent === 'login' && !partner) throw httpError(404, 'No delivery profile found. Choose Register to apply.');
   if (intent === 'register' && partner) throw httpError(409, 'A delivery profile already exists. Choose Sign In.');
-  if (user && (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'shg', 'delivery'].includes(role)))) {
+  if (user && (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'delivery'].includes(role)))) {
     throw httpError(403, 'Account has no supported login role. Please contact support.');
   }
   if (verify) {

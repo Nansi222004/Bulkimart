@@ -5,6 +5,7 @@ import Payment from '../models/Payment.js';
 import Return from '../models/Return.js';
 import Ledger from '../models/SellerLedgerEntry.js';
 import User from '../models/User.js';
+import { customerAudienceFilter } from './customerAudience.service.js';
 import Seller from '../models/Seller.js';
 import SellerPayout from '../models/SellerPayout.js';
 import Delivery from '../models/Delivery.js';
@@ -143,7 +144,7 @@ const unattributedCompleted = () => Order.countDocuments({ status: 'delivered', 
 // (any refund method, incl. COD and wallet). Whole-order (cancellation) refunds:
 // verified processed online refund obligations without a returnId, by verifiedAt,
 // counted once per provider refund id. Pending refunds are reported separately.
-const ORDER_PAYMENT_EXCLUSIONS = ['advertising', 'parcelDeliveryId', 'serviceApplicationId', 'quickFeeSnapshotId', 'subscriptionId', 'shgSubscriptionId', 'premiumMembershipId', 'sellerPromotionId', 'packagingOrderId', 'fbbObligationSellerId', 'fbbSubscriptionId', 'riderJoiningFeeId', 'sellerJoiningFeeId', 'riderDepositId', 'storeCashSellerId'];
+const ORDER_PAYMENT_EXCLUSIONS = ['advertising', 'parcelDeliveryId', 'serviceApplicationId', 'quickFeeSnapshotId', 'subscriptionId', 'premiumMembershipId', 'sellerPromotionId', 'packagingOrderId', 'fbbObligationSellerId', 'fbbSubscriptionId', 'riderJoiningFeeId', 'sellerJoiningFeeId', 'riderDepositId', 'storeCashSellerId'];
 const orderPaymentMatch = () => ({ $or: [{ orderId: { $exists: true } }, { groupRef: { $exists: true } }], isWalletTopup: { $ne: true }, ...Object.fromEntries(ORDER_PAYMENT_EXCLUSIONS.map(key => [key, { $exists: false }])) });
 async function completedRefunds(range) {
   const rows = [];
@@ -313,8 +314,7 @@ export async function customersReport(params, { all = false } = {}) {
   }
   const scopedUserSet = combineScopeSets(effectiveReportUsers, targetSet);
   const buyer = {
-    roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
-    customerRegistered: { $ne: false },
+    ...await customerAudienceFilter(),
     ...(scopedUserSet ? { _id: { $in: toOids(scopedUserSet) } } : {}),
   };
   const [registered, newcomers] = await Promise.all([User.countDocuments(buyer), User.find({ ...buyer, createdAt: { $gte: range.from, $lt: range.to } }).select('createdAt').lean()]);

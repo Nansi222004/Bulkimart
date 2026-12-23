@@ -26,7 +26,7 @@ export function saveDeliverySession(body) {
   const roles = body.user?.roles;
   const applicant = ['incomplete', 'pending', 'under_review', 'rejected', 'suspended'].includes(body.deliveryState?.status);
   if (!body.success || typeof body.token !== 'string' || !body.token || !body.user?._id || body.sessionRole !== 'delivery'
-    || !Array.isArray(roles) || !roles.length || roles.some(role => !['buyer', 'seller', 'shg', 'delivery'].includes(role))
+    || !Array.isArray(roles) || !roles.length || roles.some(role => !['buyer', 'seller', 'delivery'].includes(role))
     || (!roles.includes('delivery') && !applicant)) throw new Error('Invalid Delivery login session. Please sign in again.');
   clearDeliverySession(false);
   localStorage.setItem('deliveryToken', body.token);

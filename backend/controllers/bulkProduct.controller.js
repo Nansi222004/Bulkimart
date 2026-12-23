@@ -63,7 +63,6 @@ async function templateFieldColumns(categories) {
 
 async function sendTemplate(res, rawMode) {
   const mode = String(rawMode || 'ecommerce').toLowerCase();
-  if (mode === 'shg') throw httpError(400, 'The SHG catalog has been retired');
   if (!MODES.includes(mode)) throw httpError(400, 'Choose Shop All or Quick Commerce.');
   const isQuick = mode === 'quick' || mode === 'grocery';
   const targetChannel = isQuick ? 'grocery' : 'ecommerce';

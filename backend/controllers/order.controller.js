@@ -510,7 +510,6 @@ export const createOrder = asyncHandler(async (req, res) => {
       ...(effectiveDeliveryMethod(p) ? { deliveryMethod: effectiveDeliveryMethod(p) } : {}),
       sellerId: p.sellerId,
       categoryId: p.category,
-      shgStoreId: p.shgStoreId,
       additionalMessage: line.additionalMessage || '',
       _returnCategoryId: p.category, // resolved into `returnPolicy` below, never persisted itself
       _returnProduct: p,
@@ -530,7 +529,7 @@ export const createOrder = asyncHandler(async (req, res) => {
    * folded into `returnEligible` right here too, same as
    * fulfilmentOrders.service.js's grouped path — a Quick line's eligibility
    * is `categoryEligible && sellerReturnable`, never wider than the
-   * category window. E-commerce/SHG lines are untouched.
+   * category window. E-commerce lines are untouched.
    */
   {
     const returnPolicyByCategory = await buildReturnPolicySnapshotsFor(lines.map((l) => l._returnCategoryId));

@@ -13,8 +13,8 @@ const attachmentSchema = new Schema({
 }, { _id: false });
 
 /**
- * One common ticket model for every requester role — Customer, Seller, SHG,
- * Delivery Partner — deliberately not four separate models. `createdBy`
+ * One common ticket model for every requester role — Customer, Seller,
+ * Delivery Partner — deliberately not three separate models. `createdBy`
  * always points at the base User identity (the same "User is the base
  * identity" architecture the rest of the app uses); `requesterRole` records
  * which hat they were wearing when they filed it.

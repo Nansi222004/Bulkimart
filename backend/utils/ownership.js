@@ -3,7 +3,7 @@ import { ROLE, VENDOR_STATUS } from '../constants/enums.js';
 import { httpError } from './response.js';
 
 /**
- * Resolve the caller's vendor profile (SHG takes precedence over Seller).
+ * Resolve the caller's seller profile.
  *
  * Returns { kind, doc, filter } where `filter` is a ready-to-use Mongo query
  * fragment for scoping Product/Order lookups to this vendor.

@@ -39,7 +39,7 @@ export async function validateAdvertisingSelection(campaign, session) {
     const key = String(item.productId);
     if (seen.has(key)) throw httpError(400, 'Select each product once');
     seen.add(key);
-    if (!product || product.status !== 'approved' || !product.isActive || product.isDeleted || product.shgStoreId || product.type === 'shg' || product.fulfillmentType === 'digital' || !channelAllowed(product, channel)) throw httpError(409, 'Selected product is unavailable or not owned by this seller');
+    if (!product || product.status !== 'approved' || !product.isActive || product.isDeleted || product.fulfillmentType === 'digital' || !channelAllowed(product, channel)) throw httpError(409, 'Selected product is unavailable or not owned by this seller');
     const categories = [];
     if (product.type === channel) categories.push(product.category, product.subCategory);
     for (const cross of product.channels || []) if (cross.type === channel && cross.isActive !== false) categories.push(cross.category, cross.subCategory);

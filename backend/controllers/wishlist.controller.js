@@ -39,7 +39,7 @@ export const getWishlist = asyncHandler(async (req, res) => {
   if (!ids.length) return ok(res, { items: [], productIds: [], count: 0 });
 
   const products = await Product.find({ _id: { $in: ids }, $and: [retailVisibility()] })
-    .select('name images price mrp discountPercent stock isActive isDeleted status type fulfillmentType digital.stockTracked sellingChannels sellerId shgStoreId')
+    .select('name images price mrp discountPercent stock isActive isDeleted status type fulfillmentType digital.stockTracked sellingChannels sellerId')
     .lean();
 
   const byId = new Map(products.map((p) => [String(p._id), p]));

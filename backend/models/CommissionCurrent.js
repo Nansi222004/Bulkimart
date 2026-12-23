@@ -15,7 +15,7 @@ const ObjectId = Schema.Types.ObjectId;
 const commissionCurrentSchema = new Schema({
   _id: { type: String },
   channel: { type: String, enum: ['ecommerce', 'quick', 'wholesale'], required: true },
-  vendorType: { type: String, enum: ['general', 'shg'], required: true },
+  vendorType: { type: String, enum: ['general'], required: true },
   categoryId: { type: ObjectId, ref: 'Category', default: null },
   productId: { type: ObjectId, ref: 'Product', default: null },
   ruleId: { type: ObjectId, ref: 'Commission', required: true },

@@ -1,6 +1,6 @@
 // Mirrors saveDeliverySession() validation in frontend/src/utils/deliverySession.js.
 export const APPLICANT_STATUSES = ['incomplete', 'pending', 'under_review', 'rejected', 'suspended'];
-const ALLOWED_ROLES = ['buyer', 'seller', 'shg', 'delivery'];
+const ALLOWED_ROLES = ['buyer', 'seller', 'delivery'];
 
 /**
  * A verify-otp response is accepted only when it is a 'delivery' session with a token and user,

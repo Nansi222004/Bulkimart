@@ -13,8 +13,7 @@ const SLUG_ROLE_MAP = {
   "delivery-policy": "delivery",
 };
 
-// Roles with a policy. A stored policy for the retired SHG role stays in the
-// database untouched but is no longer listed, served or editable.
+// Roles with a policy.
 const POLICY_ROLES = Object.keys(ROLE_SLUG_MAP);
 
 // @desc    Get all privacy policies for all roles

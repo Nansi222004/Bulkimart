@@ -275,8 +275,7 @@ export const CategoriesTab = ({ subTab }) => {
   const [treeError, setTreeError] = useState('');
   const [stats, setStats] = useState(null);
 
-  // Customer-visible category trees are Shop All and Quick. Historical SHG
-  // categories remain in storage for old records, but are not manageable here.
+  // Customer-visible category trees are Shop All and Quick.
   const SECTIONS = [
     { key: 'ecommerce', label: 'Shop All', icon: '🛒' },
     { key: 'grocery', label: 'Quick', icon: '⚡' },

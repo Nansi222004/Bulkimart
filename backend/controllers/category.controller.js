@@ -174,7 +174,7 @@ export const getSelectableCategories = asyncHandler(async (req, res) => {
 // @access  Public
 export const getCategoryById = asyncHandler(async (req, res) => {
   const category = await Category.findById(req.params.id);
-  if (!category || !category.isActive || category.type === 'shg') {
+  if (!category || !category.isActive) {
     res.status(404);
     throw new Error('Category not found');
   }

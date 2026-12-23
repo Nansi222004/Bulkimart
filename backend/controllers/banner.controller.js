@@ -103,7 +103,7 @@ export const getBanners = asyncHandler(async (req, res) => {
   }
   if (category) {
     const rawCat = String(category).toLowerCase();
-    const cleanCat = rawCat.replace(/^(grocery|ecommerce|shg)--/, '');
+    const cleanCat = rawCat.replace(/^(grocery|ecommerce)--/, '');
     if (['home', 'smart-buy', 'grocery--home', 'ecommerce--smart-buy'].includes(rawCat)) {
       filter.category = { $in: ['home', 'smart-buy', 'grocery--home', 'ecommerce--smart-buy'] };
     } else {

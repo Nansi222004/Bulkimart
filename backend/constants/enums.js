@@ -10,9 +10,6 @@
 export const CHANNEL = {
   ECOM: 'ecommerce',
   GROCERY: 'grocery',
-  // Retired storefront: only names historical records (and the one-off
-  // category migration script). Never a live channel — see CHANNELS.
-  SHG: 'shg',
 };
 export const CHANNELS = [CHANNEL.ECOM, CHANNEL.GROCERY];
 
@@ -55,7 +52,7 @@ export const CANCELLABLE_STATUSES = [
   ORDER_STATUS.PREPARING,
 ];
 
-/** Transitions a seller/SHG vendor is allowed to make. Never 'delivered' —
+/** Transitions a seller is allowed to make. Never 'delivered' —
  *  only the delivery OTP flow may set that. */
 /**
  * What a vendor may do to an order, and from where.
@@ -394,9 +391,6 @@ export const carrierForMode = (mode) =>
 export const TICKET_REQUESTER_ROLE = {
   CUSTOMER: 'customer',
   SELLER: 'seller',
-  // Retired requester role. Kept only so existing tickets remain valid when
-  // admins update their status or conversation.
-  SHG: 'shg',
   DELIVERY: 'delivery',
 };
 export const TICKET_REQUESTER_ROLES = Object.values(TICKET_REQUESTER_ROLE);

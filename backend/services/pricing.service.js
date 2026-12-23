@@ -166,7 +166,7 @@ export const priceOrder = (items = [], user = {}, applied = null, sameDay = null
 /**
  * Who carries this order.
  *
- * Grocery and SHG are always our own riders, and a mixed list counts as internal
+ * Grocery is always our own riders, and a mixed list counts as internal
  * because a local rider can carry a courier-able item but not the other way
  * round. That part is unchanged.
  *

@@ -14,8 +14,6 @@ import { CHANNEL } from '../constants/enums.js';
  *
  *   grocery  -> ecommerce   (Shop All)
  *   ecommerce-> ecommerce   (unchanged)
- *   shg      -> shg         (UNTOUCHED — SHG has its own admin section and its
- *                            own marketplace; moving it would break both)
  *
  * It also rebuilds every slug to include the channel:
  *     ecommerce--kitchen--kitchen-tools--peeler
@@ -62,7 +60,7 @@ const run = async () => {
   movingL1.forEach((c) => console.log(`    • ${c.name}`));
 
   // ---- compute the new type + slug for every category ---------------------
-  const targetType = (c) => (c.type === CHANNEL.SHG ? CHANNEL.SHG : CHANNEL.ECOM);
+  const targetType = () => CHANNEL.ECOM;
 
   /** channel + full ancestor name path, e.g. ecommerce--kitchen--kitchen-tools */
   const buildSlug = (cat) => {
@@ -115,7 +113,6 @@ const run = async () => {
     console.log('\n  AFTER (projected)');
     console.log(`    Shop All (ecommerce): ${all.filter((c) => targetType(c) === CHANNEL.ECOM).length}`);
     console.log(`    Quick    (grocery)  : 0   ← ready to define`);
-    console.log(`    SHG                 : ${all.filter((c) => c.type === CHANNEL.SHG).length}   (untouched)`);
     console.log('\n  Nothing written. Re-run without --dry-run to apply.\n');
     await mongoose.disconnect();
     process.exit(0);

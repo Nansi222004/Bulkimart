@@ -67,7 +67,6 @@ const returnSchema = new Schema(
 
     customerId: { type: ObjectId, ref: 'User', required: true, index: true },
     sellerId:   { type: ObjectId, ref: 'Seller', index: true },
-    shgStoreId: { type: ObjectId, ref: 'SHGStore' },
     productId:  { type: ObjectId, ref: 'Product', required: true },
     variantId:  { type: ObjectId },
 

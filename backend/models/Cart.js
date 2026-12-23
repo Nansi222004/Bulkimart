@@ -19,8 +19,7 @@ const cartItemSchema = new Schema({
   addedAt:    { type: Date, default: Date.now },
   unit:       String,
   sellerId:   { type: ObjectId, ref: "Seller" },
-  shgStoreId: { type: ObjectId, ref: "SHGStore" },
-  type:       String,   // ecommerce | grocery | shg
+  type:       String,   // ecommerce | grocery
   fulfillmentType: { type: String, enum: ['physical', 'digital'], default: 'physical' },
 
   /**

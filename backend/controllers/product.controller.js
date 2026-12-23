@@ -159,7 +159,7 @@ const validateEbookVariants = (variants, stockTracked) => {
  * A product's `type`/`category` name its PRIMARY channel. `channels[]` names
  * every EXTRA one it was toggled into (see Product.js). A storefront asking
  * for `grocery` must therefore match either — its own products, plus anyone
- * else's (an SHG item, an ecommerce seller's) that opted into Quick too.
+ * else's (an ecommerce seller's) that opted into Quick too.
  *
  * category/subCategory, when given, are matched the same way inside each
  * branch: a product's primary listing must be filed under that category, OR
@@ -184,16 +184,8 @@ export const buildChannelMatch = (type, category, subCategory) => {
   return { $and: [channelVisibility(type), { $or: [primary, { channels: { $elemMatch: cross } }] }] };
 };
 
-/** Non-destructive public availability for legacy SHG listings only. */
-const withCustomerLegacyExclusions = async (extraAnd = []) => {
-  return {
-    $and: [
-      ...extraAnd,
-      { type: { $ne: 'shg' } },
-      { shgStoreId: { $exists: false } },
-    ],
-  };
-};
+/** Customer listing filter: every clause must hold. */
+const allCustomerListingRules = async (extraAnd = []) => ({ $and: extraAnd });
 
 /**
  * Public listing rows with their live campaign deal, the same one the product page, cart and checkout apply
@@ -231,7 +223,7 @@ export const getProducts = asyncHandler(async (req, res) => {
    */
   const resolvedType = [CHANNEL.GROCERY, CHANNEL.ECOM].includes(type) ? type : CHANNEL.GROCERY;
   if (resolvedType === CHANNEL.GROCERY) filter.fulfillmentType = { $ne: 'digital' };
-  Object.assign(filter, await withCustomerLegacyExclusions([buildChannelMatch(resolvedType, category, subCategory)]));
+  Object.assign(filter, await allCustomerListingRules([buildChannelMatch(resolvedType, category, subCategory)]));
 
   if (minPrice !== undefined && minPrice !== '' || maxPrice !== undefined && maxPrice !== '') {
     filter.price = {};
@@ -331,7 +323,7 @@ export const getFeaturedProducts = asyncHandler(async (req, res) => {
     isActive: true,
     isDeleted: false,
     fulfillmentType: { $ne: 'digital' },
-    ...(await withCustomerLegacyExclusions([
+    ...(await allCustomerListingRules([
       buildChannelMatch(resolvedType),
       { isFeatured: true },
     ])),
@@ -353,7 +345,7 @@ export const getGroceryProducts = asyncHandler(async (req, res) => {
     isActive: true,
     isDeleted: false,
     fulfillmentType: { $ne: 'digital' },
-    ...(await withCustomerLegacyExclusions([buildChannelMatch(CHANNEL.GROCERY)])),
+    ...(await allCustomerListingRules([buildChannelMatch(CHANNEL.GROCERY)])),
   };
 
   const products = await Product.find(filter)
@@ -406,7 +398,7 @@ export const searchProducts = asyncHandler(async (req, res) => {
     isActive: true,
     isDeleted: false,
     ...(resolvedType === CHANNEL.GROCERY ? { fulfillmentType: { $ne: 'digital' } } : {}),
-    ...(await withCustomerLegacyExclusions([buildChannelMatch(resolvedType)])),
+    ...(await allCustomerListingRules([buildChannelMatch(resolvedType)])),
     $or: [{ name: containsRegex }, { sellerName: containsRegex }, { tags: containsRegex }],
   };
   // The same category filters on search results.
@@ -449,7 +441,7 @@ export const searchProducts = asyncHandler(async (req, res) => {
  * is.
  * @desc    Resolved return-window policy for one category
  * @route   GET /api/products/category-return-policy?categoryId=...
- * @access  Private (seller, shg)
+ * @access  Private (seller)
  */
 export const getCategoryReturnPolicyForSeller = asyncHandler(async (req, res) => {
   const { categoryId } = req.query;
@@ -474,9 +466,7 @@ export const getProductById = asyncHandler(async (req, res) => {
     // Same storefront visibility as the listings: pending, rejected, paused and draft products stay hidden.
     product.status !== 'approved' ||
     product.isActive !== true ||
-    product.isDraft === true ||
-    product.type === 'shg' ||
-    product.shgStoreId
+    product.isDraft === true
   ) {
     res.status(404);
     throw new Error('Product not found');
@@ -634,7 +624,7 @@ export const getProductDeliveryOptions = asyncHandler(async (req, res) => {
  * convenience and must never be trusted:
  *   1. the category exists and is active
  *   2. it belongs to the vendor's own channel (an ecommerce seller cannot list
- *      into a grocery or SHG category by tampering with the request)
+ *      into a grocery category by tampering with the request)
  *   3. it is a LEAF (no active children) — listing against a header category
  *      makes browse and filtering useless
  *
@@ -646,9 +636,6 @@ const resolveListingCategory = async (categoryId, channel) => {
   if (!cat || !cat.isActive) {
     throw httpError(400, 'Selected category is not available');
   }
-  // An SHG vendor's products always live under the SHG category tree, no
-  // matter which storefront (grocery/ecommerce) they're being listed into —
-  // only their `type` field changes per channel, not their category.
   if (cat.type !== channel) {
     throw httpError(400, `That category belongs to the ${cat.type} section — please pick a ${channel} category`);
   }
@@ -677,11 +664,6 @@ const resolveListingCategory = async (categoryId, channel) => {
  * it already lives on the top-level `type`/`category` fields — and duplicate
  * channel types in the input are silently collapsed to the first occurrence.
  */
-// `shg` is not a listing choice — it is who the seller IS (an approved SHG
-// store), which every product created under that role already carries via
-// `shgStoreId`. Letting it be added as a cross-listed channel would let a
-// regular seller self-badge as SHG-made, so it is excluded from both entry
-// points that build a `channels` array.
 const CROSS_LISTABLE_CHANNELS = [CHANNEL.GROCERY, CHANNEL.ECOM];
 
 const resolveChannelList = async (raw, primaryType) => {
@@ -710,7 +692,7 @@ const resolveChannelList = async (raw, primaryType) => {
   return resolved;
 };
 
-/** Seller-owned catalog mutation; historical SHG products remain inaccessible. */
+/** Seller-owned catalog mutation. */
 const assertOwnsProduct = async (product, req) => {
   let authorized = false;
   if (product.sellerId && req.userType !== 'admin') {
@@ -815,7 +797,7 @@ export const previewWholesaleProduct = asyncHandler(async (req, res) => {
   } });
 });
 
-// @desc    Create a product (Seller/SHG)
+// @desc    Create a product (Seller)
 // @route   POST /api/products
 // @access  Private
 // @desc    Delivery methods the product form may offer, and whether the feature is switched on
@@ -826,7 +808,7 @@ export const getDeliveryMethodOptions = asyncHandler(async (req, res) => ok(res,
 export const createProduct = asyncHandler(async (req, res) => {
   const {
     type, name, description, category, subCategory, tags, sameDay,
-    brandName, gstRate, variants, isHandmade, returnable, fulfillmentType = 'physical', digital,
+    brandName, gstRate, variants, returnable, fulfillmentType = 'physical', digital,
   } = req.body;
 
   let sellingChannels = req.body.sellingChannels;
@@ -941,10 +923,9 @@ export const createProduct = asyncHandler(async (req, res) => {
     brandName: specBrandName(attributeCheck.fields, attributeCheck.specs) || brandName,
     // The seller's rate, else the category's default; never a silent 0% (QA #16).
     ...(await resolveNewProductGst({ gstRate, gstPriceType: req.body.gstPriceType ?? 'inclusive', fulfillmentType, category, subCategory })),
-    isHandmade: isHandmade === true || isHandmade === 'true',
     /**
      * QUICK COMMERCE ONLY — see Product.js's `returnable` field comment.
-     * Silently ignored for any other `type`: an E-commerce/SHG listing
+     * Silently ignored for any other `type`: an E-commerce listing
      * gets no `returnable` write at all here, so it keeps the schema
      * default (`false`, meaningless for those channels) rather than a
      * seller being able to set a flag that channel doesn't use.
@@ -1134,7 +1115,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   const {
     name, description, category, subCategory, tags, sameDay,
-    sku, brandName, gstRate, variants, isHandmade, returnable, digital,
+    sku, brandName, gstRate, variants, returnable, digital,
   } = req.body;
 
   if (digital !== undefined && product.fulfillmentType !== 'digital') {
@@ -1212,8 +1193,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
   if (description) product.description = description;
   const categoryKeyBefore = `${product.category || ''}/${product.subCategory || ''}`;
   if (category) {
-    // Same rules as creation: active, same channel (or the SHG tree, for an
-    // SHG-owned product), and a leaf.
+    // Same rules as creation: active, same channel, and a leaf.
     const resolved = await resolveListingCategory(category, product.type);
     product.category = resolved.categoryId;
     product.subCategory = resolved.subCategoryId;
@@ -1234,13 +1214,12 @@ export const updateProduct = asyncHandler(async (req, res) => {
     if (gstRate !== undefined && Number(gstRate) !== product.gstRate) product.gstRateSource = 'seller';
     Object.assign(product, validateProductGstInput({ gstRate: gstRate ?? product.gstRate, gstPriceType: req.body.gstPriceType ?? product.gstPriceType ?? 'inclusive', fulfillmentType: product.fulfillmentType }));
   }
-  if (isHandmade !== undefined) product.isHandmade = isHandmade === true || isHandmade === 'true';
 
   /**
    * QUICK COMMERCE ONLY — see Product.js's `returnable` field comment.
    * `product.type` is fixed at creation and never sent by this edit
    * (createProduct's own comment on why), so this reads the PERSISTED
-   * channel, not anything from the request — an E-commerce/SHG product
+   * channel, not anything from the request — an E-commerce product
    * can never pick this up even if a malformed/forged request sends it.
    */
   if (product.type === CHANNEL.GROCERY && returnable !== undefined) {
@@ -1371,7 +1350,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
 
   // Upload new images if provided
   if (req.files && req.files.length > 0) {
-    const folder = product.sellerId ? `products/${product.sellerId}` : `products/shg-${product.shgStoreId}`;
+    const folder = `products/${product.sellerId || 'platform'}`;
     const imageUrls = [];
     for (const file of req.files) {
       const url = await uploadToCloudinary(file.buffer, folder, mediaContext(req, file));
@@ -1419,7 +1398,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
  * Flip one cross-listed channel on/off, or add a brand-new one, without
  * touching the rest of the listing.
  *
- * Deliberately separate from the full `updateProduct` edit: the seller/SHG
+ * Deliberately separate from the full `updateProduct` edit: the seller
  * product list needs a one-tap switch per row ("show this in Quick" /
  * "show this in Shop All"), and sending the whole product body for that would
  * mean re-uploading images and re-validating fields nothing changed.
@@ -1510,7 +1489,7 @@ export const adjustProductStock = asyncHandler(async (req, res) => {
     throw httpError(400, 'Please provide a non-zero whole-number stock adjustment');
   }
 
-  const product = await Product.findById(req.params.id).select('sellerId shgStoreId isDeleted variants stock fulfillmentType deliveryMethod');
+  const product = await Product.findById(req.params.id).select('sellerId isDeleted variants stock fulfillmentType deliveryMethod');
   if (!product) {
     res.status(404);
     throw new Error('Product not found');
@@ -1860,7 +1839,7 @@ export const getProductFaqs = asyncHandler(async (req, res) => {
 // @access  Private (the product's seller, or admin)
 export const getProductStockHistory = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw httpError(400, 'Invalid product');
-  const product = await Product.findById(req.params.id).select('sellerId shgStoreId');
+  const product = await Product.findById(req.params.id).select('sellerId');
   if (!product) throw httpError(404, 'Product not found');
   await assertOwnsProduct(product, req);
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);

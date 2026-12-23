@@ -17,9 +17,6 @@ const id = (value, name) => {
 
 export const validateCommissionRule = (input) => {
   const out = {};
-  // SHG selling is retired; its vendor type stays in the schema only so old
-  // audit records still load.
-  if (input.vendorType === 'shg') throw httpError(400, 'SHG sellers are retired; commission applies to general sellers only');
   if (input.vendorType !== 'general') throw httpError(400, 'Vendor type is required');
   if (!['ecommerce', 'quick', 'wholesale'].includes(input.channel)) throw httpError(400, 'Commission channel is required');
   if (!['fixed', 'percentage'].includes(input.method)) throw httpError(400, 'Commission method is required');
@@ -257,8 +254,7 @@ export const buildOrderFinancialSnapshot = async (order, session) => {
     const product = products.find(product => String(product._id) === String(item.productId));
     const categoryId = !product?.type || product.type === order.type ? product?.category
       : product.channels?.find(channel => channel.type === order.type && channel.isActive !== false)?.category;
-    const vendorType = item.type === 'shg' ? 'shg' : 'general';
-    const rule = resolveCommissionRule(rules, { vendorType, productId: item.productId, categoryId });
+    const rule = resolveCommissionRule(rules, { vendorType: 'general', productId: item.productId, categoryId });
     const allocatedDiscounts = Object.fromEntries(discountKeys.map(key => [key, discounts[key][index]]));
     const eligiblePaise = gross[index] - Object.values(allocatedDiscounts).reduce((a, b) => a + b, 0);
     const tax = order.productTax?.lines[index];

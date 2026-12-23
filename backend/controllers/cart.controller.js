@@ -145,7 +145,6 @@ export const loadReconciledCart = async (userId, channel, { persist = true } = {
         licenseTerms: product.digital?.licenseTerms,
       } : undefined,
       sellerId: product.sellerId,
-      shgStoreId: product.shgStoreId,
       category: product.category?.name || '',
       categoryId: product.category?._id || product.category,
       stock: isUnlimitedDigital(product) ? 1 : inventory.stock,
@@ -414,9 +413,6 @@ export const addToCart = asyncHandler(async (req, res) => {
   if (!product || !retailAllowed(product) || !channelAllowed(product, product.type) || product.isDeleted || !product.isActive || product.status !== 'approved') {
     throw httpError(404, 'This product is not available');
   }
-  if (product.type === 'shg' || product.shgStoreId) {
-    throw httpError(404, 'This product is not available');
-  }
   const inventory = resolveInventoryItem(product, variantId);
   const isDigital = product.fulfillmentType === 'digital';
   // Validated against the live product; the price is always recomputed on the server.
@@ -490,7 +486,6 @@ export const addToCart = asyncHandler(async (req, res) => {
     qty: quantity,
     unit: inventory.unit,
     sellerId: product.sellerId,
-    shgStoreId: product.shgStoreId,
     type: product.type,
     fulfillmentType: product.fulfillmentType || 'physical',
     ...(returnOption ? { returnOption } : {}),

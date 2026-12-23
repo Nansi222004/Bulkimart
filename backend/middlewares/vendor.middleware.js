@@ -63,8 +63,6 @@ export const requireApprovedSeller = asyncHandler(async (req, res, next) => {
   next();
 });
 
-/** SHG middleware retired */
-
 /**
  * Gate for the RIDER APP (availability, assignments, pickups, earnings).
  *

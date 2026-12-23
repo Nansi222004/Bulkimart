@@ -229,7 +229,6 @@ export const createReturnRequest = async ({ orderId, orderItemId, customerId, qu
         orderItemId,
         customerId,
         sellerId: item.sellerId,
-        shgStoreId: item.shgStoreId,
         productId: item.productId,
         variantId: item.variantId,
         productName: item.name,

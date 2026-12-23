@@ -5,7 +5,7 @@ import { VENDOR_STATUSES } from '../constants/enums.js';
 
 // Membership comes from live records, never from a role selected in the browser.
 export async function resolveLoginSession(user, claimedRole) {
-  if (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'shg', 'delivery'].includes(role))) {
+  if (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'delivery'].includes(role))) {
     throw httpError(403, 'Account has no supported login role. Please contact support.');
   }
   const role = claimedRole || (user.roles.includes('delivery') ? 'delivery' : user.roles.includes('buyer') ? 'buyer' : null);

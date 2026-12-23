@@ -8,10 +8,9 @@ import { httpError } from '../utils/response.js';
 // Same channel/cross-listing and legacy exclusions as public text search, plus
 // explicit available-stock filtering. Always rechecked against live products.
 export function imageSearchVisibility(type) {
-  return { status: 'approved', isActive: true, isDeleted: false, shgStoreId: { $exists: false },
+  return { status: 'approved', isActive: true, isDeleted: false,
     $and: [
       channelVisibility(type),
-      { type: { $ne: 'shg' } },
       { $or: [{ type }, { channels: { $elemMatch: { type, isActive: { $ne: false } } } }] },
       type === 'grocery' ? { fulfillmentType: { $ne: 'digital' }, stock: { $gt: 0 } } : { $or: [{ fulfillmentType: 'digital' }, { stock: { $gt: 0 } }] },
     ] };

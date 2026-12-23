@@ -7,7 +7,7 @@ import Product from '../models/Product.js';
  * npm run remove:mock-products -- --dry-run   (inspect first)
  * npm run remove:mock-products               (delete)
  *
- * Removes ONLY the seeded demo products. Categories, sellers, SHG stores and
+ * Removes ONLY the seeded demo products. Categories, sellers and
  * anything a real seller created are left completely alone — this deletes rows
  * from the products collection, nothing else.
  *
@@ -29,7 +29,7 @@ const run = async () => {
   await mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/nhcone');
   console.log(`\n🧹 ${DRY ? 'DRY RUN — nothing will be deleted' : 'DELETING'} · ${mongoose.connection.name}\n`);
 
-  const all = await Product.find({}, 'name type status sellerId shgStoreId').lean();
+  const all = await Product.find({}, 'name type status sellerId').lean();
   const mock = all.filter((p) => String(p._id).startsWith(SEED_ID_PREFIX));
   const real = all.filter((p) => !String(p._id).startsWith(SEED_ID_PREFIX));
 

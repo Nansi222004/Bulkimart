@@ -12,9 +12,15 @@ const VERIFICATION_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
 const text = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
 const equal = (a, b) => text(String(a ?? '')).toLowerCase() === text(String(b ?? '')).toLowerCase();
 const phone = value => String(value || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+// Sellers usually register without an email, but Shiprocket requires one on a pickup address. Then the platform's
+// own address is used: SHIPROCKET_PICKUP_EMAIL if set, else the Shiprocket account email. It is only the contact
+// on the pickup record, never shown to customers.
+const platformPickupEmail = () => text(process.env.SHIPROCKET_PICKUP_EMAIL || process.env.SHIPROCKET_EMAIL || '');
+// The verification mode a pickup must have been registered under to count in the current Shiprocket mode.
+const currentVerificationMode = () => (process.env.SHIPROCKET_MODE === 'live' ? 'provider' : process.env.SHIPROCKET_MODE);
 export function pickupDefinition(seller, user) {
   const store = seller.storeDetails || {};
-  const payload = { name: text(store.name || seller.businessName), email: text(store.email || user?.email).toLowerCase(), phone: phone(store.phone || user?.phone),
+  const payload = { name: text(store.name || seller.businessName), email: text(store.email || user?.email || platformPickupEmail()).toLowerCase(), phone: phone(store.phone || user?.phone),
     address: text(store.address), city: text(store.city), state: text(store.state), pin_code: text(store.pincode), country: 'India' };
   let error;
   if (payload.name.length < 2 || payload.name.length > 100) error = 'Provide a store/contact name of 2–100 characters.';
@@ -34,7 +40,7 @@ export function pickupReadyForShipping(seller, user) {
   const definition = pickupDefinition(seller, user);
   return !definition.error && seller.pickupSync.status === 'registered' && Boolean(seller.pickupSync.providerId)
     && seller.pickupSync.fingerprint === definition.fingerprint && seller.pickupSync.locationName === seller.thirdPartyFulfillment?.shiprocketPickupLocation
-    && (seller.pickupSync.verificationMode === 'provider' ? process.env.SHIPROCKET_MODE === 'live' : seller.pickupSync.verificationMode === process.env.SHIPROCKET_MODE);
+    && seller.pickupSync.verificationMode === currentVerificationMode();
 }
 
 export async function queueSellerPickupSync(sellerId, { retry = false } = {}) {
@@ -119,7 +125,7 @@ export async function syncSellerPickup(sellerId) {
     await Seller.updateOne({ ...owner, storeDetails: seller.storeDetails.toObject?.() || seller.storeDetails }, { $set: {
       'pickupSync.status': 'registered', 'pickupSync.locationName': row.pickup_location, 'pickupSync.providerId': String(row.id), 'pickupSync.registeredAt': new Date(),
       'pickupSync.createStartedAt': seller.pickupSync.createStartedAt || new Date(),
-      'pickupSync.lastError': null, 'pickupSync.leaseUntil': null, 'pickupSync.verificationMode': process.env.SHIPROCKET_MODE === 'live' ? 'provider' : process.env.SHIPROCKET_MODE,
+      'pickupSync.lastError': null, 'pickupSync.leaseUntil': null, 'pickupSync.verificationMode': currentVerificationMode(),
       'thirdPartyFulfillment.shiprocketPickupLocation': row.pickup_location, 'pickupSync.verificationWaitSince': null,
       // Approval remains a separate admin-controlled policy. Never set enabled.
     } });
@@ -130,11 +136,39 @@ export async function syncSellerPickup(sellerId) {
   }
 }
 
+/**
+ * A pickup "registered" under another Shiprocket mode (for example mock, before the account went live) does not
+ * exist in this Shiprocket account, and its saved create-intent would stop a retry from ever creating it. Queue it
+ * again from scratch so the sync creates it here, without waiting for the seller to edit the store.
+ */
+async function requeueOtherModePickups() {
+  const mode = currentVerificationMode();
+  const stale = await Seller.find({ 'pickupSync.status': 'registered', 'pickupSync.verificationMode': { $ne: mode } }).select('_id').limit(20).lean();
+  for (const { _id } of stale) {
+    await Seller.updateOne({ _id, 'pickupSync.status': 'registered', 'pickupSync.verificationMode': { $ne: mode } }, { $set: {
+      'pickupSync.status': 'pending', 'pickupSync.attempts': 0, 'pickupSync.nextAttemptAt': new Date(), 'pickupSync.lastError': null,
+      'pickupSync.providerId': null, 'pickupSync.registeredAt': null, 'pickupSync.createStartedAt': null, 'pickupSync.verificationMode': null,
+      'pickupSync.verificationWaitSince': null, 'pickupSync.leaseUntil': null, 'pickupSync.operationId': null,
+    } });
+  }
+}
+
+/**
+ * Pickups held back by a detail that has since become valid (today: a missing email, now filled from the platform
+ * address) are re-evaluated. queueSellerPickupSync only acts when the pickup details actually changed, so a seller
+ * whose address is still invalid stays as it is.
+ */
+async function requeueFixedNeedsAttention() {
+  const rows = await Seller.find({ 'pickupSync.status': 'needs_attention' }).select('_id').limit(20).lean();
+  for (const { _id } of rows) await queueSellerPickupSync(_id).catch(() => {});
+}
+
 let running = false;
 export async function sweepSellerPickupSync() {
   if (running) return;
   running = true;
   try {
+    if (getShiprocketCapabilities().configured) { await requeueOtherModePickups(); await requeueFixedNeedsAttention(); }
     await Seller.updateMany({ 'pickupSync.status': 'syncing', 'pickupSync.attempts': { $gte: 5 }, 'pickupSync.leaseUntil': { $lte: new Date() } }, { $set: { 'pickupSync.status': 'failed', 'pickupSync.lastError': 'Interrupted synchronization exhausted retries. Retry reconciliation from the profile.', 'pickupSync.leaseUntil': null } });
     const due = await Seller.find({ $or: [{ 'pickupSync.status': 'pending', 'pickupSync.nextAttemptAt': { $lte: new Date() } }, { 'pickupSync.status': 'syncing', 'pickupSync.leaseUntil': { $lte: new Date() } }] }).select('_id').limit(5).lean();
     for (const seller of due) await syncSellerPickup(seller._id);

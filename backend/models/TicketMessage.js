@@ -13,7 +13,7 @@ const ticketMessageSchema = new Schema({
   ticketId: { type: Schema.Types.ObjectId, ref: 'Ticket', required: true, index: true },
 
   senderId:   { type: Schema.Types.ObjectId, required: true }, // User._id or Admin._id
-  senderRole: { type: String, required: true }, // 'customer' | 'seller' | 'shg' | 'delivery' | 'admin'
+  senderRole: { type: String, required: true }, // 'customer' | 'seller' | 'delivery' | 'admin'
   senderName: { type: String, required: true },
 
   message: { type: String, required: true },

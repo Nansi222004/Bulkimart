@@ -101,7 +101,6 @@ const orderItemSchema = new Schema({
   // this is only a pointer, never a second copy of the discount math.
   campaignId: { type: ObjectId, ref: "Campaign" },
   sellerId:   { type: ObjectId, ref: "Seller" },
-  shgStoreId: { type: ObjectId, ref: "SHGStore" },
   type:       String,
   fulfillmentType: { type: String, enum: ['physical', 'digital'], default: 'physical' },
   // The product's delivery method when this line was bought (services/deliveryMethod.service.js).
@@ -636,7 +635,7 @@ const orderSchema = new Schema(
       default: undefined,
     },
 
-    // Internal delivery (QCommerce + SHG)
+    // Internal delivery (QCommerce)
     deliveryPartnerId: { type: ObjectId, ref: "DeliveryPartner" },
     deliveryId:        { type: ObjectId, ref: "Delivery" },
 

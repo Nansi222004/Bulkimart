@@ -13,7 +13,7 @@ const ObjectId = Schema.Types.ObjectId;
  * this one.
  *
  * `type` + `category` are the existing, working slot-scoping mechanism —
- * which storefront (Quick/Shop All/SHG) and which sub-nav tab a banner
+ * which storefront (Quick/Shop All) and which sub-nav tab a banner
  * shows under. The storefront resolver preserves these legacy scopes.
  *
  * HOME_HERO participates in the normal carousel. STUDIO artwork appears

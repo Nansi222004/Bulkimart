@@ -68,7 +68,6 @@ const linesOf = (group) => group.items.map((i) => ({
   campaignId: i.campaignId,
   type: i.type,
   sellerId: i.sellerId,
-  shgStoreId: i.shgStoreId,
   additionalMessage: i.additionalMessage || '',
   ...(i.deliveryMethod ? { deliveryMethod: i.deliveryMethod } : {}),
   ...(i.returnOption ? {

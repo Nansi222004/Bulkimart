@@ -53,7 +53,7 @@ export const abandonCheckoutPayment = asyncHandler(async (req, res) => {
           else cart.items.push({ productId: item.productId, variantId: item.variantId, sku: item.sku,
             variantName: item.variantName, variantAttributes: item.variantAttributes, name: item.name, image: item.image,
             price: Math.round(((item.price || 0) - (item.returnExtraCharge || 0)) * 100) / 100, qty: item.fulfillmentType === 'digital' ? 1 : (channel === 'wholesale' ? item.qty : Math.min(20, item.qty)), unit: item.unitSnapshot,
-            ...(item.returnOption ? { returnOption: item.returnOption } : {}), sellerId: item.sellerId, shgStoreId: item.shgStoreId,
+            ...(item.returnOption ? { returnOption: item.returnOption } : {}), sellerId: item.sellerId,
             type: item.type || row.type, fulfillmentType: item.fulfillmentType, deliveryMode, additionalMessage: item.additionalMessage });
         }
         cart.increment();

@@ -453,7 +453,7 @@ router.post('/support-chat/conversations/:id/reopen', adminReopenChat);
 router.post('/support-chat/conversations/:id/ticket', adminCreateTicket);
 router.post('/support-chat/conversations/:id/link-ticket', adminLinkTicket);
 
-// ---- privacy policy management (4 roles: user, seller, delivery, shg) -------
+// ---- privacy policy management (3 roles: user, seller, delivery) -------
 router.get('/privacy-policy', getAllPolicies);
 router.get('/privacy-policy/:identifier', getPolicyBySlug);
 router.put('/privacy-policy/:identifier', updatePolicy);

@@ -14,6 +14,7 @@ import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
+import { customerAudienceFilter, tagOtherRoles } from '../services/customerAudience.service.js';
 import Payment from '../models/Payment.js';
 import Category from '../models/Category.js';
 import Ticket from '../models/Ticket.js';
@@ -747,11 +748,8 @@ export const listUsers = asyncHandler(async (req, res) => {
   }
   if (role) {
     if (role === 'customer') {
-      baseFilter.$and = [
-        { roles: { $elemMatch: { $eq: 'buyer' } } },
-        { roles: { $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } } },
-        { customerRegistered: { $ne: false } },
-      ];
+      // Includes sellers/riders who also shop (see customerAudience.service.js); kept in $and beside the search $or.
+      baseFilter.$and = [await customerAudienceFilter()];
     } else {
       baseFilter.roles = role;
     }
@@ -784,6 +782,7 @@ export const listUsers = asyncHandler(async (req, res) => {
     User.countDocuments(filter),
   ]);
   for (const u of users) { u.riderRating = riderRatingSummary(u.riderRatings); delete u.riderRatings; }
+  if (role === 'customer') await tagOtherRoles(users);
 
   return paginated(res, await maskPayloadForRequest(req, 'users', users), { page, limit, total });
 });
@@ -801,12 +800,7 @@ export const listUsers = asyncHandler(async (req, res) => {
  */
 export const getConsumerLocations = asyncHandler(async (req, res) => {
   const rows = await User.aggregate([
-    {
-      $match: {
-        roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
-        customerRegistered: { $ne: false },
-      },
-    },
+    { $match: await customerAudienceFilter() },
     { $unwind: '$addresses' },
     {
       $match: {
@@ -1779,10 +1773,7 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
     Order.countDocuments({}),
     Order.countDocuments({ type: CHANNEL.ECOM }),
     Order.countDocuments({ type: CHANNEL.GROCERY }),
-    User.countDocuments({
-      roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
-      customerRegistered: { $ne: false },
-    }),
+    customerAudienceFilter().then((audience) => User.countDocuments(audience)),
     Seller.countDocuments({ status: VENDOR_STATUS.APPROVED }),
     Order.find({}).sort({ createdAt: -1 }).limit(10).select('orderNo type pricing.totalAmount status createdAt').lean(),
     Product.find({ stock: { $lt: 10 }, isDeleted: false, fulfillmentType: { $ne: 'digital' } }).sort({ stock: 1 }).limit(10)
@@ -1836,10 +1827,7 @@ export const getConsumerStats = asyncHandler(async (req, res) => {
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const customerFilter = {
-    roles: { $elemMatch: { $eq: 'buyer' }, $not: { $elemMatch: { $in: ['delivery', 'seller', 'shg'] } } },
-    customerRegistered: { $ne: false },
-  };
+  const customerFilter = await customerAudienceFilter();
 
   const [total, blocked, newLast7Days, newLast30Days, recentBuyerIds] = await Promise.all([
     User.countDocuments(customerFilter),
@@ -2533,8 +2521,7 @@ export const vendorDashboard = asyncHandler(async (req, res) => {
   const [byStatus, catalogue, storefronts, tradeRows, topRows, recent] = await Promise.all([
     Seller.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
 
-    // Listings belonging to a seller — SHG products have no sellerId and are
-    // reported on their own screen, never folded in here.
+    // Listings belonging to a seller.
     Product.aggregate([
       { $match: { sellerId: { $ne: null }, isDeleted: false } },
       {

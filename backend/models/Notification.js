@@ -26,7 +26,7 @@ const notificationMediaSchema = new Schema(
 const notificationSchema = new Schema(
   {
     // Who this notification belongs to. Almost always a User (buyer, or the
-    // User behind a seller/shg/rider account — see notification.service.js).
+    // User behind a seller/rider account — see notification.service.js).
     // `recipientModel` lets it also target an Admin (a genuinely separate
     // model, not a User) — e.g. TICKET_CREATED, which has no User recipient
     // at all — without a second notification collection: `refPath` resolves

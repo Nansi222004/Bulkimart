@@ -34,7 +34,6 @@ const getRoleLabel = (role) => {
   const r = String(role).toLowerCase();
   if (r === 'delivery' || r === 'rider') return 'Delivery Partner';
   if (r === 'seller' || r === 'vendor') return 'Seller';
-  if (r === 'shg') return 'Legacy requester';
   if (r === 'admin') return 'Admin Support';
   return role.charAt(0).toUpperCase() + role.slice(1);
 };

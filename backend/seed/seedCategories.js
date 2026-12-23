@@ -12,7 +12,7 @@ import { categoryTree, countTree } from './data/categoryTree.js';
  * Level 1 (header) → Level 2 (main) → Level 3 (sub), linked through Category.parent.
  *
  * Slugs are built from the FULL PATH, not just the leaf name: "Mango Pickle"
- * legitimately exists under both Grocery › Pickles and SHG › Homemade Pickles,
+ * legitimately exists under both Grocery › Pickles and Shop All › Pickles,
  * and Category.slug is a unique index.
  */
 

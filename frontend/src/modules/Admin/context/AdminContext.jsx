@@ -46,7 +46,7 @@ const tabFromPath = () => {
   // After signing in on /admin/login the address still says "login": open the dashboard, not a "login" tab.
   if (SIGN_IN_PATHS.includes(decoded)) return DEFAULT_TAB;
   if (isRetiredAdminTab(decoded)) return DEFAULT_TAB;
-  if (decoded === 'shg' || decoded.startsWith('shg-') || decoded === 'subscriptions' || decoded.startsWith('sub-') || decoded === 'donation-settings') return DEFAULT_TAB;
+  if (decoded === 'subscriptions' || decoded.startsWith('sub-') || decoded === 'donation-settings') return DEFAULT_TAB;
   return PATH_ALIASES[decoded] || TAB_ALIASES[decoded] || decoded;
 };
 
@@ -58,7 +58,7 @@ export const AdminProvider = ({ children }) => {
 
   const setActiveTab = (tabId) => {
     if (isRetiredAdminTab(tabId)) tabId = DEFAULT_TAB;
-    if (tabId === 'shg' || tabId.startsWith('shg-') || tabId === 'subscriptions' || tabId.startsWith('sub-') || tabId === 'donation-settings') tabId = DEFAULT_TAB;
+    if (tabId === 'subscriptions' || tabId.startsWith('sub-') || tabId === 'donation-settings') tabId = DEFAULT_TAB;
     const resolved = TAB_ALIASES[tabId] || PATH_ALIASES[tabId] || tabId;
     setActiveTabInternal(resolved);
 
@@ -342,9 +342,6 @@ export const AdminProvider = ({ children }) => {
 
   // ==========================================================================
   // 2. PRODUCTS — live from GET /api/admin/products
-  //    Mock catalogue removed. It listed five SHG products (clay jars, mango
-  //    pickle, forest honey) that exist in no database, each carrying a
-  //    fabricated per-channel price and stock.
   // ==========================================================================
   const [products, setProducts] = useState([]);
   const [productsPagination, setProductsPagination] = useState({ page: 1, limit: 100, total: 0, pages: 0 });
@@ -1217,7 +1214,7 @@ export const AdminProvider = ({ children }) => {
       dashboardOverviewError, dashboardFinance, dashboardFinanceError,
       fetchDashboardOverview,
 
-      // Users & SHG
+      // Users
       users,
       usersLoading,
       usersError,

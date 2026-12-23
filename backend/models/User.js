@@ -50,9 +50,7 @@ const userSchema = new Schema(
     email:    String,
     avatar:   String,
 
-    // The legacy `shg` enum value remains so saving an older user document
-    // does not invalidate its historical roles array. No active route grants it.
-    roles: [{ type: String, enum: ["buyer", "seller", "shg", "delivery"] }],
+    roles: [{ type: String, enum: ["buyer", "seller", "delivery"] }],
 
     // Delivery registration creates a shared identity, not a customer signup.
     // Absent on older accounts; retain their existing buyer membership.
