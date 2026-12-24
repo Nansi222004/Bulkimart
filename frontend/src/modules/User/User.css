@@ -7117,3 +7117,20 @@ html[data-customer-header-inset-owner="native"] :is(.unified-header-container, .
   .account-page-header { border-radius: 16px 16px 0 0; position: static; }
   .account-subpage-body { background: #f8fafc; padding-bottom: 60px; }
 }
+
+/* Tablets and small laptops: the full header row needs about 1170px, so shorten it instead of cutting off the cart. */
+@media (min-width: 769px) and (max-width: 1199px) {
+  .unified-header-container .header-primary-row .header-customer-actions .header-profile-silhouette-btn {
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    border-radius: 22px !important;
+  }
+  .unified-header-container .header-primary-row .header-customer-actions .header-profile-silhouette-btn .header-action-text-label { display: none !important; }
+}
+@media (min-width: 769px) and (max-width: 1023px) {
+  .unified-header-container .header-primary-row { flex-wrap: wrap !important; row-gap: 8px !important; }
+  .unified-header-container .header-primary-row .header-customer-actions { margin-left: auto; }
+  .unified-header-container .header-primary-row .header-search-row--desktop { order: 1; flex: 1 0 100% !important; max-width: none !important; }
+}

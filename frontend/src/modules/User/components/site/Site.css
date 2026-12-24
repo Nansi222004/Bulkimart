@@ -1,17 +1,38 @@
 /* Website footer, public information pages and "Get the app" strip. */
-.site-footer { flex-shrink: 0; margin-top: 12px; padding: 32px 16px 24px; background: #111827; color: #f3f4f6; box-shadow: 0 0 0 100vmax #111827; clip-path: inset(0 -100vmax -100vmax); }
+.site-footer { --foot-bg: var(--sf-header, #111827); --foot-text: var(--sf-header-text, #fff); --foot-line: color-mix(in srgb, var(--foot-text) 22%, transparent);
+  flex-shrink: 0; padding: 32px 8px 16px; background: var(--foot-bg); color: var(--foot-text); text-align: left; box-shadow: 0 0 0 100vmax var(--foot-bg); clip-path: inset(0 -100vmax -100vmax); }
 .site-footer-inner { max-width: 1200px; margin: 0 auto; }
-.site-footer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px; }
-.site-footer h2 { margin: 0 0 8px; font-size: 14px; font-weight: 800; color: #fff; }
-.site-footer nav, .site-footer-app { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
-.site-footer nav a, .site-footer-app > a { padding: 7px 0; color: #d1d5db; font-size: 14px; text-decoration: none; }
-.site-footer a:hover { color: #fff; text-decoration: underline; }
+.site-footer-grid { display: grid; grid-template-areas: "about shop work help app"; grid-template-columns: minmax(0, 1.7fr) auto auto auto minmax(0, 1.3fr); gap: 28px clamp(24px, 4vw, 56px); align-items: start; }
+.site-footer-about { grid-area: about; }
+.site-footer-shop { grid-area: shop; }
+.site-footer-work { grid-area: work; }
+.site-footer-help { grid-area: help; }
+.site-footer-app { grid-area: app; }
+.site-footer-grid > * { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.site-footer h2 { margin: 0 0 6px; font-size: 14px; font-weight: 800; color: inherit; }
+.site-footer-grid > * > a { padding: 5px 0; color: inherit; font-size: 14px; line-height: 1.4; text-decoration: none; overflow-wrap: anywhere; }
+.site-footer-grid > * > a:hover { text-decoration: underline; }
 .site-footer a:focus-visible, .site-page a:focus-visible, .site-app-strip :focus-visible { outline: 2px solid #ffd45a; outline-offset: 2px; }
-.site-footer-app p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: #d1d5db; }
-.site-footer-legal { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #374151; text-align: left; }
-.site-footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; }
-.site-footer address { display: flex; flex-direction: column; flex: 1 1 260px; font-style: normal; font-size: 13px; line-height: 1.5; color: #d1d5db; overflow-wrap: anywhere; }
-.site-footer small { font-size: 12px; color: #b6bdc8; }
+.site-footer p { margin: 0 0 10px; max-width: 36ch; font-size: 13px; line-height: 1.5; color: inherit; }
+.site-footer-brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.site-footer-brand > span { display: flex; flex-direction: column; line-height: 1.2; }
+.site-footer-brand strong { font-size: 18px; font-weight: 800; }
+.site-footer address { display: flex; flex-direction: column; max-width: 40ch; margin-bottom: 6px; font-style: normal; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.site-footer small { font-size: 12px; color: inherit; }
+.site-footer-legal { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--foot-line); }
+/* The home feed keeps room for the bottom bar; with the footer below it, that is only an empty gap. */
+.user-main-content .home-feed-scrollable:has(~ .site-footer) { padding-bottom: 8px; }
+@media (max-width: 1023px) {
+  .site-footer-grid { grid-template-areas: "about about app" "shop work help"; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .site-footer { padding-top: 24px; }
+  .site-footer-grid { grid-template-areas: "about about" "app app" "shop work" "help help"; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
+  .site-footer-grid > * > a { display: flex; align-items: center; min-height: 44px; padding: 0; }
+  .site-footer p, .site-footer address { max-width: none; }
+  .site-footer-help { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: center; }
+  .site-footer-help h2 { grid-column: 1 / -1; }
+}
 
 .site-store-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .site-store-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 16px; border: 1px solid #6b7280; border-radius: 10px; background: #000; color: #fff !important; text-decoration: none !important; box-sizing: border-box; }
