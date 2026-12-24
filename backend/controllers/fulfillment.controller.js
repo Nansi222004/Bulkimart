@@ -390,7 +390,7 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
     throw httpError(400, 'Review and confirm a courier quote before creating the shipment.');
   }
   if (courierCharge(courier) > approvedCharge) {
-    throw httpError(409, 'The courier quote increased. Refresh delivery options and confirm the new estimate before retrying.');
+    throw httpError(409, 'The courier price has just changed. Refresh this page and try again.');
   }
 
   // Customer price is frozen at checkout. This is a provider cost estimate,

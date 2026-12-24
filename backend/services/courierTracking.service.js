@@ -407,7 +407,9 @@ const FORWARD_BUCKETS = {
   delivered: { status: ORDER_STATUS.DELIVERED },
   problem: { 'shiprocket.exception.status': { $in: ['open', 'resolving'] } },
   // Customer/store cancellation requests and admin cancellations not finished yet.
-  cancellation: { 'shiprocket.cancellation.state': { $in: ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'provider_error', 'confirmed'] } },
+  // A refusal stays listed while the order is still live, so an admin sees a store cancel that Shiprocket refused.
+  cancellation: { $or: [{ 'shiprocket.cancellation.state': { $in: ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'provider_error', 'confirmed'] } },
+    { 'shiprocket.cancellation.state': 'provider_rejected', status: { $in: ACTIVE_ORDER_STATES } }] },
 };
 const RETURN_BUCKETS = {
   all: {},
@@ -445,12 +447,20 @@ export async function listCourierShipments({ direction = 'forward', bucket = 'al
   if (Array.isArray(allowedIds)) filter._id = { $in: allowedIds };
   const [rows, total] = await Promise.all([
     Order.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit)
-      .select('orderNo status type paymentMethod pricing.totalAmount items.sellerId shippingAddress.city shippingAddress.pincode codFinance.status createdAt updatedAt shiprocket.environment shiprocket.orderId shiprocket.shipmentId shiprocket.awb shiprocket.courier shiprocket.trackingUrl shiprocket.status shiprocket.trackingStatus shiprocket.trackingStatusId shiprocket.trackingUpdatedAt shiprocket.trackingCheckedAt shiprocket.deliveredConfirmedAt shiprocket.exception.status shiprocket.exception.type shiprocket.lastError shiprocket.trackingRank shiprocket.cancellation.state shiprocket.cancellation.requestedBy.kind shiprocket.cancellation.requestReason shiprocket.cancellation.requestedAt shiprocket.cancellation.completionError')
+      .select('orderNo status type paymentMethod pricing.totalAmount fulfillment.quote.courierCharge items.sellerId shippingAddress.city shippingAddress.pincode codFinance.status createdAt updatedAt shiprocket.environment shiprocket.orderId shiprocket.shipmentId shiprocket.awb shiprocket.courier shiprocket.trackingUrl shiprocket.status shiprocket.trackingStatus shiprocket.trackingStatusId shiprocket.trackingUpdatedAt shiprocket.trackingCheckedAt shiprocket.deliveredConfirmedAt shiprocket.exception.status shiprocket.exception.type shiprocket.lastError shiprocket.trackingRank shiprocket.cancellation.state shiprocket.cancellation.requestedBy.kind shiprocket.cancellation.requestReason shiprocket.cancellation.requestedAt shiprocket.cancellation.completionError')
       .populate('items.sellerId', 'storeDetails.name businessName').lean(),
     Order.countDocuments(filter),
   ]);
   // One order is one seller's parcel: show its store instead of the item list.
-  return { rows: rows.map(({ items, ...row }) => ({ ...row, sellerId: items?.find((item) => item.sellerId)?.sellerId || null })), total, page, limit };
+  // What Bulkimart pays the courier: the quote at booking, or the actual charge once recorded in Finance Center.
+  const { default: CourierCharge } = await import('../models/CourierCharge.js');
+  const keys = rows.map((row) => row.shiprocket?.shipmentId && `forward:${row.shiprocket.shipmentId}`).filter(Boolean);
+  const actuals = new Map((keys.length ? await CourierCharge.find({ _id: { $in: keys } }).select('actualPaise').lean() : []).map((charge) => [charge._id, charge.actualPaise]));
+  return { rows: rows.map(({ items, fulfillment, ...row }) => {
+    const actualPaise = actuals.get(`forward:${row.shiprocket?.shipmentId}`);
+    return { ...row, sellerId: items?.find((item) => item.sellerId)?.sellerId || null,
+      courierCost: { estimate: fulfillment?.quote?.courierCharge ?? null, actual: actualPaise == null ? null : actualPaise / 100 } };
+  }), total, page, limit };
 }
 
 /** Admin list of shipment exceptions (open first). */

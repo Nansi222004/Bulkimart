@@ -149,6 +149,9 @@ export default function OrderDetailScreen({ route, navigation }) {
         <KeyValueRow label="Storefront" value={order.channel === 'grocery' ? 'Quick Commerce' : 'E-Commerce'} />
         <KeyValueRow label="Payment" value={`${{ cod: 'Cash on delivery', wallet: 'Bulkimart Wallet' }[order.paymentMethod] || 'Online payment'} · ${statusText(order.paymentStatus)}`} />
         {order.cancellationReason ? <InlineNotice tone="error">Cancellation/rejection reason: {order.cancellationReason}</InlineNotice> : null}
+        {order.status !== 'cancelled' && ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'confirmed'].includes(shipment?.cancellation?.state) ? (
+          <InlineNotice tone="warning">Cancellation in progress: the courier booking is being cancelled. Do not hand over the parcel.</InlineNotice>
+        ) : null}
         {(returnReason || returnDescription) ? (
           <InlineNotice tone="warning">
             Customer return request{returnReason ? ` — ${String(returnReason).replace(/_/g, ' ')}` : ''}{returnDescription ? `: “${returnDescription}”` : ''}

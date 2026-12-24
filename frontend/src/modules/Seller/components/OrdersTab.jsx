@@ -822,8 +822,8 @@ export const OrdersTab = ({ detailPage = false }) => {
               <p>Weight from order item snapshots: {fulfillmentOptions.shiprocket?.packageWeightKg || 'Unavailable'} kg</p>
               {fulfilling.channel !== 'grocery' && fulfillmentOptions.shiprocket?.quote && (
                 <div style={{ fontSize: 12, marginBottom: 10, padding: 10, background: '#f8fafc', borderRadius: 8 }}>
-                  <div><strong>Estimated courier freight:</strong> {money(fulfillmentOptions.shiprocket.quote.courierCharge)}</div>
-                  {fulfilling.channel === 'ecommerce' && <div>Provider estimate only. The customer's checkout delivery charge stays unchanged; no additional customer charge or new vendor deduction is applied here.</div>}
+                  <div><strong>Courier charge is paid by Bulkimart.</strong></div>
+                  <div>Nothing is deducted from your earnings for it, and the customer's total stays unchanged.</div>
                 </div>
               )}
               <div className="seller-parcel-fields">{['length', 'breadth', 'height'].map((field) => (
@@ -836,7 +836,7 @@ export const OrdersTab = ({ detailPage = false }) => {
                 disabled={!fulfillmentOptions.shiprocket?.available || !fulfillmentOptions.shiprocket?.quote || busyId === fulfilling._id}
                 onClick={async () => {
                   if (Object.values(packageSize).some((value) => !Number.isFinite(Number(value)) || Number(value) <= 0.5 || Number(value) > 500)) return triggerToast?.('Enter dimensions greater than 0.5 cm and at most 500 cm');
-                  return ui.perform(`Create a Shiprocket shipment with estimated courier freight ${money(fulfillmentOptions.shiprocket.quote.courierCharge)}? The customer's total stays unchanged.`, async () => {
+                  return ui.perform('Book a courier for this parcel? Bulkimart pays the courier charge. The customer\'s total stays unchanged.', async () => {
                   setBusyId(fulfilling._id);
                   const result = await createShiprocketShipment(fulfilling._id, packageSize, fulfillmentOptions.shiprocket.quote.courierCharge);
                   setBusyId(null); triggerToast?.(result.message);
@@ -855,6 +855,11 @@ export const OrdersTab = ({ detailPage = false }) => {
 
       {detailPage && selected && (
         <section aria-label="Order details">
+          {selected.status !== 'cancelled' && ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'confirmed'].includes(selected.shiprocket?.cancellation?.state) && (
+            <div role="status" style={{ margin: '0 0 12px', padding: 12, borderRadius: 8, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 13 }}>
+              <strong>Cancellation in progress.</strong> The courier booking is being cancelled. Do not hand over the parcel.
+            </div>
+          )}
           {selected.externalShipment && ['dispatched', 'out_for_delivery'].includes(selected.status) && (
             <ExternalShipmentActions order={selected} busy={busyId === selected._id} onSubmit={async (body) => {
               setBusyId(selected._id);

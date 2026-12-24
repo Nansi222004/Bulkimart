@@ -36,6 +36,12 @@ const BOOKING = { creating: 'Booking…', booked: 'Booked', uncertain: 'Booking 
 const when = (value) => (value ? formatDateTime(value) : '—');
 const store = (seller) => seller?.storeDetails?.name || seller?.businessName || '—';
 const trackLink = (url, awb) => (/^https?:\/\//i.test(url || '') ? url : awb ? `https://shiprocket.co/tracking/${encodeURIComponent(awb)}` : null);
+// Paid by Bulkimart: the quote at booking, until the actual charge is recorded in Finance Center.
+const courierCharge = (cost) => {
+  const amount = cost?.actual ?? cost?.estimate;
+  if (amount == null) return '—';
+  return <><span className="ct-strong">₹{Number(amount).toFixed(2)}</span><div className="ct-muted">{cost.actual != null ? 'Actual' : 'Estimate at booking'}</div></>;
+};
 const cancelLabel = (state) => (CANCEL_STATE[state] || [state, state])[1];
 
 const Badge = ({ tone = 'slate', children }) => <span className={`ct-badge ${tone}`}>{children}</span>;
@@ -292,7 +298,7 @@ export const CourierTrackingTab = () => {
               <thead>
                 {direction === 'return'
                   ? <tr><th>Return</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller</th><th>Updated</th><th aria-label="Actions" /></tr>
-                  : <tr><th>Order</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller → Destination</th><th>Amount</th><th>Last update</th><th aria-label="Actions" /></tr>}
+                  : <tr><th>Order</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller → Destination</th><th>Amount</th><th>Courier charge</th><th>Last update</th><th aria-label="Actions" /></tr>}
               </thead>
               <tbody>
                 {direction === 'return' ? rows.map((row) => {
@@ -335,6 +341,7 @@ export const CourierTrackingTab = () => {
                       <td>{sr.trackingStatus || '—'}{sr.environment && sr.environment !== 'live' && <div className="ct-muted">{sr.environment}</div>}</td>
                       <td>{store(row.sellerId)}<div className="ct-muted">→ {[row.shippingAddress?.city, row.shippingAddress?.pincode].filter(Boolean).join(' ') || '—'}</div></td>
                       <td><span className="ct-strong">₹{row.pricing?.totalAmount ?? 0}</span><div className="ct-muted">{String(row.paymentMethod || '').toUpperCase()}{row.paymentMethod === 'cod' && row.codFinance?.status ? ` · ${['verified', 'allocated'].includes(row.codFinance.status) ? 'cash received' : 'cash pending'}` : ''}</div></td>
+                      <td>{courierCharge(row.courierCost)}</td>
                       <td>{when(sr.trackingUpdatedAt)}<div className="ct-muted">Checked {when(sr.trackingCheckedAt)}</div></td>
                       <td>
                         <div className="ct-actions">

@@ -10,7 +10,7 @@ import { saveWholesaleTransition } from '../services/wholesaleLifecycle.service.
 import { parseStoreProfile } from '../services/sellerProfile.service.js';
 import { notifyAllAdmins, notifyUser, stopSellerQuickRing, NOTIFICATION_EVENT } from '../services/notification.service.js';
 import { sellerDelayedQuickOrders } from '../services/quickOrderDelay.service.js';
-import { sellerOrderActions, shipmentLocked, unclaimedRiderDispatch } from '../services/sellerOrderActions.service.js';
+import { cancellationPending, sellerOrderActions, shipmentLocked, unclaimedRiderDispatch } from '../services/sellerOrderActions.service.js';
 import { sellerOrderAmounts } from '../services/sellerOrderAmounts.service.js';
 import { eligiblePaymentStages, orderPaymentReady, sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
 import Delivery from '../models/Delivery.js';
@@ -942,6 +942,8 @@ async function sendQuickOrderToRiders(order, seller) {
 // @desc    Update order status (Accept / Prepare / Dispatch)
 // @route   PATCH /api/sellers/orders/:id/status
 // @access  Private (Approved Sellers only)
+// Below the seller web (10 s) and app (15 s) request timeouts.
+const STORE_CANCEL_WAIT_MS = 7000;
 export const updateOrderStatus = asyncHandler(async (req, res) => {
   const seller = req.seller || await Seller.findOne({ userId: req.user._id });
   if (!seller) {
@@ -1009,6 +1011,9 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   };
   if (['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)) {
     throw httpError(409, 'Shipment setup is in progress or requires reconciliation. Refresh this order before changing its status.');
+  }
+  if (status === ORDER_STATUS.DISPATCHED && cancellationPending(order)) {
+    throw httpError(409, 'This order is being cancelled. Do not hand over the parcel.', { code: 'CANCELLATION_IN_PROGRESS' });
   }
   if (status === ORDER_STATUS.DISPATCHED && order.fulfillment?.assignmentPolicy === 'seller_after_acceptance'
     && !order.fulfillment?.method) {
@@ -1086,12 +1091,19 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
       throw new Error('Please give a reason — the customer is shown this');
     }
 
-    // Booked with Shiprocket: the courier booking must be cancelled first, so the store's cancel becomes a request
-    // that Bulkimart processes (shipmentCancellation.service.js). Ownership was checked when the order was loaded.
+    // Booked with Shiprocket: the courier booking is cancelled first, then the order (shipmentCancellation.service.js).
+    // Ownership was checked when the order was loaded. Shiprocket can take longer than the seller app waits, so after
+    // STORE_CANCEL_WAIT_MS we answer "in progress" and the cancellation finishes in the background.
     if (order.shiprocket?.orderId) {
-      const { requestShipmentCancellation } = await import('../services/shipmentCancellation.service.js');
-      const result = await requestShipmentCancellation({ orderId: order._id, kind: 'seller', actorId: seller._id, reason });
-      return res.status(202).json({ success: true, message: result.message, data: await Order.findById(order._id), cancellationRequested: true });
+      const { cancelByStore, STORE_CANCEL_PROCESSING } = await import('../services/shipmentCancellation.service.js');
+      const provider = await import('../services/shiprocket.service.js');
+      const work = cancelByStore({ orderId: order._id, sellerId: seller._id, reason, provider });
+      let timer;
+      const slow = new Promise((resolve) => { timer = setTimeout(() => resolve({ state: 'cancelling', message: STORE_CANCEL_PROCESSING }), STORE_CANCEL_WAIT_MS); });
+      const result = await Promise.race([work, slow]).finally(() => clearTimeout(timer));
+      if (result.state === 'cancelling') work.catch((e) => console.error('[SHIPMENT CANCEL] store cancel failed after the reply:', e.message));
+      const cancelled = result.state === 'completed';
+      return res.status(cancelled ? 200 : 202).json({ success: true, message: result.message, data: await Order.findById(order._id), ...(cancelled ? {} : { cancellationRequested: true }) });
     }
 
     // Cancelling an order the store had already accepted is counted (and may carry a penalty, admin is alerted).

@@ -13,7 +13,7 @@ import ReasonPrompt from '../../components/ReasonPrompt';
 import { createShiprocketShipment, dispatchExternalCourier, getFulfillmentOptions, getSellerCancelStanding, selectManualFulfillment, startSelfDelivery } from '../../services/fulfillment.api';
 import { getSellerOrder, updateOrderStatus } from '../../services/seller.api';
 import { actionsFor, cancelWarning } from '../../utils/orderAmounts';
-import { addressText, orderMoney } from '../../utils/format';
+import { addressText } from '../../utils/format';
 import { colors, radius, spacing, type } from '../../theme';
 import { confirmDialog, showAlert } from '../../components/AppDialog';
 
@@ -117,7 +117,7 @@ export default function FulfillmentScreen({ route, navigation }) {
     if (DIMENSIONS.some((k) => !Number.isFinite(Number(size[k])) || Number(size[k]) <= 0.5 || Number(size[k]) > 500)) {
       setMessage('Enter dimensions greater than 0.5 cm and at most 500 cm'); return;
     }
-    showAlert('Create Shiprocket shipment', `Create a Shiprocket shipment with estimated courier freight ${orderMoney(ship.quote.courierCharge)}? The customer's total stays unchanged.`, [
+    showAlert('Create Shiprocket shipment', 'Book a courier for this parcel? Bulkimart pays the courier charge. The customer\'s total stays unchanged.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Create shipment', onPress: async () => {
         setBusy(true);
@@ -189,7 +189,7 @@ export default function FulfillmentScreen({ route, navigation }) {
           <Text style={type.small}>{ship.reason || 'Serviceability is checked before any shipment is created.'}</Text>
           <Text style={type.small}>Weight from order item snapshots: {ship.packageWeightKg || 'Unavailable'} kg</Text>
           {ship.quote ? (
-            <InlineNotice tone="info">Estimated courier freight: {orderMoney(ship.quote.courierCharge)}. Provider estimate only. The customer's checkout delivery charge stays unchanged.</InlineNotice>
+            <InlineNotice tone="info">Courier charge is paid by Bulkimart. Nothing is deducted from your earnings for it.</InlineNotice>
           ) : null}
           <View style={styles.dims}>
             {DIMENSIONS.map((k) => (
