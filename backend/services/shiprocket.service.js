@@ -31,10 +31,10 @@ const authenticated = async () => ({
 
 // Reverse operations reuse this client's authentication and timeout policy.
 // Mock mode deliberately refuses to invent bookings: tests replace axios.
+// As for deliveries, SHIPROCKET_MODE=live (with the live login) is the explicit switch, whatever NODE_ENV says.
 export const prepareReverseClient = async () => {
   const environment = shiprocketEnvironment();
   if (environment.mode === 'mock') throw new Error('Reverse pickup requires a mocked transport in tests or a configured provider account');
-  if (environment.mode === 'live' && process.env.NODE_ENV !== 'production') throw new Error('Local reverse pickup cannot use a live Shiprocket account');
   await getShiprocketToken();
   return environment.mode;
 };
