@@ -85,6 +85,21 @@ export function lastTheme(now = Date.now()) {
   if (!theme?.tokens || typeof theme.tokens !== 'object' || (theme.endAt && !(Date.parse(theme.endAt) > now))) return null;
   return { ...theme, tokens: resolveTokens(theme.tokens) };
 }
+// The header of each storefront (Quick, Shop All) as last received: its theme, category tabs and effects.
+// Switching storefront shows that storefront's own header at once, instead of the other one's colours and
+// tabs until the server answers. Never reused past a scheduled change or the theme's own end date.
+const lookKey = id => `bulkimart:look:${id}`;
+export const lookOf = data => ({ theme: data.theme, headerCategories: data.headerCategories || [], animations: data.animations || [], scheduleUntil: data.scheduleUntil || null });
+export function lookCurrent(look, now = Date.now()) {
+  return Boolean(look?.theme?.tokens) && !(look.scheduleUntil && !(Date.parse(look.scheduleUntil) > now)) && !(look.theme.endAt && !(Date.parse(look.theme.endAt) > now));
+}
+export function rememberLook(id, look) {
+  try { local.setItem(lookKey(id), JSON.stringify(look)); } catch { /* storage is optional */ }
+}
+export function readLook(id) {
+  const look = readJSON(local, lookKey(id));
+  return look?.theme?.tokens && Array.isArray(look.headerCategories) ? look : null;
+}
 export function bootLook(now = Date.now()) {
   const look = readJSON(local, BOOT_LOOK_KEY);
   if (!look || (look.until && !(Date.parse(look.until) > now))) return null;
@@ -102,6 +117,12 @@ export function StorefrontProvider({ children }) {
   const category = ['home', 'grocery--home', 'smart-buy', 'ecommerce--smart-buy'].includes(activeSubNav) ? '' : activeSubNav || '';
   const key = `${scope}:${device}:${category}`;
   const [data, setData] = useState(() => { const cached = readExperience(key); return cached ? { ...cached, key } : null; });
+  // Read while rendering, so a switch never draws a frame with the other storefront's copy.
+  const cachedData = useMemo(() => { const cached = readExperience(key); return cached ? { ...cached, key } : null; }, [key]);
+  const held = data?.key === key ? data : cachedData;
+  const lookId = `${scope}:${device}`;
+  const looks = useRef({}); // header looks received in this visit
+  const keepLook = (id, experience) => { looks.current[id] = lookOf(experience); rememberLook(id, looks.current[id]); };
 
   useEffect(() => {
     const timer = setInterval(() => { if (AppState.currentState === 'active') setClock(Date.now()); }, 1000);
@@ -131,6 +152,7 @@ export function StorefrontProvider({ children }) {
         delay = Math.max(1000, Math.min(30000, ttl > 10000 ? ttl - 5000 : ttl));
         rememberExperience(key, body.data);
         rememberLastTheme(normalizeExperience(body.data).theme);
+        if (!category) keepLook(lookId, normalizeExperience(body.data));
       } catch { delay = 5000; /* retry soon; the current theme stays during the grace period */ }
       finally {
         initial = false;
@@ -146,10 +168,28 @@ export function StorefrontProvider({ children }) {
     const stopOnline = on(EVENTS.ONLINE, refresh);
     const appState = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
     return () => { cancelled = true; controller.abort(); clearTimeout(timer); stopSoft(); stopOnline(); appState.remove(); };
-  }, [key, scope, category]);
+  }, [key, scope, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The other storefront's header, fetched quietly once this one is up, so the first switch to it is instant too.
+  const ready = Boolean(data?.version);
+  useEffect(() => {
+    if (!ready) return undefined;
+    const other = scope === 'quick' ? 'shop-all' : 'quick', otherKey = `${other}:${device}:`;
+    if (looks.current[`${other}:${device}`]) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await boundedFetch(`/api/storefront/experience?${new URLSearchParams({ scope: other, device, category: '' })}`, { signal: controller.signal }, 10000);
+        const body = await response.json();
+        if (controller.signal.aborted || !response.ok || !freshExperience(body.data, Date.parse(body.data?.serverTime))) return;
+        rememberExperience(otherKey, body.data);
+        keepLook(`${other}:${device}`, normalizeExperience(body.data));
+      } catch { /* the switch itself asks again */ }
+    }, 1500);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [ready, scope, device]);
 
   const now = clock + offset.current;
-  const showable = Boolean(data?.key === key && showableExperience(data, now));
+  const showable = Boolean(held && showableExperience(held, now));
   // Each header category has its own experience request. While a new one loads, keep the theme and effect the
   // customer is already seeing (the admin's live theme) instead of flashing the built-in default colours.
   // At launch that is the theme saved from the last visit, until the server answers.
@@ -161,10 +201,17 @@ export function StorefrontProvider({ children }) {
   const previousExpired = Boolean(stale && ((stale.scheduleUntil && !(Date.parse(stale.scheduleUntil) > now))
     || (stale.theme?.endAt && !(Date.parse(stale.theme.endAt) > now))));
   const current = useMemo(() => {
-    if (showable) { const next = normalizeExperience(data); lastGood.current = next; return next; }
-    const previous = lastGood.current;
-    return previous && !previousExpired ? { ...fallback, theme: previous.theme, animations: previous.animations, headerCategories: previous.headerCategories } : fallback;
-  }, [showable, data, previousExpired]);
+    if (showable) { const next = { ...normalizeExperience(held), lookId }; lastGood.current = next; return next; }
+    const previous = previousExpired ? null : lastGood.current;
+    // Same storefront (another tab of it): its header stays as it is. Other storefront: the header it last had.
+    let look = previous?.lookId === lookId ? previous : null;
+    if (!look) {
+      const saved = looks.current[lookId] || (looks.current[lookId] = readLook(lookId));
+      if (lookCurrent(saved, Date.now() + offset.current)) look = saved;
+    }
+    if (look) return { ...fallback, theme: look.theme, animations: look.animations, headerCategories: look.headerCategories || [] };
+    return previous ? { ...fallback, theme: previous.theme, animations: previous.animations } : fallback;
+  }, [showable, held, previousExpired, lookId]);
   const effectCandidates = current.animations || [];
   const activeEffects = effectCandidates.filter(e => effectActive(e, now)).map(e => `${e.id}:${e.revision}`).join('|');
   const productOpen = activeNav === 'product', orderOpen = activeNav === 'order', reviewOpen = activeNav === 'review';

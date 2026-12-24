@@ -74,6 +74,20 @@ export function lastTheme(now = Date.now()) {
     return { ...theme, tokens: resolveTokens(theme.tokens) };
   } catch { return null; }
 }
+// The header of each storefront (Quick, Shop All) as last received: its theme, category tabs and effects.
+// Switching storefront shows that storefront's own header at once, instead of the other one's colours and
+// tabs until the server answers. Never reused past a scheduled change or the theme's own end date.
+const lookKey = id => `bulkimart:look:${id}`;
+export const lookOf = data => ({ theme: data.theme, headerCategories: data.headerCategories || [], animations: data.animations || [], scheduleUntil: data.scheduleUntil || null });
+export function lookCurrent(look, now = Date.now()) {
+  return Boolean(look?.theme?.tokens) && !(look.scheduleUntil && !(Date.parse(look.scheduleUntil) > now)) && !(look.theme.endAt && !(Date.parse(look.theme.endAt) > now));
+}
+export function rememberLook(id, look) {
+  try { localStorage.setItem(lookKey(id), JSON.stringify(look)); } catch { /* storage is optional */ }
+}
+export function readLook(id) {
+  try { const look = JSON.parse(localStorage.getItem(lookKey(id))); return look?.theme?.tokens && Array.isArray(look.headerCategories) ? look : null; } catch { return null; }
+}
 export function bootLook(now = Date.now()) {
   try {
     const look = JSON.parse(localStorage.getItem(BOOT_LOOK_KEY));

@@ -26,10 +26,10 @@ import {
 import { Text } from '../components/ui';
 
 const isSlug = subNav => /^(grocery|ecommerce)--/.test(subNav || '');
+const isHomeTab = subNav => ['home', 'grocery--home', 'smart-buy', 'ecommerce--smart-buy'].includes(subNav);
 
 function StorefrontBody({ activeMode, activeSubNav, hasSections }) {
-  const homeTab = ['home', 'grocery--home', 'smart-buy', 'ecommerce--smart-buy'].includes(activeSubNav);
-  if (homeTab && hasSections) return null;
+  if (isHomeTab(activeSubNav) && hasSections) return null;
   const s = String(activeSubNav || '');
   const isGroceries = s === 'groceries' || s.endsWith('--groceries');
   const isElectronics = s === 'electronics' || s.endsWith('--electronics');
@@ -100,7 +100,8 @@ export default function HomeScreen() {
     return () => sub.remove();
   }, [popSubNav]));
 
-  const showDashboard = activeMode === 'shop-all' || activeSubNav === 'grocery--home';
+  // The home dashboard belongs to the Home tab; a category or Coupons tab shows only its own content, in Quick and Shop All alike.
+  const showDashboard = isHomeTab(activeSubNav);
   // Festive headings follow the admin: they show only while a festive sub-header is live, in its colours.
   const festive = hasFestiveHeader(experience.theme) ? normalizeHeader(experience.theme.header) : null;
   const festiveHeading = label => festive && <View style={[styles.festiveStrip, { backgroundColor: festive.background, borderColor: alpha(festive.text, 0.35) }]}>

@@ -16,12 +16,12 @@ function CategoryTabArtwork({ source }) {
 }
 
 export default function HeaderCategories() {
-  const { activeSubNav, setActiveSubNav } = useUser();
+  const { activeNav, activeSubNav, setActiveSubNav } = useUser();
   const { headerCategories = [] } = useStorefront();
   if (!headerCategories.length) return null;
 
   return headerCategories.map(category => {
-    const active = activeSubNav === category.slug, artwork = artworkOf(category);
+    const active = activeNav !== 'categories' && activeSubNav === category.slug, artwork = artworkOf(category);
     return <button type="button" className={`sub-nav-item-btn header-category-tab${active ? ' active' : ''}`} key={category._id}
       data-category-id={category._id} aria-current={active ? 'page' : undefined}
       onClick={() => setActiveSubNav(category.slug)} title={category.name}>

@@ -230,11 +230,13 @@ const UnifiedHeader = () => {
         <div className="header-sub-nav-wrapper">
           <div className="header-sub-nav-scroll">
             {currentSubNavItems.map((item, index) => {
-              const isActive = activeSubNav === item.id;
               const isMore = item.id === 'explore-more';
+              // On the categories page the open tab is All categories, not the home tab left behind.
+              const isActive = isMore ? activeNav === 'categories' : activeNav !== 'categories' && activeSubNav === item.id;
               return (
                 <React.Fragment key={item.id}><button
                   className={`sub-nav-item-btn ${isActive ? 'active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleSubNavClick(item)}
                   style={{
                     ...(isMore ? { flex: '0 1 110px' } : {}),

@@ -1,8 +1,8 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useUser } from './UserContext';
 import { apiUrl } from '../../../utils/api';
 import { boundedFetch } from '../../../utils/portalRequests';
-import { DEFAULT_TOKENS, freshExperience, showableExperience, normalizeExperience, themeStyle, rememberBootLook, readExperience, rememberExperience, rememberLastTheme, lastTheme } from '../../../utils/storefront';
+import { DEFAULT_TOKENS, freshExperience, showableExperience, normalizeExperience, themeStyle, rememberBootLook, readExperience, rememberExperience, rememberLastTheme, lastTheme, lookOf, lookCurrent, rememberLook, readLook } from '../../../utils/storefront';
 import { CustomerThemeContext } from '../../../components/CustomerThemeContext';
 import { effectActive, effectApplies } from '../../../../../backend/shared/celebration.mjs';
 const fallback = { theme: { tokens: DEFAULT_TOKENS }, banners: [], headerCategories: [], sections: [], splash: null, announcement: null };
@@ -27,6 +27,12 @@ export function StorefrontProvider({ children }) {
   const category = ['home', 'grocery--home', 'smart-buy', 'ecommerce--smart-buy'].includes(activeSubNav) ? '' : activeSubNav || '';
   const key = `${scope}:${device}:${category}`;
   const [data, setData] = useState(() => { const cached = readExperience(key); return cached ? { ...cached, key } : null; });
+  // Read while rendering, so a switch never draws a frame with the other storefront's copy.
+  const cachedData = useMemo(() => { const cached = readExperience(key); return cached ? { ...cached, key } : null; }, [key]);
+  const held = data?.key === key ? data : cachedData;
+  const lookId = `${scope}:${device}`;
+  const looks = useRef({}); // header looks received in this visit
+  const keepLook = (id, experience) => { looks.current[id] = lookOf(experience); rememberLook(id, looks.current[id]); };
   useEffect(() => { const media = window.matchMedia('(max-width: 768px)'); const change = () => setDevice(media.matches ? 'mobile' : 'desktop'); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => {
@@ -59,6 +65,7 @@ export function StorefrontProvider({ children }) {
         delay = Math.max(1000, Math.min(30000, ttl > 10000 ? ttl - 5000 : ttl));
         rememberExperience(key, body.data);
         rememberLastTheme(normalizeExperience(body.data).theme);
+        if (!category) keepLook(lookId, normalizeExperience(body.data));
       } catch { delay = 5000; /* Retry soon; the current theme stays during the grace period below. */ }
       finally {
         initial = false;
@@ -74,18 +81,44 @@ export function StorefrontProvider({ children }) {
     refresh(); window.addEventListener('app:soft-refresh', refresh); window.addEventListener('online', refresh); document.addEventListener('visibilitychange', visible);
     return () => { cancelled = true; controller.abort(); clearTimeout(timer); window.removeEventListener('app:soft-refresh', refresh); window.removeEventListener('online', refresh); document.removeEventListener('visibilitychange', visible); };
   }, [key]);
+  // The other storefront's header, fetched quietly once this one is up, so the first switch to it is instant too.
+  const ready = Boolean(data?.version);
+  useEffect(() => {
+    if (!ready) return undefined;
+    const other = scope === 'quick' ? 'shop-all' : 'quick', otherKey = `${other}:${device}:`;
+    if (looks.current[`${other}:${device}`]) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await boundedFetch(apiUrl(`/api/storefront/experience?${new URLSearchParams({ scope: other, device, category: '' })}`), { signal: controller.signal }, 10000);
+        const body = await response.json();
+        if (controller.signal.aborted || !response.ok || !freshExperience(body.data, Date.parse(body.data?.serverTime))) return;
+        rememberExperience(otherKey, body.data);
+        keepLook(`${other}:${device}`, normalizeExperience(body.data));
+      } catch { /* the switch itself asks again */ }
+    }, 1500);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [ready, scope, device]);
   const now = clock + offset.current;
   // Until this storefront's copy arrives (slow or no network, a new header category), keep the theme
   // already being shown, or at launch the one saved from the last visit, instead of the built-in red.
   const lastGood = useRef(undefined);
   if (lastGood.current === undefined) { const saved = lastTheme(); lastGood.current = saved ? { theme: saved } : null; }
-  const showable = data?.key === key && showableExperience(data, now);
-  if (showable) lastGood.current = normalizeExperience(data);
+  const showable = Boolean(held) && showableExperience(held, now);
+  if (showable) lastGood.current = { ...normalizeExperience(held), lookId };
   // Never kept past a scheduled change the server announced (a campaign ending) or the theme's own end.
   const previous = lastGood.current;
   const previousValid = previous && !(previous.scheduleUntil && !(Date.parse(previous.scheduleUntil) > now))
     && !(previous.theme?.endAt && !(Date.parse(previous.theme.endAt) > now));
-  const current = showable ? previous : previousValid ? { ...fallback, theme: previous.theme } : fallback;
+  // Same storefront (another tab of it): its header stays as it is. Other storefront: the header it last had.
+  let look = previous?.lookId === lookId && previousValid ? previous : null;
+  if (!showable && !look) {
+    const saved = looks.current[lookId] || (looks.current[lookId] = readLook(lookId));
+    if (lookCurrent(saved, now)) look = saved;
+  }
+  const current = showable ? previous
+    : look ? { ...fallback, theme: look.theme, headerCategories: look.headerCategories || [], animations: look.animations }
+      : previousValid ? { ...fallback, theme: previous.theme } : fallback;
   useEffect(() => {
     // The desktop gutters sit outside the customer shell. Restore the host
     // background on exit so other portals keep their existing appearance.

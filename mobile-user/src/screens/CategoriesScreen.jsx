@@ -41,7 +41,24 @@ export default function CategoriesScreen() {
   const channel = activeMode === 'shop-all' ? 'ecommerce' : 'grocery';
   const { tree, loading, error, retry } = useCategoryTree(channel);
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState(null);
+  // The open category, worked out while rendering: opening one shows its own page from the first frame,
+  // never the full category grid for a moment first.
+  const target = selectedCategoryFilter?.slug || selectedCategoryFilter?._id || selectedCategoryFilter?.id;
+  const targetName = selectedCategoryFilter?.name?.toLowerCase();
+  const selected = useMemo(() => {
+    if (!target) return null;
+    const find = nodes => {
+      for (const category of nodes || []) {
+        if (category.slug === target || String(category._id) === String(target) || String(category.id) === String(target) || (targetName && category.name?.toLowerCase() === targetName)) return category;
+        const child = find(category.children);
+        if (child) return child;
+      }
+      return null;
+    };
+    return find(tree);
+  }, [tree, target, targetName]);
+  // A category was asked for but the category list is still on its way.
+  const opening = Boolean(target) && !selected && loading;
   const [sponsoredIds, setSponsoredIds] = useState([]);
   const [sponsoredSettled, setSponsoredSettled] = useState(false); // grid waits so sponsored cards do not jump out of it
   const openedFromGrid = useRef([]);
@@ -54,39 +71,26 @@ export default function CategoriesScreen() {
   const roots = useMemo(() => customerRoots(tree).filter(category => branchMatches(category, query.trim().toLowerCase())), [tree, query]);
 
   useEffect(() => { openedFromGrid.current = []; }, [channel]);
-  useEffect(() => {
-    const target = selectedCategoryFilter?.slug || selectedCategoryFilter?._id || selectedCategoryFilter?.id;
-    if (!target) {
-      setSelected(null);
-      return;
-    }
-    const find = nodes => {
-      for (const category of nodes || []) {
-        if (category.slug === target || String(category._id) === String(target) || String(category.id) === String(target) || (selectedCategoryFilter?.name && category.name?.toLowerCase() === selectedCategoryFilter.name?.toLowerCase())) return category;
-        const child = find(category.children);
-        if (child) return child;
-      }
-      return null;
-    };
-    const found = find(tree);
-    if (found) {
-      setSelected(found);
-    }
-  }, [tree, selectedCategoryFilter?.slug, selectedCategoryFilter?._id, selectedCategoryFilter?.id, selectedCategoryFilter?.name, channel]);
-
-  const openCategory = category => { openedFromGrid.current.push(selected); setSelectedCategoryFilter(category); setSelected(category); };
+  const openCategory = category => { openedFromGrid.current.push(selected); setSelectedCategoryFilter(category); };
   const parent = selected ? parentOf(tree, selected._id) : null;
   const shownParent = parent && !parent.isSystem ? parent : null;
   // Back follows how the shopper arrived; a deep link steps up to the parent, then the grid (web closeCategory).
   const closeCategory = useCallback(() => {
-    if (openedFromGrid.current.length) { const previous = openedFromGrid.current.pop(); setSelectedCategoryFilter(previous || null); setSelected(previous || null); return; }
-    if (shownParent) { setSelectedCategoryFilter(shownParent); setSelected(shownParent); return; }
-    setSelected(null); setSelectedCategoryFilter(null);
+    if (openedFromGrid.current.length) { const previous = openedFromGrid.current.pop(); setSelectedCategoryFilter(previous || null); return; }
+    if (shownParent) { setSelectedCategoryFilter(shownParent); return; }
+    setSelectedCategoryFilter(null);
   }, [shownParent, setSelectedCategoryFilter]);
   useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (!selected) return false; closeCategory(); return true; });
     return () => sub.remove();
   }, [selected, closeCategory]));
+
+  if (opening) return <CustomerPage background={theme.pageBackground}>
+    <View style={[styles.detailHeader, { borderBottomColor: theme.border, backgroundColor: theme.pageBackground }]}>
+      <Text style={[styles.detailTitle, { color: theme.brandDeepBlue }]}>{selectedCategoryFilter?.name || 'Loading…'}</Text>
+    </View>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 12 }} accessibilityLabel="Loading category">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} style={{ width: columnWidth, height: 240 }} />)}</View>
+  </CustomerPage>;
 
   if (selected) {
     const listed = products.filter(product => !sponsoredIds.includes(String(product._id)));
