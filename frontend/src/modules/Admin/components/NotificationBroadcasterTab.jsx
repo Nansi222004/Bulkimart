@@ -6,6 +6,7 @@ import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch, adminDelete, qs } from '../../../utils/adminApi';
 import { apiUrl } from '../../../utils/api';
 import { formatDateTime } from '../../../utils/dateFormat';
+import './NotificationBroadcasterTab.css';
 
 /**
  * Admin — Push Notifications Broadcaster. A real, backend-owned campaign
@@ -27,10 +28,8 @@ const AUDIENCES = [
 ];
 
 const CHANNELS = [
-  { value: 'PUSH', label: 'Push', real: true },
-  { value: 'SOCKET', label: 'In-app', real: true },
-  { value: 'EMAIL', label: 'Email', real: false },
-  { value: 'SMS', label: 'SMS', real: false },
+  { value: 'PUSH', label: 'Push' },
+  { value: 'SOCKET', label: 'In-app' },
 ];
 
 const STATUS_BADGE = {
@@ -75,8 +74,8 @@ export const NotificationBroadcasterTab = () => {
   const pickMedia = (file) => {
     if (!file) return;
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
-    if (!allowed.includes(file.type)) { triggerToast('Only JPG, PNG, WEBP or SVG images are supported.'); return; }
-    if (file.size > 5 * 1024 * 1024) { triggerToast('Image must be under 5 MB.'); return; }
+    if (!allowed.includes(file.type)) { triggerToast('Only JPG, PNG, WEBP or SVG images are supported.', {type:'error'}); return; }
+    if (file.size > 5 * 1024 * 1024) { triggerToast('Image must be under 5 MB.', {type:'error'}); return; }
     if (form.mediaPreview) URL.revokeObjectURL(form.mediaPreview);
     setForm((f) => ({ ...f, mediaFile: file, mediaPreview: URL.createObjectURL(file) }));
   };
@@ -86,9 +85,9 @@ export const NotificationBroadcasterTab = () => {
   };
 
   const submit = async () => {
-    if (!form.title.trim()) { triggerToast('Enter an alert title.'); return; }
-    if (!form.message.trim()) { triggerToast('Enter a message.'); return; }
-    if (form.channels.length === 0) { triggerToast('Pick at least one channel.'); return; }
+    if (!form.title.trim()) { triggerToast('Enter an alert title.', {type:'error'}); return; }
+    if (!form.message.trim()) { triggerToast('Enter a message.', {type:'error'}); return; }
+    if (form.channels.length === 0) { triggerToast('Pick at least one channel.', {type:'error'}); return; }
     if (saving) return; // guards a double-click double-submit
 
     setSaving(true);
@@ -157,14 +156,14 @@ export const NotificationBroadcasterTab = () => {
   return (
     <ModuleRecycleBinView module="marketing" label="Broadcasts">
     <div style={{ padding: 24, fontFamily: "'Outfit', sans-serif" }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
+      <div className="nb-head">
         <div>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900, color: '#0f172a' }}>Push Notifications Broadcaster</h2>
           <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
-            Broadcast push and in-app alerts to customers, sellers, or delivery partners. Email/SMS are shown for future use — no provider is configured today, so those channels are recorded as Not Configured, never faked as sent.
+            Send push and in-app alerts to customers, sellers or delivery partners.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="nb-head-actions">
           <button onClick={exportCsv} style={{ border: '1px solid #e2e8f0', background: '#fff', color: '#475569', borderRadius: 10, padding: '10px 16px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
             Export CSV
           </button>
@@ -188,7 +187,7 @@ export const NotificationBroadcasterTab = () => {
 
       <div style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
         <div style={{ padding: '10px 16px', fontSize: 11.5, fontWeight: 800, color: '#64748b' }}>{total} Total Records</div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
+        <div className="nb-table"><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12 }}>
           <thead>
             <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
               {['Notif ID', 'Alert Title', 'Target Audience', 'Channel Type', 'Sent Time', 'Open Rate', 'Status'].map((c) => (
@@ -230,85 +229,64 @@ export const NotificationBroadcasterTab = () => {
               );
             })}
           </tbody>
-        </table>
+        </table></div>
       </div>
 
       {showModal && (
         <ModalPortal style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }} onClick={() => setShowModal(false)}>
-          <div style={{ background: '#fff', borderRadius: 16, width: '92%', maxWidth: 520, maxHeight: '88vh', overflowY: 'auto', padding: 22 }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 900 }}>New Broadcast</h3>
+          <div className="nb-dialog" role="dialog" aria-modal="true" aria-labelledby="nb-title" onClick={(e) => e.stopPropagation()}>
+            <div className="nb-dialog-head">
+              <h3 id="nb-title">New Broadcast</h3>
+              <button type="button" className="nb-close" aria-label="Close" onClick={() => setShowModal(false)}>×</button>
+            </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Alert Title *</label>
-                <input type="text" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                  style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: 8, padding: '9px 10px', fontSize: 12.5, marginTop: 4, boxSizing: 'border-box' }} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Message *</label>
-                <textarea rows={3} value={form.message} onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))}
-                  style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: 8, padding: '9px 10px', fontSize: 12.5, marginTop: 4, boxSizing: 'border-box' }} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Target Audience *</label>
-                <select value={form.targetAudience} onChange={(e) => setForm((f) => ({ ...f, targetAudience: e.target.value }))}
-                  style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: 8, padding: '9px 10px', fontSize: 12.5, marginTop: 4 }}>
+            <div className="nb-dialog-body">
+              <label className="nb-field">Alert Title *
+                <input type="text" autoFocus value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
+              </label>
+              <label className="nb-field">Message *
+                <textarea rows={3} value={form.message} onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))} />
+              </label>
+              <label className="nb-field">Target Audience *
+                <select value={form.targetAudience} onChange={(e) => setForm((f) => ({ ...f, targetAudience: e.target.value }))}>
                   {AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
                 </select>
-              </div>
+              </label>
 
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Channels *</label>
-                <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+              <div className="nb-field" role="group" aria-label="Channels">Channels *
+                <div className="nb-channels">
                   {CHANNELS.map((c) => (
-                    <button key={c.value} type="button" onClick={() => toggleChannel(c.value)}
-                      style={{
-                        border: `1px solid ${form.channels.includes(c.value) ? '#0ea5e9' : '#e2e8f0'}`,
-                        background: form.channels.includes(c.value) ? '#e0f2fe' : '#fff',
-                        color: form.channels.includes(c.value) ? '#0369a1' : '#64748b',
-                        borderRadius: 8, padding: '6px 12px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
-                      }}>
-                      {c.label}{!c.real && ' (not configured)'}
-                    </button>
+                    <button key={c.value} type="button" aria-pressed={form.channels.includes(c.value)} onClick={() => toggleChannel(c.value)}>{c.label}</button>
                   ))}
                 </div>
               </div>
 
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Media (image, optional)</label>
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml"
-                  onChange={(e) => pickMedia(e.target.files?.[0])} style={{ marginTop: 4, fontSize: 12 }} />
-                {form.mediaPreview && (
-                  <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <img src={form.mediaPreview} alt="preview" style={{ width: 60, height: 60, borderRadius: 8, objectFit: 'cover', border: '1px solid #e2e8f0' }} />
-                    <button type="button" onClick={() => { URL.revokeObjectURL(form.mediaPreview); setForm((f) => ({ ...f, mediaFile: null, mediaPreview: '' })); }}
-                      style={{ border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', borderRadius: 8, padding: '4px 10px', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
-                      Remove
-                    </button>
-                  </div>
-                )}
+              <div className="nb-field">Image (optional)
+                <div className="nb-media">
+                  {form.mediaPreview && <img src={form.mediaPreview} alt="Selected" />}
+                  <label className="nb-upload">{form.mediaPreview ? 'Change image' : 'Choose image'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml" onChange={(e) => { pickMedia(e.target.files?.[0]); e.target.value = ''; }} />
+                  </label>
+                  {form.mediaPreview
+                    ? <button type="button" className="nb-remove" onClick={() => { URL.revokeObjectURL(form.mediaPreview); setForm((f) => ({ ...f, mediaFile: null, mediaPreview: '' })); }}>Remove</button>
+                    : <small>JPG, PNG, WEBP or SVG, up to 5 MB</small>}
+                </div>
               </div>
 
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Deep Link (optional)</label>
-                <input type="text" placeholder="/orders" value={form.deepLink} onChange={(e) => setForm((f) => ({ ...f, deepLink: e.target.value }))}
-                  style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: 8, padding: '9px 10px', fontSize: 12.5, marginTop: 4, boxSizing: 'border-box' }} />
-              </div>
+              <label className="nb-field">Deep Link (optional)
+                <input type="text" placeholder="/orders" value={form.deepLink} onChange={(e) => setForm((f) => ({ ...f, deepLink: e.target.value }))} />
+                <small>The page that opens when someone taps the alert.</small>
+              </label>
 
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: '#475569' }}>Schedule for later (optional)</label>
-                <DateTimeInput aria-label="Schedule for later" value={form.scheduledAt} onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))} style={{ marginTop: 4 }} />
-                <span style={{ fontSize: 10.5, color: '#94a3b8' }}>Leave blank to send immediately.</span>
+              <div className="nb-field">Schedule for later (optional)
+                <DateTimeInput aria-label="Schedule for later" value={form.scheduledAt} onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))} />
+                <small>Leave blank to send immediately.</small>
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
-              <button onClick={() => setShowModal(false)} style={{ border: '1px solid #e2e8f0', background: '#fff', color: '#475569', borderRadius: 10, padding: '9px 18px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>Close</button>
-              <button onClick={submit} disabled={saving} style={{ border: 'none', background: saving ? '#e2e8f0' : '#0ea5e9', color: saving ? '#94a3b8' : '#fff', borderRadius: 10, padding: '9px 18px', fontSize: 12.5, fontWeight: 800, cursor: saving ? 'not-allowed' : 'pointer' }}>
-                {saving ? 'Sending…' : (form.scheduledAt ? 'Schedule' : 'Send Now')}
-              </button>
+            <div className="nb-dialog-foot">
+              <button type="button" onClick={() => setShowModal(false)}>Cancel</button>
+              <button type="button" className="is-primary" onClick={submit} disabled={saving}>{saving ? 'Sending…' : (form.scheduledAt ? 'Schedule' : 'Send Now')}</button>
             </div>
           </div>
         </ModalPortal>

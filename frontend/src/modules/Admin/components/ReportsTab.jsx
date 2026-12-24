@@ -54,12 +54,14 @@ export function customRangeError(from, to, today = istToday()) {
 }
 
 export function MoneyCard({ label, metric, note }) {
-  const incomplete = metric?.status === 'incomplete' || metric?.amountPaise === null;
+  // 'complete' with no amount means there is nothing to calculate yet (e.g. an average of 0 orders), not a data problem.
+  const nothingYet = metric?.status === 'complete' && metric.amountPaise === null;
+  const incomplete = !nothingYet && (metric?.status === 'incomplete' || metric?.amountPaise === null);
   return <div className={`sa-report-kpi${incomplete ? ' is-incomplete' : ''}`}>
     <span>{label}</span>
-    <strong>{incomplete ? 'Incomplete' : money(metric?.amountPaise)}</strong>
+    <strong>{incomplete ? 'Incomplete' : nothingYet ? '—' : money(metric?.amountPaise)}</strong>
     {incomplete && typeof metric?.verifiedSubtotalPaise === 'number' && <small>Valid records: {money(metric.verifiedSubtotalPaise)} · {metric.invalidRecords || 0} need review in Finance Center</small>}
-    {!incomplete && note && <small>{note}</small>}
+    {!incomplete && (nothingYet || note) && <small>{nothingYet ? 'No completed orders in this period' : note}</small>}
   </div>;
 }
 export function CountCard({ label, value, note }) {
