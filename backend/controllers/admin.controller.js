@@ -167,6 +167,8 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
     defaultDeliveryMethod: seller.defaultDeliveryMethod || null,
     fbbApproved: seller.fbbPilot?.enabled === true,
     thirdPartyFulfillment: seller.thirdPartyFulfillment || { enabled: false },
+    // Where the store's pickup address stands in Shiprocket (read-only).
+    shiprocketPickup: { status: seller.pickupSync?.status || null, awaitingVerification: seller.pickupSync?.status === 'pending' && Boolean(seller.pickupSync?.verificationWaitSince), message: seller.pickupSync?.lastError || null },
 
     // --- account (login identity) --------------------------------------
     account: {
@@ -293,7 +295,9 @@ export const setSellerThirdPartyFulfillment = asyncHandler(async (req, res) => {
     if (!synced) throw httpError(409, "The store's pickup address is not registered and verified in Shiprocket yet. Check the seller's pickup status (it may be waiting for phone verification in Shiprocket), then try again.", { code: 'PICKUP_NOT_VERIFIED' });
   }
   const prevTpf = { enabled: Boolean(seller.thirdPartyFulfillment?.enabled), shiprocketPickupLocation: seller.thirdPartyFulfillment?.shiprocketPickupLocation || '' };
-  seller.thirdPartyFulfillment = { enabled, shiprocketPickupLocation: pickupLocation || undefined };
+  // Remember an admin's "off", so the automatic switch-on after verification does not undo it.
+  const disabledByAdmin = !enabled && (prevTpf.enabled || seller.thirdPartyFulfillment?.disabledByAdmin === true);
+  seller.thirdPartyFulfillment = { enabled, shiprocketPickupLocation: pickupLocation || undefined, ...(disabledByAdmin ? { disabledByAdmin } : {}) };
   await seller.save();
   const tpfDiff = diffAuditFields(prevTpf, seller.thirdPartyFulfillment, ['enabled', 'shiprocketPickupLocation']);
   await recordDomainAudit({

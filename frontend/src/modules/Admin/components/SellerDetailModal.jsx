@@ -355,6 +355,13 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                       <input type="checkbox" checked={courierEnabled} onChange={(e) => setCourierEnabled(e.target.checked)} />
                       Enable Shiprocket for this vendor
                     </label>
+                    <p role="status" style={{ margin: '6px 0 0', fontSize: 11, color: '#475569' }}>
+                      {d.thirdPartyFulfillment?.enabled ? 'On: this seller can ship by Shiprocket.'
+                        : d.thirdPartyFulfillment?.disabledByAdmin ? 'Turned off by an admin. It stays off until you turn it on.'
+                          : d.shiprocketPickup?.awaitingVerification ? 'Waiting: verify this seller’s pickup phone number in the Shiprocket panel (Settings → Pickup Addresses). Shiprocket then turns on by itself.'
+                            : d.shiprocketPickup?.status === 'registered' ? 'Pickup verified. Shiprocket turns on by itself once the seller is approved.'
+                              : d.shiprocketPickup?.message || 'The pickup address is not in Shiprocket yet.'}
+                    </p>
                     <input value={pickupLocation} onChange={(e) => setPickupLocation(e.target.value)}
                       placeholder="Registered Shiprocket pickup location code"
                       style={{ width: '100%', marginTop: 7, padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 }} />

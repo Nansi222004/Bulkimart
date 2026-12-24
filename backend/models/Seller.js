@@ -193,6 +193,10 @@ const sellerSchema = new Schema(
     thirdPartyFulfillment: {
       shiprocketPickupLocation: { type: String, trim: true },
       enabled: { type: Boolean, default: false },
+      // Turned on automatically once the pickup phone is verified (owner decision 2026-12-24), unless an admin
+      // has turned it off for this seller.
+      autoEnabledAt: Date,
+      disabledByAdmin: Boolean,
     },
     pickupSync: {
       status: { type: String, enum: ['pending', 'syncing', 'registered', 'needs_attention', 'failed'] },

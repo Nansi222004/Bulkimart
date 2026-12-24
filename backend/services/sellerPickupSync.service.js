@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import Seller from '../models/Seller.js';
 import User from '../models/User.js';
+import { VENDOR_STATUS } from '../constants/enums.js';
 import { getShiprocketCapabilities, listPickupLocations, addPickupLocation } from './shiprocket.service.js';
-import { notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
+import { notifyAllAdmins, notifySeller, NOTIFICATION_EVENT } from './notification.service.js';
 import { pickupRowActive, pickupRowPhoneVerified } from '../utils/shiprocketPickup.js';
 
 // Shiprocket activates a new pickup only after its phone number is verified in the Shiprocket panel.
@@ -90,6 +91,29 @@ export async function recheckPickupVerification(sellerId) {
   return Boolean(claimed);
 }
 
+/**
+ * Owner decision 2026-12-24: verifying the pickup phone in the Shiprocket panel is the admin's approval, so Shiprocket
+ * turns on by itself for an approved seller whose pickup is registered and verified. An admin who turned it off for
+ * this seller wins. The update is the claim, so the seller is told once.
+ */
+const readyToEnable = () => ({ status: VENDOR_STATUS.APPROVED, isDeleted: { $ne: true }, 'pickupSync.status': 'registered',
+  'pickupSync.locationName': { $type: 'string', $ne: '' }, 'pickupSync.verificationMode': currentVerificationMode(),
+  'thirdPartyFulfillment.enabled': { $ne: true }, 'thirdPartyFulfillment.disabledByAdmin': { $ne: true } });
+export async function enableVerifiedShipping(sellerId) {
+  const enabled = await Seller.findOneAndUpdate({ _id: sellerId, ...readyToEnable() },
+    [{ $set: { 'thirdPartyFulfillment.enabled': true, 'thirdPartyFulfillment.autoEnabledAt': '$$NOW', 'thirdPartyFulfillment.shiprocketPickupLocation': '$pickupSync.locationName' } }],
+    { returnDocument: 'after', updatePipeline: true });
+  if (!enabled) return false;
+  Promise.resolve(notifySeller(sellerId, { event: NOTIFICATION_EVENT.SYSTEM, title: 'Shiprocket is ready',
+    message: 'Your pickup address is verified. You can now send Shop All orders by Shiprocket courier.', route: '/seller/profile' })).catch(() => {});
+  return true;
+}
+/** Sellers approved after their pickup was verified, or verified before this rule existed. */
+async function enableWaitingSellers() {
+  const rows = await Seller.find(readyToEnable()).select('_id').limit(20).lean();
+  for (const { _id } of rows) await enableVerifiedShipping(_id);
+}
+
 export async function syncSellerPickup(sellerId) {
   const operationId = randomUUID();
   const now = new Date();
@@ -139,7 +163,7 @@ export async function syncSellerPickup(sellerId) {
           'pickupSync.verificationCheckedAt': new Date(),
           'pickupSync.nextAttemptAt': new Date(Date.now() + (waited < VERIFICATION_SOON_WINDOW_MS ? VERIFICATION_RECHECK_SOON_MS : VERIFICATION_RECHECK_MS)) }, $inc: { 'pickupSync.attempts': -1 } });
         if (created) notifyAllAdmins({ event: NOTIFICATION_EVENT.SYSTEM, title: 'Verify a Shiprocket pickup address',
-          message: `${definition.payload.name}'s pickup address (${row.pickup_location}) was added to Shiprocket. Verify its phone number in the Shiprocket panel so the seller can ship by courier.`,
+          message: `${definition.payload.name}'s pickup address (${row.pickup_location}) was added to Shiprocket. Verify its phone number in the Shiprocket panel ; Shiprocket then turns on for this seller automatically.`,
           metadata: { sellerId: String(seller._id) }, route: `/admin/sellers?seller=${seller._id}` }).catch(() => {});
         return;
       }
@@ -150,8 +174,8 @@ export async function syncSellerPickup(sellerId) {
       'pickupSync.createStartedAt': seller.pickupSync.createStartedAt || new Date(),
       'pickupSync.lastError': null, 'pickupSync.leaseUntil': null, 'pickupSync.verificationMode': currentVerificationMode(),
       'thirdPartyFulfillment.shiprocketPickupLocation': row.pickup_location, 'pickupSync.verificationWaitSince': null,
-      // Approval remains a separate admin-controlled policy. Never set enabled.
     } });
+    await enableVerifiedShipping(seller._id);
   } catch {
     const attempts = seller.pickupSync.attempts;
     await Seller.updateOne(owner, { $set: { 'pickupSync.status': permanent ? 'needs_attention' : attempts >= 5 ? 'failed' : 'pending',
@@ -195,6 +219,7 @@ export async function sweepSellerPickupSync() {
     await Seller.updateMany({ 'pickupSync.status': 'syncing', 'pickupSync.attempts': { $gte: 5 }, 'pickupSync.leaseUntil': { $lte: new Date() } }, { $set: { 'pickupSync.status': 'failed', 'pickupSync.lastError': 'Interrupted synchronization exhausted retries. Retry reconciliation from the profile.', 'pickupSync.leaseUntil': null } });
     const due = await Seller.find({ $or: [{ 'pickupSync.status': 'pending', 'pickupSync.nextAttemptAt': { $lte: new Date() } }, { 'pickupSync.status': 'syncing', 'pickupSync.leaseUntil': { $lte: new Date() } }] }).select('_id').limit(5).lean();
     for (const seller of due) await syncSellerPickup(seller._id);
+    await enableWaitingSellers();
   } finally { running = false; }
 }
 

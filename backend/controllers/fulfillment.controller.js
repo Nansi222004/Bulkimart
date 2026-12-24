@@ -210,7 +210,7 @@ export const getFulfillmentOptions = asyncHandler(async (req, res) => {
         : order.delivery?.mode === 'same_day' ? 'Same-Day requires Bulkimart delivery'
         : !capabilities.configured ? 'Shiprocket is not configured'
         : !syncReady ? pickupStatus(seller).message || 'Pickup synchronization is pending. Check the store profile.'
-        : !seller.thirdPartyFulfillment?.enabled ? 'Shiprocket delivery requires platform approval; pickup registration does not grant approval.'
+        : !seller.thirdPartyFulfillment?.enabled ? 'Shiprocket is not turned on for this store. It turns on by itself once the store is approved and the pickup phone is verified; otherwise contact support.'
         : !pickupLinked ? 'This vendor has no registered Shiprocket pickup location'
           : !verifiedPickup ? pickupError || 'Pickup location is not eligible in Shiprocket. Contact platform support to register/link the store pickup address.'
           : !packageWeightKg ? 'Every item requires a package weight'
