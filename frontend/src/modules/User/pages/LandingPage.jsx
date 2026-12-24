@@ -215,6 +215,9 @@ export const LandingPageContent = () => {
     return <div className="sf-storefront auth-gate" style={themeStyle(experience.theme.tokens)}><AuthPage /></div>;
   }
 
+  // The storefront's Home tab. A category or Coupons tab shows only its own content, in Quick and Shop All alike.
+  const homeTab = ['home', 'grocery--home', 'smart-buy', 'ecommerce--smart-buy'].includes(activeSubNav);
+
   const renderContent = () => {
     if (SITE_PAGES.includes(activeNav)) return withDesktopHeader(<SitePages page={activeNav} />);
     switch (activeNav) {
@@ -232,10 +235,10 @@ export const LandingPageContent = () => {
               <StorefrontFestiveHeader />
 
               {/* Category pages: the promo banner comes right after the sub-header. */}
-              {!(activeMode === 'shop-all' || activeSubNav === 'grocery--home') && <HeroBanner />}
+              {!homeTab && <HeroBanner showDefault={false} />}
 
-              {/* Only show home feed dashboard if we are in Shop All mode or in Quick mode's Home tab */}
-              {(activeMode === 'shop-all' || activeSubNav === 'grocery--home') && (
+              {/* The home dashboard belongs to the Home tab only */}
+              {homeTab && (
                 <>
                   {festiveHeading('Quick explore & categories')}
 
@@ -268,7 +271,6 @@ export const LandingPageContent = () => {
                 and now honours its own sub-nav instead of ignoring it.
               */}
               {(() => {
-                const homeTab = ['home', 'grocery--home', 'smart-buy', 'ecommerce--smart-buy'].includes(activeSubNav);
                 if (homeTab && experience.sections.length) return null;
                 const isGroceriesTab = activeSubNav === 'groceries' || String(activeSubNav || '').endsWith('--groceries');
                 const isElectronicsTab = activeSubNav === 'electronics' || String(activeSubNav || '').endsWith('--electronics');

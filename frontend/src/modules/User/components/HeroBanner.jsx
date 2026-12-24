@@ -7,7 +7,9 @@ import defaultBanner from '../../../assets/banner1.webp';
 import Celebration from './Celebration';
 import { hasFestiveHeader } from './FestiveHeader';
 
-export default function HeroBanner() {
+/** `showDefault`: whether the built-in "Everyday finds" picture stands in when the Studio has no banner. Category pages
+    pass false (as the app does) so it does not push their products off the screen; Studio banners always show. */
+export default function HeroBanner({ showDefault = true }) {
   const { banners, loading, device, now, effect: pageEffect, theme } = useStorefront();
   const [index, setIndex] = useState(0), paused = false, [hover, setHover] = useState(false);
   const reduced = useReducedMotion(), navigate = usePromotionNavigation();
@@ -15,6 +17,7 @@ export default function HeroBanner() {
   // Without a festive header, the hero is the bounded host for the page effect.
   const hostEffect = hasFestiveHeader(theme) ? null : pageEffect, heroEffect = banner?.animation || hostEffect;
   useEffect(() => { if (banners.length < 2 || paused || hover || reduced || banner?.video) return; const timer = setInterval(() => setIndex(i => i + 1), 6000); return () => clearInterval(timer); }, [banners.length, paused, hover, reduced, banner?.video]);
+  if (!banner && !showDefault) return null;
   if (!banner) return loading ? <div className="sf-hero-skeleton" aria-label="Loading promotions" /> : <section className="sf-hero sf-hero-default" aria-label="Welcome to Bulkimart">
     <button type="button" className="sf-default-banner-link" aria-label="Explore products" onClick={() => navigate({ type: 'NAV', id: 'categories' })}>
       <img src={defaultBanner} alt="Bulkimart — Everyday finds. One smart shop. Discover products from shops and local sellers." width="1774" height="887" fetchPriority="high" />

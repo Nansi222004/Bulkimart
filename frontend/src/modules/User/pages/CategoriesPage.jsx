@@ -34,7 +34,22 @@ const CategoriesPage = () => {
   const channel = activeMode === 'shop-all' ? 'ecommerce' : 'grocery';
   const { tree, loading, error, retry } = useCategoryTree(channel);
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState(null);
+  // The open category, worked out while rendering: opening one shows its own page from the first frame,
+  // never the full category grid for a moment first.
+  const target = selectedCategoryFilter?.slug || selectedCategoryFilter?._id || selectedCategoryFilter?.id;
+  const targetName = selectedCategoryFilter?.name?.toLowerCase();
+  const selected = useMemo(() => {
+    if (!target) return null;
+    const find = nodes => {
+      for (const category of nodes || []) {
+        if (category.slug === target || String(category._id) === String(target) || String(category.id) === String(target) || (targetName && category.name?.toLowerCase() === targetName)) return category;
+        const child = find(category.children);
+        if (child) return child;
+      }
+      return null;
+    };
+    return find(tree);
+  }, [tree, target, targetName]);
   // Products shown in the Sponsored row above; the list below leaves them out so none appears twice.
   const [sponsoredIds, setSponsoredIds] = useState([]);
   const categoryIds = selected ? descendantIds(selected).join(',') : null;
@@ -53,28 +68,9 @@ const CategoriesPage = () => {
     return customerRoots(tree).filter((category) => branchMatches(category, needle));
   }, [tree, query]);
 
-  useEffect(() => {
-    const target = selectedCategoryFilter?.slug || selectedCategoryFilter?._id || selectedCategoryFilter?.id;
-    if (!target) {
-      setSelected(null);
-      return;
-    }
-    const find = nodes => {
-      for (const category of nodes || []) {
-        if (category.slug === target || String(category._id) === String(target) || String(category.id) === String(target) || (selectedCategoryFilter?.name && category.name?.toLowerCase() === selectedCategoryFilter.name?.toLowerCase())) return category;
-        const child = find(category.children);
-        if (child) return child;
-      }
-      return null;
-    };
-    const category = find(tree);
-    if (category) setSelected(category);
-  }, [tree, selectedCategoryFilter?.slug, selectedCategoryFilter?._id, selectedCategoryFilter?.id, selectedCategoryFilter?.name, channel]);
-
   // Each category is its own page (/categories/<slug>); the grid stays a grid.
   const openCategory = (category) => {
     setSelectedCategoryFilter(category);
-    setSelected(category);
     const path = `/categories/${category.slug || category._id}`;
     if (window.location.pathname !== path) window.history.pushState({ fromCategories: true }, '', path);
   };
@@ -83,14 +79,25 @@ const CategoriesPage = () => {
   // Back follows how the shopper arrived; a deep link steps up to the parent, then the grid.
   const closeCategory = () => {
     if (window.history.state?.fromCategories) { window.history.back(); return; }
-    if (shownParent) { setSelectedCategoryFilter(shownParent); setSelected(shownParent); window.history.replaceState(null, '', `/categories/${shownParent.slug || shownParent._id}`); return; }
-    setSelected(null); setSelectedCategoryFilter(null);
+    if (shownParent) { setSelectedCategoryFilter(shownParent); window.history.replaceState(null, '', `/categories/${shownParent.slug || shownParent._id}`); return; }
+    setSelectedCategoryFilter(null);
     window.history.replaceState(null, '', '/categories');
   };
 
   const visibleProducts = useMemo(
     () => products.filter((product) => !sponsoredIds.includes(String(product._id))),
     [products, sponsoredIds],
+  );
+
+  // A category was asked for but the category list is still on its way.
+  if (target && !selected && loading) return (
+    <section className="all-categories-page category-detail-page" aria-busy="true" aria-label="Loading category">
+      <header className="category-detail-header"><div>
+        <p className="all-categories-eyebrow">Categories</p>
+        <h1>{selectedCategoryFilter?.name || 'Loading…'}</h1>
+      </div></header>
+      <div className="category-products-grid">{Array.from({ length: 4 }, (_, index) => <div className="category-result-card skeleton" key={index} />)}</div>
+    </section>
   );
 
   if (selected) return (

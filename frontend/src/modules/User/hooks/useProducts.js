@@ -130,6 +130,10 @@ export const useProducts = ({ type, category, page = 1, limit = 12, featured, ma
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryToken, setRetryToken] = useState(0);
+  // Which question the answer in state belongs to. A new question counts as loading from its very first frame, so
+  // "no products" (or the previous category's products) never flashes before the request has even started.
+  const requestKey = JSON.stringify([type, category, page, limit, featured, maxPrice, lat, lng, attrsKey, retryToken]);
+  const [answeredKey, setAnsweredKey] = useState('');
 
   useEffect(() => {
     if (!enabled) { setProducts([]); setTotal(0); setLoading(false); return; }
@@ -157,7 +161,7 @@ export const useProducts = ({ type, category, page = 1, limit = 12, featured, ma
       } catch (err) {
         if (!cancelled) { setError(err.message); setProducts([]); setTotal(0); }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) { setLoading(false); setAnsweredKey(requestKey); }
       }
     })();
 
@@ -166,7 +170,7 @@ export const useProducts = ({ type, category, page = 1, limit = 12, featured, ma
 
   const retry = () => setRetryToken((value) => value + 1);
 
-  return { products, total, page, limit, loading, error, retry };
+  return { products, total, page, limit, loading: enabled ? loading || answeredKey !== requestKey : false, error, retry };
 };
 
 export default useProducts;
