@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { adminGet, adminPost } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
 import { hint, rupeesFromPaise as money, COD_STATUS } from './financeText';
+import './CourierCodPanel.css';
 
 /**
  * Courier COD (Shiprocket). The courier collects the cash and Shiprocket later sends it to Bulkimart's bank.
@@ -107,26 +108,27 @@ export default function CourierCodPanel() {
   };
 
   const pages = report ? Math.max(1, Math.ceil(report.total / report.limit)) : 1;
-  return <section className="finance-workflow"><h2>Courier COD (Shiprocket)</h2>
-    <p>When a Shiprocket courier delivers a COD order, it collects the cash and Shiprocket later sends it to Bulkimart’s bank. Record each payout from Shiprocket here (Seller Remittance / COD remittance report, or the bank credit). Until it is recorded, the order stays “cash pending” and the seller’s earning for it is not released. Delivery alone never counts as cash received.</p>
+  return <section className="finance-workflow courier-cod">
+    <div><h2>Courier COD (Shiprocket)</h2>
+    <p className="courier-cod-intro">When a Shiprocket courier delivers a COD order, it collects the cash and Shiprocket later sends it to Bulkimart’s bank. Record each payout from Shiprocket here (Seller Remittance / COD remittance report, or the bank credit). Until it is recorded, the order stays “cash pending” and the seller’s earning for it is not released. Delivery alone never counts as cash received.</p></div>
     {error && <p role="alert">{error}</p>}
     {message && <p role="status" className="finance-notice">{message}</p>}
 
     <div className="finance-panel">
-      <h3>COD orders shipped by Shiprocket</h3>
-      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={needsAction} onChange={(e) => { setNeedsAction(e.target.checked); setPage(1); }} /> Only orders still waiting for cash</label>
+      <div className="courier-cod-head"><h3>COD orders shipped by Shiprocket</h3>
+        <label className="courier-cod-check"><input type="checkbox" checked={needsAction} onChange={(e) => { setNeedsAction(e.target.checked); setPage(1); }} /> Only orders still waiting for cash</label></div>
       {!report ? <p role="status">Loading…</p> : <>
-        <div className="finance-table" role="region" tabIndex={0} aria-label="Courier COD orders"><table><thead><tr>{['Order', 'AWB', 'Delivery', 'Expected', 'Received', 'Still due', 'Cash', 'What to do', ''].map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>
+        {!report.rows.length ? <p className="courier-cod-empty">{needsAction ? 'No Shiprocket COD order is waiting for cash.' : 'No COD orders have been shipped with Shiprocket yet.'}</p>
+        : <div className="finance-table courier-cod-orders" role="region" tabIndex={0} aria-label="Courier COD orders"><table><thead><tr>{['Order', 'AWB', 'Delivery', 'Expected', 'Received', 'Still due', 'Cash', 'What to do', ''].map((h) => <th key={h} className={['Expected', 'Received', 'Still due'].includes(h) ? 'is-money' : undefined}>{h}</th>)}</tr></thead><tbody>
           {report.rows.map((row) => <tr key={row.orderId}>
             <td>{row.orderNo}</td><td>{row.shipment.awb || '—'}</td>
-            <td>{row.orderStatus}{row.shipment.tracking ? <small style={{ display: 'block', color: '#64748b' }}>{row.shipment.tracking}</small> : null}</td>
-            <td>{money(row.amounts.grossCodPaise)}</td><td>{money(row.amounts.remittedPaise)}</td><td>{money(row.amounts.outstandingPaise)}</td>
-            <td>{COD_STATUS[row.cashStatus] || row.cashStatus}</td><td>{row.action}</td>
-            <td>{row.orderStatus === 'delivered' && row.shipment.awb && row.amounts.outstandingPaise > 0 && <button type="button" onClick={() => addFromReport(row)}>Add to remittance</button>}</td>
+            <td>{row.orderStatus}{row.shipment.tracking ? <small>{row.shipment.tracking}</small> : null}</td>
+            <td className="is-money">{money(row.amounts.grossCodPaise)}</td><td className="is-money">{money(row.amounts.remittedPaise)}</td><td className="is-money">{money(row.amounts.outstandingPaise)}</td>
+            <td>{COD_STATUS[row.cashStatus] || row.cashStatus}</td><td className="is-todo">{row.action}</td>
+            <td className="is-action">{row.orderStatus === 'delivered' && row.shipment.awb && row.amounts.outstandingPaise > 0 && <button type="button" onClick={() => addFromReport(row)}>Add to remittance</button>}</td>
           </tr>)}
-          {!report.rows.length && <tr><td colSpan={9}>{needsAction ? 'No Shiprocket COD order is waiting for cash.' : 'No COD orders have been shipped with Shiprocket yet.'}</td></tr>}
-        </tbody></table></div>
-        {report.total > report.limit && <div><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button> {`Page ${page} of ${pages}`} <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}
+        </tbody></table></div>}
+        {report.total > report.limit && <div className="courier-cod-actions"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button> {`Page ${page} of ${pages}`} <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}
       </>}
     </div>
 
@@ -137,50 +139,49 @@ export default function CourierCodPanel() {
         <label>Date received<input type="date" required max={today()} value={form.remittedAt} onChange={(e) => setForm({ ...form, remittedAt: e.target.value })} /></label>
         <label>Evidence<input required minLength={5} maxLength={500} value={form.evidenceNote} onChange={(e) => setForm({ ...form, evidenceNote: e.target.value })} />{hint('Where you saw it.', 'Shiprocket COD remittance report, credited to IndusInd on 23 Dec')}</label>
       </div>
-      <h4 style={{ margin: '14px 0 6px' }}>Lines (one per AWB)</h4>
-      <div className="finance-table"><table><thead><tr><th>AWB</th><th>Amount sent (₹)</th><th /></tr></thead><tbody>
+      <div className="courier-cod-block"><h4>Lines (one per AWB)</h4>
+      <div className="finance-table courier-cod-lines"><table><thead><tr><th>AWB</th><th>Amount sent (₹)</th><th /></tr></thead><tbody>
         {form.lines.map((line, index) => <tr key={index}>
           <td><input aria-label={`AWB ${index + 1}`} maxLength={64} value={line.awb} onChange={(e) => setLine(index, { awb: e.target.value })} /></td>
           <td><input aria-label={`Amount ${index + 1}`} type="number" min="0.01" step="0.01" value={line.amount} onChange={(e) => setLine(index, { amount: e.target.value })} /></td>
-          <td><button type="button" onClick={() => setForm((f) => ({ ...f, lines: f.lines.length > 1 ? f.lines.filter((_, i) => i !== index) : [{ awb: '', amount: '' }] }))}>Remove</button></td>
+          <td className="is-action"><button type="button" onClick={() => setForm((f) => ({ ...f, lines: f.lines.length > 1 ? f.lines.filter((_, i) => i !== index) : [{ awb: '', amount: '' }] }))}>Remove</button></td>
         </tr>)}
       </tbody></table></div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' }}>
+      <div className="courier-cod-actions">
         <button type="button" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { awb: '', amount: '' }] }))}>Add line</button>
         <strong>Total: {money(totalPaise)} · {lines.length} line{lines.length === 1 ? '' : 's'}</strong>
-      </div>
-      <label style={{ display: 'block' }}>Paste from Shiprocket’s report (optional)
-        <textarea rows={3} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'80218579265, 1250.00\n80218579270, 499'} style={{ width: '100%' }} />
+      </div></div>
+      <div className="courier-cod-block"><label>Paste from Shiprocket’s report (optional)
+        <textarea rows={3} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'80218579265, 1250.00\n80218579270, 499'} />
         {hint('One AWB and its amount per line, copied from the remittance report or Excel.')}
       </label>
-      <button type="button" onClick={importPaste} disabled={!paste.trim()}>Add pasted lines</button>
-      <div style={{ marginTop: 12 }}><button disabled={busy}>{busy ? 'Saving…' : 'Record remittance'}</button></div>
-      {hint('Enter what Shiprocket actually sent for each AWB. If it is less than expected, the order shows “part received” and waits for the rest or a finance review; nothing is written off automatically.')}
+      <div className="courier-cod-actions"><button type="button" onClick={importPaste} disabled={!paste.trim()}>Add pasted lines</button></div></div>
+      <div className="courier-cod-submit"><button className="is-primary" disabled={busy}>{busy ? 'Saving…' : 'Record remittance'}</button>
+      {hint('Enter what Shiprocket actually sent for each AWB. If it is less than expected, the order shows “part received” and waits for the rest or a finance review; nothing is written off automatically.')}</div>
     </form>
 
     {result && <div className="finance-panel" role="status"><h3>Result · {result.reference}</h3>
-      <div className="finance-table"><table><thead><tr><th>AWB</th><th>Amount</th><th>Result</th></tr></thead><tbody>
-        {(result.lines || []).map((line) => <tr key={line.awb}><td>{line.awb}</td><td>{money(line.amountPaise)}</td><td>{outcomeText(line.outcome)}{line.detail ? <small style={{ display: 'block', color: '#64748b' }}>{line.detail}</small> : null}</td></tr>)}
+      <div className="finance-table"><table><thead><tr><th>AWB</th><th className="is-money">Amount</th><th>Result</th></tr></thead><tbody>
+        {(result.lines || []).map((line) => <tr key={line.awb}><td>{line.awb}</td><td className="is-money">{money(line.amountPaise)}</td><td>{outcomeText(line.outcome)}{line.detail ? <small>{line.detail}</small> : null}</td></tr>)}
       </tbody></table></div></div>}
 
     <div className="finance-panel">
       <h3>Recorded remittances</h3>
-      {!remittances ? <p role="status">Loading…</p> : <div className="finance-table" role="region" tabIndex={0} aria-label="Recorded remittances"><table><thead><tr>{['Reference', 'Received', 'Total', 'Lines', 'Waiting', ''].map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>
+      {!remittances ? <p role="status">Loading…</p> : !remittances.rows.length ? <p className="courier-cod-empty">No remittance recorded yet.</p> : <div className="finance-table courier-cod-history" role="region" tabIndex={0} aria-label="Recorded remittances"><table><thead><tr>{['Reference', 'Received', 'Total', 'Lines', 'Waiting', ''].map((h) => <th key={h} className={h === 'Total' ? 'is-money' : undefined}>{h}</th>)}</tr></thead><tbody>
         {remittances.rows.map((row) => {
           const latest = latestLines(row);
           const waiting = latest.filter((line) => REAPPLICABLE.includes(line.outcome)).length;
           return <React.Fragment key={row._id}>
             <tr>
-              <td>{row.reference}<small style={{ display: 'block', color: '#64748b' }}>{row.evidenceNote}</small></td>
-              <td>{formatDateTime(row.remittedAt)}</td><td>{money(row.totalPaise)}</td><td>{latest.length}</td>
+              <td>{row.reference}<small>{row.evidenceNote}</small></td>
+              <td>{formatDateTime(row.remittedAt)}</td><td className="is-money">{money(row.totalPaise)}</td><td>{latest.length}</td>
               <td>{waiting ? <span style={{ color: '#92400e', fontWeight: 600 }}>{waiting} not matched yet</span> : 'None'}</td>
-              <td><button type="button" onClick={() => setExpanded(expanded === row._id ? null : row._id)}>{expanded === row._id ? 'Hide' : 'Lines'}</button>
-                {waiting > 0 && <button type="button" onClick={() => setReapply({ id: row._id, reference: row.reference, reason: '' })}>Re-apply</button>}</td>
+              <td className="is-action"><div className="courier-cod-actions"><button type="button" onClick={() => setExpanded(expanded === row._id ? null : row._id)}>{expanded === row._id ? 'Hide' : 'Lines'}</button>
+                {waiting > 0 && <button type="button" onClick={() => setReapply({ id: row._id, reference: row.reference, reason: '' })}>Re-apply</button>}</div></td>
             </tr>
-            {expanded === row._id && <tr><td colSpan={6}>{latest.map((line) => <div key={line.awb} style={{ fontSize: 12.5, padding: '2px 0' }}>{line.awb} · {money(line.amountPaise)} · {outcomeText(line.outcome)}</div>)}</td></tr>}
+            {expanded === row._id && <tr><td colSpan={6}>{latest.map((line) => <div key={line.awb} className="courier-cod-line">{line.awb} · {money(line.amountPaise)} · {outcomeText(line.outcome)}</div>)}</td></tr>}
           </React.Fragment>;
         })}
-        {!remittances.rows.length && <tr><td colSpan={6}>No remittance recorded yet.</td></tr>}
       </tbody></table></div>}
     </div>
 
@@ -188,7 +189,7 @@ export default function CourierCodPanel() {
       <h3>Re-apply · {reapply.reference}</h3>
       <p>Tries again only the lines that could not be matched (not delivered yet, or no order had the AWB). Lines already applied are never counted twice.</p>
       <label>Reason<input required minLength={5} maxLength={500} value={reapply.reason} onChange={(e) => setReapply({ ...reapply, reason: e.target.value })} placeholder="Orders are now marked delivered" /></label>
-      <div><button disabled={busy}>Re-apply lines</button><button type="button" onClick={() => setReapply(null)}>Cancel</button></div>
+      <div className="courier-cod-actions"><button className="is-primary" disabled={busy}>Re-apply lines</button><button type="button" onClick={() => setReapply(null)}>Cancel</button></div>
     </form>}
   </section>;
 }

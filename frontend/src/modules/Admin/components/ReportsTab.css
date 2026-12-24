@@ -178,16 +178,26 @@
 .sa-tax-pending summary, .sa-tax-history summary { cursor: pointer; font-weight: 700; font-size: 13px; }
 .sa-tax-pending ul, .sa-tax-history ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: var(--sa-text-secondary, #475569); }
 .sa-tax-settings h3 { margin: 0 0 4px; font-size: 16px; }
-.sa-tax-settings-form { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
-.sa-tax-settings-form label { flex: 1 1 220px; }
+.sa-tax-settings-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); align-items: start; gap: 14px 16px; margin-top: 16px; }
+.sa-tax-settings-form > * { min-width: 0; }
+.sa-tax-settings-form label { gap: 6px; }
+.sa-tax-settings-form label > input:not([type="checkbox"]), .sa-tax-settings-form label > span > input[type="text"], .sa-tax-settings-form label > select, .sa-tax-settings-form label > textarea { width: 100%; box-sizing: border-box; }
+.sa-tax-settings-form textarea { resize: vertical; line-height: 1.45; }
+.sa-tax-settings-form > .sa-report-actions { grid-column: 1 / -1; }
+.sa-tax-settings-form .sa-report-primary { min-width: 120px; }
 .sa-tax-settings-form input, .sa-tax-settings-form textarea { min-height: 40px; padding: 8px 10px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; font: inherit; font-size: 14px; }
-.sa-tax-settings-form .sa-tax-wide { flex-basis: 100%; }
+.sa-tax-settings-form .sa-tax-wide { grid-column: 1 / -1; }
 
 /* Tax reports: draft banner, setup screens (rules, accounts entries, invoices) */
 .sa-tax-draft { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
 .sa-tax-subhead { margin: 8px 0 0; font-size: 14px; font-weight: 800; }
-.sa-tax-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.sa-tax-check input { width: 16px; height: 16px; min-height: 0; }
+.sa-tax-check, .sa-tax-settings-form label.sa-tax-check { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer; }
+.sa-tax-check input, .sa-tax-settings-form .sa-tax-check input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; }
+/* The "Bulkimart tax registration" screen: section dividers, the CA tick box and the saved message. */
+.sa-tax-settings > form > .sa-tax-subhead { margin-top: 6px; padding-top: 18px; border-top: 1px solid var(--sa-border, #e2e8f0); }
+.sa-tax-settings > form > label.sa-tax-check { padding: 12px 14px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; background: #f8fafc; color: var(--sa-text-primary, #0f172a); font-weight: 600; }
+.sa-tax-settings > form ~ p { margin-top: 12px; }
+.sa-tax-settings > .sa-tax-history { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--sa-border, #e2e8f0); }
 .sa-tax-settings-form select { min-height: 40px; padding: 8px 10px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; font: inherit; font-size: 14px; }
 .sa-tax-settings-form small { display: block; margin-top: 2px; }
 .sa-tax-fieldset { display: flex; flex-wrap: wrap; gap: 14px; border: 1px solid var(--sa-border, #e2e8f0); border-radius: 10px; padding: 8px 12px; }
