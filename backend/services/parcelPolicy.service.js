@@ -1,6 +1,7 @@
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { httpError } from '../utils/response.js';
 import { MAX_CHECKOUT_PAISE } from '../utils/money.js';
+import { razorpayKeyMatchesMode, razorpayModeAllowed } from '../config/paymentMode.js';
 import { RIDER_VEHICLE_TYPES, RIDER_VEHICLE_KEY, BUILT_IN_REGISTRATIONS, builtInRiderVehicleDefaults, parcelVehicleStatus } from '../utils/riderVehicles.js';
 import { validateComplianceConfig, validateVehicleCompliance } from './vehicleCompliance.service.js';
 import { validateProofConfig } from './parcelProof.service.js';
@@ -12,14 +13,12 @@ export const PARCEL_VEHICLE_ICONS = ['bike', 'scooter', 'auto', 'car', 'van', 't
 export const failParcel = (message, status = 400) => { throw httpError(status, message); };
 export const flagNames = ['catalogue', 'booking', 'online_payment', 'pay_driver', 'auto_assignment', 'admin_fallback', 'fulfilment', 'refunds'];
 export const parcelFlags = () => Object.fromEntries(flagNames.map(k => [k, true]));
-export const productionParcel = () => ['production', 'prod', 'deployment-production'].includes(String(process.env.NODE_ENV).trim().toLowerCase()) || ['production', 'prod', 'deployment-production'].includes(String(process.env.DEPLOYMENT_ENV).trim().toLowerCase());
 export function requireParcel(kind) {
   if (!parcelFlags()[kind]) failParcel('Parcel capability is not enabled', 503);
-  if (productionParcel() && kind !== 'catalogue') failParcel('Production parcel operations are release-blocked', 503);
 }
 export function requireParcelGateway(kind = 'online_payment') {
   requireParcel(kind);
-  if (process.env.PAYMENT_GATEWAY !== 'razorpay' || process.env.RAZORPAY_MODE !== 'test' || !process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) failParcel('Parcel gateway execution requires isolated Razorpay test mode', 503);
+  if (!razorpayModeAllowed() || !razorpayKeyMatchesMode()) failParcel('Online parcel payments are not configured. Contact support.', 503);
 }
 export function parcelPermission(req, key) {
   if (req.userType !== 'admin' || (req.user.role !== 'superAdmin' && !req.user.permissions?.includes(key))) failParcel(`${key} permission required`, 403);

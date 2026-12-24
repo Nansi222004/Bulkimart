@@ -1,6 +1,6 @@
 import { httpError } from '../utils/response.js';
 import { validateRazorpayConfig } from './razorpay.service.js';
-export const advertisingProduction = () => ['NODE_ENV','DEPLOYMENT_ENV','APP_ENV','VERCEL_ENV','RENDER_ENV'].some(k => ['production','prod','deployment-production'].includes(String(process.env[k] || '').trim().toLowerCase()));
+import { razorpayModeAllowed } from '../config/paymentMode.js';
 export function advertisingBillingEnabled() {
   return true;
 }
@@ -11,8 +11,7 @@ export function requireAdvertisingRefundGateway(){
   validateAdvertisingGatewayEnvironment();
 }
 function validateAdvertisingGatewayEnvironment(){
-  const expectedMode = advertisingProduction() ? 'live' : 'test';
-  if (process.env.PAYMENT_GATEWAY !== 'razorpay' || process.env.RAZORPAY_MODE !== expectedMode) throw httpError(503, `Advertising requires Razorpay ${expectedMode} mode in this environment`);
+  if (!razorpayModeAllowed()) throw httpError(503, 'Advertising payments need Razorpay test or live mode to be set, and live mode in production');
   try { validateRazorpayConfig(); } catch { throw httpError(503, 'Configure the matching Razorpay key, server secret and webhook secret'); }
 }
 export function validateAdBillingPolicy(input) {

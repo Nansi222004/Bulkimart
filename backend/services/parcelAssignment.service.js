@@ -9,7 +9,7 @@ import { licenceExpired, riderPickupPosition } from './riderEligibility.service.
 import { maxConcurrentDeliveries } from './riderCapacity.service.js';
 import { distanceKm } from '../utils/geo.js';
 import { financialTransaction } from './financeSafety.service.js';
-import { requireParcel, parcelFlags, productionParcel, failParcel, parcelOperationalHold } from './parcelPolicy.service.js';
+import { requireParcel, parcelFlags, failParcel, parcelOperationalHold } from './parcelPolicy.service.js';
 import { RETURN_PICKUP_STATUS } from '../constants/enums.js';
 import { parcelEvent, parcelVersion, touchParcel, releaseParcelRider, parcelAdminQueueDeadline, parcelAutoCancelExpired, parcelSearchStart, parcelDriverBoostPaise } from './parcelWorkflow.service.js';
 import { notifyUser, notifyRider, notifyAllAdmins } from './notification.service.js';
@@ -268,7 +268,7 @@ export async function respondParcelOffer(id,partnerId,input) {
 }
 let sweeping = false;
 export async function sweepParcelsOnce() {
-  if (sweeping || productionParcel() || !parcelFlags().auto_assignment || !parcelFlags().admin_fallback) return {processed:0};
+  if (sweeping || !parcelFlags().auto_assignment || !parcelFlags().admin_fallback) return {processed:0};
   sweeping = true;
   try {
     const rows = await Parcel.find({status:'searching_for_driver',$or:[{'assignment.offer':{$exists:false}},{'assignment.offer.expiresAt':{$lte:new Date()}}]}).select('_id').sort({createdAt:1}).limit(50);

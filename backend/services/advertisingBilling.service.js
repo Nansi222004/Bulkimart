@@ -8,7 +8,8 @@ import { financialTransaction } from './financeSafety.service.js';
 import { postLedgerEntry } from './sellerLedger.service.js';
 import { advertisingCampaign, advertisingVersion, campaignDTO, advertisingPagination, advertisingBillingAuthorized } from './advertising.service.js';
 import { validateAdvertisingSelection, advertisingChannel } from './advertisingEligibility.service.js';
-import { adCharge, advertisingProduction, requireAdvertisingGateway, requireAdvertisingRefundGateway } from './advertisingBillingPolicy.service.js';
+import { adCharge, requireAdvertisingGateway, requireAdvertisingRefundGateway } from './advertisingBillingPolicy.service.js';
+import { razorpayModeAllowed } from '../config/paymentMode.js';
 import { paidAdvertisingEnabled } from './advertisingPaidEligibility.service.js';
 import { createRazorpayOrder, getRazorpayPaymentStatus, verifyRazorpayPaymentSignature, getRazorpayClient, validateRazorpayConfig, createRazorpayRefund } from './razorpay.service.js';
 import { httpError } from '../utils/response.js';
@@ -28,7 +29,7 @@ async function saveCampaign(c,session) { c.__v+=1; await c.save({session}); }
 function paymentGateway(p) {
   try {validateRazorpayConfig();}catch{fail('Razorpay credentials are unavailable',503);}
   if(p.advertising.gatewayMode!==process.env.RAZORPAY_MODE)fail('Payment belongs to a different Razorpay mode',503);
-  if(process.env.RAZORPAY_MODE!==(advertisingProduction()?'live':'test'))fail('Gateway mode does not match this deployment environment',503);
+  if(!razorpayModeAllowed())fail('Gateway mode does not match this deployment environment',503);
 }
 const view = p => p ? {id:p._id,reference:p.advertising.reference,status:p.status,creation:p.advertising.creation,
   checkoutExpired:p.advertising.checkoutExpiresAt<=new Date(),checkoutExpiresAt:p.advertising.checkoutExpiresAt,

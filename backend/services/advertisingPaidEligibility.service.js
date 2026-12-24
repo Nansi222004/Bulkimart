@@ -1,8 +1,9 @@
 import Payment from '../models/Payment.js';
 import Package from '../models/PromotionPackage.js';
-import { advertisingBillingEnabled, advertisingProduction, adCharge } from './advertisingBillingPolicy.service.js';
+import { advertisingBillingEnabled, adCharge } from './advertisingBillingPolicy.service.js';
+import { razorpayModeAllowed } from '../config/paymentMode.js';
 export const paidAdvertisingEnabled = () => advertisingBillingEnabled()
-  &&process.env.RAZORPAY_MODE===(advertisingProduction()?'live':'test');
+  &&razorpayModeAllowed();
 export async function paidAdvertisingEligible(c) {
   const a=c.advertising,now=new Date();
   if(!paidAdvertisingEnabled()||c.advertisingVersion!==2||c.status!=='DISABLED'||a.review!=='APPROVED'||a.approvedRevision!==a.revision||a.funding!=='FUNDED'

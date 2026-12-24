@@ -75,6 +75,10 @@ export default function TaxReports() {
 
   const setup = reportKey === 'settings' || reportKey === 'rules' || reportKey === 'invoices' || reportKey.startsWith('entries:') ? reportKey : '';
   const isSettings = Boolean(setup);
+  const entries = setup.startsWith('entries:');
+  // "Reports" goes back to the report that was open before a setup page.
+  const lastReport = useRef('');
+  if (!isSettings) lastReport.current = reportKey;
   const report = useMemo(() => (isSettings ? null : catalogue?.reports.find((r) => r.key === reportKey) || catalogue?.reports[0] || null), [catalogue, reportKey, isSettings]);
 
   // A new report keeps the period but drops filters it does not use.
@@ -128,24 +132,30 @@ export default function TaxReports() {
   return <div className="sa-module-reports sa-tax-reports">
     <p className="sa-tax-banner" role="note">Figures come from Bulkimart's financial ledger, the approved tax rules and the accounts team's approved records, for your CA to review. Bulkimart sells no goods of its own: its own income is its service fees. Sellers' sales are shown separately and are not Bulkimart's turnover.</p>
     {catalogue.draft && <p className="sa-tax-banner sa-tax-draft" role="note"><strong>Draft – Pending CA Review.</strong> Reports and downloads are marked as drafts until a Super Admin records the CA's approval under Tax settings. Do not file returns from them before that.</p>}
-    <div className="sa-module-pickers">
-      <label>Report
-        <select value={isSettings ? setup : report?.key || ''} onChange={(e) => setReportKey(e.target.value)}>
-          {GROUPS.map(([g, label]) => <optgroup key={g} label={label}>{catalogue.reports.filter((r) => r.group === g).map((r) => <option key={r.key} value={r.key}>{r.number}. {r.label}</option>)}</optgroup>)}
-          <optgroup label="Accounts entries (enter & approve)">{entryTypes.map((t) => <option key={t.key} value={`entries:${t.key}`}>{t.label}</option>)}</optgroup>
-          <optgroup label="Setup">
-            <option value="settings">Bulkimart tax settings (company, GSTIN, TAN, invoice series)</option>
-            <option value="rules">Tax rules (GST on fees, TCS, TDS)</option>
-            <option value="invoices">Bulkimart invoices (issue)</option>
-          </optgroup>
-        </select>
-      </label>
+    <div className="sa-tax-tabs sa-tax-views" role="group" aria-label="Tax section">
+      {[['reports', 'Reports', !isSettings, lastReport.current],
+        ...(entryTypes.length ? [['entries', 'Accounts entries', entries, entries ? setup : `entries:${entryTypes[0].key}`]] : []),
+        ['settings', 'Tax settings', setup === 'settings', 'settings'],
+        ['rules', 'Tax rules', setup === 'rules', 'rules'],
+        ['invoices', 'Bulkimart invoices', setup === 'invoices', 'invoices'],
+      ].map(([key, label, active, target]) => <button key={key} type="button" aria-pressed={active} className={active ? 'is-active' : ''} onClick={() => setReportKey(target)}>{label}</button>)}
     </div>
+    {(!isSettings || entries) && <div className="sa-module-pickers">
+      {entries
+        ? <label>Accounts entry
+          <select value={setup} onChange={(e) => setReportKey(e.target.value)}>{entryTypes.map((t) => <option key={t.key} value={`entries:${t.key}`}>{t.label}</option>)}</select>
+        </label>
+        : <label>Report
+          <select value={report?.key || ''} onChange={(e) => setReportKey(e.target.value)}>
+            {GROUPS.map(([g, label]) => <optgroup key={g} label={label}>{catalogue.reports.filter((r) => r.group === g).map((r) => <option key={r.key} value={r.key}>{r.number}. {r.label}</option>)}</optgroup>)}
+          </select>
+        </label>}
+    </div>}
 
     {setup === 'settings' ? <TaxSettingsPanel />
       : setup === 'rules' ? <TaxRulesPanel />
         : setup === 'invoices' ? <BulkimartInvoicesPanel />
-          : setup.startsWith('entries:') ? <TaxEntriesPanel key={setup} type={setup.slice(8)} />
+          : entries ? <TaxEntriesPanel key={setup} type={setup.slice(8)} />
             : <>
       {report?.description && <p className="sa-report-hint">{report.description}</p>}
       <form className="sa-report-custom sa-module-filters" onSubmit={apply} noValidate>

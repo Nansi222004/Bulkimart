@@ -13,7 +13,7 @@ import { ok, created, paginated, getPagination } from '../utils/response.js';
 import { financialTransaction } from '../services/financeSafety.service.js';
 import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import { parcelCashReturnedToWallet } from '../services/riderWallet.service.js';
-import { parcelFlags, productionParcel, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
+import { parcelFlags, requireParcel, parcelPermission, validateParcelPolicy, failParcel, boundedText, parcelOperationalHold, parcelCashCollectionPoints, parcelVehicles, parcelVehicleStatus } from '../services/parcelPolicy.service.js';
 import { quoteParcel, bookParcel, parcelDTO, parcelCustomerCancel, boostParcel, parcelDriverAction, parcelVersion, parcelEvent, releaseParcelRider, touchParcel, postParcel, ownedParcel } from '../services/parcelWorkflow.service.js';
 import { parcelRiderRoute, riderRouteTo } from '../services/parcelRiderRoute.service.js';
 import { assignParcel, respondParcelOffer, notifyParcel, parcelRiderIneligibility, parcelRiderReasonText } from '../services/parcelAssignment.service.js';
@@ -56,7 +56,8 @@ const maskParcelDtoForAdmin = async (req, dtoOrList) => {
   };
   return Array.isArray(dtoOrList) ? dtoOrList.map(maskOne) : maskOne(dtoOrList);
 };
-export const capabilities = (_req,res) => ok(res,{...parcelFlags(),productionBlocked:productionParcel()});
+// productionBlocked stays in the answer: the website and the installed customer apps show parcels only when it is false.
+export const capabilities = (_req,res) => ok(res,{...parcelFlags(),productionBlocked:false});
 const canReadFinance = req => req.userType==='admin' && (req.user.role==='superAdmin' || req.user.permissions?.includes('manage_finance'));
 async function driverSummaries(ids) {
   const partners=await Partner.find({_id:{$in:[...new Set(ids.filter(Boolean).map(String))]}}).select('userId zones vehicleType parcelStrictChecks').lean();

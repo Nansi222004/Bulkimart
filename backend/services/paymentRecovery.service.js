@@ -8,7 +8,7 @@ import { getRazorpayClient } from './razorpay.service.js';
 
 const conflict = message => httpError(409, message, { code: 'PAYMENT_RECONCILIATION_REQUIRED' });
 const recoveryClient = () => {
-  if (process.env.NODE_ENV !== 'production' && process.env.RAZORPAY_MODE !== 'test') throw httpError(503, 'Local payment recovery requires Razorpay test mode');
+  if (!['live', 'test'].includes(process.env.RAZORPAY_MODE)) throw httpError(503, 'Set RAZORPAY_MODE to live or test before recovering payments');
   return getRazorpayClient();
 };
 const receiptFor = (paymentId, key) => `RF-${crypto.createHash('sha256').update(`${paymentId}:${key}`).digest('hex').slice(0, 32)}`;

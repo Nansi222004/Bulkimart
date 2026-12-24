@@ -21,6 +21,8 @@ const LIVE_BULKIMART_HOSTS = new Set([
   "bulkimart.in",
   "www.bulkimart.in",
   "api.bulkimart.in",
+  "bulkimart.com",
+  "www.bulkimart.com",
 ]);
 
 const parseHttpsUrl = (value, label) => {

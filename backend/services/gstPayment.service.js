@@ -8,12 +8,12 @@ import { reconcileCreationAttempt } from './paymentRecovery.service.js';
 import { addRefundObligation } from './paymentObligations.service.js';
 import { postLedgerEntry } from './sellerLedger.service.js';
 import { httpError } from '../utils/response.js';
+import { razorpayModeAllowed } from '../config/paymentMode.js';
 
 const fail = (message, status = 409) => { throw httpError(status, message); };
 const active = row => !['cancelled','rejected','completed'].includes(row.status);
 export function requireGstGateway() {
-  const production = ['NODE_ENV','DEPLOYMENT_ENV','APP_ENV','VERCEL_ENV','RENDER_ENV'].some(key => ['production','prod','deployment-production'].includes(String(process.env[key] || '').trim().toLowerCase()));
-  if (process.env.PAYMENT_GATEWAY !== 'razorpay' || process.env.RAZORPAY_MODE !== (production ? 'live' : 'test')) fail('Configure the matching Razorpay mode for GST service payments', 503);
+  if (!razorpayModeAllowed()) fail('Configure the matching Razorpay mode for GST service payments', 503);
   try { validateRazorpayConfig(); } catch { fail('GST service payment gateway is not configured', 503); }
 }
 async function owned(id, userId, session = null) {
