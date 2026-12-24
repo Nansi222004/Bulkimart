@@ -48,7 +48,7 @@ export const ProductsTab = ({ detailPage = false }) => {
     productsLoading,
     productsError,
     productsPagination,
-    adminSearchRequest,
+    adminSearchRequest, setAdminSearchRequest,
     setProductFilters,
     fetchAdminProducts,
     restoreProduct,
@@ -67,6 +67,7 @@ export const ProductsTab = ({ detailPage = false }) => {
     if (adminSearchRequest?.tab !== 'products') return;
     setSearch(adminSearchRequest.query || '');
     setPage(1);
+    setAdminSearchRequest(null); // used once: opening this list later starts unfiltered
   }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
   const [deletingProductId, setDeletingProductId] = useState(null);
   const [detailError, setDetailError] = useState('');

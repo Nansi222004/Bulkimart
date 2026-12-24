@@ -51,8 +51,8 @@ const deliveryPartnerSchema = new Schema(
     baseLocation: {
       address:  String,
       landmark: String,
-      city:     String,
-      state:    String,
+      city:     { type: String, trim: true },
+      state:    { type: String, trim: true },
       pincode:  String,
       lat:      Number,
       lng:      Number,

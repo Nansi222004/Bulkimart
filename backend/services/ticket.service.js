@@ -121,13 +121,13 @@ export const assertRelatedEntitiesOwned = async ({ role, vendorId, user }, { rel
   return result;
 };
 
-/** Ticket numbers are display-facing (NHC-10234), not a security boundary — sequential-ish via a count is fine at V1 scale. */
+/** Ticket numbers are display-facing (BKM-10234; older tickets keep their NHC- numbers), not a security boundary — sequential-ish via a count is fine at V1 scale. */
 export const generateTicketNumber = async () => {
   const count = await Ticket.countDocuments();
   const n = 10000 + count + Math.floor(Math.random() * 50); // small jitter avoids a collision race under concurrent creates
-  const candidate = `NHC-${n}`;
+  const candidate = `BKM-${n}`;
   const clash = await Ticket.exists({ ticketNumber: candidate });
-  return clash ? `NHC-${n + Math.floor(Math.random() * 1000)}` : candidate;
+  return clash ? `BKM-${n + Math.floor(Math.random() * 1000)}` : candidate;
 };
 
 export const assertRequesterTransition = (from, to) => {

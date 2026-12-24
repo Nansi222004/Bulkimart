@@ -70,6 +70,13 @@ const searchTerms = {
   tickets: /\b(tickets?|support)\b/i,
 };
 
+// Dashboards have no list to search, so a search term goes to the matching list instead.
+const LIST_FOR_SEARCH = {
+  'user-dashboard': 'users-all',
+  'vendor-dashboard': 'vendors-all',
+  'delivery-dashboard': 'delivery-all',
+};
+
 const extractSearchTerm = (query, tab) => query
   .replace(/^\s*(?:search|find)\s+/i, '')
   .replace(searchTerms[tab] || /$^/, '')
@@ -188,10 +195,12 @@ export const TopHeader = ({ onLogout, onToggleMenu, sidebarCollapsed }) => {
   // Route typed search terms to the matching admin list and apply the text there.
   const handleSearch = (e) => {
     if (e.key === 'Enter' && searchQuery.trim()) {
-      const targetTab = resolveSearchTab(searchQuery);
-      if (targetTab) {
-        const term = searchTerms[targetTab] ? extractSearchTerm(searchQuery, targetTab) : '';
-        if (targetTab === 'user-dashboard' || targetTab === 'tickets') setGlobalSearchQuery(term);
+      const sectionTab = resolveSearchTab(searchQuery);
+      if (sectionTab) {
+        const term = searchTerms[sectionTab] ? extractSearchTerm(searchQuery, sectionTab) : '';
+        // A name or number to look for opens the list that can filter it; the bare word opens the dashboard.
+        const targetTab = term ? (LIST_FOR_SEARCH[sectionTab] || sectionTab) : sectionTab;
+        if (targetTab === 'users-all' || targetTab === 'tickets') setGlobalSearchQuery(term);
         if (term) {
           setAdminSearchRequest({ tab: targetTab, query: term, id: Date.now() });
         }

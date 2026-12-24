@@ -27,7 +27,7 @@ const attachmentSchema = new Schema({
  * and the new fields; nothing deletes or rewrites old rows.
  */
 const ticketSchema = new Schema({
-  ticketNumber: { type: String, unique: true, sparse: true }, // e.g. "NHC-10234" — legacy rows have none
+  ticketNumber: { type: String, unique: true, sparse: true }, // e.g. "BKM-10234" (older rows: "NHC-…") — legacy rows have none
 
   // `userId` is the pre-existing field name; kept so nothing that already
   // queries/reads it breaks. New code should prefer `createdBy` below, which

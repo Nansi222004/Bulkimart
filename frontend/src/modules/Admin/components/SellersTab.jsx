@@ -75,7 +75,7 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
   const {
     sellers, sellersLoading, sellersError,
     sellerPagination,
-    adminSearchRequest,
+    adminSearchRequest, setAdminSearchRequest,
     sellerDetail, sellerDetailLoading, fetchSellerDetail, setSellerDetail,
     fetchSellers, fetchSellerCounts,
     sellerStatusFilter, setSellerStatusFilter,
@@ -101,9 +101,10 @@ export const SellersTab = ({ defaultStatusFilter = 'all' }) => {
   }, [defaultStatusFilter, setSellerStatusFilter]);
 
   useEffect(() => {
-    if (adminSearchRequest?.tab !== 'vendor-dashboard') return;
+    if (adminSearchRequest?.tab !== 'vendors-all') return;
     setLocalSearch(adminSearchRequest.query || '');
     setPage(1);
+    setAdminSearchRequest(null); // used once: opening this list later starts unfiltered
   }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   // Debounced refetch whenever the tab or the search box changes.

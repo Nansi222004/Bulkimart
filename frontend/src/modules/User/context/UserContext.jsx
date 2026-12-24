@@ -17,7 +17,6 @@ const UserContext = createContext();
 
 // Default saved addresses
 // Generate a unique order ID
-const genOrderId = () => 'NHC' + Date.now().toString().slice(-6);
 const couponCartSignature = (channel, items = []) => `${channel}:${JSON.stringify(items.map(item => [
   item.productId, item.variantId, item.qty, item.price, item.sellerId,
   item.categoryId || item.category, item.type, item.fulfillmentType, item.deliveryMode,
@@ -712,11 +711,8 @@ export const UserProvider = ({ children }) => {
   const [wishlistLoading, setWishlistLoading] = useState(false);
 
   // --- Notifications ---
-  const [notifications, setNotifications] = useState([
-    { id: 'n1', type: 'order', title: 'Order Confirmed', desc: 'Your order NHC123456 has been confirmed!', time: '2m ago', read: false },
-    { id: 'n2', type: 'offer', title: 'Special Offer', desc: 'Get 15% off on all organic products today!', time: '1h ago', read: false },
-    { id: 'n3', type: 'delivery', title: 'Out for Delivery', desc: 'Your order is on the way. ETA: 30 mins.', time: '3h ago', read: true },
-  ]);
+  // Real notifications come from useNotifications (NotificationDrawer); no sample items here.
+  const [notifications, setNotifications] = useState([]);
 
   const sendOtp = async (phone, isLogin) => {
     try {

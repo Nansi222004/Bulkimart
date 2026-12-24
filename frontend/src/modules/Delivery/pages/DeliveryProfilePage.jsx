@@ -128,7 +128,7 @@ export const DeliveryProfilePage = () => {
       <div className="delivery-card delivery-profile-main-card">
         <div className="profile-large-avatar">{(riderName || 'R').charAt(0).toUpperCase()}</div>
         <h3>{riderName || 'Rider'}</h3>
-        <p className="profile-partner-id">Partner ID: {riderProfile?._id ? `NHC-DEL-${riderProfile._id.slice(-5).toUpperCase()}` : 'NHC-DEL-40122'}</p>
+        <p className="profile-partner-id">Partner ID: {riderProfile?._id ? `BKM-DEL-${riderProfile._id.slice(-5).toUpperCase()}` : '—'}</p>
         <div className="profile-stats-row">
           <div className="profile-stat-col">
             <strong>{customerRating.value}</strong>

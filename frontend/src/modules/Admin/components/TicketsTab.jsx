@@ -11,11 +11,12 @@ import {
 import './TicketsTab.css';
 import { formatDate, formatDateTime } from '../../../utils/dateFormat';
 
-const CATEGORY_OPTIONS = [
-  'Order', 'Payment', 'Payment / Payout', 'Delivery', 'Product', 'Refund / Cancellation',
-  'Account', 'Account / KYC', 'Subscription', 'Campaign',
-  'Order / Delivery', 'Pickup Issue', 'Customer Issue', 'Payment / Earnings',
-  'Withdrawal / Payout', 'KYC / Verification', 'App / Technical Issue', 'Technical Issue', 'Other',
+// Each app has its own ticket categories (same lists as TICKET_CATEGORIES_BY_ROLE in backend/constants/enums.js),
+// so the filter groups them by app instead of mixing near-identical names ("Payment" vs "Payment / Payout").
+const CATEGORIES_BY_ROLE = [
+  ['customer', 'Customer app', ['Order', 'Payment', 'Delivery', 'Product', 'Refund / Cancellation', 'Account', 'Subscription', 'Technical Issue', 'Other']],
+  ['seller', 'Seller app', ['Order', 'Payment / Payout', 'Product', 'Delivery', 'Account / KYC', 'Subscription', 'Campaign', 'Advertisement / Promotion', 'Technical Issue', 'Other']],
+  ['delivery', 'Delivery partner app', ['Order / Delivery', 'Pickup Issue', 'Customer Issue', 'Payment / Earnings', 'Withdrawal / Payout', 'Account', 'KYC / Verification', 'App / Technical Issue', 'Other']],
 ];
 
 const STATUS_OPTIONS = ['OPEN', 'IN_PROGRESS', 'WAITING_FOR_USER', 'RESOLVED', 'CLOSED', 'REOPENED'];
@@ -143,7 +144,14 @@ export const TicketsTab = () => {
           <option value="All">All Statuses</option>
           {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
         </select>
-        <select className="admin-filter-select" value={ticketRoleFilter} onChange={(e) => { setTicketRoleFilter(e.target.value); setPage(1); }}>
+        <select className="admin-filter-select" value={ticketRoleFilter} onChange={(e) => {
+          const role = e.target.value;
+          setTicketRoleFilter(role);
+          // A category that the chosen app does not have would just empty the list.
+          const kept = role === 'All' || CATEGORIES_BY_ROLE.some(([r, , list]) => r === role && list.includes(ticketCategoryFilter));
+          if (!kept) setTicketCategoryFilter('All');
+          setPage(1);
+        }}>
           <option value="All">All Roles</option>
           <option value="customer">Customer</option>
           <option value="seller">Seller</option>
@@ -151,7 +159,11 @@ export const TicketsTab = () => {
         </select>
         <select className="admin-filter-select" value={ticketCategoryFilter} onChange={(e) => { setTicketCategoryFilter(e.target.value); setPage(1); }}>
           <option value="All">All Categories</option>
-          {CATEGORY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+          {CATEGORIES_BY_ROLE.filter(([role]) => ticketRoleFilter === 'All' || ticketRoleFilter === role).map(([role, label, list]) => (
+            <optgroup key={role} label={label}>
+              {list.map((c) => <option key={role + c} value={c}>{c}</option>)}
+            </optgroup>
+          ))}
         </select>
       </div>
 

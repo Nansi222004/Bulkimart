@@ -1,5 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { apiUrl } from '../../../utils/api';
 import { reportAuditWarning } from '../../../utils/adminApi';
 import { formatDateTime } from '../../../utils/dateFormat';
@@ -151,6 +151,21 @@ const UserWalletsTab = () => {
     if (activeSubTab === 'users') fetchUserWallets();
     if (activeSubTab === 'transactions') fetchAllTransactions();
   }, [activeSubTab]);
+
+  // Search as you type (like the other admin lists), after a short pause; Enter and the Search button still work.
+  const searchTyped = useRef({ users: false, transactions: false });
+  useEffect(() => {
+    if (!searchTyped.current.users) { searchTyped.current.users = true; return undefined; }
+    if (activeSubTab !== 'users') return undefined;
+    const id = setTimeout(() => fetchUserWallets(1, userSearch), 350);
+    return () => clearTimeout(id);
+  }, [userSearch]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!searchTyped.current.transactions) { searchTyped.current.transactions = true; return undefined; }
+    if (activeSubTab !== 'transactions') return undefined;
+    const id = setTimeout(() => fetchAllTransactions(1, txnSearch, txnTypeFilter), 350);
+    return () => clearTimeout(id);
+  }, [txnSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleOpenUserDetail = (u) => {
     setSelectedUser(u);
@@ -362,7 +377,7 @@ const UserWalletsTab = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
                 
                 <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '18px' }}>
-                  <span style={{ fontSize: '12px', color: '#16a34a', fontWeight: '800', textTransform: 'uppercase' }}>💳 User Top-ups (PhonePe)</span>
+                  <span style={{ fontSize: '12px', color: '#16a34a', fontWeight: '800', textTransform: 'uppercase' }}>💳 User Top-ups (online payment)</span>
                   <h3 style={{ margin: '8px 0 0 0', fontSize: '22px', fontWeight: '900', color: '#15803d' }}>
                     +₹{(overview.userTopups || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                   </h3>

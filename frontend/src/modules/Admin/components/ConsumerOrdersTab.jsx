@@ -58,7 +58,7 @@ const downloadCsv = (filename, csvString) => {
 };
 
 export const ConsumerOrdersTab = () => {
-  const { customerOrders, customerOrdersLoading, customerOrdersMeta, fetchCustomerOrders, triggerToast, adminSearchRequest } = useAdmin();
+  const { customerOrders, customerOrdersLoading, customerOrdersMeta, fetchCustomerOrders, triggerToast, adminSearchRequest, setAdminSearchRequest } = useAdmin();
 
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState('All');
@@ -70,6 +70,7 @@ export const ConsumerOrdersTab = () => {
     if (adminSearchRequest?.tab !== 'user-orders') return;
     setSearch(adminSearchRequest.query || '');
     setPage(1);
+    setAdminSearchRequest(null); // used once: opening this list later starts unfiltered
   }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   // Any filter change starts back at page 1 — staying on page 4 of a

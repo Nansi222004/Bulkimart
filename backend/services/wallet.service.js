@@ -11,6 +11,19 @@ import { httpError } from "../utils/response.js";
 import { notifyUser, NOTIFICATION_EVENT } from "./notification.service.js";
 import { financialTransaction } from "./financeSafety.service.js";
 import { escapeRegex } from "../utils/regex.js";
+import { customerAudienceFilter } from "./customerAudience.service.js";
+
+/**
+ * Accounts shown in the admin wallet screens: real customers, plus any account that holds or has ever used a
+ * wallet (so money on a seller or rider login is never hidden). Plain seller/rider logins with no wallet use stay out.
+ */
+const walletAudienceFilter = async () => ({
+  $or: [
+    await customerAudienceFilter(),
+    { "wallet.balance": { $gt: 0 } },
+    { "wallet.transactions.0": { $exists: true } },
+  ],
+});
 
 const generateTransactionId = () => {
   const prefix = "WAL";
@@ -424,7 +437,7 @@ export const getAdminWalletOverview = async () => {
   startOfToday.setHours(0, 0, 0, 0);
 
   const [totalUsers, usersWithWalletRes, totalBalanceRes, ledgerAgg, typeAgg] = await Promise.all([
-    User.countDocuments(),
+    User.countDocuments(await walletAudienceFilter()),
     User.countDocuments({ "wallet.balance": { $gt: 0 } }),
     User.aggregate([{ $group: { _id: null, total: { $sum: "$wallet.balance" } } }]),
     WalletLedger.aggregate([
@@ -490,11 +503,11 @@ export const getAdminWalletOverview = async () => {
  * Admin: List user wallets with search & pagination
  */
 export const getAdminUserWallets = async ({ page = 1, limit = 20, search, minBalance }) => {
-  const query = {};
+  const query = { $and: [await walletAudienceFilter()] };
 
   if (search && search.trim()) {
     const regex = new RegExp(escapeRegex(search.trim()), "i");
-    query.$or = [{ name: regex }, { email: regex }, { phone: regex }];
+    query.$and.push({ $or: [{ name: regex }, { email: regex }, { phone: regex }] });
   }
 
   if (minBalance !== undefined && !isNaN(minBalance)) {

@@ -109,7 +109,7 @@ export const listSellers = asyncHandler(async (req, res) => {
       wholesaleChannel: s.wholesaleChannel || { status: WHOLESALE_REQUEST_STATUS.NOT_REQUESTED },
       commissionRate: s.commissionRate,
       rating: s.rating,
-      submittedAt: s.updatedAt,
+      submittedAt: s.submittedAt || s.createdAt, // not updatedAt: that moves on every edit
       approvedAt: s.approvedAt,
       rejectionReason: s.rejectionReason,
       gstin: s.gstin || null,
@@ -157,7 +157,7 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
     __v: seller.__v ?? 0,
     rejectionReason: seller.rejectionReason,
     approvedAt: seller.approvedAt,
-    submittedAt: seller.updatedAt,
+    submittedAt: seller.submittedAt || seller.createdAt,
     registeredAt: seller.createdAt,
     serviceRadiusKm: seller.serviceRadiusKm,
     quickRadiusKm: seller.quickRadiusKm,
@@ -836,17 +836,22 @@ export const getConsumerLocations = asyncHandler(async (req, res) => {
  * @access  Private/Admin
  */
 export const getConsumerOrdersSummary = asyncHandler(async (req, res) => {
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1); startOfMonth.setHours(0, 0, 0, 0);
+  // Start of this calendar month in India time (IST = UTC+5:30), whatever the server's own timezone is.
+  const IST_OFFSET_MS = 330 * 60 * 1000;
+  const nowIst = new Date(Date.now() + IST_OFFSET_MS);
+  const startOfMonth = new Date(Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), 1) - IST_OFFSET_MS);
 
+  const orderValue = { $ifNull: ['$pricing.totalAmount', { $ifNull: ['$pricing.total', { $ifNull: ['$totalAmount', 0] }] }] };
   const rows = await Order.aggregate([
     { $match: { createdAt: { $gte: startOfMonth } } },
     {
       $group: {
         _id: '$type',
+        // Every order placed this month, cancelled ones included.
         count: { $sum: 1 },
+        // Revenue leaves cancelled orders out: their money was never kept.
         // Bug #192: fallback chain covers different field locations across order schema versions
-        revenue: { $sum: { $ifNull: ['$pricing.totalAmount', { $ifNull: ['$pricing.total', { $ifNull: ['$totalAmount', 0] }] }] } },
+        revenue: { $sum: { $cond: [{ $eq: ['$status', ORDER_STATUS.CANCELLED] }, 0, orderValue] } },
       },
     },
   ]);
@@ -966,7 +971,7 @@ export const listDeliveryPartners = asyncHandler(async (req, res) => {
     totalDeliveries: p.totalDeliveries,
     parcelDeliveries: parcelTrips.get(String(p._id)) || 0,
     rating: p.rating,
-    submittedAt: p.updatedAt,
+    submittedAt: p.submittedAt || p.createdAt,
     approvedAt: p.approvedAt,
     rejectionReason: p.rejectionReason,
     city: p.baseLocation?.city || null,
@@ -1031,7 +1036,7 @@ export const getDeliveryPartnerDetail = asyncHandler(async (req, res) => {
     rejectionReason: p.rejectionReason,
     approvedAt: p.approvedAt,
     registeredAt: p.createdAt,
-    submittedAt: p.updatedAt,
+    submittedAt: p.submittedAt || p.createdAt,
     deliveryRadiusKm: p.deliveryRadiusKm,
 
     account: {
@@ -1897,7 +1902,8 @@ export const getCustomerActivityLog = asyncHandler(async (req, res) => {
   }
 
   const walletMatch = { roles: 'buyer', 'wallet.transactions.0': { $exists: true }, ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
-  const accountFilter = { roles: 'buyer', ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
+  // Profile-update rows only for real customers: seller and rider logins also carry the buyer role.
+  const accountFilter = { ...(await customerAudienceFilter()), ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
 
   const [walletEvents, recentlyUpdated] = await Promise.all([
     User.aggregate([
@@ -2659,7 +2665,7 @@ export const vendorDashboard = asyncHandler(async (req, res) => {
       name: s.storeDetails?.name || s.businessName || 'Vendor',
       owner: s.userId?.name || s.userId?.phone || '—',
       city: s.storeDetails?.city || null,
-      submittedAt: s.updatedAt,
+      submittedAt: s.submittedAt || s.createdAt, // not updatedAt: that moves on every edit
     })),
   }, 'Vendor dashboard');
 });
@@ -2729,7 +2735,10 @@ export const listDeliveryZones = asyncHandler(async (req, res) => {
    * in yet.
    */
   const placeByPincode = new Map();
-  const rememberPlace = (pincode, cityName, stateName) => {
+  const rememberPlace = (pincode, rawCity, rawState) => {
+    // Saved addresses sometimes carry stray spaces ("Indore "), which made one place show twice in the filters.
+    const cityName = typeof rawCity === 'string' ? rawCity.trim() : rawCity;
+    const stateName = typeof rawState === 'string' ? rawState.trim() : rawState;
     if (!pincode || (!cityName && !stateName)) return;
     if (placeByPincode.has(pincode)) return;
     placeByPincode.set(pincode, { city: cityName || null, state: stateName || null });
@@ -2805,8 +2814,8 @@ export const listDeliveryZones = asyncHandler(async (req, res) => {
     };
   });
 
-  if (state) rows = rows.filter((r) => r.state === state);
-  if (city) rows = rows.filter((r) => r.city === city);
+  if (state) rows = rows.filter((r) => (r.state || '').toLowerCase() === String(state).trim().toLowerCase());
+  if (city) rows = rows.filter((r) => (r.city || '').toLowerCase() === String(city).trim().toLowerCase());
   if (status && status !== 'All') rows = rows.filter((r) => r.status === status);
   if (search) {
     const rx = new RegExp(escapeRegexForUserFilter(search), 'i');

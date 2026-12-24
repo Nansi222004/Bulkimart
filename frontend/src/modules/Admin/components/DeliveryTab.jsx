@@ -79,7 +79,7 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
     ridersLoading,
     ridersError,
     ridersPagination,
-    adminSearchRequest,
+    adminSearchRequest, setAdminSearchRequest,
     setRiderStatusFilter,
     fetchRiders,
     riderFilterOptions,
@@ -106,9 +106,10 @@ export const DeliveryTab = ({ defaultStatusFilter }) => {
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
-    if (adminSearchRequest?.tab !== 'delivery-dashboard') return;
+    if (adminSearchRequest?.tab !== 'delivery-all') return;
     setSearch(adminSearchRequest.query || '');
     setPage(1);
+    setAdminSearchRequest(null); // used once: opening this list later starts unfiltered
   }, [adminSearchRequest?.id, adminSearchRequest?.tab]);
 
   const removeRider = async () => {

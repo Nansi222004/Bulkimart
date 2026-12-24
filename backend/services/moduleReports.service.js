@@ -28,6 +28,7 @@ import { buildScopedMongoFilter } from './recordAccess.service.js';
 import { resolveMaskedFieldsForRequest, maskPhoneValue, maskEmailValue } from './masking.service.js';
 import { RECORD_DELETE_MODULES } from './recordDeleteApproval.service.js';
 import { httpError } from '../utils/response.js';
+import { customerAudienceFilter } from './customerAudience.service.js';
 import { TICKET_STATUSES } from '../constants/enums.js';
 import { istDate, istDateTime } from '../utils/xlsxReport.js';
 
@@ -88,6 +89,8 @@ export const MODULE_REPORTS = {
       scope: 'customers',
       softDelete: true,
       base: { roles: 'buyer' },
+      // Seller and rider accounts also carry the buyer role: count only real customers, like the rest of admin.
+      audience: customerAudienceFilter,
       dateField: 'createdAt',
       status: { field: 'isActive', options: [['active', 'Active'], ['blocked', 'Blocked']], map: { active: true, blocked: false } },
       search: ['name', 'phone', 'email'],
@@ -684,6 +687,7 @@ export const runModuleReport = async ({ req, module, key, query = {}, exportAll 
 
   const filters = parseFilters(report, query);
   let filter = buildFilter(report, filters);
+  if (report.audience) filter = { $and: [filter, await report.audience()] };
   if (report.scope) ({ filter } = await buildScopedMongoFilter(req, report.scope, filter));
   const maskedSet = await resolveMaskedFieldsForRequest(req);
 

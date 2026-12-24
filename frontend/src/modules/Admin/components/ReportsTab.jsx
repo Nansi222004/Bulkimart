@@ -159,7 +159,7 @@ export function Overview({ data }) {
     <div className="sa-report-kpis">
       <MoneyCard label="Gross order value" metric={k.grossOrderValue} note={`${count(c.totalOrders)} orders placed`} />
       <MoneyCard label="Net sales" metric={k.netSales} note="Completed sales − completed refunds" />
-      <CountCard label="Completed orders" value={count(c.completedOrders)} note={`of ${count(c.totalOrders)} placed · ${count(c.cancelledOrders)} cancelled`} />
+      <CountCard label="Completed orders" value={count(c.completedOrders)} note={`Finished in this period · ${count(c.totalOrders)} placed, ${count(c.cancelledOrders)} of them cancelled`} />
       <MoneyCard label="Average order value" metric={k.averageOrderValue} note="Completed orders" />
       <MoneyCard label="Platform commission" metric={k.platformCommission} note="Posted to ledger" />
       <MoneyCard label="Refunds completed" metric={k.refunds} note={`${count(k.refunds.count)} refunds`} />

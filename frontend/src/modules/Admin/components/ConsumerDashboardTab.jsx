@@ -125,7 +125,7 @@ export const ConsumerDashboardTab = () => {
             </div>
             <div>
               <div style={{ fontSize: 20, fontWeight: 900, color: '#166534' }}>₹{consumerOrdersSummary.totalRevenue.toLocaleString('en-IN')}</div>
-              <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 700 }}>TOTAL REVENUE</div>
+              <div style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 700 }}>ORDER VALUE · EXCL. CANCELLED</div>
             </div>
           </div>
           {channelRows.length === 0 ? (

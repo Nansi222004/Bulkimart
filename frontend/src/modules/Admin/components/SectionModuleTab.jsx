@@ -250,9 +250,11 @@ export const SectionModuleTab = ({ moduleId }) => {
   const filteredData = isOrderModule ? (currentConfig.data || []) : (currentConfig.data || []).filter(row => {
     const rowStr = JSON.stringify(row).toLowerCase();
     const matchesSearch = rowStr.includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'All' || (row.status && row.status.toLowerCase().includes(statusFilter.toLowerCase()));
+    const matchesStatus = statusFilter === 'All' || (row.status && row.status.toLowerCase() === statusFilter.toLowerCase());
     return matchesSearch && matchesStatus;
   });
+  // Non-order pages offer only the statuses their rows really have (not a fixed list shared by every page).
+  const rowStatusOptions = isOrderModule ? [] : [...new Set((currentConfig.data || []).map((row) => row.status).filter(Boolean))].sort();
 
   return (
     <div style={{ padding: 'clamp(12px, 3vw, 20px) clamp(12px, 3vw, 24px)' }}>
@@ -309,12 +311,7 @@ export const SectionModuleTab = ({ moduleId }) => {
               <option key={value} value={value}>{label}</option>
             ))
           ) : (
-            <>
-              <option value="Active">Active / Approved</option>
-              <option value="Low Stock">Low Stock</option>
-              <option value="Pending">Pending Review</option>
-              <option value="Delivered">Delivered / Sent</option>
-            </>
+            rowStatusOptions.map((value) => <option key={value} value={value}>{value}</option>)
           )}
         </select>
       </div>
