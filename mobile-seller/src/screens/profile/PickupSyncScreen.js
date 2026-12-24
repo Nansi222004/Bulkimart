@@ -47,17 +47,20 @@ export default function PickupSyncScreen() {
 
   const state = status?.status;
   const pending = ['pending', 'syncing'].includes(state);
+  // Only the phone verification at Shiprocket is missing: the server checks it right away when asked.
+  const canCheckNow = Boolean(status?.canCheckNow);
 
   const run = async (save) => {
     if (busy) return;
     if (save) { const v = validate(draft); setErrors(v); if (Object.keys(v).length) return; }
     setBusy(true); setActionError('');
+    let message = save ? 'Pickup details saved' : 'Synchronization requested';
     try {
       if (save) { await savePickupDetails(Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, String(v).trim()]))); setEditing(false); }
-      else await retryPickupSync();
+      else { const res = await retryPickupSync(); if (canCheckNow && res?.message) message = res.message; }
       await refresh();
       await refreshSeller();
-      ToastAndroid.show(save ? 'Pickup details saved' : 'Synchronization requested', ToastAndroid.SHORT);
+      ToastAndroid.show(message, ToastAndroid.LONG);
     } catch (e) { setActionError(e.message || 'Could not update pickup registration. Retry after checking your connection.'); }
     finally { setBusy(false); }
   };
@@ -65,18 +68,18 @@ export default function PickupSyncScreen() {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Card title="Shiprocket pickup registration">
-        <Text style={type.heading}>{state === 'registered' ? 'Registered' : pending ? 'Pending — automatic synchronization scheduled' : 'Needs attention'}</Text>
+        <Text style={type.heading}>{state === 'registered' ? 'Registered' : pending ? canCheckNow ? 'Waiting for phone verification' : 'Pending — automatic synchronization scheduled' : 'Needs attention'}</Text>
         {status?.message ? <Text style={type.body}>{status.message}</Text> : null}
         {status?.locationName ? <KeyValueRow label="Pickup reference" value={status.locationName} /> : null}
         {status?.registeredAt ? <KeyValueRow label="Last confirmed" value={formatDateTime(status.registeredAt)} /> : null}
         {state === 'registered' && !status.shippingApproved ? <InlineNotice tone="info">Pickup is registered. Shiprocket shipping still requires platform approval.</InlineNotice> : null}
-        {pending ? <InlineNotice tone="info">Refresh status to check progress. Manual Bulkimart delivery remains available.</InlineNotice> : null}
-        {status?.nextAttemptAt && state !== 'registered' ? <KeyValueRow label="Next retry window" value={formatDateTime(status.nextAttemptAt)} /> : null}
+        {pending && !canCheckNow ? <InlineNotice tone="info">Refresh status to check progress. Manual Bulkimart delivery remains available.</InlineNotice> : null}
+        {status?.nextAttemptAt && state !== 'registered' ? <KeyValueRow label={canCheckNow ? 'Next automatic check' : 'Next retry window'} value={formatDateTime(status.nextAttemptAt)} /> : null}
         {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
         {actionError ? <InlineNotice tone="error">{actionError}</InlineNotice> : null}
         <AppButton small variant="outline" title="Refresh pickup status" disabled={busy} onPress={refresh} />
-        <AppButton small variant="outline" title={state === 'registered' ? 'Recheck pickup registration' : 'Retry pickup synchronization'}
-          disabled={busy || pending} loading={busy && !editing} onPress={() => run(false)} />
+        <AppButton small variant="outline" title={state === 'registered' ? 'Recheck pickup registration' : canCheckNow ? 'Check verification now' : 'Retry pickup synchronization'}
+          disabled={busy || (pending && !canCheckNow)} loading={busy && !editing} onPress={() => run(false)} />
         <AppButton small variant="ghost" title={editing ? 'Cancel editing' : 'Correct pickup address/contact'} disabled={busy}
           onPress={() => { if (!editing) setDraft(draftFrom(seller)); setErrors({}); setEditing((v) => !v); }} />
       </Card>

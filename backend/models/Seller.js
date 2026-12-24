@@ -207,8 +207,9 @@ const sellerSchema = new Schema(
       registeredAt: Date,
       lastError: String,
       verificationMode: String,
-      // When this address started waiting for Shiprocket phone verification (bounds the hourly re-checks).
+      // When this address started waiting for Shiprocket phone verification (bounds the re-checks), and the last check.
       verificationWaitSince: Date,
+      verificationCheckedAt: Date,
       history: [{ locationName: String, providerId: String, fingerprint: String, createStartedAt: Date, changedAt: Date }],
     },
 

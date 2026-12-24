@@ -5,8 +5,12 @@ import { getShiprocketCapabilities, listPickupLocations, addPickupLocation } fro
 import { notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
 
 // Shiprocket activates a new pickup only after its phone number is verified in the Shiprocket panel.
-// Until then the pickup is re-checked (a read, never another create) this often, for this long.
+// Until then the pickup is re-checked (a read, never another create): every 10 minutes for the first 2 hours, when
+// verification normally happens, then hourly, for 7 days. The seller can also ask for a check at any time.
+const VERIFICATION_RECHECK_SOON_MS = 10 * 60 * 1000;
+const VERIFICATION_SOON_WINDOW_MS = 2 * 60 * 60 * 1000;
 const VERIFICATION_RECHECK_MS = 60 * 60 * 1000;
+const VERIFICATION_MANUAL_GAP_MS = 30 * 1000;
 const VERIFICATION_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
 
 const text = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
@@ -69,6 +73,22 @@ export async function queueSellerPickupSync(sellerId, { retry = false } = {}) {
   return saved?.pickupSync || null;
 }
 
+/** Created at Shiprocket and only waiting for its phone number to be verified there. */
+const awaitingVerification = state => state?.status === 'pending' && Boolean(state.verificationWaitSince);
+
+/**
+ * The seller pressed "Check verification now": ask Shiprocket immediately instead of waiting for the next sweep.
+ * At most one check per VERIFICATION_MANUAL_GAP_MS (the update is the claim); it only reads, never creates.
+ */
+export async function recheckPickupVerification(sellerId) {
+  const now = new Date();
+  const claimed = await Seller.findOneAndUpdate({ _id: sellerId, 'pickupSync.status': 'pending', 'pickupSync.verificationWaitSince': { $ne: null },
+    $or: [{ 'pickupSync.verificationCheckedAt': null }, { 'pickupSync.verificationCheckedAt': { $lte: new Date(now.getTime() - VERIFICATION_MANUAL_GAP_MS) } }] },
+  { $set: { 'pickupSync.nextAttemptAt': now, 'pickupSync.verificationCheckedAt': now } }, { returnDocument: 'after' });
+  if (claimed) await syncSellerPickup(sellerId);
+  return Boolean(claimed);
+}
+
 export async function syncSellerPickup(sellerId) {
   const operationId = randomUUID();
   const now = new Date();
@@ -109,12 +129,14 @@ export async function syncSellerPickup(sellerId) {
     if (!pickupMatches(row, { ...definition.payload, pickup_location: row.pickup_location })) { safeError = 'Provider pickup details do not match this store. Contact platform support.'; permanent = true; throw new Error(); }
     if (!pickupUsable(row)) {
       const waitingSince = new Date(seller.pickupSync.verificationWaitSince || now).getTime();
-      if (Date.now() - waitingSince < VERIFICATION_WAIT_MS) {
+      const waited = Date.now() - waitingSince;
+      if (waited < VERIFICATION_WAIT_MS) {
         // Not a failure: keep re-checking so shipping becomes available by itself once the phone is verified.
         await Seller.updateOne(owner, { $set: { 'pickupSync.status': 'pending', 'pickupSync.leaseUntil': null,
           'pickupSync.verificationWaitSince': seller.pickupSync.verificationWaitSince || now,
-          'pickupSync.lastError': 'Waiting for Shiprocket to verify the pickup phone number. This is checked every hour; no action is needed from the seller.',
-          'pickupSync.nextAttemptAt': new Date(Date.now() + VERIFICATION_RECHECK_MS) }, $inc: { 'pickupSync.attempts': -1 } });
+          'pickupSync.lastError': 'Waiting for Shiprocket to verify the pickup phone number. This is checked automatically; once the number is verified you can also check it now.',
+          'pickupSync.verificationCheckedAt': new Date(),
+          'pickupSync.nextAttemptAt': new Date(Date.now() + (waited < VERIFICATION_SOON_WINDOW_MS ? VERIFICATION_RECHECK_SOON_MS : VERIFICATION_RECHECK_MS)) }, $inc: { 'pickupSync.attempts': -1 } });
         if (created) notifyAllAdmins({ event: NOTIFICATION_EVENT.SYSTEM, title: 'Verify a Shiprocket pickup address',
           message: `${definition.payload.name}'s pickup address (${row.pickup_location}) was added to Shiprocket. Verify its phone number in the Shiprocket panel so the seller can ship by courier.`,
           metadata: { sellerId: String(seller._id) }, route: `/admin/sellers?seller=${seller._id}` }).catch(() => {});
@@ -179,6 +201,7 @@ export function pickupStatus(seller, user) {
   const state = seller.pickupSync;
   if (user && state?.status === 'registered' && !pickupReadyForShipping(seller, user)) return { status: 'needs_attention', message: 'Pickup details changed or verification is stale. Retry synchronization.', shippingApproved: Boolean(seller.thirdPartyFulfillment?.enabled) };
   return { status: state?.status || 'needs_attention', message: state?.lastError || (!state?.status ? 'Pickup has not been synchronized. Register the saved store address.' : null),
+    canCheckNow: awaitingVerification(state),
     locationName: state?.status === 'registered' ? state.locationName : null, nextAttemptAt: state?.nextAttemptAt, registeredAt: state?.registeredAt,
     shippingApproved: Boolean(seller.thirdPartyFulfillment?.enabled), verificationMode: state?.verificationMode };
 }
