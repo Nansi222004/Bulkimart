@@ -282,6 +282,16 @@ export const AdminProvider = ({ children }) => {
     }
   };
 
+  const setSellerQuickRadius = async (id, quickRadiusKm) => {
+    try {
+      const { message } = await adminPatch(`/sellers/${id}/radius`, { quickRadiusKm });
+      triggerToast(message || 'Quick Commerce delivery distance saved.');
+      await fetchSellerDetail(id);
+    } catch (err) {
+      triggerToast(err.message, {type:'error'});
+    }
+  };
+
   const setSellerThirdPartyFulfillment = async (id, payload) => {
     try {
       const { message } = await adminPatch(`/sellers/${id}/third-party-fulfillment`, payload);
@@ -1171,6 +1181,7 @@ export const AdminProvider = ({ children }) => {
       rejectSeller,
       suspendSeller,
       setSellerRadius,
+      setSellerQuickRadius,
       setSellerWholesaleStatus,
         setSellerThirdPartyFulfillment,
       fetchRadiusSettings,

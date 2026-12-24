@@ -33,7 +33,7 @@ import {
 import { parseLocation } from '../utils/geo.js';
 import { parseSellerSameDay } from '../services/sameDay.service.js';
 import { getRadiusSetting } from '../services/radiusSetting.service.js';
-import { QUICK_DELIVERY_CEILING_KM } from '../services/radius.service.js';
+import { quickRadiusMaxKm, parseQuickRadiusKm } from '../services/quickRadius.service.js';
 import { httpError } from '../utils/response.js';
 import {
   orderDeliveryMethod, shipmentView, parseRegistrationDeliveryMethod, sellerDeliveryDefaultView, DELIVERY_METHOD_DETAILS, LABELS as DELIVERY_METHOD_LABELS,
@@ -511,15 +511,6 @@ export const getMySellerProfile = asyncHandler(async (req, res) => {
   });
 });
 
-/** The highest Quick Commerce radius a seller may set: the admin's seller maximum, never above the 100 km Quick ceiling. */
-const quickRadiusMaxKm = () => Math.min(Number(getRadiusSetting().sellerServiceMaxRadiusKm) || QUICK_DELIVERY_CEILING_KM, QUICK_DELIVERY_CEILING_KM);
-/** A Quick Commerce radius the seller typed: 0.5 km up to the maximum, one decimal. */
-const parseQuickRadiusKm = (raw) => {
-  const n = Number(raw), max = quickRadiusMaxKm();
-  if (raw === '' || raw === null || !Number.isFinite(n) || n < 0.5) throw httpError(400, 'Quick Commerce delivery radius must be at least 0.5 km');
-  if (n > max) throw httpError(400, `Quick Commerce delivery radius cannot be more than ${max} km`);
-  return Math.round(n * 10) / 10;
-};
 /**
  * The Quick Commerce radius chosen at registration (POST /api/sellers/start). Saved while the application is
  * still being filled in or re-filled after a rejection; afterwards it is changed from Business settings / Profile.

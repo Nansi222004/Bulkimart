@@ -11,6 +11,7 @@ const STATUS_COLORS = {
   under_review: { bg: '#fef3c7', text: '#b45309', border: '#fde68a', label: 'UNDER REVIEW' },
   rejected: { bg: '#fee2e2', text: '#b91c1c', border: '#fecaca', label: 'REJECTED' },
   suspended: { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1', label: 'SUSPENDED' },
+  incomplete: { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1', label: 'Incomplete – waiting for the seller to submit' },
 };
 
 const prettyStatus = (s) => (s || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -22,10 +23,13 @@ const commissionLabel = (rules) => (Array.isArray(rules) && rules.length
 
 export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
   const ui = useFeedback();
-  const { approveSeller, rejectSeller, suspendSeller, setSellerRadius, setSellerWholesaleStatus, setSellerThirdPartyFulfillment, removeSellerAccount } = useAdmin();
+  const { approveSeller, rejectSeller, suspendSeller, setSellerRadius, setSellerQuickRadius, setSellerWholesaleStatus, setSellerThirdPartyFulfillment, removeSellerAccount } = useAdmin();
   // The saved radius comes back as serviceRadiusKm; refilled when another seller (or the loaded detail) arrives.
   const [radiusInput, setRadiusInput] = useState(seller?.serviceRadiusKm ?? '');
   useEffect(() => { setRadiusInput(seller?.serviceRadiusKm ?? ''); }, [seller?._id, seller?.serviceRadiusKm]);
+  const [quickInput, setQuickInput] = useState(seller?.quickRadiusKm ?? '');
+  const [quickSaving, setQuickSaving] = useState(false);
+  useEffect(() => { setQuickInput(seller?.quickRadiusKm ?? ''); }, [seller?._id, seller?.quickRadiusKm]);
   const [courierEnabled, setCourierEnabled] = useState(Boolean(seller?.thirdPartyFulfillment?.enabled));
   const [pickupLocation, setPickupLocation] = useState(seller?.thirdPartyFulfillment?.shiprocketPickupLocation || '');
   const [rejectReason, setRejectReason] = useState('');
@@ -62,6 +66,13 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
   const handleSaveRadius = async () => {
     if (!d._id) return;
     await setSellerRadius(d._id, radiusInput === '' ? null : Number(radiusInput));
+  };
+
+  const handleSaveQuickRadius = async () => {
+    if (!d._id || quickSaving) return;
+    if (!(Number(quickInput) >= 0.5)) { ui.notify('Enter a Quick Commerce distance of at least 0.5 km.', { type: 'error' }); return; }
+    setQuickSaving(true);
+    try { await setSellerQuickRadius(d._id, Number(quickInput)); } finally { setQuickSaving(false); }
   };
 
   const handleSaveCourier = async () => {
@@ -302,7 +313,7 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                     <span style={{ color: '#64748b', fontWeight: 600 }}>Verification</span>
                     <span style={{ fontWeight: 800, color: statusKey === 'approved' ? '#10b981' : '#f59e0b' }}>
-                      {statusKey === 'approved' ? 'Verified' : 'Pending Audit'}
+                      {statusKey === 'approved' ? 'Verified' : statusKey === 'incomplete' ? 'Waiting for the seller to submit' : 'Pending Audit'}
                     </span>
                   </div>
 
@@ -345,10 +356,40 @@ export const SellerDetailModal = ({ seller, loading, onClose, onRefresh }) => {
                         Save
                       </button>
                     </div>
-                    {(d.salesChannels || []).includes('grocery') && <span style={{ color: '#64748b', fontSize: 11, display: 'block', marginTop: 6 }}>
-                      Quick Commerce radius set by the seller: <strong style={{ color: '#0f172a' }}>{d.quickRadiusKm ? `${d.quickRadiusKm} km` : 'not set (100 km limit)'}</strong>. The smaller of this and the Service Radius applies to Quick orders.
-                    </span>}
                   </div>
+
+                  {(d.salesChannels || []).includes('grocery') && (
+                    <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 8, marginTop: 4 }}>
+                      <label htmlFor="seller-quick-radius" style={{ color: '#64748b', fontSize: 11, fontWeight: 700, display: 'block', marginBottom: 6 }}>
+                        Quick Commerce delivery distance (KM)
+                      </label>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input
+                          id="seller-quick-radius"
+                          type="number"
+                          min="0.5"
+                          step="0.1"
+                          value={quickInput}
+                          onChange={(e) => setQuickInput(e.target.value)}
+                          placeholder="Not set"
+                          style={{ width: 100, padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveQuickRadius}
+                          disabled={quickSaving}
+                          style={{ padding: '5px 12px', borderRadius: 6, border: 'none', backgroundColor: '#3b82f6', color: '#ffffff', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          {quickSaving ? 'Saving…' : 'Save'}
+                        </button>
+                      </div>
+                      <span style={{ color: '#64748b', fontSize: 11, display: 'block', marginTop: 6 }}>
+                        {!d.quickRadiusKm && statusKey === 'incomplete'
+                          ? 'The seller cannot submit without this. Ask them how far they deliver, save it here, then ask them to tap Submit again in their app.'
+                          : 'The smaller of this and the Service Radius applies to Quick orders. The seller can change it in Business settings.'}
+                      </span>
+                    </div>
+                  )}
 
                   <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 8, marginTop: 4 }}>
                     <label style={{ color: '#64748b', fontSize: 11, fontWeight: 700, display: 'flex', gap: 7, alignItems: 'center' }}>

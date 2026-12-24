@@ -30,6 +30,7 @@ import RadiusSetting, { RADIUS_HARD_SAFETY_CEILING_KM } from '../models/RadiusSe
 import { riderPayout, loadRates } from '../services/riderPay.service.js';
 import { getDeliveryChargeSetting, loadDeliveryChargeSetting } from '../services/deliveryCharge.service.js';
 import { getRadiusSetting, loadRadiusSetting } from '../services/radiusSetting.service.js';
+import { parseQuickRadiusKm } from '../services/quickRadius.service.js';
 
 
 
@@ -250,6 +251,21 @@ export const setSellerRadius = asyncHandler(async (req, res) => {
   const seller = await Seller.findById(req.params.id);
   if (!seller) throw httpError(404, 'Seller not found');
   if (seller.isDeleted) throw httpError(409, 'Cannot approve a deleted seller. Restore the seller from the Recycle Bin first.', { code: 'SELLER_DELETED' });
+
+  // { quickRadiusKm }: the store's Quick Commerce distance, entered for a seller whose older app does not ask for it.
+  if (req.body.quickRadiusKm !== undefined) {
+    if (!(seller.salesChannels || []).includes(CHANNEL.GROCERY)) throw httpError(409, 'This seller does not sell on Quick Commerce');
+    const previous = seller.quickRadiusKm;
+    seller.quickRadiusKm = parseQuickRadiusKm(req.body.quickRadiusKm);
+    await seller.save();
+    await recordDomainAudit({
+      req, module: 'sellers', action: 'sellers.quick_radius_updated', recordType: 'seller',
+      recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
+      before: { quickRadiusKm: previous ?? null }, after: { quickRadiusKm: seller.quickRadiusKm },
+      detail: `Updated Quick Commerce delivery distance to ${seller.quickRadiusKm}km`,
+    });
+    return ok(res, { sellerId: seller._id, quickRadiusKm: seller.quickRadiusKm }, 'Quick Commerce delivery distance saved');
+  }
 
   const prevRadius = seller.serviceRadiusKm;
   if (radiusKm === null) {
