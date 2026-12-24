@@ -48,7 +48,7 @@ export const authLimiter = rateLimit({
 // RBAC Phase 1: the public set-password link (check + choose a password). Failed tries only, per IP.
 export const adminPasswordLinkLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: process.env.NODE_ENV === 'development' ? 100 : 10,
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
@@ -57,7 +57,7 @@ export const adminPasswordLinkLimiter = rateLimit({
 
 export const adminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: process.env.NODE_ENV === 'development' ? 100 : 5,
+  max: 5,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,

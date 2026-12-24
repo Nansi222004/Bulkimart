@@ -44,14 +44,18 @@ export const errorHandler = (err, req, res, next) => {
       code: /^[A-Z_]{1,64}$/.test(err.meta?.code || '') ? err.meta.code : 'CHECKOUT_FAILED',
       ...(err.code === 11000 ? { databaseConflict: true } : {}) }));
   }
+  // Stack traces never go to the client, whatever NODE_ENV says. Server faults are logged here instead, as code
+  // locations only: no message, body, query string, link code or identity, which could hold personal data.
+  if (statusCode >= 500 && process.env.NODE_ENV !== 'test') {
+    console.error(JSON.stringify({ event: 'request_failed', requestId: req.requestId, status: statusCode, method: req.method,
+      path: String(req.originalUrl || '').split('?')[0].replace(/[^/]{25,}/g, ':hidden'), error: err.name,
+      at: String(err.stack || '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 6).map((line) => line.trim()) }));
+  }
   res.status(statusCode).json({
     success: false,
     data: null,
     message: publicMessage,
     meta: { ...(err.meta || {}), ...(req.requestId ? { requestId: req.requestId } : {}) },
-    // Only expose stacks when explicitly in development. Any other NODE_ENV value
-    // (unset, "prod", "staging") is treated as non-development and leaks nothing.
-    ...(process.env.NODE_ENV === 'development' && err.code !== 11000 ? { stack: err.stack } : {}),
   });
 };
 
