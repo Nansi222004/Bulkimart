@@ -29,7 +29,7 @@ const MODULE_TABS = {
   finance: ['finance-center', 'finance-operations', 'app-settings', 'quick-third-party-settings', 'delivery-rates', 'vendor-sales', 'vendor-earnings', 'vendor-payouts',
     'payouts', 'delivery-earnings', 'rider-payouts', 'rider-wallets', 'referrals', 'shipment-exceptions', 'cod-charges'],
   marketing: ['coupons', 'storefront-studio', 'banners', 'campaigns', 'abandoned-carts', 'notifications'],
-  content: ['privacy-policy', 'privacy', 'training-videos'],
+  content: ['privacy-policy', 'privacy', 'website-details', 'training-videos'],
   settings: ['tip-settings', 'go-to-settings', 'radius-settings', 'helpline-settings'],
 };
 export const TAB_MODULE = Object.fromEntries(Object.entries(MODULE_TABS).flatMap(([module, tabs]) => tabs.map((tab) => [tab, module])));

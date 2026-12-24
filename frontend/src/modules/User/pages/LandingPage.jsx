@@ -43,6 +43,10 @@ import WriteReviewPage from './WriteReviewPage';
 import DigitalLibraryPage from './DigitalLibraryPage';
 import SupportPage from './SupportPage';
 import PrivacyPolicyPage from './PrivacyPolicyPage';
+import SitePages from './SitePages';
+import SiteFooter from '../components/site/SiteFooter';
+import GetAppStrip from '../components/site/GetAppStrip';
+import { FOOTER_PAGES, SITE_PAGES } from '../components/site/siteInfo';
 import VegetablesSection from '../components/VegetablesSection';
 import MilkSection from '../components/MilkSection';
 import ElectronicsSection from '../components/ElectronicsSection';
@@ -212,6 +216,7 @@ export const LandingPageContent = () => {
   }
 
   const renderContent = () => {
+    if (SITE_PAGES.includes(activeNav)) return withDesktopHeader(<SitePages page={activeNav} />);
     switch (activeNav) {
       case 'home':
         return (
@@ -221,6 +226,7 @@ export const LandingPageContent = () => {
 
             {/* Scrollable contents below the header */}
             <div className="home-feed-scrollable">
+              <GetAppStrip />
               <StorefrontAnnouncement />
               {/* Festive header: the bounded host for theme animation on the home feed */}
               <StorefrontFestiveHeader />
@@ -375,7 +381,7 @@ export const LandingPageContent = () => {
             {productDetailError && /sign in|expired|session/i.test(productDetailError) && <button type="button" onClick={()=>{rememberWholesaleReturn(productRoute.id,productRoute.variant);if(currentUser)logoutUser?.();setSelectedProduct(null);setActiveNav('account');}}>Sign in to view Wholesale product</button>}
             <button type="button" onClick={() => setSelectedProduct(null)}>Back to storefront</button>
           </section>
-        </> : <React.Fragment key={contentKey}>{renderContent()}</React.Fragment>}
+        </> : <React.Fragment key={contentKey}>{renderContent()}{FOOTER_PAGES.includes(activeNav) && <SiteFooter />}</React.Fragment>}
       </main>
 
       <PullToRefresh scrollRef={mainRef} disabled={activeNav === 'checkout' || Boolean(selectedProduct) || isVoiceModalOpen} />

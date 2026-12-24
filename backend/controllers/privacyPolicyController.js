@@ -5,12 +5,18 @@ const ROLE_SLUG_MAP = {
   user: "user-policy",
   seller: "seller-policy",
   delivery: "delivery-policy",
+  terms: "terms",
+  refund: "refund-policy",
+  shipping: "shipping-policy",
 };
 
 const SLUG_ROLE_MAP = {
   "user-policy": "user",
   "seller-policy": "seller",
   "delivery-policy": "delivery",
+  terms: "terms",
+  "refund-policy": "refund",
+  "shipping-policy": "shipping",
 };
 
 // Roles with a policy.
@@ -47,7 +53,7 @@ export const getPolicyByRole = async (req, res) => {
     if (!POLICY_ROLES.includes(normalizedRole)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid role specified. Supported roles: user, seller, delivery",
+        message: `Invalid role specified. Supported roles: ${POLICY_ROLES.join(", ")}`,
       });
     }
 
@@ -122,7 +128,7 @@ export const updatePolicy = async (req, res) => {
     if (!targetRole) {
       return res.status(400).json({
         success: false,
-        message: "Invalid route/role identifier. Allowed: user, seller, delivery (or user-policy, seller-policy, delivery-policy)",
+        message: `Invalid route/role identifier. Allowed: ${Object.values(ROLE_SLUG_MAP).join(", ")}`,
       });
     }
 
@@ -155,7 +161,7 @@ export const updatePolicy = async (req, res) => {
 
     const updatedData = {
       role: targetRole,
-      roleTitle: roleTitle?.trim() || policy?.roleTitle || `${targetRole.toUpperCase()} Privacy Policy`,
+      roleTitle: roleTitle?.trim() || policy?.roleTitle || ({ terms: 'Terms & Conditions', refund: 'Refund & Cancellation Policy', shipping: 'Shipping & Delivery Policy' })[targetRole] || `${targetRole.toUpperCase()} Privacy Policy`,
       slug: targetSlug,
       summary: summary !== undefined ? summary : policy?.summary || "",
       sections: Array.isArray(sections) ? sections.map((section, index) => ({ ...section, title: section.title.trim(), content: section.content.trim(), order: index + 1 })) : policy?.sections || [],
@@ -177,7 +183,7 @@ export const updatePolicy = async (req, res) => {
 
     res.json({
       success: true,
-      message: `Privacy policy for ${targetRole} updated successfully!`,
+      message: `${policy.roleTitle} updated successfully!`,
       data: policy,
     });
   } catch (error) {

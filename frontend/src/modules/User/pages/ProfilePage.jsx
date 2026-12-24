@@ -553,6 +553,20 @@ const ProfilePage = () => {
       ),
       badge: null,
       action: () => setActiveNav('privacy-policy')
+    },
+    {
+      id: 'become-seller',
+      label: 'Become a Seller',
+      icon: <span aria-hidden="true" style={{ fontSize: 18 }}>🏪</span>,
+      badge: null,
+      action: () => setActiveNav('become-a-seller')
+    },
+    {
+      id: 'get-app',
+      label: 'Get the app',
+      icon: <span aria-hidden="true" style={{ fontSize: 18 }}>📱</span>,
+      badge: null,
+      action: () => setActiveNav('get-app')
     }
   ];
 

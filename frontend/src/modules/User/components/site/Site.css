@@ -1,0 +1,71 @@
+/* Website footer, public information pages and "Get the app" strip. */
+.site-footer { flex-shrink: 0; margin-top: 12px; padding: 32px 16px 24px; background: #111827; color: #f3f4f6; box-shadow: 0 0 0 100vmax #111827; clip-path: inset(0 -100vmax -100vmax); }
+.site-footer-inner { max-width: 1200px; margin: 0 auto; }
+.site-footer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px; }
+.site-footer h2 { margin: 0 0 8px; font-size: 14px; font-weight: 800; color: #fff; }
+.site-footer nav, .site-footer-app { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.site-footer nav a, .site-footer-app > a { padding: 7px 0; color: #d1d5db; font-size: 14px; text-decoration: none; }
+.site-footer a:hover { color: #fff; text-decoration: underline; }
+.site-footer a:focus-visible, .site-page a:focus-visible, .site-app-strip :focus-visible { outline: 2px solid #ffd45a; outline-offset: 2px; }
+.site-footer-app p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: #d1d5db; }
+.site-footer-legal { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #374151; text-align: left; }
+.site-footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; }
+.site-footer address { display: flex; flex-direction: column; flex: 1 1 260px; font-style: normal; font-size: 13px; line-height: 1.5; color: #d1d5db; overflow-wrap: anywhere; }
+.site-footer small { font-size: 12px; color: #b6bdc8; }
+
+.site-store-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.site-store-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 16px; border: 1px solid #6b7280; border-radius: 10px; background: #000; color: #fff !important; text-decoration: none !important; box-sizing: border-box; }
+.site-store-btn span { display: flex; flex-direction: column; line-height: 1.2; text-align: left; }
+.site-store-btn small { font-size: 11px; color: #ddd; }
+.site-store-btn strong { font-size: 15px; }
+
+.user-main-content:is(.page-become-a-seller, .page-get-app, .page-contact, .page-terms, .page-refund-policy, .page-shipping-policy) { padding-inline: 0; padding-top: 0; background: #f8fafc; }
+/* The page keeps its full height, so the footer follows it instead of sliding under it. */
+.user-main-content > .account-subpage:has(~ .site-footer) { flex-shrink: 0; min-height: 0; }
+.user-main-content > .account-subpage:has(~ .site-footer) > .account-subpage-body { padding-bottom: 32px; }
+.site-page { text-align: left; }
+.site-page--wide { max-width: 960px; }
+.site-page .account-subpage-body { gap: 16px; font-size: 14px; line-height: 1.6; color: #334155; }
+.site-card { padding: 18px 20px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
+.site-card h2 { margin: 0 0 8px; font-size: 17px; font-weight: 800; color: #0f172a; }
+.site-card p { margin: 0 0 10px; }
+.site-card p:last-child { margin-bottom: 0; }
+.site-card > ul { margin: 0 0 10px; padding-left: 20px; }
+.site-card details { padding: 10px 0; border-top: 1px solid #e2e8f0; }
+.site-card summary { cursor: pointer; font-weight: 700; color: #0f172a; }
+.site-card details p { margin: 6px 0 0; }
+.site-prewrap { white-space: pre-line; }
+.site-btn { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 18px; border-radius: 10px; background: var(--sf-action, #D91430); color: #fff; font-weight: 700; text-decoration: none; box-sizing: border-box; }
+.site-btn--light { background: #fff; color: var(--sf-action-hover, #B50918); }
+.site-hero { padding: 28px 24px; border-radius: 16px; background: linear-gradient(135deg, var(--sf-action-hover, #B50918), var(--sf-action, #D91430)); color: #fff; }
+.site-hero h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; color: #fff; }
+.site-hero p { margin: 0 0 18px; max-width: 60ch; font-size: 15px; color: #fff; }
+.site-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.site-page .site-card > :is(.site-tiles, .site-steps) { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.site-tiles li, .site-steps li { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; background: #f8fafc; }
+.site-tiles strong, .site-steps strong { color: #0f172a; }
+.site-steps { counter-reset: step; }
+.site-steps li::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--sf-action, #D91430); color: #fff; font-weight: 800; }
+.site-contact { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.site-contact dt { font-weight: 700; color: #0f172a; }
+.site-contact dd { margin: 0; overflow-wrap: anywhere; }
+
+.site-app-strip { display: none; }
+@media (max-width: 768px) {
+  .site-app-strip { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 6px 8px 12px; border: 1px solid var(--sf-border, #E9E1DC); border-radius: 12px; background: #fff; color: #252525; text-align: left; }
+  .site-app-strip span { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.3; }
+  .site-app-strip strong { font-size: 14px; }
+  .site-app-strip small { font-size: 12px; color: #64605e; }
+  .site-app-strip a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 10px; background: var(--sf-action, #D91430); color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .site-app-strip button { width: 44px; height: 44px; border: 0; background: none; color: #64605e; font-size: 22px; cursor: pointer; }
+}
+
+/* Website header links: only where the row has room; the footer and Account menu have them on every size. */
+.header-site-links { display: none; }
+@media (min-width: 1280px) {
+  .header-site-links { display: flex; align-items: center; gap: 18px; }
+  .header-site-links a { color: var(--sf-header-text, #fff); font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .header-site-links a:hover { text-decoration: underline; }
+}
+/* Laptops: keep room for the search box, so only the seller link shows. */
+@media (min-width: 1280px) and (max-width: 1499px) { .header-site-links a + a { display: none; } }

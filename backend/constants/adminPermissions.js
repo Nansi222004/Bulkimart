@@ -192,7 +192,7 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/advertising(\/|$)/, module: 'advertising' },
   { match: /^\/api\/admin\/(tickets|support-chat)(\/|$)/, module: 'support' },
   { match: /^\/api\/admin\/services(\/|$)/, module: 'services' },
-  { match: /^\/api\/admin\/(privacy-policy|training-videos|media)(\/|$)/, module: 'content' },
+  { match: /^\/api\/admin\/(privacy-policy|site-info|training-videos|media)(\/|$)/, module: 'content' },
   { match: /^\/api\/admin\/(helpline-setting|radius-settings|tip-setting|go-to-setting)(\/|$)/, module: 'settings' },
 
   // ---- everything else that needs a login is a customer / seller / rider route ---------------------------------

@@ -1,4 +1,5 @@
 import { rememberCommittedCheckout, committedCheckouts, deferCommittedCheckout } from '../../../utils/committedCheckout';
+import { SITE_PAGES } from '../components/site/siteInfo';
 import { readProductRoute, wholesaleDetailProduct } from '../utils/productRoute';
 import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint, revokeBrowsingGps, CURRENT_LOCATION } from '../../../utils/locationState';
 import { boundedFetch, portalRequest } from '../../../utils/portalRequests';
@@ -82,7 +83,7 @@ export const UserProvider = ({ children }) => {
     if (parts.length === 0) return 'home';
     const firstPart = parts[0];
     // Retired legacy storefront URLs intentionally fall back to Bulkimart home.
-    if (['categories', 'orders', 'ebooks', 'account', 'profile', 'cart', 'checkout', 'wishlist', 'search', 'wholesale', 'services', 'legal-services', 'parcel-delivery', 'support', 'privacy-policy'].includes(firstPart)) {
+    if (['categories', 'orders', 'ebooks', 'account', 'profile', 'cart', 'checkout', 'wishlist', 'search', 'wholesale', 'services', 'legal-services', 'parcel-delivery', 'support', 'privacy-policy', ...SITE_PAGES].includes(firstPart)) {
       if (firstPart === 'profile') return 'account';
       return firstPart;
     }

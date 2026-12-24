@@ -16,7 +16,8 @@ const privacyPolicySchema = new mongoose.Schema(
     role: {
       type: String,
       required: true,
-      enum: ["user", "seller", "delivery"],
+      // user/seller/delivery are privacy policies; the rest are the website's other public policies.
+      enum: ["user", "seller", "delivery", "terms", "refund", "shipping"],
       unique: true,
     },
     roleTitle: {

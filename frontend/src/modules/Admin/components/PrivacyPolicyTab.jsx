@@ -13,6 +13,7 @@ const ROLE_TABS = [
     slug: "user-policy",
     label: "Customer / User",
     icon: "👤",
+    shownAt: "Website /privacy-policy, customer sign-up and app",
     description: "Privacy policy for app shoppers, customers, and public visitors.",
   },
   {
@@ -20,6 +21,7 @@ const ROLE_TABS = [
     slug: "seller-policy",
     label: "Seller / Vendor",
     icon: "🏪",
+    shownAt: "Website /privacy-policy, seller panel and app",
     description: "Data retention, catalog, payout, and GST/FSSAI compliance for merchants.",
   },
   {
@@ -27,8 +29,12 @@ const ROLE_TABS = [
     slug: "delivery-policy",
     label: "Delivery Partner",
     icon: "🛵",
+    shownAt: "Delivery panel and app",
     description: "Background location tracking, KYC, trip earnings, and rider safety policies.",
   },
+  { id: "terms", slug: "terms", label: "Terms & Conditions", title: "Terms & Conditions", icon: "📄", shownAt: "Website footer: /terms", description: "Website page: rules for using Bulkimart." },
+  { id: "refund", slug: "refund-policy", label: "Refund & Cancellation", title: "Refund & Cancellation Policy", icon: "↩️", shownAt: "Website footer: /refund-policy", description: "Website page: cancelling, returns and refunds." },
+  { id: "shipping", slug: "shipping-policy", label: "Shipping & Delivery", title: "Shipping & Delivery Policy", icon: "🚚", shownAt: "Website footer: /shipping-policy", description: "Website page: delivery areas, time and charges." },
 ];
 
 export const PrivacyPolicyTab = () => {
@@ -77,7 +83,7 @@ export const PrivacyPolicyTab = () => {
       if (body.success && body.data) {
         setPolicyData({
           role: body.data.role || roleKey,
-          roleTitle: body.data.roleTitle || activeMeta.label + " Privacy Policy",
+          roleTitle: body.data.roleTitle || activeMeta.title || activeMeta.label + " Privacy Policy",
           slug: body.data.slug || activeMeta.slug,
           summary: body.data.summary || "",
           version: body.data.version || "1.0.0",
@@ -90,7 +96,7 @@ export const PrivacyPolicyTab = () => {
         // Fallback default empty state if not found
         setPolicyData({
           role: roleKey,
-          roleTitle: activeMeta.label + " Privacy Policy",
+          roleTitle: activeMeta.title || activeMeta.label + " Privacy Policy",
           slug: activeMeta.slug,
           summary: "",
           version: "1.0.0",
@@ -183,12 +189,12 @@ export const PrivacyPolicyTab = () => {
 
       const body = await res.json();
       if (res.ok && body.success) {
-        triggerToast(`Privacy Policy for ${activeTabMeta.label} updated & published live!`, "success");
+        triggerToast(`${policyData.roleTitle} updated & published live!`, "success");
       } else {
-        triggerToast(body.message || "Failed to save privacy policy", "error");
+        triggerToast(body.message || "Failed to save the policy", "error");
       }
     } catch (err) {
-      triggerToast("Error saving privacy policy: " + err.message, "error");
+      triggerToast("Error saving the policy: " + err.message, "error");
     } finally {
       saveLock.current = false;
       setSaving(false);
@@ -214,9 +220,9 @@ export const PrivacyPolicyTab = () => {
         }}
       >
         <div style={{ flex: "1 1 220px", minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: "22px", fontWeight: "800" }}>📜 Privacy Policy Management</h2>
+          <h2 style={{ margin: 0, fontSize: "22px", fontWeight: "800" }}>📜 Policies</h2>
           <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#94a3b8" }}>
-            Dynamically update privacy policy terms for users, sellers, and riders.
+            Privacy policies for customers, sellers and riders, and the website's Terms, Refund and Shipping pages.
           </p>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
@@ -260,11 +266,11 @@ export const PrivacyPolicyTab = () => {
         </div>
       </div>
 
-      {/* Role Selector Tabs (4 Distinct Roles) */}
+      {/* Policy selector */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(4, 1fr)",
+          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
           gap: "12px",
           marginBottom: "24px",
         }}
@@ -307,7 +313,6 @@ export const PrivacyPolicyTab = () => {
                 style={{
                   fontSize: "10px",
                   fontWeight: "700",
-                  fontFamily: "monospace",
                   color: "#0284c7",
                   marginTop: "6px",
                   background: "#e0f2fe",
@@ -315,7 +320,7 @@ export const PrivacyPolicyTab = () => {
                   borderRadius: "4px",
                 }}
               >
-                /api/privacy-policy/{t.slug}
+                Shown on: {t.shownAt}
               </span>
             </button>
           );
@@ -418,7 +423,7 @@ export const PrivacyPolicyTab = () => {
                     rows={3}
                     value={policyData.summary}
                     onChange={(e) => setPolicyData({ ...policyData, summary: e.target.value })}
-                    placeholder="Provide a brief summary of how privacy is handled for this role..."
+                    placeholder="A short summary shown at the top of the page..."
                     style={{
                       width: "100%",
                       padding: "10px 14px",

@@ -6,7 +6,7 @@ import { formatDate } from '../utils/dateFormat';
  * Read-only privacy policy (admin-managed CMS) for one audience:
  * slug 'seller-policy' or 'delivery-policy'. Used by the seller and delivery portals' Privacy Policy pages.
  */
-const PrivacyPolicyView = ({ slug }) => {
+const PrivacyPolicyView = ({ slug, label = 'Privacy policy' }) => {
   const [policy, setPolicy] = useState(null);
   const [state, setState] = useState('loading'); // loading | ready | error
 
@@ -29,11 +29,11 @@ const PrivacyPolicyView = ({ slug }) => {
   }, [load]);
 
   const card = { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, padding: '14px 16px' };
-  if (state === 'loading') return <div style={{ ...card, textAlign: 'center', color: '#64748b', fontSize: 13 }} role="status">Loading privacy policy…</div>;
+  if (state === 'loading') return <div style={{ ...card, textAlign: 'center', color: '#64748b', fontSize: 13 }} role="status">Loading…</div>;
   if (state === 'error') {
     return (
       <div style={{ ...card, textAlign: 'center', color: '#64748b', fontSize: 13 }} role="alert">
-        <p style={{ margin: '0 0 10px' }}>Privacy policy is not available right now.</p>
+        <p style={{ margin: '0 0 10px' }}>{label} is not available right now.</p>
         <button type="button" onClick={() => load()} style={{ border: '1px solid #cbd5e1', background: '#fff', borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontWeight: 700 }}>Retry</button>
       </div>
     );
@@ -43,7 +43,7 @@ const PrivacyPolicyView = ({ slug }) => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, color: '#0f172a', minWidth: 0, overflowWrap: 'anywhere' }}>
       <div style={card}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{policy.roleTitle || 'Privacy policy'}</h2>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{policy.roleTitle || label}</h2>
         <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
           Version {policy.version || '1.0.0'}{Number.isNaN(updated.getTime()) ? '' : ` • Updated ${formatDate(updated)}`}
         </p>

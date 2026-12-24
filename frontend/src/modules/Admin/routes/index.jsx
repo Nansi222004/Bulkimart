@@ -65,6 +65,7 @@ import ReturnPolicySettingsTab from '../components/ReturnPolicySettingsTab';
 import RadiusSettingsTab from '../components/RadiusSettingsTab';
 import NotificationBroadcasterTab from '../components/NotificationBroadcasterTab';
 import PrivacyPolicyTab from '../components/PrivacyPolicyTab';
+import WebsiteDetailsTab from '../components/WebsiteDetailsTab';
 import UserWalletsTab from '../components/UserWalletsTab';
 import AdminLoginPage from '../pages/AdminLoginPage';
 import WholesaleManagementTab from '../components/WholesaleManagementTab';
@@ -168,6 +169,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'helpline-settings':  return <HelplineSettingsTab />;
       case 'training-videos':    return <TrainingVideosTab />;
       case 'notifications':      return <NotificationBroadcasterTab />;
+      case 'website-details':    return <WebsiteDetailsTab />;
       case 'privacy-policy':
       case 'privacy':            return <PrivacyPolicyTab />;
       case 'user-wallets':       return <UserWalletsTab />;

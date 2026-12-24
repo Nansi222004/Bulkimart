@@ -8,6 +8,8 @@ import HeaderCategories from './HeaderCategories';
 import bulkimartIcon from '../../../assets/logo-icon-transparent.png';
 import Celebration from './Celebration';
 import { useStorefront } from '../context/StorefrontContext';
+import SiteLink from './site/SiteLink';
+import './site/Site.css';
 
 const UnifiedHeader = () => {
   const {
@@ -159,6 +161,11 @@ const UnifiedHeader = () => {
         {renderSwitcher('unified-tab-switcher--desktop')}
 
         {renderSearch('header-search-row--desktop')}
+
+        <nav className="header-site-links" aria-label="Bulkimart">
+          <SiteLink to="become-a-seller">Become a Seller</SiteLink>
+          <SiteLink to="get-app">Get the app</SiteLink>
+        </nav>
 
         <div className="header-customer-actions">
           <button

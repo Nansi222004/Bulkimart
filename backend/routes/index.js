@@ -40,6 +40,7 @@ import referralRoutes from "./referral.routes.js";
 import shiprocketRoutes from "./shiprocket.routes.js";
 import digitalCommerceRoutes from './digitalCommerce.routes.js';
 import helplineRoutes from './helpline.routes.js';
+import { publicSiteInfo } from '../controllers/siteInfo.controller.js';
 import { catalogPublicRouter, catalogAdminRouter } from './catalog.routes.js';
 import { trainingRouter, adminTrainingRouter } from './training.routes.js';
 
@@ -102,6 +103,7 @@ router.use("/referrals", referralRoutes);
 router.use("/courier-events", shiprocketRoutes);
 router.use('/digital', digitalCommerceRoutes);
 router.use('/helpline', helplineRoutes);
+router.get('/site-info', publicSiteInfo);
 
 router.use("/notifications", notificationRoutes);
 router.use("/tickets", ticketRoutes);

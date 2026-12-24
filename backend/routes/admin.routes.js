@@ -78,6 +78,7 @@ import {
 import {
   getAdminHelpline, updateAdminHelpline,
 } from '../controllers/helpline.controller.js';
+import { adminSiteInfo, updateSiteInfo } from '../controllers/siteInfo.controller.js';
 import { protect, requireAdmin } from '../middlewares/auth.middleware.js';
 import adminAccessRoutes from './adminAccess.routes.js';
 import adminAssignmentRoutes from './adminAssignment.routes.js';
@@ -457,5 +458,7 @@ router.post('/support-chat/conversations/:id/link-ticket', adminLinkTicket);
 router.get('/privacy-policy', getAllPolicies);
 router.get('/privacy-policy/:identifier', getPolicyBySlug);
 router.put('/privacy-policy/:identifier', updatePolicy);
+router.get('/site-info', adminSiteInfo);
+router.put('/site-info', updateSiteInfo);
 
 export default router;
