@@ -1,6 +1,6 @@
 import { rememberCommittedCheckout, committedCheckouts, deferCommittedCheckout } from '../../../utils/committedCheckout';
 import { SITE_PAGES } from '../components/site/siteInfo';
-import { readProductRoute, wholesaleDetailProduct } from '../utils/productRoute';
+import { readProductRoute, wholesaleDetailProduct, productHistoryState } from '../utils/productRoute';
 import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint, revokeBrowsingGps, CURRENT_LOCATION } from '../../../utils/locationState';
 import { boundedFetch, portalRequest } from '../../../utils/portalRequests';
 import React, { createContext, useState, useContext, useCallback, useEffect, useRef } from 'react';
@@ -190,7 +190,7 @@ export const UserProvider = ({ children }) => {
     const newPath = navId === 'home' ? '/' : `/${navId}`;
     if (window.location.pathname !== newPath) {
       const fromNav = options?.fromNav || (activeNav === 'account' ? 'account' : null);
-      window.history.pushState({ nav: navId, fromNav }, '', newPath);
+      window.history[window.history.state?.productClosed ? 'replaceState' : 'pushState']({ nav: navId, fromNav }, '', newPath);
     }
     setActiveNavState(navId);
     if (navId === 'home') {
@@ -267,8 +267,8 @@ export const UserProvider = ({ children }) => {
       const targetNav = event?.state?.nav || getNavFromPath();
       setActiveNavState(targetNav);
       if (targetNav === 'home') {
-        const mode = resolveMode();
-        setActiveSubNavState(mode === 'quick' ? 'grocery--home' : 'ecommerce--smart-buy');
+        // The tab in the address (a category, Coupons …), not always Home.
+        setActiveSubNavState(getSubNavFromPath(resolveMode()));
       }
 
       const parts = window.location.pathname.split('/').filter(Boolean);
@@ -371,7 +371,10 @@ export const UserProvider = ({ children }) => {
     const pathname = readProductRoute().wholesalePath ? '/wholesale' : window.location.pathname;
     if (normalized?.id) params.set('product', normalized.id); else params.delete('product');
     params.delete('purchase'); params.delete('variant');
-    window.history.replaceState(null, '', `${pathname}${params.size ? `?${params}` : ''}${window.location.hash || ''}`);
+    const url = `${pathname}${params.size ? `?${params}` : ''}${window.location.hash || ''}`;
+    if (normalized?.id && String(normalized.id) !== readProductRoute().id) window.history.pushState(productHistoryState(), '', url);
+    // Closed on the way to another page (cart, checkout, sign in): that page takes over this entry, see setActiveNav.
+    else window.history.replaceState(!normalized && window.history.state?.productDepth ? { productClosed: true } : normalized ? window.history.state : null, '', url);
   }, []);
   useEffect(() => {
     let controller;

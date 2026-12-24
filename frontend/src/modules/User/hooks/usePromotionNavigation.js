@@ -1,4 +1,5 @@
 import { useUser } from '../context/UserContext';
+import { productHistoryState } from '../utils/productRoute';
 export default function usePromotionNavigation() {
   const { setSelectedCategoryFilter, setSelectedCampaignId, setActiveNav, setActiveSubNav } = useUser();
   return destination => {
@@ -19,7 +20,7 @@ export default function usePromotionNavigation() {
     if (destination.type === 'NAV' && ['cart', 'categories', 'account', 'orders'].includes(destination.id)) setActiveNav(destination.id);
     if (destination.type === 'PRODUCT' && /^[a-f\d]{24}$/i.test(destination.id)) {
       const params = new URLSearchParams(window.location.search); params.set('product', destination.id); params.delete('purchase'); params.delete('variant');
-      window.history.pushState({}, '', `/?${params}`); window.dispatchEvent(new Event('app:locationchange'));
+      window.history.pushState(productHistoryState(), '', `/?${params}`); window.dispatchEvent(new Event('app:locationchange'));
     }
     if (destination.type === 'EXTERNAL_URL') { try { const url = new URL(destination.url); if (url.protocol === 'https:' && !url.username && !url.password) window.open(url.href, '_blank', 'noopener,noreferrer'); } catch { /* invalid destination */ } }
   };

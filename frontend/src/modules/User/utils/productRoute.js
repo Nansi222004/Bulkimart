@@ -7,6 +7,21 @@ export function readProductRoute() {
   return { id, present: params.has('product') || !!pathId, variant: params.get('variant'), mode: params.get('purchase') === 'wholesale' || (pathId && params.get('purchase') !== 'retail') ? 'wholesale' : 'retail', wholesalePath: !!pathId };
 }
 
+// An opened product is its own history entry, so Back returns to the page it was opened from.
+// productDepth counts the entries it added (choosing a pack or Wholesale adds one more).
+export const productHistoryState = () => ({ productDepth: 1 });
+export const deeperProductState = () => {
+  const state = window.history.state;
+  return state?.productDepth ? { ...state, productDepth: state.productDepth + 1 } : state;
+};
+/** The product page's own back arrow: the same as the browser's Back, or just closes a product opened from a link. */
+export function closeProduct(clear) {
+  const state = window.history.state;
+  if (state?.productDepth) window.history.go(-state.productDepth);
+  else if (state?.bulkimartWholesaleProduct) window.history.back();
+  else clear();
+}
+
 export function openWholesaleProduct(id, variantId) {
   const params = new URLSearchParams(window.location.search);
   params.delete('product'); params.set('purchase','wholesale');

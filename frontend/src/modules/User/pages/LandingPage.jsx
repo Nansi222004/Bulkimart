@@ -16,7 +16,7 @@ import ServiceAppBar from '../../../components/services/ServiceAppBar';
 import PageErrorBoundary from '../../../components/PageErrorBoundary';
 import ModalPortal from '../../../components/ModalPortal';
 import { ParcelCustomerEntry } from '../../../components/parcels/ParcelDelivery';
-import { readProductRoute, rememberWholesaleReturn } from '../utils/productRoute';
+import { readProductRoute, rememberWholesaleReturn, closeProduct } from '../utils/productRoute';
 import RealtimeNotice from '../../../components/RealtimeNotice';
 import { UserProvider, useUser } from '../context/UserContext';
 import '../User.css';
@@ -381,7 +381,7 @@ export const LandingPageContent = () => {
             <p>{productDetailError || 'Loading product…'}</p>
             {productDetailError && <button type="button" onClick={retryProductDetail}>Retry product</button>}
             {productDetailError && /sign in|expired|session/i.test(productDetailError) && <button type="button" onClick={()=>{rememberWholesaleReturn(productRoute.id,productRoute.variant);if(currentUser)logoutUser?.();setSelectedProduct(null);setActiveNav('account');}}>Sign in to view Wholesale product</button>}
-            <button type="button" onClick={() => setSelectedProduct(null)}>Back to storefront</button>
+            <button type="button" onClick={() => closeProduct(() => setSelectedProduct(null))}>Back to storefront</button>
           </section>
         </> : <React.Fragment key={contentKey}>{renderContent()}{FOOTER_PAGES.includes(activeNav) && <SiteFooter />}</React.Fragment>}
       </main>

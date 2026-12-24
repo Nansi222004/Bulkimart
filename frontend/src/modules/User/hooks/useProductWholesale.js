@@ -1,4 +1,4 @@
-import { readProductRoute } from '../utils/productRoute';
+import { deeperProductState, readProductRoute } from '../utils/productRoute';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiUrl } from '../../../utils/api';
 import { boundedFetch } from '../../../utils/portalRequests';
@@ -37,7 +37,7 @@ export function useProductWholesale({ productId, variantId, currentUser, enabled
     setSelection({ productId, mode: next }); setError(''); setMessage('');
     const params = new URLSearchParams(window.location.search);
     if (next === 'wholesale') params.set('purchase','wholesale'); else if(readProductRoute().wholesalePath) params.set('purchase','retail'); else params.delete('purchase');
-    window.history.pushState(window.history.state, '', `${window.location.pathname}?${params}`);
+    window.history.pushState(deeperProductState(), '', `${window.location.pathname}?${params}`);
     window.dispatchEvent(new Event('app:locationchange'));
     if (next === 'wholesale') refresh();
   };

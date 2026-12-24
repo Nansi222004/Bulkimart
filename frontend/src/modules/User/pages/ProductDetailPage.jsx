@@ -1,6 +1,6 @@
 import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
-import { openWholesaleProduct, rememberWholesaleReturn } from '../utils/productRoute';
+import { openWholesaleProduct, rememberWholesaleReturn, closeProduct, deeperProductState } from '../utils/productRoute';
 import { useWholesaleRecommendations } from '../hooks/useWholesaleRecommendations';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useUser } from '../context/UserContext';
@@ -478,7 +478,7 @@ const ProductDetailPage = () => {
     <div className="product-detail-page" data-purchase-mode={wholesale.mode}>
       {/* Sticky header bar */}
       <div className="pd-sticky-header">
-        <button className="pd-back-btn" onClick={() => window.history.state?.bulkimartWholesaleProduct ? window.history.back() : setSelectedProduct(null)} aria-label="Go back">
+        <button className="pd-back-btn" onClick={() => closeProduct(() => setSelectedProduct(null))} aria-label="Go back">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="15 18 9 12 15 6" />
           </svg>
@@ -558,7 +558,7 @@ const ProductDetailPage = () => {
         {productVariants.length > 1 && (
           <label style={{ display: 'grid', gap: 6, margin: '12px 0', color: '#172B4D', fontWeight: 700, fontSize: 13 }}>
             Choose pack / variant
-            <select aria-label="Choose pack / variant" disabled={wholesale.pending} value={selectedVariantId} onChange={(event) => {const params=new URLSearchParams(window.location.search);params.set('variant',event.target.value);window.history.pushState(window.history.state,'',window.location.pathname+'?'+params);setSelectedVariantId(event.target.value);window.dispatchEvent(new Event('app:locationchange'));}} style={{ minHeight: 42, border: '1px solid #E2E8F0', borderRadius: 10, padding: '0 12px', background: '#fff', color: '#172B4D' }}>
+            <select aria-label="Choose pack / variant" disabled={wholesale.pending} value={selectedVariantId} onChange={(event) => {const params=new URLSearchParams(window.location.search);params.set('variant',event.target.value);window.history.pushState(deeperProductState(),'',window.location.pathname+'?'+params);setSelectedVariantId(event.target.value);window.dispatchEvent(new Event('app:locationchange'));}} style={{ minHeight: 42, border: '1px solid #E2E8F0', borderRadius: 10, padding: '0 12px', background: '#fff', color: '#172B4D' }}>
               {productVariants.map((variant) => {
                 const id = String(variant.id || variant._id || '');
                 const attrs = (variant.attributes || []).map((attribute) => `${attribute.name}: ${attribute.value}`).join(', ');
