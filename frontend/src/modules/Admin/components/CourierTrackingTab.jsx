@@ -265,7 +265,7 @@ export const CourierTrackingTab = () => {
         <div className="ct-toolbar">
           <div className="ct-segment" role="group" aria-label="Shipment type">
             {[['forward', 'Deliveries'], ['return', 'Return pickups']].map(([value, text]) => (
-              <button key={value} type="button" aria-pressed={direction === value} onClick={() => { setDirection(value); setPage(1); }}>{text}</button>
+              <button key={value} type="button" className="ct-seg" aria-pressed={direction === value} onClick={() => { setDirection(value); setPage(1); }}>{text}</button>
             ))}
           </div>
           <form onSubmit={submitSearch} className="ct-search">
@@ -298,7 +298,7 @@ export const CourierTrackingTab = () => {
               <thead>
                 {direction === 'return'
                   ? <tr><th>Return</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller</th><th>Updated</th><th aria-label="Actions" /></tr>
-                  : <tr><th>Order</th><th>Status</th><th>Courier / AWB</th><th>Shiprocket says</th><th>Seller → Destination</th><th>Amount</th><th>Courier charge</th><th>Last update</th><th aria-label="Actions" /></tr>}
+                  : <tr><th>Order</th><th>Status</th><th>Courier / AWB</th><th>Seller</th><th>Value</th><th>Courier charge</th><th>Updated</th><th aria-label="Actions" /></tr>}
               </thead>
               <tbody>
                 {direction === 'return' ? rows.map((row) => {
@@ -329,20 +329,22 @@ export const CourierTrackingTab = () => {
                       <td><span className="ct-strong">{row.orderNo}</span><div className="ct-muted">{row.type === 'grocery' ? 'Quick Commerce' : 'Shop All'} · {when(row.createdAt)}</div></td>
                       <td>
                         {forwardState(row)}
-                        {sr.cancellation?.state && CANCEL_STATE[sr.cancellation.state] && (
+                        {sr.cancellation?.state && CANCEL_STATE[sr.cancellation.state] && !(row.status === 'cancelled' && sr.cancellation.state === 'completed') && (
                           <div style={{ marginTop: 5 }}>
                             <Badge tone={CANCEL_STATE[sr.cancellation.state][0]}>{CANCEL_STATE[sr.cancellation.state][1]}</Badge>
                             {sr.cancellation.state === 'requested' && <div className="ct-muted">by {sr.cancellation.requestedBy?.kind === 'seller' ? 'store' : 'customer'}: {sr.cancellation.requestReason}</div>}
                           </div>
                         )}
-                        {sr.lastError && <div className="ct-error-text">{sr.lastError}</div>}
+                        {row.status === 'cancelled' && sr.cancellation?.requestReason && <div className="ct-muted">by {sr.cancellation.requestedBy?.kind === 'seller' ? 'store' : 'customer'}: {sr.cancellation.requestReason}</div>}
+                        {sr.lastError && !['cancelled', 'delivered'].includes(row.status) && <div className="ct-note">{sr.lastError}</div>}
                       </td>
-                      <td>{sr.courier || '—'}<div className="ct-muted">{sr.awb || 'No AWB yet'}</div></td>
-                      <td>{sr.trackingStatus || '—'}{sr.environment && sr.environment !== 'live' && <div className="ct-muted">{sr.environment}</div>}</td>
+                      <td>{sr.courier || '—'}<div className="ct-muted">{sr.awb || 'No AWB yet'}</div>
+                        {sr.trackingStatus && row.status !== 'cancelled' && <div className="ct-muted">Shiprocket: {sr.trackingStatus}</div>}
+                        {sr.environment && sr.environment !== 'live' && <div className="ct-muted">{sr.environment}</div>}</td>
                       <td>{store(row.sellerId)}<div className="ct-muted">→ {[row.shippingAddress?.city, row.shippingAddress?.pincode].filter(Boolean).join(' ') || '—'}</div></td>
                       <td><span className="ct-strong">₹{row.pricing?.totalAmount ?? 0}</span><div className="ct-muted">{String(row.paymentMethod || '').toUpperCase()}{row.paymentMethod === 'cod' && row.codFinance?.status ? ` · ${['verified', 'allocated'].includes(row.codFinance.status) ? 'cash received' : 'cash pending'}` : ''}</div></td>
                       <td>{courierCharge(row.courierCost)}</td>
-                      <td>{when(sr.trackingUpdatedAt)}<div className="ct-muted">Checked {when(sr.trackingCheckedAt)}</div></td>
+                      <td>{when(sr.trackingUpdatedAt)}{sr.trackingCheckedAt && when(sr.trackingCheckedAt) !== when(sr.trackingUpdatedAt) && <div className="ct-muted">Checked {when(sr.trackingCheckedAt)}</div>}</td>
                       <td>
                         <div className="ct-actions">
                           {link && <a className="ct-btn" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} aria-hidden="true" /> Track</a>}
@@ -361,7 +363,7 @@ export const CourierTrackingTab = () => {
 
         {data && data.total > 0 && (
           <div className="ct-pager">
-            <span>{data.total} {kind}{data.total > data.limit ? ` · page ${page} of ${pages}` : ''}</span>
+            <span>{data.total} {data.total === 1 ? kind.replace(/s$/, '') : kind}{data.total > data.limit ? ` · page ${page} of ${pages}` : ''}</span>
             {data.total > data.limit && (
               <div className="ct-pager-buttons">
                 <button type="button" className="ct-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>

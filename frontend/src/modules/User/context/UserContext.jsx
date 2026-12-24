@@ -1882,7 +1882,7 @@ export const UserProvider = ({ children }) => {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, message: body.message || 'Could not cancel this order' };
       await fetchOrders();
-      return { ok: true, message: body.message };
+      return { ok: true, message: body.message, cancelled: !body.data?.cancellationRequested };
     } catch (err) {
       return { ok: false, message: err.message };
     }

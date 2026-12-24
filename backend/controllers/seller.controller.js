@@ -942,8 +942,6 @@ async function sendQuickOrderToRiders(order, seller) {
 // @desc    Update order status (Accept / Prepare / Dispatch)
 // @route   PATCH /api/sellers/orders/:id/status
 // @access  Private (Approved Sellers only)
-// Below the seller web (10 s) and app (15 s) request timeouts.
-const STORE_CANCEL_WAIT_MS = 7000;
 export const updateOrderStatus = asyncHandler(async (req, res) => {
   const seller = req.seller || await Seller.findOne({ userId: req.user._id });
   if (!seller) {
@@ -1092,16 +1090,12 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     }
 
     // Booked with Shiprocket: the courier booking is cancelled first, then the order (shipmentCancellation.service.js).
-    // Ownership was checked when the order was loaded. Shiprocket can take longer than the seller app waits, so after
-    // STORE_CANCEL_WAIT_MS we answer "in progress" and the cancellation finishes in the background.
+    // Ownership was checked when the order was loaded. If Shiprocket is slow we answer "in progress"
+    // and the cancellation finishes in the background.
     if (order.shiprocket?.orderId) {
-      const { cancelByStore, STORE_CANCEL_PROCESSING } = await import('../services/shipmentCancellation.service.js');
+      const { cancelByRequesterPromptly } = await import('../services/shipmentCancellation.service.js');
       const provider = await import('../services/shiprocket.service.js');
-      const work = cancelByStore({ orderId: order._id, sellerId: seller._id, reason, provider });
-      let timer;
-      const slow = new Promise((resolve) => { timer = setTimeout(() => resolve({ state: 'cancelling', message: STORE_CANCEL_PROCESSING }), STORE_CANCEL_WAIT_MS); });
-      const result = await Promise.race([work, slow]).finally(() => clearTimeout(timer));
-      if (result.state === 'cancelling') work.catch((e) => console.error('[SHIPMENT CANCEL] store cancel failed after the reply:', e.message));
+      const result = await cancelByRequesterPromptly({ orderId: order._id, kind: 'seller', actorId: seller._id, reason, provider });
       const cancelled = result.state === 'completed';
       return res.status(cancelled ? 200 : 202).json({ success: true, message: result.message, data: await Order.findById(order._id), ...(cancelled ? {} : { cancellationRequested: true }) });
     }

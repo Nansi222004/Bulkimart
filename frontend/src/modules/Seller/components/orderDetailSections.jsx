@@ -76,7 +76,7 @@ export function orderDetailSections(order) {
       {shipment.package && <p>Parcel: {shipment.package.length} × {shipment.package.breadth} × {shipment.package.height} cm · {shipment.package.weight} kg</p>}
       <p>Created/requested: {date(shipment.requestedAt)}<br />Pickup scheduled: {date(shipment.pickupScheduledAt)}<br />Latest tracking: {shipment.webhookEvents?.at(-1)?.status || shipment.status} · {date(shipment.webhookEvents?.at(-1)?.receivedAt)}</p>
       <div className="seller-detail-links">{link(shipment.trackingUrl, 'Track shipment')}{link(shipment.labelUrl, 'Download label')}{link(shipment.invoiceUrl, 'Download invoice')}</div>
-      {shipment.lastError && <p role="alert">{shipment.lastError}</p>}
+      {shipment.lastError && !['cancelled', 'delivered'].includes(order.status) && <p role="status">{shipment.lastError}</p>}
       {shipment.status === 'reconciliation_required' && <p>Contact platform support to reconcile this order with Shiprocket before retrying. Shipment creation is locked.</p>}</> : <p>No courier shipment created.</p>}</section>
     <section className="seller-detail-timeline"><h2>Status timeline</h2><ol>{sellerTimeline(order.timeline).map((event, index, all) => {
       // A step that repeats the previous status (e.g. payment confirmed while the

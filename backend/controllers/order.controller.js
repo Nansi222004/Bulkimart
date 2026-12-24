@@ -1404,12 +1404,16 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   if (['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)) {
     throw httpError(409, 'We are booking the courier for this order right now. Please try again in a few minutes.', { code: 'COURIER_BOOKING_IN_PROGRESS' });
   }
-  // Already booked with Shiprocket: the courier booking must be cancelled first, so this becomes a request that
-  // Bulkimart processes (shipmentCancellation.service.js). The customer is never sent to Shiprocket.
+  // Already booked with Shiprocket: the courier booking is cancelled first, then the order, without an admin
+  // (shipmentCancellation.service.js). The customer is never sent to Shiprocket.
   if (order.shiprocket?.orderId) {
-    const { requestShipmentCancellation, customerCancellationView } = await import('../services/shipmentCancellation.service.js');
-    const result = await requestShipmentCancellation({ orderId: order._id, kind: 'customer', actorId: req.user._id, reason: req.body?.reason });
-    return res.status(202).json({ success: true, message: result.message, data: { cancellationRequested: true, ...customerCancellationView(result.order) } });
+    const { cancelByRequesterPromptly, customerCancellationView } = await import('../services/shipmentCancellation.service.js');
+    const provider = await import('../services/shiprocket.service.js');
+    const reason = (typeof req.body?.reason === 'string' && req.body.reason.trim().slice(0, 500)) || 'Cancelled by customer';
+    const result = await cancelByRequesterPromptly({ orderId: order._id, kind: 'customer', actorId: req.user._id, reason, provider });
+    const cancelled = result.state === 'completed';
+    return res.status(cancelled ? 200 : 202).json({ success: true, message: result.message,
+      data: { cancellationRequested: !cancelled, ...customerCancellationView(await Order.findById(order._id)) } });
   }
   // An FBB parcel already on its way cannot be put back on sale by a cancellation; it comes back as an RTO and is inspected.
   if (order.fbb?.handedOverAt) throw httpError(409, 'This order has already left the Bulkimart warehouse and can no longer be cancelled.');

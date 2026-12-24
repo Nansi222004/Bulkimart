@@ -14,9 +14,9 @@ import { logCourierEvent } from './courierTracking.service.js';
  * Shiprocket is the source of truth. The Bulkimart order is cancelled — refund and stock through the one shared
  * path, cancelOrderAndRestore — only after Shiprocket confirms the cancellation (API + order lookup, or its
  * cancelled webhook). A timeout never counts as success or failure: the shipment is left "uncertain" and the next
- * attempt looks Shiprocket up before it calls cancel again. Customers ask and an admin processes; a store's own
- * cancel before pickup runs by itself (cancelByStore, owner decision 2026-12-24) and reaches an admin only when
- * Shiprocket refuses, does not answer or has not confirmed.
+ * attempt looks Shiprocket up before it calls cancel again. A customer's or store's cancel before pickup runs
+ * by itself (cancelByRequester, owner decisions 2026-12-24) and reaches an admin only when Shiprocket refuses, does
+ * not answer or has not confirmed.
  *
  * State lives on order.shiprocket.cancellation (see models/Order.js for the states).
  */
@@ -102,8 +102,15 @@ const ADMIN_MESSAGE = {
   provider_error: 'Bulkimart could not log in to Shiprocket (or was rate-limited), so the cancel was not sent. Check the Shiprocket API user, then try again.',
 };
 
+const holdParcel = (order, reason) => `The customer asked to cancel order ${order.orderNo}. Please hold the parcel; Bulkimart is cancelling the courier booking. Reason: ${reason}`;
+const tellSellers = (order, title, message) => {
+  for (const sellerId of new Set((order.items || []).map((item) => item.sellerId && String(item.sellerId)).filter(Boolean))) {
+    notifySeller(sellerId, { event: NOTIFICATION_EVENT.ORDER_STATUS_UPDATED, title, message: message.slice(0, 500), metadata: { orderId: String(order._id) }, route: '/seller/orders' }).catch(() => {});
+  }
+};
+
 /** A customer or seller asks for the booked shipment to be cancelled. Idempotent while a request is open. */
-export async function requestShipmentCancellation({ orderId, kind, actorId, reason, alertAdmins = true }) {
+export async function requestShipmentCancellation({ orderId, kind, actorId, reason, alert = true }) {
   if (!['customer', 'seller'].includes(kind)) throw httpError(400, 'Invalid requester');
   const note = text(reason) || (kind === 'customer' ? 'Cancelled by customer' : 'Cancelled by the store');
   const order = await Order.findById(orderId).select('orderNo status userId items.sellerId deliveryType fbb.handedOverAt shiprocket.orderId shiprocket.awb shiprocket.trackingRank shiprocket.exception.status shiprocket.cancellation');
@@ -122,57 +129,71 @@ export async function requestShipmentCancellation({ orderId, kind, actorId, reas
   );
   if (!updated) return { created: false, order, message: 'Your cancellation request is already with Bulkimart. We will notify you once it is processed.' };
   await logCourierEvent({ kind: 'admin_action', direction: 'forward', orderId: order._id, awb: order.shiprocket?.awb, outcome: 'cancellation_requested', detail: `${kind}: ${note}`.slice(0, 1000) });
-  if (alertAdmins) notifyAllAdmins({
+  if (alert) notifyAllAdmins({
     event: NOTIFICATION_EVENT.SYSTEM, title: 'Shipment cancellation requested',
     message: `Order ${order.orderNo}: the ${kind === 'customer' ? 'customer' : 'store'} asked to cancel. The Shiprocket booking must be cancelled first. Reason: ${note}`.slice(0, 500),
     metadata: { orderId: String(order._id) }, route: '/admin/courier-tracking',
   }).catch(() => {});
-  if (kind === 'customer') {
-    for (const sellerId of new Set((order.items || []).map((item) => item.sellerId && String(item.sellerId)).filter(Boolean))) {
-      notifySeller(sellerId, {
-        event: NOTIFICATION_EVENT.ORDER_STATUS_UPDATED, title: 'Customer asked to cancel',
-        message: `The customer asked to cancel order ${order.orderNo}. Please hold the parcel; Bulkimart is cancelling the courier booking. Reason: ${note}`.slice(0, 500),
-        metadata: { orderId: String(order._id) }, route: '/seller/orders',
-      }).catch(() => {});
-    }
-  }
+  if (alert && kind === 'customer') tellSellers(order, 'Customer asked to cancel', holdParcel(order, note));
   return { created: true, order: updated, message: kind === 'customer'
     ? 'Your order has already been booked with the courier, so we have sent your cancellation request to Bulkimart and the store. We will notify you as soon as it is cancelled.'
     : 'Cancellation request sent to Bulkimart. The Shiprocket booking has to be cancelled first; you will be notified when the order is cancelled.' };
 }
 
-const STORE_MESSAGE = {
-  completed: 'Order cancelled. The courier booking was cancelled, the customer is refunded if they paid, and the stock is back on your shelf.',
-  processing: 'We are cancelling the courier booking. Do not hand over the parcel; you will be notified when the order is cancelled.',
-  review: 'The courier booking could not be cancelled automatically, so Bulkimart is checking it. Do not hand over the parcel; you will be notified.',
+const REQUESTER_MESSAGE = {
+  seller: {
+    completed: 'Order cancelled. The courier booking was cancelled, the customer is refunded if they paid, and the stock is back on your shelf.',
+    processing: 'We are cancelling the courier booking. Do not hand over the parcel; you will be notified when the order is cancelled.',
+    review: 'The courier booking could not be cancelled automatically, so Bulkimart is checking it. Do not hand over the parcel; you will be notified.',
+  },
+  customer: {
+    completed: 'Your order is cancelled.',
+    processing: 'We are cancelling your order with the courier. We will notify you as soon as it is cancelled.',
+    review: 'We could not cancel the courier booking automatically, so Bulkimart is checking it. We will notify you.',
+  },
 };
 
 /**
- * The store cancels its own booked order before courier pickup: no admin approval (owner decision 2026-12-24).
- * The request is recorded first, so anything that goes wrong afterwards is still waiting for an admin. An admin who
- * already declined this store's request is not bypassed: asking again stays a request.
+ * The customer or the store cancels a booked order before courier pickup: no admin approval (owner decisions
+ * 2026-12-24). The request is recorded first, so anything that goes wrong afterwards is still waiting for an admin.
+ * An admin who already declined this requester is not bypassed: asking again stays a request.
  */
-export async function cancelByStore({ orderId, sellerId, reason, provider }) {
+export async function cancelByRequester({ orderId, kind, actorId, reason, provider }) {
   const prior = await Order.findById(orderId).select('shiprocket.cancellation.state shiprocket.cancellation.requestedBy').lean();
   const last = prior?.shiprocket?.cancellation;
-  const declined = last?.state === 'request_rejected' && last.requestedBy?.kind === 'seller';
-  const request = await requestShipmentCancellation({ orderId, kind: 'seller', actorId: sellerId, reason, alertAdmins: declined });
+  const declined = last?.state === 'request_rejected' && last.requestedBy?.kind === kind;
+  const request = await requestShipmentCancellation({ orderId, kind, actorId, reason, alert: declined });
   if (!request.created || declined) return { state: 'requested', message: request.message };
-  let state = 'requested', detail = '';
+  let state = 'requested', detail = '', refund = '';
   try {
-    const result = await cancelShipment({ orderId, sellerId, provider });
-    state = result.state; detail = result.message;
+    const result = await cancelShipment({ orderId, requester: { kind, id: actorId }, provider });
+    state = result.state; detail = result.message; refund = result.refund || '';
   } catch (error) { detail = error.message; }
-  const done = state === 'completed';
+  const done = state === 'completed', who = kind === 'customer' ? 'customer' : 'store', { order } = request, why = text(reason);
   notifyAllAdmins({
-    event: NOTIFICATION_EVENT.SYSTEM, title: done ? 'Store cancelled a courier booking' : 'Store cancellation needs a check',
-    message: `Order ${request.order.orderNo}: ${done ? 'cancelled by the store before pickup, and at Shiprocket.' : `the store cancelled, but it is not finished. ${detail}`} Reason: ${text(reason)}`.slice(0, 500),
+    event: NOTIFICATION_EVENT.SYSTEM, title: done ? `${kind === 'customer' ? 'Customer' : 'Store'} cancelled a courier booking` : `${kind === 'customer' ? 'Customer' : 'Store'} cancellation needs a check`,
+    message: `Order ${order.orderNo}: ${done ? `cancelled by the ${who} before pickup, and at Shiprocket.` : `the ${who} cancelled, but it is not finished. ${detail}`} Reason: ${why}`.slice(0, 500),
     metadata: { orderId: String(orderId) }, route: '/admin/courier-tracking',
   }).catch(() => {});
-  return { state, message: done ? STORE_MESSAGE.completed : state === 'awaiting_provider' ? STORE_MESSAGE.processing : STORE_MESSAGE.review };
+  if (kind === 'customer') {
+    if (done) tellSellers(order, 'Customer cancelled the order', `Order ${order.orderNo} and its courier booking are cancelled. Do not send the parcel. Reason: ${why}`);
+    else tellSellers(order, 'Customer asked to cancel', holdParcel(order, why));
+  }
+  const copy = REQUESTER_MESSAGE[kind];
+  return { state, message: done ? [copy.completed, kind === 'customer' && refund].filter(Boolean).join(' ') : state === 'awaiting_provider' ? copy.processing : copy.review };
 }
-/** What the store is told when Shiprocket is slow and the cancellation is still running. */
-export const STORE_CANCEL_PROCESSING = STORE_MESSAGE.processing;
+
+// Below the web (10 s) and app (15 s) request timeouts.
+const REPLY_WITHIN_MS = 7000;
+/** cancelByRequester, but Shiprocket can be slower than the app waits: then answer "in progress" and finish in the background. */
+export async function cancelByRequesterPromptly(input) {
+  const work = cancelByRequester(input);
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve({ state: 'cancelling', message: REQUESTER_MESSAGE[input.kind].processing }), REPLY_WITHIN_MS); });
+  const result = await Promise.race([work, slow]).finally(() => clearTimeout(timer));
+  if (result.state === 'cancelling') work.catch((error) => console.error('[SHIPMENT CANCEL] failed after the reply:', error.message));
+  return result;
+}
 
 /** An admin declines a customer/seller request. The order and shipment are unchanged. */
 export async function rejectCancellationRequest({ orderId, adminId, note }) {
@@ -210,7 +231,7 @@ export async function completeConfirmedCancellation(orderId) {
   if (!order) throw httpError(404, 'Order not found');
   const c = order.shiprocket?.cancellation || {};
   const markCompleted = () => Order.updateOne({ _id: order._id, 'shiprocket.cancellation.state': { $ne: 'completed' } }, {
-    $set: { 'shiprocket.cancellation.state': 'completed', 'shiprocket.cancellation.completedAt': new Date() }, $unset: { 'shiprocket.cancellation.completionError': 1 },
+    $set: { 'shiprocket.cancellation.state': 'completed', 'shiprocket.cancellation.completedAt': new Date() }, $unset: { 'shiprocket.cancellation.completionError': 1, 'shiprocket.lastError': 1 },
     $push: { 'shiprocket.cancellation.history': historyEntry('completed', 'system', 'Order cancelled, refund and stock handled') } });
   if (order.status === ORDER_STATUS.CANCELLED) { if (c.state !== 'completed') await markCompleted(); return { state: 'completed', alreadyDone: true }; }
   if (c.state !== 'confirmed') throw httpError(409, 'Shiprocket has not confirmed this cancellation yet.');
@@ -250,11 +271,11 @@ export async function completeConfirmedCancellation(orderId) {
 /**
  * Cancel the booked shipment at Shiprocket, then (once confirmed) the order. Handles a fresh cancel, a
  * "Check again" after a timeout, and "Finish cancellation" after a confirmed-but-incomplete attempt.
- * Run by an admin (`adminId`) or for the store's own request (`sellerId`, see cancelByStore).
+ * Run by an admin (`adminId`) or for a customer's/store's own cancel (`requester`, see cancelByRequester).
  * `provider` is shiprocket.service.js (injected so tests never reach Shiprocket).
  */
-export async function cancelShipment({ orderId, adminId, sellerId, reason, restock = true, provider }) {
-  const actor = sellerId ? `seller:${sellerId}` : `admin:${adminId}`;
+export async function cancelShipment({ orderId, adminId, requester, reason, restock = true, provider }) {
+  const actor = requester ? `${requester.kind}:${requester.id}` : `admin:${adminId}`;
   if (!mongoose.isValidObjectId(orderId)) throw httpError(400, 'Invalid order');
   if (typeof restock !== 'boolean') throw httpError(400, 'Restock must be yes or no');
   const order = await Order.findById(orderId).select('orderNo status deliveryType fbb.handedOverAt shiprocket.orderId shiprocket.awb shiprocket.trackingRank shiprocket.exception.status shiprocket.cancellation');
@@ -272,7 +293,7 @@ export async function cancelShipment({ orderId, adminId, sellerId, reason, resto
   if (!recheckFirst) {
     const eligibility = cancellationEligibility(order, 'admin');
     if (!eligibility.eligible) throw httpError(409, [eligibility.reason, eligibility.nextStep].filter(Boolean).join(' '), { code: eligibility.pickedUp ? 'SHIPMENT_PICKED_UP' : 'CANCELLATION_NOT_AVAILABLE' });
-    if (!sellerId && why.length < 5) throw httpError(400, 'Give a reason of at least 5 characters (the customer is told the order was cancelled).');
+    if (!requester && why.length < 5) throw httpError(400, 'Give a reason of at least 5 characters (the customer is told the order was cancelled).');
   }
 
   const token = crypto.randomUUID();
@@ -324,7 +345,7 @@ export async function cancelShipment({ orderId, adminId, sellerId, reason, resto
 
 const finish = async (orderId) => {
   const result = await completeConfirmedCancellation(orderId);
-  if (result.state === 'completed') return { state: 'completed', message: `Shipment cancelled at Shiprocket and the order is cancelled. ${result.refund || ''}`.trim() };
+  if (result.state === 'completed') return { state: 'completed', refund: result.refund, message: `Shipment cancelled at Shiprocket and the order is cancelled. ${(result.refund || '').replace('your Bulkimart wallet', 'the customer’s Bulkimart wallet').replace(/^Your refund/, 'The customer’s refund').replace('your account', 'their account')}`.trim() };
   return { state: 'confirmed', message: `Shiprocket cancelled the shipment, but finishing the Bulkimart cancellation failed (${result.error}). Nothing was refunded twice. Press “Finish cancellation” to retry.` };
 };
 

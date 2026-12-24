@@ -1,4 +1,5 @@
 import Order from '../models/Order.js';
+import { pickupRequestAccepted, PICKUP_UNCONFIRMED } from '../utils/shiprocketPickup.js';
 import { storePickup, pickupLocationError } from '../services/storePickup.service.js';
 import { shiprocketEnvironment } from '../config/shiprocketEnvironment.js';
 import { orderPaymentReady as paymentIsReady } from '../services/orderPaymentEligibility.service.js';
@@ -447,11 +448,13 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
     throw httpError(502, 'Shipment setup could not be confirmed. Contact support for reconciliation; do not create a duplicate shipment.');
   }
   const [label, pickup] = await Promise.allSettled([generateLabel(shipmentId), schedulePickup(shipmentId)]);
+  const pickupAccepted = pickupRequestAccepted(pickup);
+  if (!pickupAccepted) console.warn('[SHIPROCKET] pickup not confirmed for', shipmentId, pickup.status === 'fulfilled' ? `pickup_status ${pickup.value?.pickup_status}` : pickup.reason?.response?.status || 'no answer');
+  // A missing label is not a problem: "Print shipping label" asks Shiprocket for it again.
   await Order.updateOne(owner, { $set: {
     ...(label.status === 'fulfilled' && label.value?.label_url ? { 'shiprocket.labelUrl': label.value.label_url } : {}),
-    ...(pickup.status === 'fulfilled' && Number(pickup.value?.pickup_status) === 1 ? { 'shiprocket.pickupScheduledAt': new Date() } : {}),
-    'shiprocket.lastError': label.status === 'rejected' || pickup.status === 'rejected' || Number(pickup.value?.pickup_status) !== 1
-      ? 'Waybill created; label or pickup needs follow-up. Do not recreate the shipment.' : null,
+    ...(pickupAccepted ? { 'shiprocket.pickupScheduledAt': new Date() } : {}),
+    'shiprocket.lastError': pickupAccepted ? null : PICKUP_UNCONFIRMED,
   }, $push: { timeline: { status: order.status, timestamp: new Date(), note: 'Shiprocket waybill confirmed; provider pickup and label status recorded' } }, $inc: { __v: 1 } });
   return ok(res, await Order.findById(order._id).select('shiprocket fulfillment deliveryType'), 'Shiprocket waybill created; check pickup and label status');
 });

@@ -45,6 +45,22 @@ export const dispatchExternalCourier = (orderId, details) =>
 export const updateExternalCourier = (orderId, body) =>
   api.patch(`/api/sellers/orders/${requireId(orderId)}/fulfillment/external`, body);
 
+// POST /api/sellers/orders/labels { orderIds } → data { files: [{ url }], skipped: [{ reason }] }. Shiprocket's label PDF.
+export async function getShippingLabelUrl(orderId) {
+  const body = await api.post('/api/sellers/orders/labels', { orderIds: [requireId(orderId)] }, { timeout: 45000 });
+  const url = body?.data?.files?.[0]?.url;
+  if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error(body?.data?.skipped?.[0]?.reason || body?.message || 'The shipping label is not ready yet. Try again in a minute.');
+  return url;
+}
+
+// POST /api/sellers/orders/picklist/print-link { orderIds } → data { path }: a 10-minute printable packing slip.
+export async function getPackingSlipLink(orderId) {
+  const body = await api.post('/api/sellers/orders/picklist/print-link', { orderIds: [requireId(orderId)] });
+  const path = body?.data?.path;
+  if (typeof path !== 'string' || !path.startsWith('/api/picklist-print/')) throw new Error(body?.message || 'Could not prepare the packing slip. Please try again.');
+  return path;
+}
+
 // GET /api/sellers/orders/:id/invoice → data (one server-built invoice)
 export async function getOrderInvoice(orderId) {
   const body = await api.get(`/api/sellers/orders/${requireId(orderId)}/invoice`);

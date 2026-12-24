@@ -3,6 +3,7 @@ import Order from '../models/Order.js';
 import CourierEventLog from '../models/CourierEventLog.js';
 import { ORDER_STATUS } from '../constants/enums.js';
 import { httpError } from '../utils/response.js';
+import { isPickupNotice } from '../utils/shiprocketPickup.js';
 import { notifyUser, notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
 
 /**
@@ -215,10 +216,19 @@ export async function applyForwardTracking({ awb, shipmentId, statusId, status, 
       sr.trackingUpdatedAt = now;
       // The setup lock keeps its own state; existing screens read the courier scan from `status` afterwards.
       if (!locked) sr.status = status || mapped?.key;
+      // The courier confirmed the pickup (or went further): the "waiting for pickup" note is out of date. Shiprocket
+      // also sends "Pickup Generated", which has no code in FORWARD_STATUS.
+      const pickupConfirmed = /^pickup[ _-](generated|scheduled|queued|rescheduled)/i.test(status)
+        || (mapped?.rank >= 1 && !['PICKUP_ERROR', 'PICKUP_EXCEPTION'].includes(mapped.key));
+      if (pickupConfirmed && isPickupNotice(sr.lastError)) {
+        sr.lastError = undefined;
+        if (!sr.pickupScheduledAt) sr.pickupScheduledAt = now;
+      }
     }
     if (outcome === 'applied') {
       sr.trackingStatusId = resolvedId;
       sr.trackingRank = mapped.rank;
+
       if (mapped.order) statusChanged = advanceOrder(order, mapped.order, status || mapped.key, now);
       // A cancelled scan for a cancellation an admin started (shipmentCancellation.service.js) is its confirmation,
       // not a new problem: it never opens an exception, and refund/stock run once through the cancellation claim.

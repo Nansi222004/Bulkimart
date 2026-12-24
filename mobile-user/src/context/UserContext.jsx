@@ -1088,7 +1088,7 @@ export function UserProvider({ children }) {
       const { ok, body } = await apiRequest(`/api/orders/${orderId}/cancel`, { method: 'PATCH', body: { reason: reason || 'Cancelled by customer' } });
       if (!ok) return { ok: false, message: body.message || 'Could not cancel this order' };
       await fetchOrders();
-      return { ok: true, message: body.message };
+      return { ok: true, message: body.message, cancelled: !body.data?.cancellationRequested };
     } catch (err) {
       return { ok: false, message: err.message };
     }

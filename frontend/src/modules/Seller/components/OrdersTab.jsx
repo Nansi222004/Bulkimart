@@ -5,6 +5,7 @@ import { apiUrl } from '../../../utils/api';
 import { getPortalToken } from '../../../utils/portalSession';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { orderDetailSections, addressText } from './orderDetailSections';
+import PackAndShip from './PackAndShip';
 import React, { useEffect, useRef, useState } from 'react';
 import { rupees } from '../utils/sellerFinanceRead';
 import { useSeller } from '../context/SellerContext';
@@ -855,6 +856,7 @@ export const OrdersTab = ({ detailPage = false }) => {
 
       {detailPage && selected && (
         <section aria-label="Order details">
+          <PackAndShip order={selected} notify={triggerToast} />
           {selected.status !== 'cancelled' && ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'confirmed'].includes(selected.shiprocket?.cancellation?.state) && (
             <div role="status" style={{ margin: '0 0 12px', padding: 12, borderRadius: 8, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 13 }}>
               <strong>Cancellation in progress.</strong> The courier booking is being cancelled. Do not hand over the parcel.

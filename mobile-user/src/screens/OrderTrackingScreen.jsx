@@ -169,7 +169,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
   const primary = theme.primaryColor;
   const orderId = selectedOrder._id;
   const [track, setTrack] = useState(null);
-  // Booked with Shiprocket: the customer asks to cancel; Bulkimart cancels the courier booking first.
+  // Booked with Shiprocket: the courier booking is cancelled first, then the order (no admin approval before pickup).
   const [cancelForm, setCancelForm] = useState(null); // null | { reason, busy, error }
   const [cancelOutcome, setCancelOutcome] = useState(null);
   const [riderLive, setRiderLive] = useState(null);
@@ -409,25 +409,25 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
           if (reason.length < 3) { setCancelForm(f => ({ ...f, error: 'Please tell us why you want to cancel.' })); return; }
           setCancelForm(f => ({ ...f, busy: true, error: '' }));
           const result = await cancelOrder(orderId, reason);
-          if (!result.ok) { setCancelForm(f => ({ ...f, busy: false, error: result.message || 'Could not send your request' })); return; }
+          if (!result.ok) { setCancelForm(f => ({ ...f, busy: false, error: result.message || 'Could not cancel your order' })); return; }
           setCancelForm(null);
-          setCancelOutcome({ canRequestCancellation: false, cancellationRequest: { status: 'pending', message: result.message } });
+          setCancelOutcome({ canRequestCancellation: false, cancellationRequest: { status: result.cancelled ? 'cancelled' : 'pending', message: result.message } });
           loadTrack();
         };
         return (
           <Card style={request ? { backgroundColor: tone[0] } : undefined}>
             {request ? <Text accessibilityRole="text" style={{ fontSize: 13, fontWeight: '700', color: tone[1] }}>{request.message}</Text> : null}
             {canRequest && !cancelForm ? <>
-              <Text style={{ fontSize: 12.5, color: '#64748b', marginTop: request ? 8 : 0 }}>This order has already been packed and booked with the courier. You can still ask to cancel it before the courier picks it up.</Text>
-              <Pressable accessibilityRole="button" onPress={() => setCancelForm({ reason: '', busy: false, error: '' })} style={[styles.cancelBtn, { marginTop: 10 }]}><Text style={{ fontWeight: '800', color: '#0f172a' }}>Request cancellation</Text></Pressable>
+              <Text style={{ fontSize: 12.5, color: '#64748b', marginTop: request ? 8 : 0 }}>This order has already been packed and booked with the courier. You can still cancel it before the courier picks it up.</Text>
+              <Pressable accessibilityRole="button" onPress={() => setCancelForm({ reason: '', busy: false, error: '' })} style={[styles.cancelBtn, { marginTop: 10 }]}><Text style={{ fontWeight: '800', color: '#0f172a' }}>Cancel order</Text></Pressable>
             </> : null}
             {cancelForm ? <View style={{ gap: 8 }}>
               <Text style={{ fontSize: 12.5, fontWeight: '800' }}>Why do you want to cancel?</Text>
               <TextInput value={cancelForm.reason} onChangeText={v => setCancelForm(f => ({ ...f, reason: v.slice(0, 500) }))} multiline numberOfLines={2} placeholderTextColor="#94a3b8" style={[styles.input, { minHeight: 60, textAlignVertical: 'top' }]} />
-              <Text style={{ fontSize: 11.5, color: '#64748b' }}>We will ask the courier to cancel the booking. Your order is cancelled, and any refund started, only once the courier confirms.</Text>
+              <Text style={{ fontSize: 11.5, color: '#64748b' }}>The courier booking is cancelled first. Your order is cancelled, and any refund started, as soon as the courier confirms.</Text>
               {cancelForm.error ? <Text accessibilityRole="alert" style={{ fontSize: 12, color: '#b91c1c' }}>{cancelForm.error}</Text> : null}
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable accessibilityRole="button" disabled={cancelForm.busy} onPress={submit} style={[styles.cancelBtn, { backgroundColor: '#dc2626', borderColor: '#dc2626', flex: 1 }]}><Text style={{ fontWeight: '800', color: '#fff' }}>{cancelForm.busy ? 'Sending…' : 'Send request'}</Text></Pressable>
+                <Pressable accessibilityRole="button" disabled={cancelForm.busy} onPress={submit} style={[styles.cancelBtn, { backgroundColor: '#dc2626', borderColor: '#dc2626', flex: 1 }]}><Text style={{ fontWeight: '800', color: '#fff' }}>{cancelForm.busy ? 'Cancelling…' : 'Cancel order'}</Text></Pressable>
                 <Pressable accessibilityRole="button" disabled={cancelForm.busy} onPress={() => setCancelForm(null)} style={[styles.cancelBtn, { flex: 1 }]}><Text style={{ fontWeight: '800', color: '#0f172a' }}>Keep my order</Text></Pressable>
               </View>
             </View> : null}

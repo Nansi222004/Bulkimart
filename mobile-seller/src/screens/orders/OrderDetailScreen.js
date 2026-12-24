@@ -11,9 +11,10 @@ import ReasonPrompt from '../../components/ReasonPrompt';
 import { ErrorView, InlineNotice, LoadingView } from '../../components/StateViews';
 import OrderFinanceSection from './OrderFinanceSection';
 import { getSellerOrder, updateOrderStatus } from '../../services/seller.api';
-import { completeSelfDelivery, getSellerCancelStanding, updateExternalCourier } from '../../services/fulfillment.api';
+import { completeSelfDelivery, getPackingSlipLink, getSellerCancelStanding, getShippingLabelUrl, updateExternalCourier } from '../../services/fulfillment.api';
 import { ORDER_LABEL, actionsFor, byCourier, cancelWarning, sellerPricingRows, sellerTimeline } from '../../utils/orderAmounts';
 import { addressText, detailMoney, fullDate, statusText } from '../../utils/format';
+import { API_BASE_URL } from '../../config/env';
 import { spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
 import { stopOrderRing } from '../../services/orderAlert';
@@ -112,6 +113,14 @@ export default function OrderDetailScreen({ route, navigation }) {
     finally { if (alive.current) setBusy(false); }
   };
 
+  // The app has no print engine: the label PDF or packing slip opens on the phone, which can print or save it.
+  const print = async (kind) => {
+    setBusy(true);
+    try { await Linking.openURL(kind === 'label' ? await getShippingLabelUrl(order._id) : `${API_BASE_URL}${await getPackingSlipLink(order._id)}`); }
+    catch (e) { notify(e.message || 'Could not open it for printing. Please try again.'); }
+    finally { if (alive.current) setBusy(false); }
+  };
+
   const submitPrompt = async (values) => {
     if (prompt.kind === 'self_otp') {
       if (!/^\d{4}$/.test(values.otp)) { notify('Enter the 4-digit code the customer received.'); return; }
@@ -139,6 +148,10 @@ export default function OrderDetailScreen({ route, navigation }) {
   const actions = actionsFor(order);
   const shipment = order.shiprocket;
   const delivery = order.deliveryAssignment;
+  const cancelling = order.status !== 'cancelled' && ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'confirmed'].includes(shipment?.cancellation?.state);
+  const ownParcel = order.channel === 'ecommerce' && order.deliveryMethod !== 'fbb' && !cancelling;
+  const canPrintSlip = ownParcel && ['confirmed', 'preparing'].includes(order.status) && order.vendorDecision?.status === 'accepted';
+  const canPrintLabel = ownParcel && Boolean(shipment?.awb && shipment?.shipmentId) && ['preparing', 'dispatched'].includes(order.status);
   const returnReason = order.returnReason || order.returnRequest?.reason;
   const returnDescription = order.returnDescription || order.returnRequest?.customerDescription;
 
@@ -149,7 +162,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         <KeyValueRow label="Storefront" value={order.channel === 'grocery' ? 'Quick Commerce' : 'E-Commerce'} />
         <KeyValueRow label="Payment" value={`${{ cod: 'Cash on delivery', wallet: 'Bulkimart Wallet' }[order.paymentMethod] || 'Online payment'} · ${statusText(order.paymentStatus)}`} />
         {order.cancellationReason ? <InlineNotice tone="error">Cancellation/rejection reason: {order.cancellationReason}</InlineNotice> : null}
-        {order.status !== 'cancelled' && ['requested', 'cancelling', 'awaiting_provider', 'uncertain', 'confirmed'].includes(shipment?.cancellation?.state) ? (
+        {cancelling ? (
           <InlineNotice tone="warning">Cancellation in progress: the courier booking is being cancelled. Do not hand over the parcel.</InlineNotice>
         ) : null}
         {(returnReason || returnDescription) ? (
@@ -169,6 +182,16 @@ export default function OrderDetailScreen({ route, navigation }) {
             <AppButton key={`${action.label}:${action.to}`} title={action.label} loading={busy}
               variant={action.reject ? 'danger' : 'primary'} onPress={() => onAction(action)} />
           ))}
+        </Card>
+      ) : null}
+
+      {canPrintLabel || canPrintSlip ? (
+        <Card title="Pack & ship">
+          {canPrintLabel ? <AppButton title="Print shipping label" loading={busy} onPress={() => print('label')} /> : null}
+          {canPrintSlip ? <AppButton title="Print packing slip" variant="outline" loading={busy} onPress={() => print('slip')} /> : null}
+          <Text style={type.small}>{canPrintLabel
+            ? 'Paste the shipping label on the outside of the parcel: the courier scans it at pickup. Put the packing slip inside. Each one opens on your phone, where you can print or save it.'
+            : 'Put the packing slip inside the parcel. The shipping label appears here once you book Shiprocket.'}</Text>
         </Card>
       ) : null}
 
@@ -259,10 +282,9 @@ export default function OrderDetailScreen({ route, navigation }) {
             <Text style={type.small}>Latest tracking: {shipment.webhookEvents?.at(-1)?.status || shipment.status} · {fullDate(shipment.webhookEvents?.at(-1)?.receivedAt)}</Text>
             <View style={styles.links}>
               {httpsLink(shipment.trackingUrl) ? <AppButton small variant="outline" title="Track shipment" onPress={() => Linking.openURL(shipment.trackingUrl)} /> : null}
-              {httpsLink(shipment.labelUrl) ? <AppButton small variant="outline" title="Download label" onPress={() => Linking.openURL(shipment.labelUrl)} /> : null}
               {httpsLink(shipment.invoiceUrl) ? <AppButton small variant="outline" title="Courier invoice" onPress={() => Linking.openURL(shipment.invoiceUrl)} /> : null}
             </View>
-            {shipment.lastError ? <InlineNotice tone="error">{shipment.lastError}</InlineNotice> : null}
+            {shipment.lastError && !['cancelled', 'delivered'].includes(order.status) ? <InlineNotice tone="warning">{shipment.lastError}</InlineNotice> : null}
             {shipment.status === 'reconciliation_required' ? <Text style={type.small}>Contact platform support to reconcile this order with Shiprocket before retrying. Shipment creation is locked.</Text> : null}
           </>
         ) : <Text style={type.small}>No courier shipment created.</Text>}
