@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import reviewAccountLock from './_reviewAccountLock.js';
 import { CHANNEL, DELIVERY_METHODS, SELLER_SALES_CHANNELS, WHOLESALE_REQUEST_STATUSES } from "../constants/enums.js";
 import { softDeleteFields } from "./_softDeleteFields.js";
 import { RADIUS_HARD_SAFETY_CEILING_KM } from "./RadiusSetting.js";
@@ -359,5 +360,6 @@ sellerSchema.index(
   },
 );
 
+sellerSchema.plugin(reviewAccountLock, { ownerField: 'userId' });
 const Seller = model("Seller", sellerSchema);
 export default Seller;

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import reviewAccountLock from './_reviewAccountLock.js';
 import { PUSH_CAPABILITIES } from "../constants/pushCapabilities.js";
 import { softDeleteFields } from "./_softDeleteFields.js";
 
@@ -132,5 +133,6 @@ userSchema.index(
   { unique: true, name: 'phone_1_active_unique', partialFilterExpression: { isDeleted: false } },
 );
 
+userSchema.plugin(reviewAccountLock, { ownerField: '_id' });
 const User = model("User", userSchema);
 export default User;

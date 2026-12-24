@@ -40,9 +40,6 @@ export const AccountTab = () => {
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   
-  // Simulated Fallback States (Section 20 empty/loading/error checks)
-  const [simulatedState, setSimulatedState] = useState('normal'); // normal, loading, error
-
   const handlePasswordChange = (e) => {
     e.preventDefault();
     if (newPassword.length < 6) {
@@ -53,53 +50,6 @@ export const AccountTab = () => {
     setShowPasswordModal(false);
     setNewPassword('');
   };
-
-  // IF SIMULATED LOADING STATE IS ACTIVE
-  if (simulatedState === 'loading') {
-    return (
-      <div style={{ padding: 16 }}>
-        <h4 style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 12 }}>SIMULATED LOADING STATE (SKELETONS)</h4>
-        
-        {/* Skeleton Profile */}
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 20 }}>
-          <div style={{ width: 60, height: 60, borderRadius: '50%', backgroundColor: '#e2e8f0', animation: 'pulse 1.5s infinite' }} />
-          <div style={{ flex: 1 }}>
-            <div style={{ height: 16, backgroundColor: '#e2e8f0', borderRadius: 4, width: '60%', marginBottom: 6, animation: 'pulse 1.5s infinite' }} />
-            <div style={{ height: 12, backgroundColor: '#e2e8f0', borderRadius: 4, width: '40%', animation: 'pulse 1.5s infinite' }} />
-          </div>
-        </div>
-
-        {/* Skeleton Cards */}
-        {[1, 2].map(i => (
-          <div key={i} style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 12, border: '1.5px solid #e2e8f0', marginBottom: 12 }}>
-            <div style={{ height: 14, backgroundColor: '#e2e8f0', borderRadius: 4, width: '30%', marginBottom: 10, animation: 'pulse 1.5s infinite' }} />
-            <div style={{ height: 10, backgroundColor: '#e2e8f0', borderRadius: 4, width: '80%', marginBottom: 6, animation: 'pulse 1.5s infinite' }} />
-            <div style={{ height: 10, backgroundColor: '#e2e8f0', borderRadius: 4, width: '50%', animation: 'pulse 1.5s infinite' }} />
-          </div>
-        ))}
-
-        <button className="secondary-onboarding-btn" style={{ marginTop: 10 }} onClick={() => setSimulatedState('normal')}>
-          Back to Normal
-        </button>
-      </div>
-    );
-  }
-
-  // IF SIMULATED ERROR STATE IS ACTIVE
-  if (simulatedState === 'error') {
-    return (
-      <div style={{ padding: 24, textAlign: 'center' }}>
-        <span style={{ fontSize: 40, display: 'block', marginBottom: 16 }}>🔌</span>
-        <h4 className="onboarding-title" style={{ fontSize: 16, marginBottom: 8 }}>Connection Lost</h4>
-        <p className="onboarding-subtitle" style={{ fontSize: 12, marginBottom: 24 }}>
-          Unable to load data. Please check your connection.
-        </p>
-        <button className="primary-onboarding-btn" onClick={() => { setSimulatedState('normal'); triggerToast('Connection restored.'); }}>
-          Retry Connection
-        </button>
-      </div>
-    );
-  }
 
   return (
     <>
@@ -410,23 +360,6 @@ export const AccountTab = () => {
           ))}
         </div>
       )}
-
-      {/* STATE DEMO SWITCHER FOOTER STRIP */}
-      <div style={{ margin: '20px 16px 10px 16px', padding: 12, backgroundColor: '#f8fafc', borderRadius: 12, border: '1.5px dashed #cbd5e1' }}>
-        <h5 style={{ margin: '0 0 8px 0', fontSize: 10, color: 'var(--text-secondary)', fontWeight: 800 }}>DEMO UI STATE TESTING (Section 20)</h5>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {['normal', 'loading', 'error'].map(st => (
-            <button 
-              key={st}
-              className="seller-tab-btn"
-              style={{ flex: 1, padding: '4px 0', fontSize: 9 }}
-              onClick={() => setSimulatedState(st)}
-            >
-              {st.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
 
       {/* CHANGE PASSWORD DIALOG SHEET */}
       {showPasswordModal && (

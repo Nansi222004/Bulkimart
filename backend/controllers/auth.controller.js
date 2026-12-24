@@ -5,7 +5,7 @@ import DeliveryPartner from "../models/DeliveryPartner.js";
 import { resolveLoginSession } from "../services/loginSession.service.js";
 import { asyncHandler } from "../middlewares/error.middleware.js";
 import { httpError } from "../utils/response.js";
-import { sendOTP, verifyOTP } from "../services/sms.service.js";
+import { sendLoginOtp, verifyLoginOtp } from "../services/reviewLogin.service.js";
 import { revokeSessionToken } from "../services/sessionRevocation.service.js";
 import { signSessionToken, verifySessionToken } from "../config/jwt.js";
 import { createAdminSession, revokeAdminSession, writeAudit, requestMeta } from "../services/adminSecurity.service.js";
@@ -105,7 +105,7 @@ export const requestOTP = asyncHandler(async (req, res) => {
 
   checkCustomerEntry(existingUser, isLogin);
 
-  const result = await sendOTP(phone, { appHash: req.body.appHash, app: 'user' });
+  const result = await sendLoginOtp(phone, { appHash: req.body.appHash, app: 'user' });
 
   if (isMockIntegrationEnabled('OTP_MODE')) {
     return res.status(200).json({
@@ -135,7 +135,7 @@ export const verifyAndLogin = asyncHandler(async (req, res) => {
     throw new Error("Please provide phone and OTP");
   }
 
-  const verification = verifyOTP(normalized, otp);
+  const verification = await verifyLoginOtp(normalized, otp, 'user');
   if (!verification.valid) throw otpFailure(verification);
 
   // Find or Create User
@@ -251,7 +251,7 @@ export const requestSellerOTP = asyncHandler(async (req, res) => {
     }
   }
 
-  const result = await sendOTP(phone, { appHash: req.body.appHash, app: 'seller' });
+  const result = await sendLoginOtp(phone, { appHash: req.body.appHash, app: 'seller' });
 
   if (isMockIntegrationEnabled('OTP_MODE')) {
     return res.status(200).json({
@@ -294,7 +294,7 @@ export const verifySellerOTP = asyncHandler(async (req, res) => {
     );
   }
 
-  const verification = verifyOTP(phone, otp);
+  const verification = await verifyLoginOtp(phone, otp, 'seller');
   if (!verification.valid) throw otpFailure(verification);
 
   if (user && !user.isActive) {
@@ -361,7 +361,7 @@ const deliveryEntry = async (req, verify) => {
   }
   if (verify) {
     if (!req.body.otp) throw httpError(400, 'Please provide phone and OTP');
-    const result = verifyOTP(phone, req.body.otp);
+    const result = await verifyLoginOtp(phone, req.body.otp, 'delivery');
     if (!result.valid) throw otpFailure(result);
   }
   return { phone, user, partner };
@@ -369,7 +369,7 @@ const deliveryEntry = async (req, verify) => {
 
 export const requestDeliveryOTP = asyncHandler(async (req, res) => {
   const { phone } = await deliveryEntry(req, false);
-  const result = await sendOTP(phone, { appHash: req.body.appHash, app: 'delivery' });
+  const result = await sendLoginOtp(phone, { appHash: req.body.appHash, app: 'delivery' });
   res.json({ success: true, message: 'OTP sent successfully', ...otpMeta(result), ...(isMockIntegrationEnabled('OTP_MODE') ? { otp: result.otp } : {}) });
 });
 

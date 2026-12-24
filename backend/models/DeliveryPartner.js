@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import reviewAccountLock from './_reviewAccountLock.js';
 import { VENDOR_STATUSES, VENDOR_STATUS } from "../constants/enums.js";
 import { softDeleteFields } from "./_softDeleteFields.js";
 import { RADIUS_HARD_SAFETY_CEILING_KM } from "./RadiusSetting.js";
@@ -224,5 +225,6 @@ deliveryPartnerSchema.index({ status: 1, isAvailable: 1, zones: 1 });
 // their address has no point, and 2dsphere would reject the document.
 deliveryPartnerSchema.index({ "baseLocation.point": "2dsphere" }, { sparse: true });
 
+deliveryPartnerSchema.plugin(reviewAccountLock, { ownerField: 'userId' });
 const DeliveryPartner = model("DeliveryPartner", deliveryPartnerSchema);
 export default DeliveryPartner;
