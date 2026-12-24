@@ -2,6 +2,7 @@ import { getShiprocketToken, resetShiprocketToken } from '../config/shiprocket.j
 import axios from 'axios';
 import { isMockIntegrationEnabled } from '../config/runtime.js';
 import { shiprocketEnvironment } from '../config/shiprocketEnvironment.js';
+import { pickupRowActive, pickupRowPhoneVerified } from '../utils/shiprocketPickup.js';
 
 const baseUrl = () => shiprocketEnvironment().baseUrl;
 
@@ -122,11 +123,11 @@ export const verifyPickupLocation = async (location, store, expected) => {
   const found = rows.find(row => row.pickup_location === location && String(row.pin_code) === String(store.pincode));
   if (!found || found.is_verified === 0 || found.is_verified === false || found.is_active === 0 || found.is_active === false) return null;
   const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  if ((found.status !== undefined && Number(found.status) !== 2) || (found.phone_verified !== undefined && Number(found.phone_verified) !== 1)) return null;
+  if ((found.status !== undefined && !pickupRowActive(found)) || (found.phone_verified !== undefined && !pickupRowPhoneVerified(found))) return null;
   if (store.address && normalize(found.address) !== normalize(store.address)) return null;
   if (expected) {
     const payload = expected.payload;
-    if (String(found.id) !== String(expected.providerId) || Number(found.status) !== 2 || Number(found.phone_verified) !== 1) return null;
+    if (String(found.id) !== String(expected.providerId) || !pickupRowActive(found) || !pickupRowPhoneVerified(found)) return null;
     if (['name','email','address','city','state','country','pin_code'].some(key => normalize(found[key]) !== normalize(payload[key]))) return null;
     const normalizedPhone = String(found.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
     if (normalizedPhone !== payload.phone) return null;

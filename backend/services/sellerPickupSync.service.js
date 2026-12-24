@@ -3,6 +3,7 @@ import Seller from '../models/Seller.js';
 import User from '../models/User.js';
 import { getShiprocketCapabilities, listPickupLocations, addPickupLocation } from './shiprocket.service.js';
 import { notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
+import { pickupRowActive, pickupRowPhoneVerified } from '../utils/shiprocketPickup.js';
 
 // Shiprocket activates a new pickup only after its phone number is verified in the Shiprocket panel.
 // Until then the pickup is re-checked (a read, never another create): every 10 minutes for the first 2 hours, when
@@ -38,7 +39,7 @@ export function pickupDefinition(seller, user) {
   return { payload: { ...payload, pickup_location: locationName }, fingerprint, locationName, error };
 }
 export const pickupMatches = (row, payload) => ['pickup_location', 'name', 'email', 'address', 'city', 'state', 'country', 'pin_code'].every(key => equal(row[key], payload[key])) && phone(row.phone) === payload.phone;
-export const pickupUsable = row => row?.id != null && Number(row.status) === 2 && Number(row.phone_verified) === 1 && row.is_active !== false && row.is_active !== 0;
+export const pickupUsable = row => row?.id != null && pickupRowActive(row) && pickupRowPhoneVerified(row) && row.is_active !== false && row.is_active !== 0;
 export function pickupReadyForShipping(seller, user) {
   if (!seller.pickupSync?.status) return true; // Legacy admin links still undergo provider verification.
   const definition = pickupDefinition(seller, user);
