@@ -5,6 +5,9 @@ import PrivacyPolicyView from '../../../components/PrivacyPolicyView';
 import SiteLink from '../components/site/SiteLink';
 import StoreButtons from '../components/site/StoreButtons';
 import { useSiteInfo } from '../components/site/siteInfo';
+import customerIcon from '../../../assets/app-icon-customer.png';
+import sellerIcon from '../../../assets/app-icon-seller.png';
+import deliveryIcon from '../../../assets/app-icon-delivery.png';
 import '../components/site/Site.css';
 
 const POLICIES = {
@@ -47,27 +50,45 @@ function Contact() {
   </Page>;
 }
 
+const Icon = ({ children }) => <svg className="site-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
+const REASONS = [
+  ['Two ways to sell', 'Quick Commerce for customers nearby, and Shop All for customers further away.', <path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-6h6v6" />],
+  ['Choose how to deliver', 'Use Bulkimart’s delivery partners and couriers, or deliver orders yourself.', <><path d="M2 6h12v10H2zM14 10h4l4 3v3h-8z" /><circle cx="7" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></>],
+  ['Clear earnings', 'See what each order earns, and get payouts to your bank account.', <path d="M6 4h12M6 9h12M6 4h4a5 5 0 0 1 0 10H6l8 7" />],
+  ['Simple to run', 'Add products one by one or upload them from Excel, and print shipping labels.', <path d="M9 3h6v3H9zM9 4H5v17h14V4h-4M8.5 13.5l2.5 2.5 4.5-5" />],
+];
+
 function BecomeSeller() {
   const { info } = useSiteInfo();
   const fee = info?.sellerJoiningFee;
   return <Page title="Become a Seller" wide>
     <section className="site-hero">
-      <h2>Sell to customers near you and across India</h2>
-      <p>List your products once and get orders on the Bulkimart app and website. Manage everything from your phone.</p>
-      <div className="site-hero-actions">
-        <StoreButtons play={info?.playSeller} appStore={info?.appStoreSeller} app="Bulkimart Seller" />
-        <a className="site-btn site-btn--light" href="/seller">Register on the website</a>
+      <div className="site-hero-text">
+        <h2>Sell to customers near you and across India</h2>
+        <p>List your products once and get orders on the Bulkimart app and website. Manage everything from your phone.</p>
+        <div className="site-hero-actions">
+          <StoreButtons play={info?.playSeller} appStore={info?.appStoreSeller} app="Bulkimart Seller" />
+          <a className="site-btn site-btn--light" href="/seller">Register on the website</a>
+        </div>
+      </div>
+      <div className="site-hero-panel">
+        <h3>Keep these ready</h3>
+        <ul>
+          <li>Mobile number for OTP login</li>
+          <li>PAN number</li>
+          <li>Aadhaar card (front and back)</li>
+          <li>Bank account with passbook or cancelled cheque</li>
+          <li>GST number if you have one, or ask for registration help while registering</li>
+        </ul>
+        <p>Some products, such as food, need an extra licence.</p>
       </div>
     </section>
-    <section className="site-card"><h2>Why sell on Bulkimart</h2>
+    <section><h2 className="site-heading">Why sell on Bulkimart</h2>
       <ul className="site-tiles">
-        <li><strong>Two ways to sell</strong><span>Quick Commerce for customers nearby, and Shop All for customers further away.</span></li>
-        <li><strong>Choose how to deliver</strong><span>Use Bulkimart’s delivery partners and couriers, or deliver orders yourself.</span></li>
-        <li><strong>Clear earnings</strong><span>See what each order earns, and get payouts to your bank account.</span></li>
-        <li><strong>Simple to run</strong><span>Add products one by one or upload them from Excel, and print shipping labels.</span></li>
+        {REASONS.map(([title, text, icon]) => <li key={title}><Icon>{icon}</Icon><strong>{title}</strong><span>{text}</span></li>)}
       </ul>
     </section>
-    <section className="site-card"><h2>How to start</h2>
+    <section><h2 className="site-heading">How to start</h2>
       <ol className="site-steps">
         <li><strong>Register</strong><span>Sign up with your mobile number and OTP, in the Seller app or on the website.</span></li>
         <li><strong>Add your store</strong><span>Enter your store address and bank account, and upload your documents.</span></li>
@@ -75,16 +96,7 @@ function BecomeSeller() {
         <li><strong>Start selling</strong><span>Add your products, accept orders, pack them and hand them over.</span></li>
       </ol>
     </section>
-    <section className="site-card"><h2>What you need</h2>
-      <ul>
-        <li>Mobile number for OTP login</li>
-        <li>PAN number</li>
-        <li>Aadhaar card (front and back)</li>
-        <li>Bank account with passbook or cancelled cheque</li>
-        <li>GST number if you have one. You can also ask for GST registration help while registering.</li>
-      </ul>
-      <p>Some products, such as food, need an extra licence.</p>
-    </section>
+    <div className="site-columns">
     {info && <section className="site-card"><h2>Fees</h2>
       {fee?.enabled && <p><strong>Joining fee: {rupees(fee.feePaise)}</strong>{fee.payNowPaise < fee.feePaise ? `, or ${rupees(fee.payNowPaise)} if you pay online while registering` : ''}. You can pay it now, or let {fee.deductionPercent}% of each order’s earnings go towards it until it is paid.</p>}
       {fee && !fee.enabled && <p><strong>There is no joining fee for new sellers right now.</strong></p>}
@@ -95,21 +107,28 @@ function BecomeSeller() {
       <details><summary>Can I sell without a GST number?</summary><p>You can apply without one. What you are allowed to sell without GST depends on the law and your business.</p></details>
       <details><summary>When do I get my money?</summary><p>Earnings for an order become available after it is delivered and its return period is over.</p></details>
     </section>
+    </div>
   </Page>;
 }
 
 function GetApp() {
   const { info, failed } = useSiteInfo();
   const apps = info ? [
-    ['Bulkimart', 'For customers: shop, track orders and send parcels.', info.playCustomer, info.appStoreCustomer],
-    ['Bulkimart Seller', 'For stores: products, orders, labels and payouts.', info.playSeller, info.appStoreSeller],
-    ['Bulkimart Delivery', 'For delivery partners: trips and earnings.', info.playDelivery, info.appStoreDelivery],
-  ].filter(([, , play, appStore]) => play || appStore) : [];
-  return <Page title="Get the app">
+    ['Bulkimart', 'For customers', ['Shop from nearby stores and Shop All', 'Track your orders', 'Send parcels'], customerIcon, info.playCustomer, info.appStoreCustomer],
+    ['Bulkimart Seller', 'For stores', ['Add and manage products', 'Accept orders and print labels', 'See earnings and payouts'], sellerIcon, info.playSeller, info.appStoreSeller],
+    ['Bulkimart Delivery', 'For delivery partners', ['Get delivery trips', 'Follow the route to each stop', 'See your earnings'], deliveryIcon, info.playDelivery, info.appStoreDelivery],
+  ].filter(([, , , , play, appStore]) => play || appStore) : [];
+  return <Page title="Get the app" wide>
     {!info && !failed && <p role="status">Loading apps…</p>}
     {failed && <p role="alert">App links could not be loaded. Please refresh the page.</p>}
-    {apps.map(([name, text, play, appStore]) => <section key={name} className="site-card"><h2>{name}</h2><p>{text}</p><StoreButtons play={play} appStore={appStore} app={name} /></section>)}
-    {info && !info.appStoreCustomer && <p>Using an iPhone? You can use everything for shopping on this website.</p>}
+    {apps.length > 0 && <div className="site-apps">
+      {apps.map(([name, who, points, icon, play, appStore]) => <section key={name} className="site-card site-app">
+        <div className="site-app-head"><img src={icon} alt="" width="64" height="64" /><div><h2>{name}</h2><p>{who}</p></div></div>
+        <ul>{points.map((point) => <li key={point}>{point}</li>)}</ul>
+        <StoreButtons play={play} appStore={appStore} app={name} />
+      </section>)}
+    </div>}
+    {info && !info.appStoreCustomer && <p className="site-note"><strong>Using an iPhone?</strong> You can shop on this website, no app needed.</p>}
   </Page>;
 }
 

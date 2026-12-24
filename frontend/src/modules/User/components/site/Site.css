@@ -45,7 +45,23 @@
 .user-main-content > .account-subpage:has(~ .site-footer) { flex-shrink: 0; min-height: 0; }
 .user-main-content > .account-subpage:has(~ .site-footer) > .account-subpage-body { padding-bottom: 32px; }
 .site-page { text-align: left; }
-.site-page--wide { max-width: 960px; }
+/* Become a Seller and Get the app: as wide as the footer, with a plain title instead of a second coloured bar. */
+.site-page--wide { max-width: 1232px; padding: 8px 16px 0; }
+.site-page--wide .account-page-header { position: static; gap: 8px; padding: 0 0 8px; background: none; color: #0f172a; box-shadow: none; }
+.site-page--wide .account-page-header button { width: 44px; height: 44px; margin-left: -8px; }
+.site-page--wide .account-page-header h1 { font-size: 20px; color: inherit; }
+.site-page.site-page--wide .account-subpage-body { gap: 32px; padding-inline: 0; padding-top: 0; }
+.site-heading { margin: 0 0 12px; font-size: 20px; font-weight: 800; color: #0f172a; }
+.site-icon { box-sizing: content-box; margin-bottom: 4px; padding: 9px; border-radius: 10px; background: color-mix(in srgb, var(--sf-action, #D91430) 12%, #fff); color: var(--sf-action-hover, #B50918); }
+.site-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; align-items: start; }
+.site-apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.site-app { display: flex; flex-direction: column; align-items: flex-start; padding: 24px; }
+.site-app-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.site-app-head img { flex: none; border-radius: 14px; }
+.site-app-head h2 { margin: 0; }
+.site-app-head p { margin: 0; color: #64748b; }
+.site-app .site-store-row { margin-top: auto; padding-top: 6px; }
+.site-page .site-note { margin: 0; }
 .site-page .account-subpage-body { gap: 16px; font-size: 14px; line-height: 1.6; color: #334155; }
 .site-card { padding: 18px 20px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
 .site-card h2 { margin: 0 0 8px; font-size: 17px; font-weight: 800; color: #0f172a; }
@@ -58,18 +74,40 @@
 .site-prewrap { white-space: pre-line; }
 .site-btn { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 18px; border-radius: 10px; background: var(--sf-action, #D91430); color: #fff; font-weight: 700; text-decoration: none; box-sizing: border-box; }
 .site-btn--light { background: #fff; color: var(--sf-action-hover, #B50918); }
-.site-hero { padding: 28px 24px; border-radius: 16px; background: linear-gradient(135deg, var(--sf-action-hover, #B50918), var(--sf-action, #D91430)); color: #fff; }
-.site-hero h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; color: #fff; }
-.site-hero p { margin: 0 0 18px; max-width: 60ch; font-size: 15px; color: #fff; }
+.site-hero { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 32px; align-items: center; padding: 40px; border-radius: 16px; background: linear-gradient(135deg, var(--sf-action-hover, #B50918), var(--sf-action, #D91430)); color: #fff; }
+.site-hero h2 { margin: 0 0 12px; font-size: clamp(24px, 3.2vw, 36px); line-height: 1.2; text-wrap: balance; color: #fff; }
+.site-hero-text p { margin: 0 0 22px; max-width: 52ch; font-size: 16px; color: #fff; }
+.site-hero-panel { padding: 20px 22px; border-radius: 14px; background: #fff; color: #334155; }
+.site-hero-panel h3 { margin: 0 0 8px; font-size: 16px; font-weight: 800; color: #0f172a; }
+.site-hero-panel p { margin: 10px 0 0; font-size: 13px; color: #64748b; }
+.site-hero-panel ul, .site-app ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.site-app ul { margin-bottom: 14px; }
+.site-hero-panel li, .site-app li { position: relative; padding-left: 24px; }
+.site-hero-panel li::before, .site-app li::before { content: "✓"; position: absolute; left: 0; font-weight: 800; color: var(--sf-action, #D91430); }
 .site-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.site-page .site-card > :is(.site-tiles, .site-steps) { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.site-tiles li, .site-steps li { display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; background: #f8fafc; }
+.site-page :is(.site-tiles, .site-steps) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.site-tiles li, .site-steps li { display: flex; flex-direction: column; gap: 4px; padding: 20px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
 .site-tiles strong, .site-steps strong { color: #0f172a; }
 .site-steps { counter-reset: step; }
-.site-steps li::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--sf-action, #D91430); color: #fff; font-weight: 800; }
+.site-steps li::before { margin-bottom: 4px; counter-increment: step; content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--sf-action, #D91430); color: #fff; font-weight: 800; }
 .site-contact { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .site-contact dt { font-weight: 700; color: #0f172a; }
 .site-contact dd { margin: 0; overflow-wrap: anywhere; }
+
+/* These pages have no side padding of their own, so the footer brings it. */
+.user-main-content:not(.page-home) > .site-footer { padding-inline: 16px; }
+.site-page .site-card p a { color: var(--sf-action-hover, #B50918); font-weight: 700; }
+@media (max-width: 1023px) { .site-page :is(.site-tiles, .site-steps) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 768px) {
+  .site-apps { grid-template-columns: minmax(0, 1fr); }
+  .site-hero { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px 20px; }
+}
+/* Phones: icon or number beside the text, so the page stays short. */
+@media (max-width: 560px) {
+  .site-page :is(.site-tiles, .site-steps) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .site-page :is(.site-tiles, .site-steps) li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; padding: 14px 16px; }
+  .site-tiles .site-icon, .site-steps li::before { grid-row: 1 / span 2; align-self: start; margin: 0; }
+}
 
 .site-app-strip { display: none; }
 @media (max-width: 768px) {
