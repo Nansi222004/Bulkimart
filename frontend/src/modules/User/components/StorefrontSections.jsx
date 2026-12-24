@@ -73,7 +73,7 @@ export function FestiveDealCard({ product, deal = false }) {
         )}
       </div>
       <div className="sf-festive-deal-title">{product.name}</div>
-      <div className="sf-festive-deal-price">From {money(price)}*</div>
+      <div className="sf-festive-deal-price">From {money(price)}</div>
     </article>
   );
 }

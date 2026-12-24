@@ -521,7 +521,6 @@ export function FestiveDealGridCard({ product, deal = false, palette = festivePa
         ) : (
           <View style={styles.festiveNoImage}><Text style={{ fontSize: 10, color: '#94a3b8' }}>Image</Text></View>
         )}
-        <Text style={styles.festiveInclOffers}>*Incl. All Offers</Text>
       </View>
       <View style={[styles.festiveTitleBanner, { backgroundColor: palette.soft, borderTopColor: palette.line }]}>
         <Text numberOfLines={1} style={[styles.festiveCardTitle, { color: palette.cardText }]}>{product.name}</Text>
@@ -532,7 +531,7 @@ export function FestiveDealGridCard({ product, deal = false, palette = festivePa
         end={{ x: 1, y: 1 }}
         style={styles.festivePriceBanner}
       >
-        <Text style={[styles.festivePriceText, { color: palette.onAccent }]}>From {inr(price)}*</Text>
+        <Text style={[styles.festivePriceText, { color: palette.onAccent }]}>From {inr(price)}</Text>
       </LinearGradient>
     </Pressable>
   );
@@ -842,7 +841,6 @@ const styles = StyleSheet.create({
   festiveCard: { borderRadius: 12, borderWidth: 1.5, borderColor: '#f59e0b', backgroundColor: '#ffffff', overflow: 'hidden', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2, marginBottom: 4 },
   festiveCardImageWrap: { width: '100%', aspectRatio: 1, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', position: 'relative', padding: 6 },
   festiveNoImage: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc' },
-  festiveInclOffers: { position: 'absolute', right: 2, top: 14, fontSize: 6.5, fontWeight: '700', color: '#94a3b8', transform: [{ rotate: '90deg' }] },
   festiveTitleBanner: { backgroundColor: '#fef3c7', paddingVertical: 3, paddingHorizontal: 4, borderTopWidth: 1, borderTopColor: '#fde68a' },
   festiveCardTitle: { fontSize: 10, fontWeight: '800', color: '#1e293b', textAlign: 'center' },
   festivePriceBanner: { paddingVertical: 5, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
