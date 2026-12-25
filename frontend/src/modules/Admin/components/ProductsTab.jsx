@@ -73,6 +73,7 @@ export const ProductsTab = ({ detailPage = false }) => {
   const [detailError, setDetailError] = useState('');
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailRetry, setDetailRetry] = useState(0);
+  const [activeImage, setActiveImage] = useState('');
   useEffect(() => {
     if (!detailPage || !productRoute) return;
     const controller = new AbortController(); let active = true;
@@ -108,6 +109,32 @@ export const ProductsTab = ({ detailPage = false }) => {
     const id = setTimeout(load, search ? 350 : 0);
     return () => clearTimeout(id);
   }, [load, search]);
+
+  // Everything the details page shows, worked out once.
+  const raw = selectedProduct?.raw || {};
+  const isDigital = selectedProduct?.fulfillmentType === 'digital';
+  const channelLabel = CHANNEL_LABEL[selectedProduct?.channel] || selectedProduct?.channel;
+  const isLive = selectedProduct?.status === 'approved' && selectedProduct?.isActive;
+  const statusLabel = isLive ? 'Live' : { approved: 'Hidden', rejected: 'Taken down', pending: 'Pending review' }[selectedProduct?.status] || selectedProduct?.status;
+  const variants = raw.variants || [];
+  const images = [...new Set([...(raw.images || []), ...variants.flatMap(variant => variant.images || [])].filter(Boolean))];
+  const mainImage = images.includes(activeImage) ? activeImage : images[0];
+  const easyReturns = raw.easyReturns;
+  const facts = !detailPage || !selectedProduct ? [] : [
+    ['Seller', selectedProduct.sellerName],
+    ['Category', selectedProduct.category],
+    ['Listing type', `${isDigital ? 'E-book' : 'Physical product'} · ${channelLabel}`],
+    ...(isDigital ? [
+      ['Author', selectedProduct.digital?.author || '—'],
+      ['Language', selectedProduct.digital?.language || '—'],
+      ['Digital file', `${selectedProduct.digital?.format?.toUpperCase() || 'PDF'} · ${selectedProduct.digital?.fileStatus || 'missing'} · ${fileSize(selectedProduct.digital?.fileSizeBytes)}`],
+    ] : []),
+    ['Stock', isDigital ? 'Not applicable' : variants.length > 1 ? `${selectedProduct.stock} across ${variants.length} variants` : `${selectedProduct.stock} ${selectedProduct.unit || 'units'}`],
+    ['SKU', raw.sku || 'Not recorded'],
+    ...(isDigital ? [] : [['Easy Returns', easyReturns?.enabled ? 'Offered' : 'Not offered']]),
+    ['Listed', selectedProduct.createdAt ? formatDateTime(selectedProduct.createdAt) : '—'],
+    ['Last updated', raw.updatedAt ? formatDateTime(raw.updatedAt) : 'Not recorded'],
+  ];
 
   return (
     <ModuleRecycleBinView module="products" label="Products">
@@ -294,108 +321,25 @@ export const ProductsTab = ({ detailPage = false }) => {
       </div>
 
       </>}
-      {detailPage && <div className="admin-product-detail-page">
-        <button type="button" className="admin-btn-sm details" onClick={closeAdminProduct}>← Back to Products</button>
-        {detailLoading && <p role="status">Loading latest product…</p>}
-        {detailError && <div role="alert">{detailError}<button type="button" onClick={() => setDetailRetry(value => value + 1)}>Retry product details</button></div>}
+      {detailPage && <div className="admin-product-detail-page admin-pd-top">
+        <button type="button" className="admin-btn-sm details inline" onClick={closeAdminProduct}>← Back to Products</button>
+        {detailLoading && <p className="admin-pd-note" role="status">Loading latest product…</p>}
+        {detailError && <div className="admin-pd-error" role="alert"><span>{detailError}</span><button type="button" onClick={() => setDetailRetry(value => value + 1)}>Retry product details</button></div>}
       </div>}
       {detailPage && selectedProduct && (
-        <section className="admin-product-detail-page" aria-label="Product details">
-          <div>
-            <div className="admin-modal-header">
-              <div>
-                <h1 className="admin-modal-title">{selectedProduct.name}</h1>
-                <span style={{ fontSize: 11, color: '#64748b', fontWeight: 700 }}>
-                  {selectedProduct.sellerName} • {CHANNEL_LABEL[selectedProduct.channel] || selectedProduct.channel}
-                </span>
+        <section className="admin-product-detail-page admin-pd" aria-label="Product details">
+          <header className="admin-pd-card admin-pd-header">
+            <div className="admin-pd-heading">
+              <h1 className="admin-pd-title">{selectedProduct.name}</h1>
+              <div className="admin-pd-meta">
+                <span className={`admin-status-pill ${isLive ? 'approved' : selectedProduct.status === 'rejected' ? 'rejected' : 'under-review'}`}>{statusLabel}</span>
+                <span>{selectedProduct.sellerName} • {channelLabel}</span>
               </div>
-
             </div>
-
-            <div style={{ padding: '16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {selectedProduct.image && (
-                <img
-                  src={selectedProduct.image}
-                  alt={selectedProduct.name}
-                  style={{ width: '100%', maxHeight: 200, objectFit: 'contain', borderRadius: 10, backgroundColor: '#f8fafc' }}
-                />
-              )}
-
-              <div className="admin-item-row">
-                <span className="admin-item-label">Seller</span>
-                <span className="admin-item-value">{selectedProduct.sellerName}</span>
-              </div>
-              <div className="admin-item-row">
-                <span className="admin-item-label">Listing type</span>
-                <span className="admin-item-value">
-                  {selectedProduct.fulfillmentType === 'digital' ? 'E-book' : 'Physical product'} · {CHANNEL_LABEL[selectedProduct.channel] || selectedProduct.channel}
-                </span>
-              </div>
-              {selectedProduct.fulfillmentType === 'digital' && <>
-                <div className="admin-item-row">
-                  <span className="admin-item-label">Author</span>
-                  <span className="admin-item-value">{selectedProduct.digital?.author || '—'}</span>
-                </div>
-                <div className="admin-item-row">
-                  <span className="admin-item-label">Language</span>
-                  <span className="admin-item-value">{selectedProduct.digital?.language || '—'}</span>
-                </div>
-                <div className="admin-item-row">
-                  <span className="admin-item-label">Digital file</span>
-                  <span className="admin-item-value">
-                    {selectedProduct.digital?.format?.toUpperCase() || 'PDF'} · {selectedProduct.digital?.fileStatus || 'missing'} · {fileSize(selectedProduct.digital?.fileSizeBytes)}
-                  </span>
-                </div>
-              </>}
-              <div className="admin-item-row">
-                <span className="admin-item-label">Price / MRP</span>
-                <span className="admin-item-value">
-                  {money(selectedProduct.price)} / {money(selectedProduct.mrp)}
-                </span>
-              </div>
-              <div className="admin-item-row">
-                <span className="admin-item-label">Stock</span>
-                <span className="admin-item-value">
-                  {selectedProduct.fulfillmentType === 'digital' ? 'Not applicable' : `${selectedProduct.stock} ${selectedProduct.unit || 'units'}`}
-                </span>
-              </div>
-              <div className="admin-item-row">
-                <span className="admin-item-label">Category</span>
-                <span className="admin-item-value">{selectedProduct.category}</span>
-              </div>
-              <div className="admin-item-row">
-                <span className="admin-item-label">Listed</span>
-                <span className="admin-item-value">
-                  {selectedProduct.createdAt
-                    ? formatDateTime(selectedProduct.createdAt)
-                    : '—'}
-                </span>
-              </div>
-              {selectedProduct.raw?.easyReturns?.enabled ? (
-                <div style={{ border: '1px solid #67e8f9', background: '#ecfeff', borderRadius: 10, padding: 10, margin: '8px 0' }}>
-                  <strong>Easy Returns: offered</strong>
-                  <p style={{ margin: '4px 0' }}>Extra charge: {money(selectedProduct.raw.easyReturns.extraCharge)} per unit · Window: {selectedProduct.raw.easyReturns.windowDays} days · No Easy Returns price = normal price</p>
-                  <p style={{ margin: '4px 0' }}>{selectedProduct.raw.easyReturns.policyText}</p>
-                  {selectedProduct.raw.easyReturns.conditions?.length ? <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{selectedProduct.raw.easyReturns.conditions.map(c => <li key={c}>{c}</li>)}</ul> : null}
-                </div>
-              ) : selectedProduct.fulfillmentType !== 'digital' ? <p>Easy Returns: not offered</p> : null}
-              <p>Status: {selectedProduct.status} · {selectedProduct.isActive ? 'Active' : 'Inactive'}</p>
-              <p>SKU: {selectedProduct.raw?.sku || 'Not recorded'} · Updated: {selectedProduct.raw?.updatedAt ? formatDateTime(selectedProduct.raw.updatedAt) : 'Not recorded'}</p>
-              {(selectedProduct.raw?.variants || []).map(variant => <article key={variant._id || variant.sku}><strong>{variant.name || variant.sku}</strong><p>SKU: {variant.sku} · Stock: {variant.stock} · Price: {money(variant.price)}</p></article>)}
-              {selectedProduct.desc && (
-                <div>
-                  <div className="admin-item-label" style={{ marginBottom: 4 }}>Description</div>
-                  <p style={{ margin: 0, fontSize: 12, color: '#475569', lineHeight: 1.6 }}>
-                    {selectedProduct.desc}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="admin-product-modal-actions">
+            <div className="admin-pd-actions">
               <button
-                className="admin-btn-sm details"
-                style={{ background: '#fff', borderColor: '#fecaca', color: '#b91c1c' }}
+                type="button"
+                className="admin-btn-sm inline admin-pd-danger-outline"
                 onClick={() => confirmDeleteProduct(selectedProduct)}
                 disabled={deletingProductId === selectedProduct.id}
               >
@@ -403,40 +347,93 @@ export const ProductsTab = ({ detailPage = false }) => {
               </button>
               {selectedProduct.status === 'pending' ? (
                 <>
-                  <button
-                    className="admin-btn-sm details"
-                    style={{ background: '#fee2e2', color: '#b91c1c' }}
-                    onClick={() => takeDownProduct(selectedProduct.id, undefined, { pending: true })}
-                  >
+                  <button type="button" className="admin-btn-sm inline admin-pd-danger" onClick={() => takeDownProduct(selectedProduct.id, undefined, { pending: true })}>
                     Reject
                   </button>
-                  <button
-                    className="admin-btn-sm details admin-product-primary-action"
-                    style={{ background: '#dcfce7', color: '#166534', flex: 1 }}
-                    onClick={() => restoreProduct(selectedProduct.id, { pending: true })}
-                  >
+                  <button type="button" className="admin-btn-sm inline admin-pd-success" onClick={() => restoreProduct(selectedProduct.id, { pending: true })}>
                     Approve listing
                   </button>
                 </>
               ) : selectedProduct.status === 'rejected' ? (
-                <button
-                  className="admin-btn-sm details admin-product-primary-action"
-                  style={{ background: '#dcfce7', color: '#166534', flex: 1 }}
-                  onClick={() => restoreProduct(selectedProduct.id)}
-                >
+                <button type="button" className="admin-btn-sm inline admin-pd-success" onClick={() => restoreProduct(selectedProduct.id)}>
                   Put back on the storefront
                 </button>
               ) : (
-                <button
-                  className="admin-btn-sm details admin-product-primary-action"
-                  style={{ background: '#fee2e2', color: '#b91c1c', flex: 1 }}
-                  onClick={() => takeDownProduct(selectedProduct.id)}
-                >
+                <button type="button" className="admin-btn-sm inline admin-pd-danger" onClick={() => takeDownProduct(selectedProduct.id)}>
                   Take down
                 </button>
               )}
             </div>
+          </header>
+
+          {selectedProduct.status === 'rejected' && selectedProduct.rejectionReason && (
+            <p className="admin-pd-error">Reason given to the seller: {selectedProduct.rejectionReason}</p>
+          )}
+
+          <div className="admin-pd-grid">
+            <div className="admin-pd-card admin-pd-gallery">
+              {mainImage
+                ? <img className="admin-pd-image" src={mainImage} alt={selectedProduct.name} />
+                : <div className="admin-pd-image admin-pd-no-image">No photo</div>}
+              {images.length > 1 && (
+                <div className="admin-pd-thumbs">
+                  {images.map((src, index) => (
+                    <button key={src} type="button" className={`admin-pd-thumb${src === mainImage ? ' active' : ''}`} aria-label={`Show photo ${index + 1}`} aria-pressed={src === mainImage} onClick={() => setActiveImage(src)}>
+                      <img src={src} alt="" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="admin-pd-card">
+              <div className="admin-pd-price">
+                <strong>{money(selectedProduct.price)}</strong>
+                {Number(selectedProduct.mrp) > Number(selectedProduct.price) && <span>MRP <s>{money(selectedProduct.mrp)}</s></span>}
+              </div>
+              <dl className="admin-pd-facts">
+                {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              </dl>
+            </div>
           </div>
+
+          {variants.length > 0 && (
+            <div className="admin-pd-card">
+              <h2 className="admin-pd-subtitle">Variants ({variants.length})</h2>
+              <div className="admin-pd-table-wrap">
+                <table className="admin-pd-table">
+                  <thead><tr><th>Variant</th><th>SKU</th><th className="num">Price</th><th className="num">MRP</th><th className="num">Stock</th></tr></thead>
+                  <tbody>
+                    {variants.map(variant => (
+                      <tr key={variant._id || variant.sku}>
+                        <td><strong>{variant.name || variant.sku}</strong></td>
+                        <td>{variant.sku || '—'}</td>
+                        <td className="num">{money(variant.price)}</td>
+                        <td className="num">{variant.mrp ? money(variant.mrp) : '—'}</td>
+                        <td className={`num${!isDigital && Number(variant.stock) <= 0 ? ' out' : ''}`}>{variant.stock}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {selectedProduct.desc && (
+            <div className="admin-pd-card">
+              <h2 className="admin-pd-subtitle">Description</h2>
+              <p className="admin-pd-desc">{selectedProduct.desc}</p>
+            </div>
+          )}
+
+          {easyReturns?.enabled && (
+            <div className="admin-pd-card">
+              <h2 className="admin-pd-subtitle">Easy Returns</h2>
+              <p className="admin-pd-desc">Extra charge: {money(easyReturns.extraCharge)} per unit · Window: {easyReturns.windowDays} days · No Easy Returns price = normal price</p>
+              {easyReturns.policyText && <p className="admin-pd-desc">{easyReturns.policyText}</p>}
+              {easyReturns.conditions?.length ? <ul className="admin-pd-desc">{easyReturns.conditions.map(c => <li key={c}>{c}</li>)}</ul> : null}
+            </div>
+          )}
         </section>
       )}
     </ModuleRecycleBinView>

@@ -600,7 +600,7 @@ export const getProductDetailAdmin = asyncHandler(async (req, res) => {
   await assertRecordAccess(req, 'products', req.params.id);
   const product = await Product.findById(req.params.id).populate('category', 'name').populate('sellerId', 'businessName storeDetails.name').lean();
   if (!product || product.isDeleted) throw httpError(404, 'Product unavailable');
-  const keys = ['_id','name','description','type','fulfillmentType','images','sellerId','sellerName','category','price','mrp','stock','unit','sku','variants','status','isActive','isFeatured','isSponsored','sponsoredRank','rejectionReason','createdAt','updatedAt'];
+  const keys = ['_id','name','description','type','fulfillmentType','images','sellerId','sellerName','category','price','mrp','stock','unit','sku','variants','status','isActive','isFeatured','isSponsored','sponsoredRank','rejectionReason','easyReturns','createdAt','updatedAt'];
   const data = Object.fromEntries(keys.map(key => [key, product[key]]));
   if (product.fulfillmentType === 'digital') data.digital = {
     author: product.digital?.author, language: product.digital?.language, format: product.digital?.format,

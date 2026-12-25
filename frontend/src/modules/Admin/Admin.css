@@ -666,23 +666,6 @@
   border-radius: 999px;
 }
 
-.admin-product-modal-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--admin-border-color);
-}
-
-.admin-product-modal-actions .admin-btn-sm {
-  min-width: 0;
-  width: 100%;
-}
-
-.admin-product-modal-actions .admin-product-primary-action {
-  grid-column: 1 / -1;
-}
-
 .admin-ebook-review-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
