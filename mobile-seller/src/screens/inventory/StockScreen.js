@@ -114,7 +114,7 @@ export default function StockScreen({ route }) {
     return rows.filter((p) => {
       const h = stockHealth(p.stock);
       const matches = filter === 'all' || (filter === 'in' && p.stock > 0) || (filter === 'low' && h === 'low') || (filter === 'out' && h === 'out');
-      return matches && (!q || (p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q));
+      return matches && (!q || (p.name || '').toLowerCase().includes(q) || [p.sku, ...(p.variants || []).map((v) => v.sku)].some((s) => (s || '').toLowerCase().includes(q)));
     });
   }, [rows, filter, search]);
   const k = data?.kpis;

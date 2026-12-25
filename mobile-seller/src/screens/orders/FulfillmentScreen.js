@@ -193,7 +193,7 @@ export default function FulfillmentScreen({ route, navigation }) {
           ) : null}
           <View style={styles.dims}>
             {DIMENSIONS.map((k) => (
-              <AppInput key={k} style={styles.flex} label={`${k[0].toUpperCase()}${k.slice(1)} (cm)`} keyboardType="decimal-pad" value={size[k]} editable={!busy}
+              <AppInput key={k} style={styles.flex} label={`${{ length: 'Length', breadth: 'Width', height: 'Height' }[k]} (cm)`} keyboardType="decimal-pad" value={size[k]} editable={!busy}
                 onChangeText={(t) => setSize((s) => ({ ...s, [k]: t.replace(/[^0-9.]/g, '') }))} />
             ))}
           </View>

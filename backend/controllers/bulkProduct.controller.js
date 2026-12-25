@@ -22,6 +22,7 @@ import { JWT_SECRET, JWT_ALGORITHM } from '../config/jwt.js';
 import jwt from 'jsonwebtoken';
 import JSZip from 'jszip';
 import { validateBulkRows } from '../services/bulkProductValidation.service.js';
+import { findUsedSkus } from '../services/variantSku.service.js';
 import { categoryDefaultGstRate } from '../services/productGstDefaults.service.js';
 import { parseSpreadsheet, generateBulkTemplateExcelJS } from '../utils/excelParser.js';
 
@@ -219,6 +220,7 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
   const blockedBrandKeys = await blockedBrandKeysFor(seller?._id);
   const { products, errors } = await validateBulkRows(rows, categories, imageMap, {
     getFields, blockedBrandKeys, getDefaultGst: (categoryId, subCategoryId) => categoryDefaultGstRate(subCategoryId, categoryId),
+    getUsedSkus: (skus) => findUsedSkus(skus, { sellerId: seller?._id || req.user?.sellerId }),
   });
   if (errors.length) throw httpError(400, 'Product sheet validation failed. Fix the listed rows and upload again. No products were imported.', { errors });
   if (!products.length) throw httpError(400, 'The sheet contains only examples or comments. Add your product rows.');

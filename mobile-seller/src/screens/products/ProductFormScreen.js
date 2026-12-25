@@ -10,6 +10,7 @@ import SwitchRow from '../../components/SwitchRow';
 import ImageManager from '../../components/ImageManager';
 import ProductVideos from '../../components/ProductVideos';
 import CategoryField from '../../components/CategoryField';
+import VariantComboPicker from '../../components/VariantComboPicker';
 import CategoryUploadField from '../../components/CategoryUploadField';
 import UploadProgress from '../../components/UploadProgress';
 import { InlineNotice } from '../../components/StateViews';
@@ -173,6 +174,17 @@ export default function ProductFormScreen({ route, navigation }) {
     return { ...f, variants: [...f.variants, fresh] };
   });
   const removeVariant = (index) => touch() || setForm((f) => ({ ...f, variants: f.variants.filter((_, i) => i !== index) }));
+  // A variant already on the product is removed only after a confirmation, and only once the product is saved.
+  // The last saved one stays (edit it instead): the server matches a product's variants by the saved ones it gets back.
+  const canRemoveVariant = (v) => form.variants.length > 1 && (!v._id || form.variants.filter((x) => x._id).length > 1);
+  const askRemoveVariant = (index) => {
+    const v = form.variants[index];
+    if (!v?._id) { removeVariant(index); return; }
+    showAlert('Remove variant', `Remove "${v.name || `Variant ${index + 1}`}" from this product? Customers will not be able to buy it after you save.`, [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => removeVariant(index) },
+    ]);
+  };
   const pick = (update) => { touch(); setPicks(update); };
   const changeImages = (next) => { touch(); setImages(next); };
 
@@ -402,11 +414,12 @@ export default function ProductFormScreen({ route, navigation }) {
         <Text style={type.small}>{variantFields.length
           ? `Each variant is one ${variantFields.map((f) => f.label).join(' + ')} combination with its own price and stock.`
           : 'Selling price, MRP, stock, unit and weight are set per variant.'}</Text>
+        <VariantComboPicker key={category.id} fields={fields} variants={form.variants} disabled={saving} stockLocked={form.deliveryMethod === 'fbb'} onChange={(list) => set('variants', list)} />
         {form.variants.map((v, i) => (
           <View key={v._id || `new-${i}`} style={styles.variant}>
             <View style={styles.variantHead}>
-              <Text style={type.label}>Variant {i + 1}{v.sku ? ` · ${v.sku}` : ''}</Text>
-              {form.variants.length > 1 && !v._id ? <AppButton small variant="ghost" title="Remove" disabled={saving} onPress={() => removeVariant(i)} /> : null}
+              <Text style={type.label}>Variant {i + 1}</Text>
+              {canRemoveVariant(v) ? <AppButton small variant="ghost" title="Remove" disabled={saving} onPress={() => askRemoveVariant(i)} /> : null}
             </View>
             <AppInput label="Name" required value={String(v.name ?? '')} editable={!saving} onChangeText={(t) => setVariant(i, 'name', t)}
               hint={variantFields.length ? `e.g. ${variantFields.map((f) => f.options?.[0]?.label || f.label).join(' / ')}` : undefined} />
@@ -417,13 +430,15 @@ export default function ProductFormScreen({ route, navigation }) {
               <CategoryUploadField label="Variant photo (optional)" hint="e.g. this colour. The product photos are used when empty." kind="image"
                 value={v.images?.[0] || ''} disabled={saving} onChange={(url) => setVariant(i, 'images', url ? [url] : [])} />
             ) : null}
+            <AppInput label="SKU ID (optional)" value={String(v.sku ?? '')} maxLength={40} autoCapitalize="characters" editable={!saving} onChangeText={(t) => setVariant(i, 'sku', t)}
+              hint="Your own code for this variant. Leave it empty to get one automatically." />
             <View style={styles.pair}>
               <AppInput style={styles.half} label="Selling price (₹)" required keyboardType="decimal-pad" value={String(v.price ?? '')} editable={!saving} onChangeText={(t) => setVariant(i, 'price', t.replace(/[^0-9.]/g, ''))} />
               <AppInput style={styles.half} label="MRP (₹)" keyboardType="decimal-pad" value={String(v.mrp ?? '')} editable={!saving} onChangeText={(t) => setVariant(i, 'mrp', t.replace(/[^0-9.]/g, ''))} />
             </View>
             <View style={styles.pair}>
               <AppInput style={styles.half} label={form.deliveryMethod === 'fbb' ? 'Stock (warehouse)' : 'Stock'} required={form.deliveryMethod !== 'fbb'} keyboardType="number-pad" value={String(v.stock ?? '')} editable={!saving && form.deliveryMethod !== 'fbb'} onChangeText={(t) => setVariant(i, 'stock', t.replace(/\D/g, ''))} />
-              <AppInput style={styles.half} label="Weight" keyboardType="decimal-pad" value={String(v.weight ?? '')} editable={!saving} onChangeText={(t) => setVariant(i, 'weight', t.replace(/[^0-9.]/g, ''))} />
+              <AppInput style={styles.half} label="Weight (g)" keyboardType="decimal-pad" value={String(v.weight ?? '')} editable={!saving} onChangeText={(t) => setVariant(i, 'weight', t.replace(/[^0-9.]/g, ''))} />
             </View>
             <OptionPicker label="Unit" value={v.unit || 'piece'} disabled={saving} options={UNITS.map((u) => ({ value: u, label: u }))} onChange={(u) => setVariant(i, 'unit', u)} />
           </View>
@@ -446,7 +461,7 @@ export default function ProductFormScreen({ route, navigation }) {
         </View>
         <Text style={type.small}>Package size when packed (cm). Optional; filled in for you when you book a courier.</Text>
         <View style={styles.pair}>
-          {[['pkgLength', 'Length'], ['pkgBreadth', 'Breadth'], ['pkgHeight', 'Height']].map(([key, label]) => (
+          {[['pkgLength', 'Length'], ['pkgBreadth', 'Width'], ['pkgHeight', 'Height']].map(([key, label]) => (
             <AppInput key={key} style={styles.half} label={`${label} (cm)`} keyboardType="decimal-pad" maxLength={6} value={String(form[key] ?? '')}
               editable={!saving} onChangeText={(t) => set(key, t.replace(/[^0-9.]/g, ''))} />
           ))}

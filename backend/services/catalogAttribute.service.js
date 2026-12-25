@@ -301,17 +301,17 @@ export function parsePackageDimensions(raw) {
   if (raw === undefined || raw === null || raw === '') return undefined;
   let value = raw;
   if (typeof raw === 'string') {
-    try { value = JSON.parse(raw); } catch { throw httpError(400, 'Package size must be length, breadth and height in cm'); }
+    try { value = JSON.parse(raw); } catch { throw httpError(400, 'Package size must be length, width and height in cm'); }
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Package size must be length, breadth and height in cm');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(400, 'Package size must be length, width and height in cm');
   const keys = ['length', 'breadth', 'height'];
   const blank = (v) => v === undefined || v === null || String(v).trim() === '';
   if (keys.every((k) => blank(value[k]))) return undefined;
-  if (keys.some((k) => blank(value[k]))) throw httpError(400, 'Enter all three package measurements (length, breadth and height) or leave them all empty');
+  if (keys.some((k) => blank(value[k]))) throw httpError(400, 'Enter all three package measurements (length, width and height) or leave them all empty');
   const out = {};
   for (const k of keys) {
     const n = Number(value[k]);
-    if (!Number.isFinite(n) || n <= 0 || n > 500) throw httpError(400, `Package ${k} must be more than 0 and at most 500 cm`);
+    if (!Number.isFinite(n) || n <= 0 || n > 500) throw httpError(400, `Package ${k === 'breadth' ? 'width' : k} must be more than 0 and at most 500 cm`);
     out[k] = Math.round(n * 10) / 10;
   }
   return out;
@@ -331,6 +331,24 @@ export const applyVariantAttributes = (variants, variantOptions) => variants.map
   const cleanImages = cleanVariantImages(images);
   return { ...rest, ...(options.length ? { options } : {}), ...(cleanImages ? { images: cleanImages } : {}) };
 });
+
+/**
+ * The product's variants with each option's customer-facing text (`display`, e.g. "XL" for the stored "xl") and its
+ * place in the Admin's option list (`sort`, so sizes read S, M, L), for the choices on the product page.
+ */
+export async function labelVariantOptions(product) {
+  const variants = product?.variants || [];
+  if (!variants.some((v) => v.options?.length)) return variants;
+  const fields = await resolveCategoryFields(product.category?._id || product.category, product.subCategory?._id || product.subCategory);
+  const byCode = new Map(fields.map((f) => [f.code, f]));
+  return variants.map((v) => ({ ...v, options: (v.options || []).map((o) => {
+    const f = byCode.get(o.code);
+    if (!f) return o;
+    const at = (f.options || []).findIndex((x) => x.value === String(o.value));
+    const text = at >= 0 ? f.options[at].label : String(o.value);
+    return { ...o, label: f.label || o.label, display: f.unit ? `${text} ${f.unit}` : text, ...(at >= 0 ? { sort: at } : {}) };
+  }) }));
+}
 
 /**
  * The product page's specification table: the product's details and its variants' options, with option labels

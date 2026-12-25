@@ -164,6 +164,7 @@ export default function BulkUploadScreen({ navigation, route }) {
           <Step number="2" title="Fill one row per product">
             <Text style={type.small}>• Required: Main Category, Product Name, Sell Price, Stock and a Primary Image.</Text>
             <Text style={type.small}>• Variants (500 g / 1 kg, S / M / L): repeat the same Product Name on several rows, one row per variant, each with its own Variant Name, price and stock.</Text>
+            <Text style={type.small}>• SKU ID is optional: your own code for each row, different on every row. Leave it empty and one is given automatically.</Text>
             <Text style={type.small}>• Teal columns are category fields; fill the ones your category uses. Dark-teal ones are required for some categories.</Text>
             <Text style={type.small}>• Images: type the photo's file name (e.g. amul-milk.jpg) and add the photo to a ZIP, or paste a full https:// image link.</Text>
           </Step>

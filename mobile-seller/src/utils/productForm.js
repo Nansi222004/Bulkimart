@@ -154,6 +154,8 @@ export function validateProductForm(form, ctx) {
     else if (!Number.isSafeInteger(Number(v.stock))) errs.variants.push(`${label} stock must be a whole number`);
     if (!blank(v.mrp) && Number(v.price) > Number(v.mrp)) errs.variants.push(`${label} price cannot exceed MRP`);
     if (!blank(v.weight) && !(Number(v.weight) >= 0)) errs.variants.push(`${label} weight must be a number`);
+    const sku = skuProblem(variants, i);
+    if (sku) errs.variants.push(`${label} ${sku}`);
   });
 
   const hasCover = ctx.photoCount > 0 || (ctx.isEditing && ctx.existingPhotoCount > 0);
@@ -169,6 +171,8 @@ const variantPayload = (v, withId) => ({
   mrp: !blank(v.mrp) ? Number(v.mrp) : Number(v.price),
   stock: Number(v.stock),
   unit: v.unit || 'piece',
+  // SKU ID: empty = assigned by the server.
+  ...(v.sku !== undefined ? { sku: String(v.sku ?? '').trim() } : {}),
   ...(!blank(v.weight) ? { weight: Number(v.weight) } : {}),
   ...(v.options && Object.keys(v.options).length ? { options: v.options } : {}),
   ...(Array.isArray(v.images) ? { images: v.images.filter(Boolean) } : {}),
@@ -184,6 +188,7 @@ const appendDetails = (fd, form) => {
 };
 
 import { isValidIsoDate } from './dateFormat';
+import { skuProblem } from './variantCombos';
 
 // All three or none; the server rejects a partial size. An empty object clears a saved size.
 export const packageDimensions = (form) => {
@@ -222,7 +227,7 @@ export function validateCategoryFields(form, fields) {
   if (!emptyValue(form.dispatchDays) && !(Number.isInteger(Number(form.dispatchDays)) && Number(form.dispatchDays) >= 0 && Number(form.dispatchDays) <= 30)) errs.push('Dispatch time must be 0 to 30 days');
   const pkg = [form.pkgLength, form.pkgBreadth, form.pkgHeight];
   if (pkg.some((v) => !emptyValue(v))) {
-    if (pkg.some((v) => emptyValue(v))) errs.push('Enter all three package measurements (length, breadth, height) or leave them all empty');
+    if (pkg.some((v) => emptyValue(v))) errs.push('Enter all three package measurements (length, width, height) or leave them all empty');
     else if (pkg.some((v) => !(Number(v) > 0 && Number(v) <= 500))) errs.push('Package measurements must be more than 0 and at most 500 cm');
   }
   return errs;
@@ -230,7 +235,7 @@ export function validateCategoryFields(form, fields) {
 
 const appendImages = (fd, images) => images.forEach((image) => fd.append('images', { uri: image.uri, name: image.name, type: image.type }));
 
-// Same fields, order and rules as submitNewProduct (physical retail). A new product's SKU is never sent.
+// Same fields, order and rules as submitNewProduct (physical retail). The product's own SKU is never sent; each variant carries its SKU ID.
 export function buildCreateFormData(form, channel, images) {
   const fd = new FormData();
   fd.append('roleContext', 'seller');

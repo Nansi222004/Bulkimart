@@ -11,6 +11,8 @@ import React, { useState, useEffect, useRef, useMemo, useContext } from 'react';
 import SellerContext from '../context/SellerContext';
 import { apiUrl } from '../../../utils/api';
 import { applyFieldDefaults, BrandRegisterHint, CategoryFieldInput, CategoryUploadInput, useCategoryFields, validateCategoryDetails } from './CategoryDetailsFields';
+import VariantComboPicker from './VariantComboPicker';
+import { skuProblem } from '../utils/variantCombos';
 import ProductVideosField from './ProductVideosField';
 import DeliveryMethodField from './DeliveryMethodField';
 import './ProductModal.css';
@@ -376,12 +378,12 @@ export const ProductModal = () => {
 
   // Mirrors the server's own checks — every variant needs a name, a positive
   // price, a non-negative stock, and a selling price that never exceeds MRP.
-  const variantErrors = variants.map((v) => {
+  const variantErrors = variants.map((v, i) => {
     if (!v.name || !String(v.name).trim()) return 'needs a name';
     if (!wholesaleProductEditor && (v.price === '' || v.price === undefined || Number(v.price) <= 0)) return 'needs a valid selling price';
     if (v.stock === '' || v.stock === undefined || Number(v.stock) < 0) return 'stock cannot be negative';
     if (!wholesaleProductEditor && v.mrp !== '' && v.mrp !== undefined && Number(v.price) > Number(v.mrp)) return 'price cannot be higher than its MRP';
-    return '';
+    return skuProblem(variants, i);
   });
 
   const tabs = useMemo(() => [
@@ -934,6 +936,9 @@ export const ProductModal = () => {
                   <button type="button" disabled={wholesaleOnly||savingWholesale||savingProduct} onClick={addVariant} style={S.addBtn}>+ ADD</button>
                 </div>
 
+                {!wholesaleProductEditor && !wholesaleOnly && <VariantComboPicker key={effectiveCategoryId} fields={categoryFields.fields} variants={variants} disabled={savingWholesale || savingProduct} stockLocked={isFbbListing}
+                  onChange={(list) => setNewProductForm((f) => ({ ...f, variants: list }))} />}
+
                 {variants.length === 0 ? (
                   <div style={S.emptyState}>
                     No variants yet — add one to set pricing and stock.
@@ -961,7 +966,8 @@ export const ProductModal = () => {
                               </div>
                             ) : null}
                           </div>
-                          {variants.length > 1 && (
+                          {/* The last saved variant stays (edit it instead): the server matches a product's variants by the saved ones it gets back. */}
+                          {variants.length > 1 && (!v._id || variants.filter((x) => x._id).length > 1) && (
                             <button type="button" disabled={wholesaleOnly||savingWholesale||savingProduct} onClick={() => removeVariant(i)} style={S.trashBtn} aria-label="Remove variant">
                               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                                 <polyline points="3 6 5 6 21 6" />
@@ -1005,6 +1011,12 @@ export const ProductModal = () => {
                               style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
                               onChange={(e) => updateVariant(i, 'weight', e.target.value)} />
                           </div>
+                          {!wholesaleProductEditor && <div style={S.variantField}>
+                            <label style={S.microLabel}>SKU ID (OPTIONAL)</label>
+                            <input readOnly={wholesaleOnly||savingWholesale||savingProduct} type="text" maxLength={40} className="onboarding-input" placeholder="Automatic" title="Your own code for this variant. Leave it empty to get one automatically." value={v.sku || ''} aria-label={`Variant ${i+1} SKU ID`}
+                              style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
+                              onChange={(e) => updateVariant(i, 'sku', e.target.value)} />
+                          </div>}
                         </div>
                         {wholesaleProductEditor && <div className="seller-offer-variant-details"><label className="seller-offer-field">SKU<input className="onboarding-input" value={v.sku || ''} disabled={savingProduct} onChange={e=>updateVariant(i,'sku',e.target.value)} /></label><VariantAttributesEditor value={v.attributes} disabled={savingProduct} onChange={value=>updateVariant(i,'attributes',value)}/></div>}
                         {variantErrors[i] && <div style={S.errorText}>{v.name || `Variant ${i + 1}`} {variantErrors[i]}.</div>}
@@ -1130,7 +1142,7 @@ export const ProductModal = () => {
                           <label className="onboarding-label">Barcode / GTIN<input className="onboarding-input" inputMode="numeric" maxLength={14} disabled={savingProduct} value={newProductForm.barcode ?? ''} onChange={(e) => setNewProductForm((f) => ({ ...f, barcode: e.target.value.replace(/\D/g, '') }))} /></label>
                           <label className="onboarding-label">Country of origin<input className="onboarding-input" maxLength={60} placeholder="India" disabled={savingProduct} value={newProductForm.countryOfOrigin ?? ''} onChange={(e) => setNewProductForm((f) => ({ ...f, countryOfOrigin: e.target.value }))} /></label>
                           <label className="onboarding-label">Dispatch in (days)<input className="onboarding-input" inputMode="numeric" maxLength={2} placeholder="e.g. 1" disabled={savingProduct} value={newProductForm.dispatchDays ?? ''} onChange={(e) => setNewProductForm((f) => ({ ...f, dispatchDays: e.target.value.replace(/\D/g, '') }))} /></label>
-                          {[['pkgLength', 'Package length (cm)'], ['pkgBreadth', 'Package breadth (cm)'], ['pkgHeight', 'Package height (cm)']].map(([key, label]) => (
+                          {[['pkgLength', 'Package length (cm)'], ['pkgBreadth', 'Package width (cm)'], ['pkgHeight', 'Package height (cm)']].map(([key, label]) => (
                             <label key={key} className="onboarding-label">{label}<input className="onboarding-input" inputMode="decimal" maxLength={6} disabled={savingProduct} value={newProductForm[key] ?? ''} onChange={(e) => setNewProductForm((f) => ({ ...f, [key]: e.target.value.replace(/[^0-9.]/g, '') }))} /></label>
                           ))}
                         </div>

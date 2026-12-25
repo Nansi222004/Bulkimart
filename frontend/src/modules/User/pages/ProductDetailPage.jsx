@@ -7,6 +7,7 @@ import { useUser } from '../context/UserContext';
 import { useProducts } from '../hooks/useProducts';
 import { useProductDeliveryOptions } from '../hooks/useDeliveryOptions';
 import { formatCurrency } from '../utils/helpers';
+import { optionState, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
 import { apiUrl } from '../../../utils/api';
 import ProductWholesaleOffer from '../components/ProductWholesaleOffer';
 import { useProductWholesale } from '../hooks/useProductWholesale';
@@ -384,6 +385,16 @@ const ProductDetailPage = () => {
 
   if (!product) return null;
 
+  // Size / Colour … as buttons when the options tell every variant apart; otherwise the plain variant list.
+  const optionGroups = variantOptionGroups(productVariants);
+  const chooseVariant = (id) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set('variant', id);
+    window.history.pushState(deeperProductState(), '', window.location.pathname + '?' + params);
+    setSelectedVariantId(id);
+    window.dispatchEvent(new Event('app:locationchange'));
+  };
+
   const promptCartSignIn = () => {
     if (currentUser) return false;
     setCartActionError('');
@@ -555,10 +566,26 @@ const ProductDetailPage = () => {
           <button type="button" className="pd-view-details-btn" onClick={showProductInfo}>View details</button>
         </div>
 
-        {productVariants.length > 1 && (
+        {optionGroups.map((group) => (
+          <div key={group.code} className="pd-options">
+            <span id={`pd-option-${group.code}`} className="pd-options-label">{group.label}</span>
+            <div className="pd-options-row" role="group" aria-labelledby={`pd-option-${group.code}`}>
+              {group.values.map(({ value, text }) => {
+                const state = optionState(productVariants, selectedVariant, group.code, value);
+                return (
+                  <button key={value} type="button" className={`pd-option is-${state}`} aria-pressed={state === 'selected'} disabled={wholesale.pending} title={state === 'out' ? 'Out of stock' : undefined}
+                    onClick={() => { const next = variantForOption(productVariants, selectedVariant, group.code, value); if (next && state !== 'selected') chooseVariant(variantId(next)); }}>
+                    {text}{state === 'out' && <span className="pd-option-note"> (out of stock)</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        {!optionGroups.length && productVariants.length > 1 && (
           <label style={{ display: 'grid', gap: 6, margin: '12px 0', color: '#172B4D', fontWeight: 700, fontSize: 13 }}>
             Choose pack / variant
-            <select aria-label="Choose pack / variant" disabled={wholesale.pending} value={selectedVariantId} onChange={(event) => {const params=new URLSearchParams(window.location.search);params.set('variant',event.target.value);window.history.pushState(deeperProductState(),'',window.location.pathname+'?'+params);setSelectedVariantId(event.target.value);window.dispatchEvent(new Event('app:locationchange'));}} style={{ minHeight: 42, border: '1px solid #E2E8F0', borderRadius: 10, padding: '0 12px', background: '#fff', color: '#172B4D' }}>
+            <select aria-label="Choose pack / variant" disabled={wholesale.pending} value={selectedVariantId} onChange={(event) => chooseVariant(event.target.value)} style={{ minHeight: 42, border: '1px solid #E2E8F0', borderRadius: 10, padding: '0 12px', background: '#fff', color: '#172B4D' }}>
               {productVariants.map((variant) => {
                 const id = String(variant.id || variant._id || '');
                 const attrs = (variant.attributes || []).map((attribute) => `${attribute.name}: ${attribute.value}`).join(', ');

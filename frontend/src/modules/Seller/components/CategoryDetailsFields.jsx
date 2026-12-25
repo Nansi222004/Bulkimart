@@ -109,7 +109,7 @@ export function validateCategoryDetails(form, fields) {
   if (!blank(form.dispatchDays) && !(Number.isInteger(Number(form.dispatchDays)) && Number(form.dispatchDays) >= 0 && Number(form.dispatchDays) <= 30)) errs.push('Dispatch time must be 0 to 30 days');
   const pkg = [form.pkgLength, form.pkgBreadth, form.pkgHeight];
   if (pkg.some((v) => !blank(v))) {
-    if (pkg.some((v) => blank(v))) errs.push('Enter all three package measurements (length, breadth, height) or leave them all empty');
+    if (pkg.some((v) => blank(v))) errs.push('Enter all three package measurements (length, width, height) or leave them all empty');
     else if (pkg.some((v) => !(Number(v) > 0 && Number(v) <= 500))) errs.push('Package measurements must be more than 0 and at most 500 cm');
   }
   return errs;
@@ -142,7 +142,7 @@ export function CategoryUploadInput({ id, kind = 'image', value, onChange, disab
     setBusy(true); setError('');
     try { onChange(await uploadCatalogFile(file, kind)); } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
-  const isImage = typeof value === 'string' && /^https:///i.test(value) && !/.pdf($|?)/i.test(value);
+  const isImage = typeof value === 'string' && /^https?:\/\//i.test(value) && !/\.pdf($|\?)/i.test(value);
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
       {busy ? <span style={{ fontSize: 12.5 }}>Uploading…</span> : value ? (

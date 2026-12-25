@@ -26,6 +26,7 @@ import { BoltIcon, HeartIcon, ShareIcon } from '../components/icons';
 import { Sheet, Text, TextInput, money } from '../components/ui';
 import { formatCurrency } from '../components/home/ProductCards';
 import { formatDate, formatTime12h } from '../utils/dateFormat';
+import { optionState, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
 
 const STAR = '12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26';
 function Stars({ rating, size = 14 }) {
@@ -327,6 +328,8 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
   const wishlisted = isWishlisted(product.id);
   const disabledBuy = cartActionPending || !(selectedStock > 0) || (productVariants.length > 1 && !selectedVariantId);
   const primary = theme.primaryColor;
+  // Size / Colour … as buttons when the options tell every variant apart; otherwise the plain variant list.
+  const optionGroups = variantOptionGroups(productVariants);
 
   return <View style={{ flex: 1, backgroundColor: '#f1f5f9' }}>
     <StatusBar style="dark" />
@@ -365,7 +368,21 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
           </View>
           <Pressable onPress={showProductInfo} style={[styles.viewDetails, { borderColor: primary, backgroundColor: theme.primaryLight }]}><Text style={{ color: primary, fontSize: 10, fontWeight: '800' }}>View details</Text></Pressable>
         </View>
-        {productVariants.length > 1 && <View style={{ marginVertical: 12, gap: 6 }}>
+        {optionGroups.map(group => <View key={group.code} style={{ marginTop: 12, gap: 8 }}>
+          <Text style={{ color: '#172B4D', fontWeight: '700', fontSize: 13 }}>{group.label}</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={group.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {group.values.map(({ value, text }) => {
+              const state = optionState(productVariants, selectedVariant, group.code, value);
+              const on = state === 'selected', faded = state === 'out' || state === 'other';
+              return <Pressable key={value} disabled={wholesale.pending} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`${group.label} ${text}${state === 'out' ? ', out of stock' : ''}`}
+                onPress={() => { const next = variantForOption(productVariants, selectedVariant, group.code, value); if (next && !on) chooseVariant(variantId(next)); }}
+                style={[styles.optionChip, on && { borderColor: primary, backgroundColor: theme.primaryLight }, faded && { borderStyle: 'dashed' }]}>
+                <Text style={[{ fontSize: 14, fontWeight: '600', color: '#172B4D' }, on && { color: primary }, faded && { color: '#64748b' }, state === 'out' && { textDecorationLine: 'line-through' }]}>{text}</Text>
+              </Pressable>;
+            })}
+          </View>
+        </View>)}
+        {!optionGroups.length && productVariants.length > 1 && <View style={{ marginVertical: 12, gap: 6 }}>
           <Text style={{ color: '#172B4D', fontWeight: '700', fontSize: 13 }}>Choose pack / variant</Text>
           <Pressable disabled={wholesale.pending} onPress={() => setVariantSheet(true)} accessibilityRole="button" accessibilityLabel="Choose pack / variant" style={styles.select}>
             <Text numberOfLines={1} style={{ flex: 1, color: '#172B4D' }}>{selectedVariant?.name || 'Select'}</Text><Text>▾</Text>
@@ -689,6 +706,7 @@ const styles = StyleSheet.create({
   feedback: { position: 'absolute', left: 12, right: 12, zIndex: 101, padding: 12, borderRadius: 10, backgroundColor: '#fef2f2', color: '#991b1b', fontSize: 13, overflow: 'hidden' },
   cta: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingTop: 12, paddingHorizontal: 16, backgroundColor: '#fff', borderTopWidth: 1.5, borderTopColor: '#e2e8f0', elevation: 12 },
   ctaBtn: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 13, borderRadius: 12 },
+  optionChip: { minWidth: 48, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#e2e8f0', borderRadius: 10, backgroundColor: '#fff' },
   variantOption: { padding: 14, borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 10, marginBottom: 8 },
   couponCard: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#FDBA74', borderRadius: 12, padding: 12, marginBottom: 10, backgroundColor: '#FFF7ED' },
   askOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.65)', justifyContent: 'flex-end', padding: 12 },

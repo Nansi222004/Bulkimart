@@ -828,8 +828,8 @@ export const OrdersTab = ({ detailPage = false }) => {
                 </div>
               )}
               <div className="seller-parcel-fields">{['length', 'breadth', 'height'].map((field) => (
-                <label key={field}><span>{field[0].toUpperCase() + field.slice(1)} (cm)</span><input className="onboarding-input" style={{ marginBottom: 8 }} type="number" min="0.51" max="500" step="any"
-                  placeholder={`${field[0].toUpperCase() + field.slice(1)} (cm)`} value={packageSize[field]}
+                <label key={field}><span>{field === 'breadth' ? 'Width' : field[0].toUpperCase() + field.slice(1)} (cm)</span><input className="onboarding-input" style={{ marginBottom: 8 }} type="number" min="0.51" max="500" step="any"
+                  placeholder={`${field === 'breadth' ? 'Width' : field[0].toUpperCase() + field.slice(1)} (cm)`} value={packageSize[field]}
                   onChange={(e) => setPackageSize((value) => ({ ...value, [field]: e.target.value }))} /></label>
               ))}</div>
               {fulfillmentOptions.shiprocket?.suggestedPackage && <p style={{ fontSize: 11, color: '#64748b', margin: '0 0 8px' }}>Filled in from the package size saved on this product. Measure the packed parcel and correct it if needed.</p>}

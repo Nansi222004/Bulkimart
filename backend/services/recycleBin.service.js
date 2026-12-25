@@ -26,6 +26,7 @@ import DeliveryPayout from '../models/DeliveryPayout.js';
 import WalletLedger from '../models/WalletLedger.js';
 import SellerLedgerEntry from '../models/SellerLedgerEntry.js';
 import RecycleBinItem from '../models/RecycleBinItem.js';
+import { findUsedSkus } from './variantSku.service.js';
 import VehicleCategory from '../models/VehicleCategory.js';
 import RiderVehicleType from '../models/RiderVehicleType.js';
 import { restoreVehicleRecord, vehicleRecordDependencies } from './vehicleCatalog.service.js';
@@ -161,6 +162,13 @@ export const checkRestoreConflicts = async (recordType, doc, snapshot = null) =>
     if (doc.sku) {
       const clash = await Product.exists({ _id: { $ne: id }, sku: doc.sku, isDeleted: { $ne: true } });
       if (clash) throw httpError(409, `Cannot restore product: an active product already uses SKU "${doc.sku}".`, { code: 'RESTORE_CONFLICT', field: 'sku' });
+    }
+    // The seller may have reused one of this product's SKU IDs while it was in the Recycle Bin.
+    const variantSkus = (doc.variants || []).map((v) => v.sku).filter(Boolean);
+    if (variantSkus.length && doc.sellerId) {
+      const used = await findUsedSkus(variantSkus, { sellerId: doc.sellerId, productId: id });
+      const [sku, name] = used.entries().next().value || [];
+      if (sku) throw httpError(409, `Cannot restore product: SKU ID "${sku}" is now used on this seller's product "${name}".`, { code: 'RESTORE_CONFLICT', field: 'sku' });
     }
     if (doc.slug) {
       const clash = await Product.exists({ _id: { $ne: id }, slug: doc.slug, isDeleted: { $ne: true } });

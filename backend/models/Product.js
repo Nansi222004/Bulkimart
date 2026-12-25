@@ -80,9 +80,8 @@ const digitalProductSchema = new Schema({
  * Pricing, stock, unit and weight all live here now, not on the product
  * root — a "500g" and a "1kg" of the same item can be priced and stocked
  * independently. `sku` is per-variant too, auto-assigned from the product's
- * own SKU when not given (see the pre-validate hook below), but is no
- * longer required: it's an internal code the frontend doesn't even show
- * any more, not something a seller is blocked on typing.
+ * own SKU when not given (see the pre-validate hook below). Sellers may type
+ * their own ("SKU ID"); services/variantSku.service.js checks it.
  */
 // One category-attribute value on a product (specs) or a variant (options). The code and label are copied
 // so the listing still reads correctly if the attribute is later renamed or archived.
@@ -393,9 +392,14 @@ productSchema.pre("validate", async function () {
 
   // Every variant needs an SKU — pattern it off the product's own SKU rather
   // than leaving it blank — and its selling price can never exceed its MRP.
+  const usedSkus = new Set(this.variants.map((v) => v.sku).filter(Boolean));
   this.variants.forEach((v, index) => {
     if (!v.sku) {
-      v.sku = `${this.sku}-V${index + 1}`;
+      // Next free number: after a variant is removed, its position may already belong to another variant's SKU.
+      let n = index + 1;
+      while (usedSkus.has(`${this.sku}-V${n}`)) n += 1;
+      v.sku = `${this.sku}-V${n}`;
+      usedSkus.add(v.sku);
     }
     if (v.mrp != null && Number(v.price) > Number(v.mrp)) {
       this.invalidate(`variants.${index}.price`, `Variant "${v.name}" price cannot be higher than its MRP`);

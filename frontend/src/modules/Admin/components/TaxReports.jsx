@@ -19,7 +19,6 @@ const MONTHS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', '
 export const fyMonths = (fy) => { const s = Number(fy.slice(0, 4)); return MONTHS.map((label, i) => { const y = i < 9 ? s : s + 1; const m = ((i + 3) % 12) + 1; return { value: `${y}-${String(m).padStart(2, '0')}`, label: `${label} ${y}` }; }); };
 
 const EMPTY = { period: 'fy', fy: '', month: '', from: '', to: '', stream: '', gst: '', kind: '', missing: '', section: '', search: '' };
-const GROUPS = [['own', 'Bulkimart\'s own income'], ['gst_returns', 'GST invoices & returns'], ['tcs_tds', 'TCS & TDS'], ['accounts', 'Purchases, expenses & P&L'], ['marketplace', 'Sellers (marketplace)']];
 const rupees = (v) => (typeof v === 'number' ? `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—');
 const paise = (p) => (typeof p === 'number' ? rupees(p / 100) : '—');
 const cell = (value, type) => {
@@ -39,6 +38,7 @@ export const taxQuery = (f, report) => {
   if (uses('period')) {
     if (f.period === 'custom') { q.from = f.from; q.to = f.to; } else { q.fy = f.fy; if (f.month) q.month = f.month; }
   }
+  if (uses('fy')) q.fy = f.fy; // whole financial year only (report 30)
   if (uses('stream') && f.stream) q.stream = f.stream;
   if (uses('gst') && f.gst) q.gst = f.gst;
   if (uses('kind') && f.kind) q.kind = f.kind;
@@ -147,7 +147,7 @@ export default function TaxReports() {
         </label>
         : <label>Report
           <select value={report?.key || ''} onChange={(e) => setReportKey(e.target.value)}>
-            {GROUPS.map(([g, label]) => <optgroup key={g} label={label}>{catalogue.reports.filter((r) => r.group === g).map((r) => <option key={r.key} value={r.key}>{r.number}. {r.label}</option>)}</optgroup>)}
+            {[...catalogue.reports].sort((a, b) => a.number - b.number).map((r) => <option key={r.key} value={r.key}>{r.number}. {r.label}</option>)}
           </select>
         </label>}
     </div>}
@@ -183,6 +183,11 @@ export default function TaxReports() {
             <label>To<DateInput value={draft.to} max={istToday()} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} /></label>
           </>}
         </>}
+        {uses('fy') && <label>Financial year
+          <select value={draft.fy} onChange={(e) => setDraft((d) => ({ ...d, fy: e.target.value, month: '' }))}>
+            {fyOptions().map((fy) => <option key={fy} value={fy}>FY {fy}</option>)}
+          </select>
+        </label>}
         {uses('stream') && report.streams.length > 1 && <label>Income type
           <select value={draft.stream} onChange={(e) => setDraft((d) => ({ ...d, stream: e.target.value }))}>
             <option value="">All</option>

@@ -22,6 +22,7 @@ export const BULK_COLUMNS = [
   'Sell Price (₹)',
   'MRP Price (₹)',
   'Stock',
+  'SKU ID',
   'GST Rate (%)'
 ];
 
@@ -178,6 +179,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     { header: 'Sell Price (₹)', key: 'sellPrice', width: 16 },
     { header: 'MRP Price (₹)', key: 'mrpPrice', width: 16 },
     { header: 'Stock', key: 'stock', width: 14 },
+    { header: 'SKU ID', key: 'skuId', width: 20 },
     // QA #16: the product's GST rate; empty = the category's default (Admin), and no default = the row is refused.
     { header: 'GST Rate (%)', key: 'gstRate', width: 14 },
     // Shop All only, once delivery methods are switched on (services/deliveryMethod.service.js).
@@ -203,6 +205,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     sellPrice: 'Required. Selling price, up to 2 decimals.',
     mrpPrice: 'Optional. Must be at least the Sell Price. Default: Sell Price.',
     stock: 'Required. Whole number, 0 or more.',
+    skuId: 'Optional. Your own code for this row (variant), e.g. TSHIRT-BLK-M. Each one must be different, also from your other products.\nEmpty: a code is given automatically.',
     gstRate: 'GST rate included in the price: 0, 5, 12, 18 or 28. Fill it on the first row of the product.\nEmpty: the category\'s default GST rate set by Bulkimart is used. If the category has none, the product is not uploaded.',
     deliveryMethod: 'Optional. Easy Ship (default — Shiprocket) or Self Delivery (you deliver; prepaid orders only). Fill it on the first row of the product.',
   };
@@ -292,6 +295,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     99,      // Sell Price example
     149,     // MRP Price example (must be >= Sell Price)
     10,
+    'SAMPLE-SKU-01',
     18,      // GST Rate (%) example
     ...(deliveryMethodColumn ? ['Easy Ship'] : []),
   ];
@@ -362,6 +366,9 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
       type: 'custom', allowBlank: true, formulae: [`${colMrp}${rowIdx}>=${colPrice}${rowIdx}`], showErrorMessage: true, errorStyle: 'stop',
       errorTitle: 'Invalid MRP Price', error: 'MRP Price must be greater than or equal to Sell Price. The MRP is the original/crossed-out price shown to customers.'
     };
+
+    // Text, so Excel keeps leading zeros and long numbers as typed.
+    worksheet.getCell(`${columnOf('skuId')}${rowIdx}`).numFmt = '@';
 
     worksheet.getCell(`${columnOf('gstRate')}${rowIdx}`).dataValidation = {
       type: 'list', allowBlank: true, formulae: ['"0,5,12,18,28"'], showErrorMessage: true, errorStyle: 'stop',
@@ -575,6 +582,7 @@ export function generateBulkTemplateCSV(categoriesTree = []) {
     q('99'),
     q('149'),
     q('10'),
+    q('SAMPLE-SKU-01'),
     q('18')
   ].join(','));
 

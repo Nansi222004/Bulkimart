@@ -75,7 +75,7 @@ export default function ProductsScreen({ navigation }) {
   const shown = useMemo(() => {
     const q = search.toLowerCase().trim();
     return products.filter((p) => (status === 'All' || productStatus(p) === status)
-      && (!q || (p.name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)));
+      && (!q || (p.name || '').toLowerCase().includes(q) || [p.sku, ...(p.variants || []).map((v) => v.sku)].some((s) => (s || '').toLowerCase().includes(q))));
   }, [products, status, search]);
 
   const canSelect = channel === 'ecommerce';

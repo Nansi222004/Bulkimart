@@ -13,7 +13,7 @@ import {
 import { indianStateByCode, resolveIndianState } from '../utils/indianStates.js';
 
 /**
- * Tax reports 10–18, 21, 22, 25–29 (Bulkimart_Tax_Reports_Developer_Reply_Sheet, section 4). They join three sources:
+ * Tax reports 10–18, 21, 22, 25–30 (Bulkimart_Tax_Reports_Developer_Reply_Sheet, section 4). They join three sources:
  * the financial ledger (what the system booked), the accounts team's approved entries (purchases, challans,
  * filings, TDS certificates, expenses, payee invoices) and the approved tax rules. Unconfirmed rules are used but
  * labelled "Pending CA Review"; while Tax settings has not been marked CA-approved for filing every report says
@@ -745,10 +745,56 @@ const auditIndexReport = {
   },
 };
 
+/* ------------------------------------------------------------------------------------------- 30 annual summary */
+
+/** [section, line, report the figure comes from, that report's total]. */
+const ANNUAL_LINES = [
+  ['Income', 'Taxable value of Bulkimart\'s services', 'own_summary', 'taxablePaise'],
+  ['Income', 'Bulkimart\'s own share of those services', 'own_summary', 'ownIncomePaise'],
+  ['Profit & loss', 'Revenue (excluding GST)', 'profit_loss', 'revenuePaise'],
+  ['Profit & loss', 'Costs & expenses', 'profit_loss', 'costPaise'],
+  ['Profit & loss', 'Net profit / loss', 'profit_loss', 'profitPaise'],
+  ['GST', 'Output GST booked', 'output_gst', 'gstPaise'],
+  ['GST', 'Eligible input tax credit', 'itc', 'itcPaise'],
+  ['TCS & TDS', 'GST TCS on sellers\' supplies', 'gst_tcs', 'tcsPaise'],
+  ['TCS & TDS', 'TDS deducted by Bulkimart', 'tds_payable', 'tdsPaise'],
+  ['TCS & TDS', 'TDS deducted by Bulkimart: deposited', 'tds_payable', 'paidPaise'],
+  ['TCS & TDS', 'TDS receivable (deducted from Bulkimart)', 'tds_receivable', 'tdsPaise'],
+  ['Tax payments', 'Tax paid through challans', 'challans', 'paidPaise'],
+  ['Professional & vendor invoices', 'Fees before GST', 'payee_invoices', 'grossPaise'],
+  ['Professional & vendor invoices', 'Net payable after TDS', 'payee_invoices', 'payablePaise'],
+  ['Sellers (not Bulkimart\'s turnover)', 'Sellers\' gross sales', 'vendor_sales', 'grossPaise'],
+  ['Sellers (not Bulkimart\'s turnover)', 'Sellers\' net sales after returns', 'vendor_sales', 'netPaise'],
+];
+
+const annualSummaryReport = {
+  key: 'annual_summary', number: 30, label: 'Annual tax summary & CA export', group: 'accounts', filters: ['fy'],
+  description: 'Financial-year totals and the list of supporting schedules for ITR / tax preparation. "Annual CA workbook" downloads this summary with every ledger and schedule in one Excel file.',
+  run: async (f, ctx) => {
+    const byKey = new Map(TAX_REPORTS.map((r) => [r.key, r]));
+    const keys = [...new Set(ANNUAL_LINES.map(([, , key]) => key))];
+    const results = new Map(await Promise.all(keys.map(async (key) => [key, await byKey.get(key).run(f, ctx)])));
+    const source = (r) => `${r.number}. ${r.label}`;
+    const rows = ANNUAL_LINES.map(([section, head, key, total]) => ({ section, head, source: source(byKey.get(key)), amountPaise: results.get(key).totals[total] ?? 0 }));
+    for (const r of TAX_REPORTS) if (r.key !== 'annual_summary') rows.push({ section: 'Supporting schedules', head: r.label, source: source(r), amountPaise: null });
+    const total = (key, name) => results.get(key).totals[name] ?? 0;
+    return {
+      columns: [
+        { label: 'Section', get: (r) => r.section, width: 34 }, { label: 'Particulars', get: (r) => r.head, width: 44 },
+        { label: 'Amount for the year', type: 'rupees', get: (r) => (r.amountPaise === null ? null : inr(r.amountPaise)) }, { label: 'From report', get: (r) => r.source, width: 44 },
+      ],
+      rows, totals: { count: rows.length, revenuePaise: total('profit_loss', 'revenuePaise'), costPaise: total('profit_loss', 'costPaise'), profitPaise: total('profit_loss', 'profitPaise'),
+        gstPaise: total('output_gst', 'gstPaise'), itcPaise: total('itc', 'itcPaise'), tcsPaise: total('gst_tcs', 'tcsPaise'), tdsPaise: total('tds_payable', 'tdsPaise') },
+      notes: ['Always covers one whole financial year. Every amount is the total of the report named beside it; open that report for the detail. Sellers\' sales are not Bulkimart\'s turnover.',
+        ...(await pendingNote(Object.keys(ENTRY_TYPES), f))],
+    };
+  },
+};
+
 /* ------------------------------------------------------------------------------------------- register */
 
 const NEW_REPORTS = [itcReport, invoiceRegisterReport, salesReconReport, gstr1Report, gstr3bReport, challanReport, filingReport, gstr9Report, auditIndexReport,
-  tcsReport, gstr8Report, profitLossReport, tdsPayableReport, tdsReceivableReport, form26qReport, payeeInvoiceReport];
+  tcsReport, gstr8Report, profitLossReport, tdsPayableReport, tdsReceivableReport, form26qReport, payeeInvoiceReport, annualSummaryReport];
 for (const r of NEW_REPORTS) if (!TAX_REPORTS.some((x) => x.key === r.key)) TAX_REPORTS.push(r);
 TAX_REPORTS.sort((a, b) => a.number - b.number);
 

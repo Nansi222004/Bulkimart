@@ -1,6 +1,7 @@
 import { validateProductAttributes, specBrandName } from './catalogAttribute.service.js';
 import { PRODUCT_GST_RATES } from './productGst.service.js';
 import { MISSING_GST_MESSAGE } from './productGstDefaults.service.js';
+import { isValidSku, SKU_RULE } from './variantSku.service.js';
 
 /**
  * Bulk product sheet → products, following the same rules as the Add Product form:
@@ -12,6 +13,8 @@ import { MISSING_GST_MESSAGE } from './productGstDefaults.service.js';
  *  - Brand, Variant Name, Pack Size and Specifications are saved (they used to be dropped).
  *  - GST Rate (%) as in the form (QA #16): the product's own rate, else the category default
  *    (`getDefaultGst(categoryId, subCategoryId)`), else the product is refused — never a silent 0%.
+ *  - SKU ID is optional per row; it must be unique in the sheet and among the seller's products
+ *    (`getUsedSkus(skus)` → Map(sku → product name)). Empty = assigned automatically by Product.js.
  *
  * `getFields(categoryId, subCategoryId)` returns the category's resolved fields (resolveCategoryFields);
  * it is injected so this stays testable without a database.
@@ -62,7 +65,7 @@ const fieldColumns = (row) => {
   return out;
 };
 
-export async function validateBulkRows(rows, categories, imageMap = new Map(), { getFields = async () => [], blockedBrandKeys = null, getDefaultGst = async () => null } = {}) {
+export async function validateBulkRows(rows, categories, imageMap = new Map(), { getFields = async () => [], blockedBrandKeys = null, getDefaultGst = async () => null, getUsedSkus = async () => new Map() } = {}) {
   const errors = [], products = [];
   const header = Object.keys(rows[0] || {});
   const required = [['Product Name', 'Name', 'product name'], ['Main Category', 'Category', 'Header Category', 'Header'], ['Sell Price (₹)', 'Price (₹)', 'Price', 'price'], ['Stock', 'stock']];
@@ -76,6 +79,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
 
   // 1. Read and check every row on its own.
   const groups = new Map();
+  const skuRows = new Map(); // SKU ID (lower case) → first row using it
   for (const [index, row] of rows.entries()) {
     const name = read(row, 'Product Name', 'product name', 'Name');
     if (name.startsWith('#') || name.includes('[EXAMPLE]') || name.includes('DO NOT EDIT')) continue;
@@ -106,6 +110,14 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
     const rawPack = read(row, 'Pack Size'), packSize = Number(rawPack);
     if (rawPack && (!Number.isFinite(packSize) || packSize <= 0)) issues.push('Pack Size must be a number greater than 0 (e.g. 500 for 500 g)');
 
+    const sku = read(row, 'SKU ID', 'SKU');
+    if (sku) {
+      const k = sku.toLowerCase();
+      if (!isValidSku(sku)) issues.push(`SKU ID ${SKU_RULE}`);
+      else if (skuRows.has(k)) issues.push(`SKU ID '${sku}' is also on row ${skuRows.get(k)} — each row needs its own SKU ID`);
+      else skuRows.set(k, rowNumber);
+    }
+
     const images = [['Primary Image URL', 'Primary Image'], ['Front Image URL', 'Front Image'], ['Back Image URL', 'Back Image']].map((keys) => read(row, ...keys)).filter(Boolean);
     images.forEach((image) => checkImage(image, issues));
 
@@ -122,10 +134,13 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
       variant: {
         name: read(row, 'Variant Name') || (rawPack ? `${packSize} ${unit}` : ''),
         price, mrp, stock, unit,
+        ...(sku ? { sku } : {}),
         ...(rawPack && (unit === 'g' || unit === 'kg') ? { weight: unit === 'kg' ? packSize * 1000 : packSize } : {}),
       },
     });
   }
+
+  const usedSkus = await getUsedSkus([...groups.values()].flat().map((g) => g.variant.sku).filter(Boolean));
 
   // 2. Each group of rows is one product.
   for (const group of groups.values()) {
@@ -142,6 +157,10 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
         const later = group.find((g) => g[prop]);
         if (later) first[prop] = later[prop];
       }
+    }
+
+    for (const g of group) {
+      if (usedSkus.has(g.variant.sku)) issues.push(`Row ${g.rowNumber}: SKU ID '${g.variant.sku}' is already used on your product "${usedSkus.get(g.variant.sku)}"`);
     }
 
     if (!first.images.length) issues.push(`Add at least one image (Primary Image) on row ${first.rowNumber}`);

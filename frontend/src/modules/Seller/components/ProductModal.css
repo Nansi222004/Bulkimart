@@ -29,3 +29,14 @@
   .pm-footer > button { min-height: 44px; padding: 10px !important; font-size: 14px !important; }
   .pm-footer-error { grid-column: 1 / -1; margin: 0 !important; gap: 4px; }
 }
+
+/* "Add many at once" (VariantComboPicker) */
+.pm-combo { display: grid; gap: 10px; padding: 12px; margin-bottom: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.pm-combo p { margin: 0; font-size: 12px; line-height: 1.5; color: #64748b; }
+.pm-combo p.is-bad { color: #b91c1c; }
+.pm-combo p.is-ok { color: #166534; }
+.pm-combo-link { margin-top: 4px; padding: 6px 0; border: 0; background: none; color: #0369a1; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.pm-combo-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+.pm-combo-row input { width: 100%; min-width: 0; box-sizing: border-box; }
+.pm-combo-add { min-height: 42px; border: 1px solid #0369a1; border-radius: 8px; background: #fff; color: #0369a1; font-weight: 700; cursor: pointer; }
+.pm-combo-add:disabled { opacity: 0.5; cursor: not-allowed; }

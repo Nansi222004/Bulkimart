@@ -500,7 +500,8 @@ export const SellerProvider = ({ children }) => {
       const editVariants = form.fulfillmentType === 'digital'
         ? [ebookVariant(form, editingProduct?.variants?.[0]?._id)]
         : form.variants.map(({ wholesalePricing, ...variant }) => ({
-            ...(form.sellingChannels?.length === 1 && form.sellingChannels[0] === 'wholesale' ? { wholesalePricing, sku: variant.sku, attributes: variant.attributes } : {}),
+            ...(form.sellingChannels?.length === 1 && form.sellingChannels[0] === 'wholesale' ? { wholesalePricing, attributes: variant.attributes } : {}),
+            ...(variant.sku !== undefined ? { sku: String(variant.sku ?? '').trim() } : {}), // empty = assigned by the server
             ...(variant._id ? { _id: variant._id } : {}),
             name: String(variant.name || '').trim(),
             price: Number(variant.price),
@@ -1569,7 +1570,8 @@ export const SellerProvider = ({ children }) => {
       const createVariants = form.fulfillmentType === 'digital'
         ? [ebookVariant(form)]
         : form.variants.map((v) => ({
-            ...(form.sellingChannels?.includes('wholesale') ? { wholesalePricing: v.wholesalePricing, sku: v.sku, attributes: v.attributes } : {}),
+            ...(form.sellingChannels?.includes('wholesale') ? { wholesalePricing: v.wholesalePricing, attributes: v.attributes } : {}),
+            ...(v.sku !== undefined ? { sku: String(v.sku ?? '').trim() } : {}), // empty = assigned by the server
             name: String(v.name || '').trim(),
             price: Number(v.price),
             mrp: v.mrp !== '' && v.mrp !== undefined ? Number(v.mrp) : Number(v.price),

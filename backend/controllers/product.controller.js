@@ -1,7 +1,8 @@
 import { validateProductGstInput } from '../services/productGst.service.js';
 import { resolveNewProductGst } from '../services/productGstDefaults.service.js';
 import { assertBrandNameAllowed } from '../services/sellerBrand.service.js';
-import { checkProductAttributes, specBrandName, categoryRequiresApproval, applyVariantAttributes, parseCommonListingDetails, attributeFilterConditions, displaySpecifications } from '../services/catalogAttribute.service.js';
+import { checkProductAttributes, specBrandName, categoryRequiresApproval, applyVariantAttributes, parseCommonListingDetails, attributeFilterConditions, displaySpecifications, labelVariantOptions } from '../services/catalogAttribute.service.js';
+import { applyVariantSkus } from '../services/variantSku.service.js';
 import { saveSellerWholesaleOffers } from '../services/sellerWholesaleOffers.service.js';
 import { channelVisibility, retailVisibility, retailAllowed, wholesaleOnly } from '../utils/productChannels.js';
 import User from '../models/User.js';
@@ -482,7 +483,7 @@ export const getProductById = asyncHandler(async (req, res) => {
   // The campaign deal, return policy and specification table don't depend on one another, so they are
   // fetched together. Results are applied below in the original order, so the response is unchanged.
   const hasReturnPolicy = [CHANNEL.GROCERY, CHANNEL.ECOM].includes(product.type) && product.fulfillmentType !== 'digital';
-  const [deal, policy, specifications] = await Promise.all([
+  const [deal, policy, specifications, labelledVariants] = await Promise.all([
     resolveCampaignPriceForProduct(product._id),
     // `product.category` is populated above (for the `{name}` display field), so the raw id has to be
     // pulled back out — resolveReturnPolicyForCategory walks the category TREE and needs the id.
@@ -490,6 +491,8 @@ export const getProductById = asyncHandler(async (req, res) => {
     // Specification table for the product page (option labels, Admin order and groups, hidden fields left out).
     // Reads only specs, variants and category, none of which the steps below change.
     displaySpecifications(data).catch(() => []),
+    // Size / Colour … of each variant with the names customers see, for the choices on the product page.
+    labelVariantOptions(data).catch(() => data.variants),
   ]);
   if (deal) {
     data.campaignPrice = deal.campaignPrice;
@@ -519,6 +522,7 @@ export const getProductById = asyncHandler(async (req, res) => {
   }
 
   data.specifications = specifications;
+  data.variants = labelledVariants;
   res.status(200).json(publicProduct(data));
 });
 
@@ -874,6 +878,7 @@ export const createProduct = asyncHandler(async (req, res) => {
   // A brand typed as text (categories without a Brand dropdown) must not be another seller's registered brand.
   if (brandSeller && !specBrandName(attributeCheck.fields, attributeCheck.specs) && brandName) await assertBrandNameAllowed(brandSeller._id, brandName);
   parsedVariants = applyVariantAttributes(parsedVariants, attributeCheck.variantOptions);
+  parsedVariants = await applyVariantSkus(parsedVariants, { sellerId: brandSeller?._id });
   const commonDetails = parseCommonListingDetails(req.body);
   // Categories where Admin switched on "Require admin approval" (e.g. Jewellery) start in Pending review.
   const needsApproval = fulfillmentType === 'digital' || await categoryRequiresApproval(category, subCategory);
@@ -1154,11 +1159,14 @@ export const updateProduct = asyncHandler(async (req, res) => {
       throw httpError(400, 'Please keep at least one variant with pricing and stock');
     }
     const existingVariantIds = new Set((product.variants || []).map((variant) => String(variant._id)));
+    // A form that sends IDs for the saved variants means every variant without one is new, even when it shares a
+    // name with a saved one ("M" in Black and "M" in White) or takes the place of a removed one.
+    const sendsIds = parsedVariants.some((variant) => variant._id);
     parsedVariants = parsedVariants.map((variant, index) => {
       if (variant._id && !existingVariantIds.has(String(variant._id))) {
         throw httpError(400, 'A variant identifier does not belong to this product');
       }
-      if (!variant._id) {
+      if (!variant._id && !sendsIds) {
         const existing = product.variants || [];
         const candidates = variant.sku
           ? existing.filter((entry) => entry.sku && String(entry.sku) === String(variant.sku))
@@ -1294,7 +1302,7 @@ export const updateProduct = asyncHandler(async (req, res) => {
   const commonDetails = parseCommonListingDetails(req.body);
   if (Object.keys(commonDetails).length) { Object.assign(product, commonDetails); detailsChanged = true; }
   if (parsedVariants !== undefined) {
-    product.variants = parsedVariants;
+    product.variants = await applyVariantSkus(parsedVariants, { sellerId: product.sellerId, productId: product._id, existing: product.variants || [] });
     detailsChanged = true;
   }
 

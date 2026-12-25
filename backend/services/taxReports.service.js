@@ -771,7 +771,8 @@ export const runTaxReport = async ({ req, key, query = {}, exportAll = false, no
   const access = await taxAccess(req.user);
   if (!access.view) throw httpError(403, 'You do not have permission to view tax reports');
   if (exportAll && !access.export) throw httpError(403, 'You do not have permission to download tax reports');
-  const f = parseTaxFilters(query, now);
+  // A whole-year report ignores month and custom dates.
+  const f = parseTaxFilters(report.filters.includes('fy') ? { fy: financialYearRange(query.fy || undefined, now).fy } : query, now);
   const out = await report.run(f, { now });
   const settings = await TaxSettings.findById('bulkimart').select('caApprovedForFiling caApprovalNote').lean();
   const draft = !settings?.caApprovedForFiling;
@@ -808,7 +809,7 @@ export const describeTaxFilters = (out) => {
   return parts.join(' · ');
 };
 
-/** Report 30: the financial year's key reports in one workbook, for the CA. */
+/** Report 30's workbook: the annual summary, then every other report for the financial year, for the CA. */
 export const annualCaExport = async ({ req, fy, now = new Date() }) => {
   const access = await taxAccess(req.user);
   if (!access.export) throw httpError(403, 'You do not have permission to download tax reports');
@@ -824,7 +825,8 @@ export const annualCaExport = async ({ req, fy, now = new Date() }) => {
       ['Bulkimart sells no goods of its own. Its own taxable income is its services (sheets 1–9). Sellers\' sales (sheets 19–24) are not Bulkimart\'s turnover.'],
       ['Purchases, challans, filings, TDS certificates, expenses and payee invoices count once approved (staff entries need approval by a different admin; Super Admin entries apply at once). Rates come from the approved tax rules; rules marked "Pending CA Review" are labelled.']],
   }];
-  for (const key of TAX_REPORTS.map((r) => r.key)) {
+  const ordered = [...TAX_REPORTS.filter((r) => r.key === 'annual_summary'), ...TAX_REPORTS.filter((r) => r.key !== 'annual_summary')];
+  for (const { key } of ordered) {
     const out = await runTaxReport({ req, key, query: { fy: range.fy }, exportAll: true, now });
     sheets.push({ sheet: `${out.report.number} ${out.report.label}`.slice(0, 31), title: `Report ${out.report.number}: ${out.report.label}`,
       meta: [['Filters', describeTaxFilters(out)], ...out.notes.map((n) => ['Note', n])], columns: out.columns, rows: out.rows });
