@@ -96,6 +96,7 @@ export const LeftNav = () => {
                 { id: 'categories-header', label: 'Header Categories' },
                 { id: 'categories-main', label: 'Main Categories' },
                 { id: 'categories-sub', label: 'Sub-Categories' },
+                { id: 'categories-types', label: 'Product Types' },
                 { id: 'categories-fields', label: 'Category Fields' }
               ].map(sub => (
                 <button

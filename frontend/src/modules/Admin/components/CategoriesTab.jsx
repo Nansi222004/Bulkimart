@@ -321,7 +321,7 @@ export const CategoriesTab = ({ subTab }) => {
   // Search query states
   const [searchQuery, setSearchQuery] = useState('');
   const [headerFilter, setHeaderFilter] = useState('All');
-  const [level2Filter, setLevel2Filter] = useState('All');
+  const [parentFilter, setParentFilter] = useState('All');
   const [sortBy, setSortBy] = useState('Newest');
 
   // ==========================================================================
@@ -353,7 +353,7 @@ export const CategoriesTab = ({ subTab }) => {
     setSelectedLevel2('');
     setSelectedLevel3('');
     setHeaderFilter('All');
-    setLevel2Filter('All');
+    setParentFilter('All');
     setSearchQuery('');
   };
 
@@ -447,6 +447,36 @@ export const CategoriesTab = ({ subTab }) => {
     ]),
     [mainCategories, subCategories]
   );
+
+  // Sub-Categories (Level 3) and Product Types (Level 4) are separate pages built from the same screen.
+  const isTypesPage = subTab === 'categories-types';
+  const page = isTypesPage
+    ? {
+      level: 4, title: 'Product Types', one: 'Product Type', search: 'Search product types...',
+      about: 'Manage Level 4 product types, the last level, under a subcategory',
+      parentLabel: 'Subcategory (Level 3)', allParents: 'All Subcategories', example: 'Shirt', slug: 'shirt',
+      hint: 'Pick the subcategory this product type goes under (Fashion › Men Fashion › Top Wear → Shirt).',
+      noParent: `The ${sectionLabel} catalogue has no subcategories yet. Add one under Categories → Sub-Categories first, then add product types to it.`,
+    }
+    : {
+      level: 3, title: 'Subcategories', one: 'Subcategory', search: 'Search subcategories...',
+      about: 'Manage Level 3 categories under a main category',
+      parentLabel: 'Main Category (Level 2)', allParents: 'All Main Categories', example: 'Top Wear', slug: 'top-wear',
+      hint: 'Pick the main category this subcategory goes under (Fashion › Men Fashion → Top Wear).',
+      noParent: `The ${sectionLabel} catalogue has no main categories yet. Add one under Categories → Main Categories first, then add subcategories to it.`,
+    };
+  const pageParents = subParents.filter((p) => p.level === page.level - 1);
+  const pageRows = subCategories
+    .filter((c) => c.level === page.level)
+    .filter((c) => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter((c) => parentFilter === 'All' || c.parentId === parentFilter);
+  // A parent picked on one page, or in one section, does not exist on the other.
+  useEffect(() => {
+    setParentFilter('All');
+    setSearchQuery('');
+    setShowAddSubcategoryModal(false);
+    setNewSubcategory((prev) => ({ ...prev, parentL2: '' }));
+  }, [subTab, channel]);
 
   // State for Column selections (Explorer Tab)
   const [selectedHeader, setSelectedHeader] = useState('');
@@ -650,12 +680,12 @@ export const CategoriesTab = ({ subTab }) => {
   const handleAddSubcategorySubmit = async (e) => {
     e.preventDefault();
     if (!newSubcategory.name.trim() || !newSubcategory.parentL2) {
-      triggerToast('Please select a parent category and enter a subcategory name.');
+      triggerToast(`Please select a parent and enter a ${page.one.toLowerCase()} name.`);
       return;
     }
 
     // An id, not a name: names can repeat under different headers.
-    const parent = subParents.find((m) => m.id === newSubcategory.parentL2);
+    const parent = pageParents.find((m) => m.id === newSubcategory.parentL2);
     if (!parent) { triggerToast('Parent category not found.'); return; }
 
     try {
@@ -790,7 +820,7 @@ export const CategoriesTab = ({ subTab }) => {
 
   const handleDeleteHeader = (id, name) => removeCategory(id, name, 'Header category');
   const handleDeleteCategory = (id, name) => removeCategory(id, name, 'Category');
-  const handleDeleteSubcategory = (id, name) => removeCategory(id, name, 'Subcategory');
+  const handleDeleteSubcategory = (id, name) => removeCategory(id, name, page.one);
 
 
   return (
@@ -1371,20 +1401,20 @@ export const CategoriesTab = ({ subTab }) => {
         </div>
       )}
 
-      {/* ── 4. SUB-CATEGORIES (LEVEL 3) VIEW (New Image 1) ────────── */}
-      {subTab === 'categories-sub' && (
+      {/* ── 4. SUB-CATEGORIES (LEVEL 3) AND PRODUCT TYPES (LEVEL 4) ── */}
+      {(subTab === 'categories-sub' || isTypesPage) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           
           {/* Header Title Section */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div style={{ textAlign: 'left' }}>
-              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>Subcategories</h2>
+              <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>{page.title}</h2>
               <p style={{ margin: '4px 0 0 0', fontSize: 13, color: '#64748b', fontWeight: 500 }}>
-                Manage Level 3 categories and the Level 4 product types under them
+                {page.about}
               </p>
             </div>
             
-            {/* Add New Subcategory Action Button */}
+            {/* Add button */}
             <button
               onClick={() => setShowAddSubcategoryModal(true)}
               style={{
@@ -1402,7 +1432,7 @@ export const CategoriesTab = ({ subTab }) => {
                 transition: 'background-color 0.2s'
               }}
             >
-              <span style={{ fontSize: 14 }}>+</span> Add New Subcategory
+              <span style={{ fontSize: 14 }}>+</span> Add New {page.one}
             </button>
           </div>
 
@@ -1425,7 +1455,7 @@ export const CategoriesTab = ({ subTab }) => {
               <span style={{ fontSize: 14, color: '#94a3b8' }}>🔍</span>
               <input 
                 type="text" 
-                placeholder="Search subcategories..."
+                placeholder={page.search}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{ border: 'none', background: 'none', outline: 'none', width: '100%', fontSize: 13, fontWeight: 600, color: '#0f172a' }}
@@ -1449,10 +1479,11 @@ export const CategoriesTab = ({ subTab }) => {
               ⏳
             </div>
 
-            {/* Level 2 Parent Filter dropdown */}
+            {/* Parent filter */}
             <select
-              value={level2Filter}
-              onChange={(e) => setLevel2Filter(e.target.value)}
+              aria-label={page.parentLabel}
+              value={parentFilter}
+              onChange={(e) => setParentFilter(e.target.value)}
               style={{
                 padding: '10px 16px',
                 borderRadius: 12,
@@ -1467,9 +1498,9 @@ export const CategoriesTab = ({ subTab }) => {
                 flex: 1
               }}
             >
-              <option value="All">All Level 2 Categories</option>
-              {mainCategories.map(c => (
-                <option key={c.id} value={c.id}>{c.parent} › {c.name}</option>
+              <option value="All">{page.allParents}</option>
+              {pageParents.map(c => (
+                <option key={c.id} value={c.id}>{c.label}</option>
               ))}
             </select>
 
@@ -1514,10 +1545,16 @@ export const CategoriesTab = ({ subTab }) => {
                 </tr>
               </thead>
               <tbody>
-                {subCategories
-                  .filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                  .filter(c => level2Filter === 'All' ? true : c.mainId === level2Filter)
-                  .map(c => (
+                {!loadingTree && !treeError && pageRows.length === 0 && (
+                  <tr>
+                    <td colSpan={7} style={{ padding: '28px 20px', textAlign: 'center', fontSize: 13, color: '#64748b' }}>
+                      {pageParents.length === 0 ? page.noParent
+                        : searchQuery || parentFilter !== 'All' ? `No ${page.title.toLowerCase()} match.`
+                        : `No ${page.title.toLowerCase()} in ${sectionLabel} yet. Use "Add New ${page.one}" to make the first one.`}
+                    </td>
+                  </tr>
+                )}
+                {pageRows.map(c => (
                     <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: 13, color: '#0f172a' }}>
                       <td style={{ padding: '14px 20px' }}>
                         <input type="checkbox" style={{ accentColor: '#0f172a' }} />
@@ -2034,7 +2071,7 @@ export const CategoriesTab = ({ subTab }) => {
         </ModalPortal>
       )}
 
-      {/* ── 7. ADD SUB-CATEGORY OVERLAY SHEET (Level 3 Modal - Image 2) ─ */}
+      {/* ── 7. ADD SUBCATEGORY / PRODUCT TYPE OVERLAY SHEET ─ */}
       {showAddSubcategoryModal && (
         <ModalPortal style={{
           position: 'fixed',
@@ -2069,7 +2106,7 @@ export const CategoriesTab = ({ subTab }) => {
               alignItems: 'center',
               boxSizing: 'border-box'
             }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900, color: '#0f172a' }}>Add Subcategory</h3>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900, color: '#0f172a' }}>Add {page.one}</h3>
               <button 
                 onClick={() => setShowAddSubcategoryModal(false)}
                 style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#64748b' }}
@@ -2091,24 +2128,22 @@ export const CategoriesTab = ({ subTab }) => {
               {/* Input Fields */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 
-                {/* Parent: a Level 2 category, or a Level 3 one for a product type */}
+                {/* Parent: always one level above this page */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <label style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Parent Category</label>
+                  <label style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>{page.parentLabel}</label>
                   <select 
                     required
                     value={newSubcategory.parentL2}
                     onChange={(e) => setNewSubcategory(prev => ({ ...prev, parentL2: e.target.value }))}
                     style={{ border: '1.5px solid #cbd5e1', borderRadius: 8, padding: 10, fontSize: 12.5, fontWeight: 700, outline: 'none', cursor: 'pointer', backgroundColor: '#fff' }}
                   >
-                    <option value="">Select Parent Category</option>
-                    {subParents.map(c => (
+                    <option value="">Select {page.parentLabel}</option>
+                    {pageParents.map(c => (
                       <option key={c.id} value={c.id}>{c.label}{c.status === 'inactive' ? ' (inactive)' : ''}</option>
                     ))}
                   </select>
                   <span style={{ fontSize: 11.5, color: '#64748b' }}>
-                    {mainCategories.length === 0
-                      ? `The ${sectionLabel} catalogue has no Level 2 categories yet. Add one under Categories → Main Categories first, then add subcategories to it.`
-                      : `Pick a Level 2 category to add a subcategory (Fashion › Men Fashion → Top Wear), or a subcategory to add a product type under it (Fashion › Men Fashion › Top Wear → Shirt).`}
+                    {pageParents.length === 0 ? page.noParent : page.hint}
                   </span>
                 </div>
 
@@ -2118,7 +2153,7 @@ export const CategoriesTab = ({ subTab }) => {
                   <input 
                     type="text"
                     required
-                    placeholder="e.g., Gaming Laptops"
+                    placeholder={`e.g., ${page.example}`}
                     value={newSubcategory.name}
                     onChange={(e) => setNewSubcategory(prev => ({ ...prev, name: e.target.value }))}
                     style={{ border: '1.5px solid #cbd5e1', borderRadius: 8, padding: 10, fontSize: 12.5, fontWeight: 600, outline: 'none' }}
@@ -2130,7 +2165,7 @@ export const CategoriesTab = ({ subTab }) => {
                   <label style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Slug</label>
                   <input 
                     type="text"
-                    placeholder="e.g., gaming-laptops"
+                    placeholder={`e.g., ${page.slug}`}
                     value={newSubcategory.slug}
                     onChange={(e) => setNewSubcategory(prev => ({ ...prev, slug: e.target.value }))}
                     style={{ border: '1.5px solid #cbd5e1', borderRadius: 8, padding: 10, fontSize: 12.5, fontWeight: 600, outline: 'none' }}
@@ -2205,7 +2240,7 @@ export const CategoriesTab = ({ subTab }) => {
                     cursor: 'pointer'
                   }}
                 >
-                  Create Subcategory
+                  Create {page.one}
                 </button>
               </div>
 

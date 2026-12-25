@@ -20,7 +20,7 @@ const MODULE_TABS = {
   parcels: ['parcel-delivery'],
   sellers: ['sellers', 'vendors-all', 'vendors-pending', 'vendors-approved', 'vendors-rejected', 'vendors-suspended', 'seller-brands', 'vendor-dashboard', 'seller-kyc', 'vendor-performance'],
   products: ['products', 'vendor-products', 'wholesale'],
-  catalog: ['categories', 'categories-all', 'categories-header', 'categories-main', 'categories-sub', 'categories-fields', 'return-policies'],
+  catalog: ['categories', 'categories-all', 'categories-header', 'categories-main', 'categories-sub', 'categories-types', 'categories-fields', 'return-policies'],
   inventory_fbb: ['fbb', 'inventory'],
   orders: ['ecom-orders', 'qcom-orders', 'wholesale-orders', 'vendor-orders', 'vendor-order-history', 'courier-tracking'],
   returns: ['returns'],

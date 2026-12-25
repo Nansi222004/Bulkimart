@@ -19,7 +19,7 @@ const pageTitles = {
   'user-wallets': 'Real Money Wallets', 'seller-kyc': 'Seller KYC',
   'gst-assistance': 'GST Registration Assistance', 'finance-center': 'Finance Center',
   'categories-all': 'All Categories', 'categories-header': 'Header Categories',
-  'categories-main': 'Main Categories', 'categories-sub': 'Sub-Categories', 'categories-fields': 'Category Fields',
+  'categories-main': 'Main Categories', 'categories-sub': 'Sub-Categories', 'categories-types': 'Product Types', 'categories-fields': 'Category Fields',
   'helpline-settings': 'Helpline & SOS Emergency Settings',
   'training-videos': 'Training & Coaching Videos',
   'cod-charges': 'Payment Settings · COD Charges',
