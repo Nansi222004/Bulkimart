@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Dimensions, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, Dimensions, Image, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from './AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -9,12 +9,15 @@ import { getSellerFbb } from '../services/fbb.api';
 import { colors, radius, spacing } from '../theme';
 import { showAlert } from './AppDialog';
 
-const WIDTH = Math.min(340, Math.round(Dimensions.get('window').width * 0.84));
 const STATUS = { approved: 'Approved seller', pending: 'Pending review', under_review: 'Under review', suspended: 'Suspended' };
 
 // Slide-in sidebar from the left. No extra native dependency (plain Modal + Animated).
 export default function SideMenu({ visible, onClose, onNavigate }) {
   const insets = useSafeAreaInsets();
+  // Read on every render: sizes kept from start-up are wrong once the phone is turned, and taps below them are lost.
+  const { width: windowWidth } = useWindowDimensions();
+  const panelWidth = Math.min(340, Math.round(windowWidth * 0.84));
+  const { width, height } = Dimensions.get('screen');
   const { seller, signOut } = useAuth();
   const slide = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(visible);
@@ -45,16 +48,17 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
   ]);
 
   if (!mounted) return null;
-  const translateX = slide.interpolate({ inputRange: [0, 1], outputRange: [-WIDTH, 0] });
+  const translateX = slide.interpolate({ inputRange: [0, 1], outputRange: [-panelWidth, 0] });
   const store = seller?.storeDetails?.name || seller?.businessName || 'Your store';
 
+  // The root needs an explicit full-screen size: inside a transparent Modal it can otherwise measure 0 wide.
   return (
     <Modal transparent visible={mounted} onRequestClose={onClose} statusBarTranslucent animationType="none">
-      <View style={styles.root}>
-      <Animated.View style={[styles.backdrop, { opacity: slide }]}>
+      <View style={{ width, height }}>
+      <Animated.View style={[styles.backdrop, { width, height, opacity: slide }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
       </Animated.View>
-      <Animated.View style={[styles.panel, { width: WIDTH, paddingTop: insets.top, paddingBottom: insets.bottom, transform: [{ translateX }] }]}>
+      <Animated.View style={[styles.panel, { width: panelWidth, paddingTop: insets.top, paddingBottom: insets.bottom, transform: [{ translateX }] }]}>
         <View style={styles.top}>
           <Image source={require('../assets/seller-logo.png')} style={styles.logo} resizeMode="contain" accessibilityLabel="Bulkimart Seller" />
           <View style={styles.flex}>
@@ -95,9 +99,7 @@ export default function SideMenu({ visible, onClose, onNavigate }) {
 }
 
 const styles = StyleSheet.create({
-  // Explicit full-screen size: inside a transparent Modal the root can otherwise measure 0 wide.
-  root: { width: Dimensions.get('screen').width, height: Dimensions.get('screen').height },
-  backdrop: { position: 'absolute', top: 0, left: 0, width: Dimensions.get('screen').width, height: Dimensions.get('screen').height, backgroundColor: 'rgba(7,59,120,0.35)' },
+  backdrop: { position: 'absolute', top: 0, left: 0, backgroundColor: 'rgba(7,59,120,0.35)' },
   panel: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: colors.white, borderTopRightRadius: 24, borderBottomRightRadius: 24, overflow: 'hidden', elevation: 12 },
   top: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
   logo: { width: 64, height: 64, borderRadius: radius.md },
