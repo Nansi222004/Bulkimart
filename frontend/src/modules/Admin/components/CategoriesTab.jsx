@@ -509,6 +509,16 @@ export const CategoriesTab = ({ subTab }) => {
     fd.append('image', image);
     return authPost('/api/categories', fd);
   };
+  // One save at a time: a double click must not create the category twice.
+  const savingRef = React.useRef(false);
+  const [saving, setSaving] = useState(false);
+  const saveOnce = (submit) => async (e) => {
+    e.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try { await submit(e); } finally { savingRef.current = false; setSaving(false); }
+  };
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
 
@@ -1679,7 +1689,7 @@ export const CategoriesTab = ({ subTab }) => {
 
             {/* Modal Body Scroll Container */}
             <form 
-              onSubmit={handleAddHeaderSubmit}
+              onSubmit={saveOnce(handleAddHeaderSubmit)}
               style={{ flex: 1, overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: 20, textAlign: 'left', boxSizing: 'border-box' }}
             >
               
@@ -1874,7 +1884,9 @@ export const CategoriesTab = ({ subTab }) => {
                 </button>
                 <button 
                   type="submit"
+                  disabled={saving}
                   style={{
+                    opacity: saving ? 0.6 : 1,
                     backgroundColor: '#000000',
                     color: '#ffffff',
                     border: 'none',
@@ -1941,7 +1953,7 @@ export const CategoriesTab = ({ subTab }) => {
 
             {/* Modal Body Scroll Container */}
             <form 
-              onSubmit={handleAddCategorySubmit}
+              onSubmit={saveOnce(handleAddCategorySubmit)}
               style={{ flex: 1, overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: 20, textAlign: 'left', boxSizing: 'border-box' }}
             >
               
@@ -2050,7 +2062,9 @@ export const CategoriesTab = ({ subTab }) => {
                 </button>
                 <button 
                   type="submit"
+                  disabled={saving}
                   style={{
+                    opacity: saving ? 0.6 : 1,
                     backgroundColor: '#000000',
                     color: '#ffffff',
                     border: 'none',
@@ -2117,7 +2131,7 @@ export const CategoriesTab = ({ subTab }) => {
 
             {/* Modal Body Scroll Container */}
             <form 
-              onSubmit={handleAddSubcategorySubmit}
+              onSubmit={saveOnce(handleAddSubcategorySubmit)}
               style={{ flex: 1, overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: 20, textAlign: 'left', boxSizing: 'border-box' }}
             >
               
@@ -2229,7 +2243,9 @@ export const CategoriesTab = ({ subTab }) => {
                 </button>
                 <button 
                   type="submit"
+                  disabled={saving}
                   style={{
+                    opacity: saving ? 0.6 : 1,
                     backgroundColor: '#000000',
                     color: '#ffffff',
                     border: 'none',
@@ -2298,7 +2314,7 @@ export const CategoriesTab = ({ subTab }) => {
 
             {/* Modal Body Scroll Container */}
             <form
-              onSubmit={handleEditCategorySubmit}
+              onSubmit={saveOnce(handleEditCategorySubmit)}
               style={{ flex: 1, overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: 20, textAlign: 'left', boxSizing: 'border-box' }}
             >
 
@@ -2506,7 +2522,9 @@ export const CategoriesTab = ({ subTab }) => {
                 </button>
                 <button 
                   type="submit"
+                  disabled={saving}
                   style={{
+                    opacity: saving ? 0.6 : 1,
                     backgroundColor: '#10b981',
                     color: '#ffffff',
                     border: 'none',
