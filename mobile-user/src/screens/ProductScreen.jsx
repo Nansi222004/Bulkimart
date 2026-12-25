@@ -368,7 +368,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
           </View>
           <Pressable onPress={showProductInfo} style={[styles.viewDetails, { borderColor: primary, backgroundColor: theme.primaryLight }]}><Text style={{ color: primary, fontSize: 10, fontWeight: '800' }}>View details</Text></Pressable>
         </View>
-        {optionGroups.map(group => <View key={group.code} style={{ marginTop: 12, gap: 8 }}>
+        {optionGroups.map((group, index) => <View key={group.code} style={{ marginTop: 12, marginBottom: index === optionGroups.length - 1 ? 12 : 0, gap: 8 }}>
           <Text style={{ color: '#172B4D', fontWeight: '700', fontSize: 13 }}>{group.label}</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel={group.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {group.values.map(({ value, text }) => {
