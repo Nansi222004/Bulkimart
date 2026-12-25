@@ -36,11 +36,11 @@ export default function StorefrontMediaFields({ value, onChange, onBusy = () => 
     catch (err) { setError(err.message); }
     finally { uploading.current = false; setBusy(false); onBusy(false); }
   };
-  const field = (key, label, video = false) => <div className="studio-field" key={key}><label>{label}<input aria-label={label} type="text" value={value[key] || ''} onChange={e => onChange({ [key]: e.target.value })} placeholder={video ? 'https://…/clip.mp4' : 'HTTPS or /uploads/ image URL'} /></label><input aria-label={`Upload ${label}`} type="file" accept={video ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp'} onChange={e => { upload(e.target.files?.[0], key, video); e.target.value = ''; }} /><button type="button" disabled={!value[key]} onClick={() => onChange({ [key]: '' })}>Remove {label.toLowerCase()}</button>
+  const field = (key, label, video = false) => <div className="studio-field" key={key}><label>{label}<input aria-label={label} type="text" value={value[key] || ''} onChange={e => onChange({ [key]: e.target.value })} placeholder={video ? 'https://…/clip.mp4' : 'HTTPS or /uploads/ image URL'} /></label><input aria-label={`Upload ${label}`} type="file" accept={video ? 'video/mp4,video/webm' : 'image/jpeg,image/png,image/webp'} onChange={e => { upload(e.target.files?.[0], key, video); e.target.value = ''; }} />{value[key] && <button type="button" className="studio-media-remove" onClick={() => onChange({ [key]: '' })}>Remove {label.replace(' (required)', '').toLowerCase()}</button>}
     {!video && hint(key) && <small className="studio-help">{hint(key)}</small>}
     {!video && value[key] && <img className="studio-media-thumb" src={value[key]} alt="" />}
     {!video && warning(key) && <p className="studio-media-warning" role="status">{warning(key)}</p>}</div>;
-  return <fieldset disabled={busy}><legend>Banner media</legend>
+  return <fieldset className="studio-media-fields" disabled={busy}><legend>Banner media</legend>
     <label className="studio-field">Media type<select value={type} onChange={e => onChange({ mediaType: e.target.value })}><option value="image">Image</option><option value="video">Video</option></select></label>
     {desktopImage && field('image', type === 'video' ? 'Poster / image fallback (required)' : phoneOnly ? 'Mobile image (required)' : 'Desktop image (required)')}
     {both && field('mobileImage', 'Mobile image / poster')}

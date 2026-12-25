@@ -275,24 +275,24 @@ export const CampaignsTab = () => {
           <div className="admin-modal-sheet" style={{ maxWidth: 560 }}>
             <div className="admin-modal-header">
               <h3 className="admin-modal-title">{editing ? 'Edit Campaign' : 'Create Campaign'}</h3>
-              <button className="admin-modal-close" onClick={() => setShowModal(false)}>✕</button>
+              <button type="button" aria-label="Close" className="admin-modal-close" onClick={() => setShowModal(false)}>✕</button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="admin-ff">
               <div>
-                <label style={fieldLabel}>Campaign Name</label>
-                <input style={fieldInput} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Summer Special 2027" />
+                <label className="admin-ff-label">Campaign Name</label>
+                <input className="admin-ff-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Summer Special 2027" />
               </div>
               <div>
-                <label style={fieldLabel}>Description (optional)</label>
-                <textarea style={{ ...fieldInput, resize: 'vertical' }} rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+                <label className="admin-ff-label">Description (optional)</label>
+                <textarea className="admin-ff-input" rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
               </div>
 
               <div>
-                <label style={fieldLabel}>Campaign Banner Image (optional)</label>
-                <input type="file" accept="image/*" onChange={(e) => setForm((f) => ({ ...f, imageFile: e.target.files?.[0] || null }))} style={{ fontSize: 12 }} />
-                <span style={{ fontSize: 10, color: 'var(--sa-text-muted)', display: 'block', marginTop: 3 }}>
-                  Recommended size: 1200 x 450 px (Aspect Ratio ~2.6 : 1)
+                <label className="admin-ff-label">Campaign Banner Image (optional)</label>
+                <input type="file" accept="image/*" onChange={(e) => setForm((f) => ({ ...f, imageFile: e.target.files?.[0] || null }))} />
+                <span className="admin-ff-hint">
+                  Recommended size: 1200 × 450 px (wide)
                 </span>
                 {(form.imageFile || form.imageUrl) && (
                   <img
@@ -300,15 +300,15 @@ export const CampaignsTab = () => {
                     alt="" style={{ marginTop: 8, width: '100%', maxHeight: 110, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--sa-border)', backgroundColor: '#f8fafc' }}
                   />
                 )}
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12, fontWeight: 700, marginTop: 8 }}>
+                <label className="admin-ff-check">
                   <input type="checkbox" checked={form.autoCreateBanner} onChange={(e) => setForm((f) => ({ ...f, autoCreateBanner: e.target.checked }))} />
-                  Auto-publish as Homepage Hero Carousel Banner
+                  Also show this picture in the homepage banner slider
                 </label>
               </div>
 
               <div>
-                <label style={fieldLabel}>Target Type</label>
-                <select className="sa-select" style={{ width: '100%' }} value={form.targetType} onChange={(e) => setForm((f) => ({ ...f, targetType: e.target.value }))}>
+                <label className="admin-ff-label">Target Type</label>
+                <select className="admin-ff-input" value={form.targetType} onChange={(e) => setForm((f) => ({ ...f, targetType: e.target.value }))}>
                   <option value="CATEGORY">Category</option>
                   <option value="PRODUCTS">Specific Products</option>
                 </select>
@@ -316,19 +316,19 @@ export const CampaignsTab = () => {
 
               {form.targetType === 'CATEGORY' ? (
                 <div>
-                  <label style={fieldLabel}>Target Category</label>
-                  <select className="sa-select" style={{ width: '100%' }} value={form.targetCategoryId} onChange={(e) => setForm((f) => ({ ...f, targetCategoryId: e.target.value }))}>
+                  <label className="admin-ff-label">Target Category</label>
+                  <select className="admin-ff-input" value={form.targetCategoryId} onChange={(e) => setForm((f) => ({ ...f, targetCategoryId: e.target.value }))}>
                     <option value="">Select a category…</option>
                     {categoryOptions.map((c) => <option key={c._id} value={c._id}>{c.name} ({STOREFRONT_LABEL[c.type] || c.type})</option>)}
                   </select>
                 </div>
               ) : (
                 <div>
-                  <label style={fieldLabel}>Target Products ({form.targetProductIds.length} selected)</label>
+                  <label className="admin-ff-label">Target Products ({form.targetProductIds.length} selected)</label>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <input style={{ ...fieldInput, flex: 1 }} value={productQuery} onChange={(e) => setProductQuery(e.target.value)}
+                    <input className="admin-ff-input" value={productQuery} onChange={(e) => setProductQuery(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); searchProducts(); } }} placeholder="Search approved products…" />
-                    <button type="button" className="sa-action-btn" style={{ width: 'auto', padding: '0 14px' }} onClick={searchProducts}>Search</button>
+                    <button type="button" className="admin-ff-secondary" onClick={searchProducts}>Search</button>
                   </div>
                   {productResults.length > 0 && (
                     <div style={{ marginTop: 6, border: '1px solid var(--sa-border)', borderRadius: 8, maxHeight: 160, overflowY: 'auto' }}>
@@ -343,33 +343,33 @@ export const CampaignsTab = () => {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="admin-ff-pair">
                 <div>
-                  <label style={fieldLabel}>Discount %</label>
-                  <input type="number" min="1" max="100" style={fieldInput} value={form.discountValue} onChange={(e) => setForm((f) => ({ ...f, discountValue: e.target.value }))} placeholder="30" />
+                  <label className="admin-ff-label">Discount %</label>
+                  <input type="number" min="1" max="100" className="admin-ff-input" value={form.discountValue} onChange={(e) => setForm((f) => ({ ...f, discountValue: e.target.value }))} placeholder="30" />
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5, fontWeight: 700, alignSelf: 'end', marginBottom: 9 }}>
+                <label className="admin-ff-check admin-ff-check--beside">
                   <input type="checkbox" checked={form.isEnabled} onChange={(e) => setForm((f) => ({ ...f, isEnabled: e.target.checked }))} />
                   Enabled
                 </label>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="admin-ff-pair">
                 <div>
-                  <label style={fieldLabel}>Start</label>
-                  <DateTimeInput aria-label="Start" style={fieldInput} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
+                  <label className="admin-ff-label">Start</label>
+                  <DateTimeInput aria-label="Start" className="admin-ff-input" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
                 </div>
                 <div>
-                  <label style={fieldLabel}>End</label>
-                  <DateTimeInput aria-label="End" style={fieldInput} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
+                  <label className="admin-ff-label">End</label>
+                  <DateTimeInput aria-label="End" className="admin-ff-input" value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
-                <button className="sa-action-btn" style={{ width: 'auto', padding: '10px 18px' }} disabled={saving} onClick={() => save(true)}>
+              <div className="admin-ff-footer">
+                <button type="button" className="admin-ff-secondary" disabled={saving} onClick={() => save(true)}>
                   Save Draft
                 </button>
-                <button className="sa-btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={saving} onClick={() => save(false)}>
+                <button type="button" className="sa-btn-primary" disabled={saving} onClick={() => save(false)}>
                   {saving ? 'Saving…' : (editing ? 'Update Campaign' : 'Publish Campaign')}
                 </button>
               </div>
@@ -384,7 +384,7 @@ export const CampaignsTab = () => {
           <div className="admin-modal-sheet" style={{ maxWidth: 560 }}>
             <div className="admin-modal-header">
               <h3 className="admin-modal-title">{detail.name}</h3>
-              <button className="admin-modal-close" onClick={() => setDetail(null)}>✕</button>
+              <button type="button" aria-label="Close" className="admin-modal-close" onClick={() => setDetail(null)}>✕</button>
             </div>
             {detailLoading ? (
               <p style={{ color: 'var(--sa-text-muted)', fontSize: 12.5 }}>Loading…</p>
@@ -429,7 +429,5 @@ export const CampaignsTab = () => {
   );
 };
 
-const fieldLabel = { display: 'block', fontSize: 10.5, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 6 };
-const fieldInput = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 8, border: '1.5px solid var(--sa-border)', fontSize: 13, fontFamily: 'inherit', outline: 'none' };
 
 export default CampaignsTab;

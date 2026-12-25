@@ -86,3 +86,12 @@ fieldset:disabled .studio-upload-button{opacity:.6;cursor:not-allowed}
 
 /* Banner library and deal pricing shown inside the Studio, under its tab bar. */
 .studio-embedded { margin-top: 16px; }
+
+/* The media and animation panels inside the Banners pop-up match the Studio editor's cards. */
+.admin-modal-sheet :is(.studio-media-fields,.studio-effect-fields){min-width:0;margin:0;padding:14px 18px 6px;border:1px solid #dce7ef;border-radius:12px;background:#fff}
+.admin-modal-sheet :is(.studio-media-fields,.studio-effect-fields)>legend{margin-left:-8px;padding:0 8px;font-size:15px;font-weight:700;color:#172b4d}
+.admin-modal-sheet .studio-field{font-size:13px;font-weight:600}
+.studio-media-fields .studio-field>label{display:flex;flex-direction:column;gap:6px}
+.studio-media-fields .studio-field>input[type=file]{min-height:0;padding:0;border:0;background:none}
+.studio-media-fields .studio-field>.studio-help{font-weight:400}
+.studio-media-fields .studio-media-remove{align-self:flex-start;padding:4px 0;border:0;background:none;color:#b42318;font:inherit;font-weight:600;cursor:pointer}

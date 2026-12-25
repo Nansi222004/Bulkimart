@@ -348,7 +348,7 @@ export const CouponsTab = () => {
       {/* ---- create / edit ---- */}
       {showForm && (
         <ModalPortal className="admin-modal-overlay">
-          <div className="admin-modal-sheet" style={{ maxWidth: 640, margin: 'auto', borderRadius: 16, padding: '24px 28px', backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="admin-modal-sheet" style={{ maxWidth: 640, margin: 'auto', borderRadius: 16, padding: '24px', backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="admin-modal-header" style={{ marginBottom: 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 20 }}>🎟️</span>

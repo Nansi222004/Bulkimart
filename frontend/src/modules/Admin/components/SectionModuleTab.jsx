@@ -398,7 +398,7 @@ export const SectionModuleTab = ({ moduleId }) => {
       {/* DETAILED RECORD DRAWER / MODAL SHEET */}
       {selectedRow && (
         <ModalPortal className="admin-modal-overlay">
-          <div className="admin-modal-sheet" style={{ maxWidth: '520px', margin: 'auto', borderRadius: 16, padding: '24px 28px', backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}>
+          <div className="admin-modal-sheet" style={{ maxWidth: '520px', margin: 'auto', borderRadius: 16, padding: '24px', backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)' }}>
             <div className="admin-modal-header" style={{ marginBottom: 16 }}>
               <h3 className="admin-modal-title" style={{ fontSize: 17, fontWeight: 800, margin: 0, color: '#0f172a' }}>
                 {isOrderModule ? 'Order ' + (selectedOrder?.orderNo || selectedRow.id) : 'Record Information Sheet'}

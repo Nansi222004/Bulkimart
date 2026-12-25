@@ -70,6 +70,7 @@ export default function DateInput({
         id={id}
         name={name}
         type="text"
+        data-date-text=""
         inputMode="numeric"
         maxLength={10}
         placeholder={placeholder}

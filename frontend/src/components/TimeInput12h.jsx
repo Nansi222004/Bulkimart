@@ -5,7 +5,7 @@ const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
 const selectStyle = {
-  padding: '6px 8px',
+  padding: '6px 4px',
   border: '1px solid #cbd5e1',
   borderRadius: 6,
   background: '#fff',

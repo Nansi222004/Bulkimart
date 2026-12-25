@@ -361,43 +361,57 @@ export const BannersTab = () => {
           <div className="admin-modal-sheet" style={{ maxWidth: 640 }}>
             <div className="admin-modal-header">
               <h3 className="admin-modal-title">{editing ? 'Edit Banner' : 'Create Banner'}</h3>
-              <button className="admin-modal-close" onClick={closeEditor}>✕</button>
+              <button type="button" aria-label="Close" className="admin-modal-close" onClick={closeEditor}>✕</button>
             </div>
 
-            <div style={{ maxWidth: 520, margin: '0 auto' }}>
+            <div>
               {/* Form */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="admin-ff">
                 <div>
-                  <label style={fieldLabel}>Banner Title</label>
-                  <input style={fieldInput} value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} placeholder="Summer Special" />
+                  <label className="admin-ff-label">Banner Title</label>
+                  <input className="admin-ff-input" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} placeholder="Summer Special" />
                 </div>
 
                 <StorefrontMediaFields value={{ ...form, image: form.imageUrl }} onBusy={setUploading} onChange={patch => setForm(f => ({ ...f, ...patch, ...(patch.image !== undefined ? { imageUrl: patch.image } : {}) }))} />
-                <StorefrontEffectFields value={form.animation} onChange={animation => setForm(f => ({ ...f, animation }))} bannerOnly />
-                <div><button type="button" onClick={() => setPreview('mobile')}>Mobile preview</button><button type="button" onClick={() => setPreview('desktop')}>Desktop preview</button></div>
-                <div style={{ position: 'relative', width: preview === 'mobile' ? 'min(300px, 100%)' : '100%', overflow: 'hidden' }} className="studio-preview">
-                  <StorefrontMedia banner={{ ...form, image: form.imageUrl }} device={preview} eager />
-                  <Celebration effect={form.animation ? { ...form.animation, startAt: null, endAt: null } : undefined} preview />
-                  <h3>{form.title}</h3><p>{form.subtitle}</p><span>{form.cta}</span>
-                </div>
-                <label style={fieldLabel}>Subtitle<input style={fieldInput} value={form.subtitle} maxLength={300} onChange={e => setForm(f => ({ ...f, subtitle: e.target.value }))} /></label>
-                <label style={fieldLabel}>Button text<input style={fieldInput} value={form.cta} maxLength={60} onChange={e => setForm(f => ({ ...f, cta: e.target.value }))} /></label>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, fontWeight: 700, color: '#0f172a', cursor: 'pointer' }}>
-                  <input type="checkbox" style={{ marginTop: 3 }} checked={form.showText === true} onChange={e => setForm(f => ({ ...f, showText: e.target.checked }))} />
-                  <span>Show title, subtitle &amp; button on the picture<br /><small style={{ fontWeight: 500, color: '#64748b' }}>Leave off if the picture already has its own text. Tapping the picture always opens the link.</small></span>
+                <label className="admin-ff-label">Subtitle<input className="admin-ff-input" value={form.subtitle} maxLength={300} onChange={e => setForm(f => ({ ...f, subtitle: e.target.value }))} /></label>
+                <label className="admin-ff-label">Button text<input className="admin-ff-input" value={form.cta} maxLength={60} onChange={e => setForm(f => ({ ...f, cta: e.target.value }))} /></label>
+                <label className="admin-ff-check">
+                  <input type="checkbox" checked={form.showText === true} onChange={e => setForm(f => ({ ...f, showText: e.target.checked }))} />
+                  <span>Show title, subtitle &amp; button on the picture<small className="admin-ff-hint">Leave off if the picture already has its own text. Tapping the picture always opens the link.</small></span>
                 </label>
-                <label style={fieldLabel}>Placement<select className="sa-select" value={form.placement} onChange={e => setForm(f => ({ ...f, placement: e.target.value }))}><option value="HOME_HERO">Homepage hero (legacy compatible)</option><option value="STUDIO">Studio only (splash, announcement, section or scheduled hero)</option></select></label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <StorefrontEffectFields value={form.animation} onChange={animation => setForm(f => ({ ...f, animation }))} bannerOnly />
+                <section className="admin-ff-preview" aria-label="Banner preview">
+                  <div className="admin-ff-preview-head">
+                    <strong>Preview</strong>
+                    <div className="studio-preview-toggle">
+                      <button type="button" aria-pressed={preview === 'mobile'} onClick={() => setPreview('mobile')}>Mobile</button>
+                      <button type="button" aria-pressed={preview === 'desktop'} onClick={() => setPreview('desktop')}>Desktop</button>
+                    </div>
+                  </div>
+                  <div style={{ position: 'relative', width: preview === 'mobile' ? 'min(300px, 100%)' : '100%', overflow: 'hidden' }} className="studio-preview">
+                    {form.imageUrl || form.mobileImage || form.video || form.mobileVideo
+                      ? <StorefrontMedia banner={{ ...form, image: form.imageUrl }} device={preview} eager />
+                      : <p className="admin-ff-preview-empty">Add a picture above to see the banner here.</p>}
+                    <Celebration effect={form.animation ? { ...form.animation, startAt: null, endAt: null } : undefined} preview />
+                    {form.showText && (form.title || form.subtitle || form.cta) && (
+                      <div className="admin-ff-preview-copy">
+                        {form.title && <h3>{form.title}</h3>}{form.subtitle && <p>{form.subtitle}</p>}{form.cta && <span>{form.cta}</span>}
+                      </div>
+                    )}
+                  </div>
+                </section>
+                <label className="admin-ff-label">Placement<select className="admin-ff-input" value={form.placement} onChange={e => setForm(f => ({ ...f, placement: e.target.value }))}><option value="HOME_HERO">Homepage hero (legacy compatible)</option><option value="STUDIO">Studio only (splash, announcement, section or scheduled hero)</option></select></label>
+                <div className="admin-ff-pair">
                   <div>
-                    <label style={fieldLabel}>Storefront</label>
-                    <select className="sa-select" style={{ width: '100%' }} value={form.type}
+                    <label className="admin-ff-label">Storefront</label>
+                    <select className="admin-ff-input" value={form.type}
                       onChange={(e) => setForm((f) => ({ ...f, type: e.target.value, category: 'home', targetCategoryId: '' }))}>
                       {STOREFRONT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label style={fieldLabel}>Sub-nav Tab</label>
-                    <select className="sa-select" style={{ width: '100%' }} value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
+                    <label className="admin-ff-label">Sub-nav Tab</label>
+                    <select className="admin-ff-input" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
                       <option value="home">My Home (default)</option>
                       {categoryOptions.map((c) => <option key={c._id} value={c.slug}>{c.name}</option>)}
                     </select>
@@ -405,16 +419,16 @@ export const BannersTab = () => {
                 </div>
 
                 <div>
-                  <label style={fieldLabel}>Action</label>
-                  <select className="sa-select" style={{ width: '100%' }} value={form.actionType} onChange={(e) => setForm((f) => ({ ...f, actionType: e.target.value }))}>
+                  <label className="admin-ff-label">Action</label>
+                  <select className="admin-ff-input" value={form.actionType} onChange={(e) => setForm((f) => ({ ...f, actionType: e.target.value }))}>
                     {ACTION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
 
                 {form.actionType === 'CATEGORY' && (
                   <div>
-                    <label style={fieldLabel}>Target Category</label>
-                    <select className="sa-select" style={{ width: '100%' }} value={form.targetCategoryId} onChange={(e) => setForm((f) => ({ ...f, targetCategoryId: e.target.value }))}>
+                    <label className="admin-ff-label">Target Category</label>
+                    <select className="admin-ff-input" value={form.targetCategoryId} onChange={(e) => setForm((f) => ({ ...f, targetCategoryId: e.target.value }))}>
                       <option value="">Select a category…</option>
                       {categoryOptions.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
                     </select>
@@ -423,7 +437,7 @@ export const BannersTab = () => {
 
                 {form.actionType === 'PRODUCT' && (
                   <div>
-                    <label style={fieldLabel}>Target Product</label>
+                    <label className="admin-ff-label">Target Product</label>
                     {form.targetProductId ? (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', border: '1.5px solid var(--sa-border)', borderRadius: 8, fontSize: 12.5 }}>
                         <span>{form.targetProductLabel || form.targetProductId}</span>
@@ -432,9 +446,9 @@ export const BannersTab = () => {
                     ) : (
                       <>
                         <div style={{ display: 'flex', gap: 8 }}>
-                          <input style={{ ...fieldInput, flex: 1 }} value={productQuery} onChange={(e) => setProductQuery(e.target.value)}
+                          <input className="admin-ff-input" value={productQuery} onChange={(e) => setProductQuery(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); searchProducts(); } }} placeholder="Search approved products…" />
-                          <button type="button" className="sa-action-btn" style={{ width: 'auto', padding: '0 14px' }} onClick={searchProducts}>
+                          <button type="button" className="admin-ff-secondary" onClick={searchProducts}>
                             {searchingProducts ? '…' : 'Search'}
                           </button>
                         </div>
@@ -455,8 +469,8 @@ export const BannersTab = () => {
 
                 {form.actionType === 'CAMPAIGN' && (
                   <div>
-                    <label style={fieldLabel}>Target Campaign</label>
-                    <select className="sa-select" style={{ width: '100%' }} value={form.targetCampaignId} onChange={(e) => setForm((f) => ({ ...f, targetCampaignId: e.target.value }))}>
+                    <label className="admin-ff-label">Target Campaign</label>
+                    <select className="admin-ff-input" value={form.targetCampaignId} onChange={(e) => setForm((f) => ({ ...f, targetCampaignId: e.target.value }))}>
                       <option value="">Select a campaign…</option>
                       {campaignOptions.map((c) => <option key={c._id} value={c._id}>{c.name} ({c.lifecycle})</option>)}
                     </select>
@@ -465,40 +479,40 @@ export const BannersTab = () => {
 
                 {form.actionType === 'EXTERNAL_URL' && (
                   <div>
-                    <label style={fieldLabel}>External URL</label>
-                    <input style={fieldInput} value={form.externalUrl} onChange={(e) => setForm((f) => ({ ...f, externalUrl: e.target.value }))} placeholder="https://example.com" />
+                    <label className="admin-ff-label">External URL</label>
+                    <input className="admin-ff-input" value={form.externalUrl} onChange={(e) => setForm((f) => ({ ...f, externalUrl: e.target.value }))} placeholder="https://example.com" />
                   </div>
                 )}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="admin-ff-pair">
                   <div>
-                    <label style={fieldLabel}>Start Date</label>
-                    <DateTimeInput aria-label="Start Date" style={fieldInput} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
-                    <span style={{ fontSize: 10, color: 'var(--sa-text-muted)', display: 'block', marginTop: 2 }}>Leave empty for immediate display</span>
+                    <label className="admin-ff-label">Start Date</label>
+                    <DateTimeInput aria-label="Start Date" className="admin-ff-input" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
+                    <span className="admin-ff-hint">Leave empty for immediate display</span>
                   </div>
                   <div>
-                    <label style={fieldLabel}>End Date</label>
-                    <DateTimeInput aria-label="End Date" style={fieldInput} value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
+                    <label className="admin-ff-label">End Date</label>
+                    <DateTimeInput aria-label="End Date" className="admin-ff-input" value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'end' }}>
+                <div className="admin-ff-pair">
                   <div>
-                    <label style={fieldLabel}>Display Order</label>
-                    <input type="number" style={fieldInput} value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))} />
-                    <span style={{ fontSize: 10, color: 'var(--sa-text-muted)' }}>Higher number shows first.</span>
+                    <label className="admin-ff-label">Display Order</label>
+                    <input type="number" className="admin-ff-input" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))} />
+                    <span className="admin-ff-hint">Higher number shows first.</span>
                   </div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12.5, fontWeight: 700 }}>
+                  <label className="admin-ff-check admin-ff-check--beside">
                     <input type="checkbox" checked={form.isActive} onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))} />
                     Enabled
                   </label>
                 </div>
 
-                <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
-                  <button className="sa-action-btn" style={{ width: 'auto', padding: '10px 18px' }} disabled={saving} onClick={() => save(true)}>
+                <div className="admin-ff-footer">
+                  <button type="button" className="admin-ff-secondary" disabled={saving} onClick={() => save(true)}>
                     Save Draft
                   </button>
-                  <button className="sa-btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={saving} onClick={() => save(false)}>
+                  <button type="button" className="sa-btn-primary" disabled={saving} onClick={() => save(false)}>
                     {saving ? 'Saving…' : (editing ? 'Update & Publish' : 'Publish Banner')}
                   </button>
                 </div>
@@ -512,7 +526,5 @@ export const BannersTab = () => {
   );
 };
 
-const fieldLabel = { display: 'block', fontSize: 10.5, fontWeight: 800, color: 'var(--sa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 6 };
-const fieldInput = { width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 8, border: '1.5px solid var(--sa-border)', fontSize: 13, fontFamily: 'inherit', outline: 'none' };
 
 export default BannersTab;

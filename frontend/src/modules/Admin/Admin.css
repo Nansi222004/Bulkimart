@@ -752,6 +752,13 @@
   z-index: 2;
 }
 
+/* Full-width bar that stays flush with the top, so scrolled content never shows above it. */
+.admin-modal-sheet > .admin-modal-header {
+  top: -24px;
+  margin: -24px -24px 16px;
+  padding: 14px 24px 12px;
+}
+
 .admin-modal-title {
   margin: 0;
   font-family: 'Outfit', sans-serif;
@@ -1146,6 +1153,19 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* The shared date box carries an inline style of its own, so the rule above skips it. */
+:where(.sa-workspace, .admin-modal-sheet) :where(input[data-date-text]:not([class])) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
 :where(.sa-workspace, .admin-modal-sheet) :where(input, select, textarea):not([class]):not([style]):focus {
   outline: none;
   border-color: var(--admin-primary);
@@ -1182,6 +1202,11 @@
     border-radius: 16px !important;
     width: 100% !important;
     max-width: 100% !important;
+  }
+  .admin-modal-sheet > .admin-modal-header {
+    top: -16px;
+    margin: -16px -16px 14px;
+    padding: 10px 16px;
   }
   .admin-modal-sheet [style*="grid-template-columns"] {
     grid-template-columns: minmax(0, 1fr) !important;
@@ -1240,4 +1265,45 @@
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   max-width: 100%;
+}
+
+/* Create / edit forms inside a pop-up (Campaigns, Banners). */
+.admin-ff { display: flex; flex-direction: column; gap: 18px; font-size: 14px; color: var(--admin-text-primary); }
+.admin-ff > * { min-width: 0; }
+.admin-ff-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--admin-text-secondary); }
+.admin-ff > .admin-ff-label { margin-bottom: 0; }
+.admin-ff-label > .admin-ff-input { margin-top: 6px; }
+.admin-ff-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background-color: #fff; color: var(--admin-text-primary); font-family: inherit; font-size: 14px; font-weight: 500; }
+textarea.admin-ff-input { min-height: 72px; resize: vertical; }
+.admin-ff-input::placeholder { color: #94a3b8; font-weight: 400; }
+.admin-ff-input:focus { outline: none; border-color: var(--admin-primary); box-shadow: 0 0 0 3px var(--admin-primary-glow); }
+.admin-ff-hint { display: block; margin-top: 5px; font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--admin-text-muted); }
+.admin-ff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.admin-ff-check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; font-weight: 600; line-height: 1.4; cursor: pointer; }
+.admin-ff-check input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: #087ea4; cursor: pointer; }
+.admin-ff div > .admin-ff-check:not(.admin-ff-check--beside) { margin-top: 12px; }
+/* Lines the tick box up with the input next to it, below that input's label. */
+.admin-ff-check--beside { padding-top: 37px; }
+.admin-ff-secondary { flex: none; min-height: 44px; padding: 8px 18px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--admin-text-secondary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.admin-ff-secondary:hover:not(:disabled) { border-color: var(--admin-primary); color: #075f7c; }
+.admin-ff-footer { position: sticky; bottom: -24px; z-index: 2; display: flex; justify-content: flex-end; gap: 10px; margin: 0 -24px -24px; padding: 14px 24px; border-top: 1px solid var(--admin-border-color); background: #fff; }
+.admin-ff-footer .sa-btn-primary { justify-content: center; min-width: 170px; font-family: inherit; font-weight: 700; }
+.admin-ff-footer button:disabled { opacity: 0.6; cursor: not-allowed; }
+.admin-modal-sheet input[type="file"] { max-width: 100%; font-family: inherit; font-size: 13px; color: var(--admin-text-muted); }
+.admin-modal-sheet input[type="file"]::file-selector-button { margin-right: 12px; padding: 8px 14px; border: 1px solid #0b7fa5; border-radius: 8px; background: #fff; color: #0b7fa5; font: inherit; font-weight: 600; cursor: pointer; }
+.admin-ff-preview { padding: 16px; border: 1px solid var(--admin-border-color); border-radius: 12px; background: #f8fafc; }
+.admin-ff-preview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; font-size: 15px; }
+.admin-ff-preview-head .studio-preview-toggle { margin: 0; }
+.admin-ff-preview .studio-preview { border: 1px solid var(--admin-border-color); border-radius: 12px; background: #fff; box-shadow: none; }
+.admin-ff-preview-empty { margin: 0; padding: 48px 20px; text-align: center; font-size: 13px; color: var(--admin-text-muted); }
+.admin-ff-preview-copy { padding: 14px 16px; }
+.admin-ff-preview-copy h3, .admin-ff-preview-copy p { margin: 0 0 6px; }
+.admin-ff-preview-copy h3 { font-size: 17px; }
+.admin-ff-preview-copy p { font-size: 13px; color: var(--admin-text-muted); }
+.admin-ff-preview-copy span { display: inline-block; margin-top: 4px; padding: 7px 14px; border-radius: 8px; background: #087ea4; color: #fff; font-size: 13px; font-weight: 600; }
+@media (max-width: 640px) {
+  .admin-ff-pair { grid-template-columns: minmax(0, 1fr); }
+  .admin-ff-check--beside { padding-top: 0; }
+  .admin-ff-footer { bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px; }
+  .admin-ff-footer .sa-btn-primary { flex: 1; min-width: 0; }
 }
