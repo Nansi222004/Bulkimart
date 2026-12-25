@@ -44,7 +44,7 @@ export default function NotificationsCard({ toast }) {
     } finally { await check(); setBusy(''); }
   };
   const test = async () => {
-    setBusy('test');
+    setBusy('test'); setError('');
     try {
       const result = await sendTestPush();
       toast?.show(result.sent ? 'Test sent. A notification should appear within a few seconds.' : 'No test notification could be sent.', result.sent ? 'success' : 'error');

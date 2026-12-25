@@ -81,7 +81,7 @@ const ProductDetailPage = () => {
   const {
     selectedProduct, setSelectedProduct, addToCart, getItemQty,
     getDeliveryPoint, getSelectedAddress, getLocationDisplayName, setActiveNav,
-    isWishlisted, toggleWishlist, currentUser, logoutUser, serverCart,
+    isWishlisted, toggleWishlist, currentUser, logoutUser, serverCart, startGuestPurchase,
   } = useUser();
   const product = selectedProduct;
   const wholesaleDetail = product?.detailSource === 'wholesale';
@@ -395,17 +395,19 @@ const ProductDetailPage = () => {
     window.dispatchEvent(new Event('app:locationchange'));
   };
 
-  const promptCartSignIn = () => {
+  /** Guests go straight to sign-up; afterwards the item is in their cart and `next` opens. */
+  const guestSignUp = (next, returnOption) => {
     if (currentUser) return false;
     setCartActionError('');
-    ui.notify('Please sign in to use your cart.', { type: 'info' });
+    setReturnSheet(null);
+    startGuestPurchase({ productId: product.id, variantId: selectedVariantId, type: product.type, next, returnOption: typeof returnOption === 'string' ? returnOption : undefined });
     return true;
   };
 
   const handleAddToCart = async (returnOption) => {
     if (cartActionPending || wholesale.mode !== 'retail' || !retailAvailable || wholesaleDetail) return;
-    if (promptCartSignIn()) return;
     if (easyReturns && typeof returnOption !== 'string') { setCartActionError(''); setReturnSheet('cart'); return; }
+    if (guestSignUp('cart', returnOption)) return;
     setCartActionPending(true);
     setCartActionError('');
     const result = await addToCart(product.id, 1, selectedVariantId || undefined, typeof returnOption === 'string' ? { returnOption } : {});
@@ -466,9 +468,9 @@ const ProductDetailPage = () => {
    */
   const handleBuyNow = async (returnOption) => {
     if (cartActionPending || wholesale.mode !== 'retail' || !retailAvailable || wholesaleDetail) return;
-    if (promptCartSignIn()) return;
     // Already in the cart: its return option can be changed there.
-    if (easyReturns && qty === 0 && typeof returnOption !== 'string') { setCartActionError(''); setReturnSheet('buy'); return; }
+    if (easyReturns && (!currentUser || qty === 0) && typeof returnOption !== 'string') { setCartActionError(''); setReturnSheet('buy'); return; }
+    if (guestSignUp('checkout', returnOption)) return;
     setCartActionPending(true);
     setCartActionError('');
     if (qty === 0) {

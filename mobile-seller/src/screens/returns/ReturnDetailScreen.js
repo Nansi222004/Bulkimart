@@ -48,8 +48,8 @@ export default function ReturnDetailScreen({ route, navigation }) {
 
   const act = async (fn, okMessage) => {
     setBusy(true);
-    try { const body = await fn(); ToastAndroid.show(body?.message || okMessage, ToastAndroid.LONG); }
-    catch (e) { showAlert('Return', e.code === 'NETWORK' || e.code === 'TIMEOUT' ? 'Could not confirm the update; the screen will refresh before you retry.' : e.message || 'Could not update this return'); }
+    try { const body = await fn(); ToastAndroid.show(body?.message || okMessage, ToastAndroid.LONG); return true; }
+    catch (e) { showAlert('Return', e.code === 'NETWORK' || e.code === 'TIMEOUT' ? 'Could not confirm the update; the screen will refresh before you retry.' : e.message || 'Could not update this return'); return false; }
     finally { if (alive.current) { setBusy(false); await load(true); } }
   };
 
@@ -58,8 +58,8 @@ export default function ReturnDetailScreen({ route, navigation }) {
   ]);
   const reject = async ({ reason }) => {
     if (reason.trim().length < 3) { showAlert('Reject return', 'Enter a reason for rejecting this return'); return; }
-    await act(() => decideReturn(ret._id, 'REJECTED', reason.trim()), 'Return rejected');
-    if (alive.current) setRejecting(false);
+    const done = await act(() => decideReturn(ret._id, 'REJECTED', reason.trim()), 'Return rejected');
+    if (done && alive.current) setRejecting(false); // a failed reject keeps the typed reason
   };
 
   if (loading && !ret) return <LoadingView message="Loading return…" />;
@@ -73,7 +73,7 @@ export default function ReturnDetailScreen({ route, navigation }) {
   const showMethodChoice = canArrangePickup(ret);
 
   return (
-    <Screen onRefresh={() => load()} refreshing={false}>
+    <Screen onRefresh={() => load()} refreshing={loading}>
       <Card>
         <View style={styles.head}>
           {ret.productImage ? <Image source={{ uri: ret.productImage }} style={styles.image} /> : null}

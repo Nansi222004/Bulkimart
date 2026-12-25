@@ -189,13 +189,22 @@ export default function ProfileScreen() {
       if (a.pincode) setNewAddrPincode(a.pincode);
     } catch { setLocationError('Could not reach the address service. Please type your address in.'); } finally { setLocating(false); }
   };
+  // Bulkimart delivers in the account holder's name and mobile number whenever the profile has them
+  // (the server applies the same rule), so the form shows those instead of taking a value it would drop.
+  const lockedAddrName = (currentUser?.name || '').trim();
+  const lockedAddrPhone = (currentUser?.phone || '').trim();
+  const [savingAddress, setSavingAddress] = useState(false);
+  const savingAddressRef = useRef(false);
   const handleAddAddressSubmit = async () => {
-    const phoneDigits = String(newAddrPhone || '').trim();
+    if (savingAddressRef.current) return;
+    const receiverName = lockedAddrName || newAddrName.trim();
+    const phoneDigits = lockedAddrPhone || String(newAddrPhone || '').trim();
     const pincodeDigits = String(newAddrPincode || '').trim();
-    if (!newAddrName.trim() || !phoneDigits || !newAddrLine1.trim() || !pincodeDigits || !newAddrCity.trim() || !newAddrState.trim()) { setLocationError('Please fill out all address details'); return; }
-    if (!/^\d{10}$/.test(phoneDigits)) { setLocationError('Enter a valid 10-digit mobile number.'); return; }
+    if (!receiverName || !phoneDigits || !newAddrLine1.trim() || !pincodeDigits || !newAddrCity.trim() || !newAddrState.trim()) { setLocationError('Please fill out all address details'); return; }
+    if (!lockedAddrPhone && !/^\d{10}$/.test(phoneDigits)) { setLocationError('Enter a valid 10-digit mobile number.'); return; }
     if (!/^\d{6}$/.test(pincodeDigits)) { setLocationError('Enter a valid 6-digit pincode.'); return; }
-    const result = await addAddress({ label: newAddrLabel, name: newAddrName.trim(), phone: phoneDigits, line1: newAddrLine1.trim(), line2: newAddrLine2.trim() || '', city: newAddrCity.trim(), state: newAddrState.trim(), pincode: pincodeDigits, landmarkImage: newAddrLandmarkImage || null });
+    savingAddressRef.current = true; setSavingAddress(true);
+    const result = await addAddress({ label: newAddrLabel, name: receiverName, phone: phoneDigits, line1: newAddrLine1.trim(), line2: newAddrLine2.trim() || '', city: newAddrCity.trim(), state: newAddrState.trim(), pincode: pincodeDigits, landmarkImage: newAddrLandmarkImage || null }).finally(() => { savingAddressRef.current = false; setSavingAddress(false); });
     if (!result?.ok) { setLocationError(result?.message || 'Could not save address. Please try again.'); return; }
     if (result.addressId) setSelectedAddressId(String(result.addressId));
     setLocationError(''); setIsAddingAddress(false);
@@ -327,8 +336,8 @@ export default function ProfileScreen() {
             <Text>📍</Text><Text style={{ color: primary, fontWeight: '800', fontSize: 13 }}>{locating ? 'Fetching Live Location...' : 'Use Current Location'}</Text>
           </Pressable>
           {locationError ? <Text style={{ fontSize: 11, color: '#ef4444', fontWeight: '600', textAlign: 'center' }}>{locationError}</Text> : null}
-          <Input label="Receiver Full Name" value={newAddrName} onChangeText={setNewAddrName} placeholder="e.g. Rahul Sharma" />
-          <Input label="Receiver Phone Number" value={newAddrPhone} onChangeText={setNewAddrPhone} placeholder="10-digit number" maxLength={10} keyboardType="phone-pad" />
+          <Input label="Receiver Full Name" value={lockedAddrName || newAddrName} editable={!lockedAddrName} hint={lockedAddrName ? 'Taken from your profile. Change it in My Profile.' : undefined} onChangeText={setNewAddrName} placeholder="e.g. Rahul Sharma" />
+          <Input label="Receiver Phone Number" value={lockedAddrPhone || newAddrPhone} editable={!lockedAddrPhone} onChangeText={setNewAddrPhone} placeholder="10-digit number" maxLength={lockedAddrPhone ? undefined : 10} keyboardType="phone-pad" />
           <Input label="Flat / House / Block No." value={newAddrLine1} onChangeText={setNewAddrLine1} placeholder="Flat 202, Block B" />
           <Input label="Street / Locality / Landmark" value={newAddrLine2} onChangeText={setNewAddrLine2} placeholder="Vikas Nagar, Sector 12" />
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -340,7 +349,7 @@ export default function ProfileScreen() {
             <LandmarkImagePicker value={newAddrLandmarkImage} onChange={setNewAddrLandmarkImage} onUpload={uploadLandmarkImage} />
           </View>
           <View style={{ flexDirection: 'row', gap: 12, marginTop: 10 }}>
-            <SubmitButton title="Save Address" onPress={handleAddAddressSubmit} style={{ flex: 2, marginTop: 0 }} />
+            <SubmitButton title={savingAddress ? 'Saving…' : 'Save Address'} disabled={savingAddress} onPress={handleAddAddressSubmit} style={{ flex: 2, marginTop: 0 }} />
             <Pressable onPress={() => setIsAddingAddress(false)} style={styles.cancel}><Text style={{ color: '#475569', fontWeight: '700' }}>Cancel</Text></Pressable>
           </View>
         </View>}

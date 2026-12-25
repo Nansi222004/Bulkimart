@@ -4,10 +4,13 @@ import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
 import { cleanReferralCode, forgetReferralCode, savedReferralCode } from '../../../utils/referralCode';
 import { feedback } from '../../../utils/feedback';
+import { guestPurchase } from '../utils/guestPurchase';
 
 const AuthPage = () => {
   const { sendOtp, verifyOtp, updateUserProfile, setActiveNav } = useUser();
-  const [isLogin, setIsLogin] = useState(true);
+  // Sent here from Buy Now / Add to Cart: most are new customers, so Register is open first.
+  const [buying] = useState(() => Boolean(guestPurchase()));
+  const [isLogin, setIsLogin] = useState(!buying);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [successMessage, setSuccessMessage] = useState('');
@@ -199,6 +202,12 @@ const AuthPage = () => {
               Register
             </button>
           </div>
+        )}
+
+        {buying && step === 'phone' && (
+          <p style={{ margin: '0 0 14px', textAlign: 'center', fontSize: 13, color: '#475569' }}>
+            {isLogin ? 'Sign in to continue with your order.' : 'Register to continue with your order. Already have an account? Tap Sign In.'}
+          </p>
         )}
 
         {/* Success / Status alerts */}

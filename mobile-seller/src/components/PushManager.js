@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { navigateTo } from '../navigation/navigationRef';
 import { isQuickOrderDelayPush, isQuickOrderPush, isQuickOrderRingStop, isSellerNewOrderPush, notificationTarget } from '../utils/notificationRouting';
 import { getInitialNotification, onForegroundMessage, onNotificationOpened, onTokenRefresh, syncPushIfEnabled } from '../services/push';
-import { announceDelay, ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrder, takeOverOrderRing } from '../services/orderAlert';
+import { announceDelay, isRingExpired, ringOrder, stopOrderRing, stopRingingNow, takeLaunchOrder, takeOverOrderRing } from '../services/orderAlert';
 import { showBanner } from './AppDialog';
 import QuickOrderAlert from './QuickOrderAlert';
 
@@ -66,7 +66,8 @@ export default function PushManager() {
             : { kind: 'delayed', target, orderId: String(data.orderId || ''), title, body, key: message?.messageId || String(Date.now()) }));
           return;
         }
-        if (isQuickOrderPush(data)) {
+        // Arrived after its accept deadline: a plain banner (below), no ring and no Accept pop-up.
+        if (isQuickOrderPush(data) && !isRingExpired(data.ringUntil)) {
           ringOrder(data.orderId, data.ringUntil);
           setQuickOrder({
             kind: 'new', orderType: data.orderType, target, orderId: String(data.orderId || ''), ringUntil: data.ringUntil, title, body,
@@ -74,7 +75,7 @@ export default function PushManager() {
           });
           return;
         }
-        if (isSellerNewOrderPush(data)) {
+        if (isSellerNewOrderPush(data) && !isRingExpired(data.ringUntil)) {
           setQuickOrder({ kind: 'new', orderType: data.orderType, target, orderId: String(data.orderId || ''), title, body,
             key: message?.messageId || String(Date.now()) });
           return;

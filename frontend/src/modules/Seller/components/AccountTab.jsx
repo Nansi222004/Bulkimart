@@ -1,8 +1,8 @@
-import ModalPortal from '../../../components/ModalPortal';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { rupees } from '../utils/sellerFinanceRead';
 import { useSeller } from '../context/SellerContext';
+import SupportTab from './SupportTab';
 import { sellerTypeLabelFromModes } from '../utils/onboardingDraft';
 import { apiUrl } from '../../../utils/api';
 import productHoney from '../../../assets/product_honey.png';
@@ -22,12 +22,8 @@ export const AccountTab = () => {
     payouts,
     financeSummary,
     fetchSellerFinances,
-    supportTicketSubject,
-    setSupportTicketSubject,
-    supportTicketDesc,
-    setSupportTicketDesc,
-    handleCreateTicket,
-    tickets,
+    sellerProfile,
+    setActiveTab,
     triggerToast,
     logoutSeller,
     selectedTypes,
@@ -35,21 +31,6 @@ export const AccountTab = () => {
   } = useSeller();
   useEffect(() => { fetchSellerFinances(); }, [fetchSellerFinances]);
   const ledgerBalances = financeSummary?.balances || {};
-
-  // Local states for additional account interactions
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  
-  const handlePasswordChange = (e) => {
-    e.preventDefault();
-    if (newPassword.length < 6) {
-      triggerToast('Password must be at least 6 characters long');
-      return;
-    }
-    triggerToast('Password changed successfully!');
-    setShowPasswordModal(false);
-    setNewPassword('');
-  };
 
   return (
     <>
@@ -108,9 +89,6 @@ export const AccountTab = () => {
           <div style={{ display: 'flex', gap: 10, padding: '0 16px' }}>
             <button className="primary-onboarding-btn" onClick={() => setActiveFinanceTab('Payouts')}>
               Withdraw Money
-            </button>
-            <button className="secondary-onboarding-btn" onClick={() => triggerToast('PDF sales statement statement downloaded.')}>
-              Export PDF
             </button>
           </div>
         </>
@@ -180,7 +158,7 @@ export const AccountTab = () => {
             <img src={productHoney} alt="Store Profile" className="dashboard-avatar" />
             <div className="dashboard-identity-details">
               <h3 className="dashboard-store-name">{bizForm.storeName || 'Your store'}</h3>
-              <span className="verified-badge" style={{ display: 'inline-block', marginTop: 4 }}>✓ Verified Seller</span>
+              <span className="verified-badge" style={{ display: 'inline-block', marginTop: 4 }}>{sellerProfile?.status === 'approved' ? '✓ Verified Seller' : 'Verification in progress'}</span>
             </div>
           </div>
 
@@ -188,7 +166,7 @@ export const AccountTab = () => {
           <div className="review-summary-card" style={{ margin: '0 0 16px 0' }}>
             <div className="review-card-header">
               <h4 className="review-card-title">Business Information</h4>
-              <button className="review-edit-btn" onClick={() => triggerToast('Profile editing enabled in next release.')}>Edit</button>
+              <button className="review-edit-btn" onClick={() => setActiveTab('profile')}>Edit</button>
             </div>
             <div className="review-item-row">
               <span className="review-item-key">Seller Name</span>
@@ -240,26 +218,8 @@ export const AccountTab = () => {
             </div>
           </div>
 
-          {/* Connected Documents checklist status */}
-          <div className="review-summary-card" style={{ margin: '0 0 16px 0' }}>
-            <div className="review-card-header">
-              <h4 className="review-card-title">Document Status</h4>
-            </div>
-            <div className="review-item-row">
-              <span className="review-item-key">Aadhaar scan scan</span>
-              <span className="review-item-val" style={{ color: 'var(--primary)', fontWeight: 800 }}>✓ Verified</span>
-            </div>
-            <div className="review-item-row">
-              <span className="review-item-key">PAN card details</span>
-              <span className="review-item-val" style={{ color: 'var(--primary)', fontWeight: 800 }}>✓ Verified</span>
-            </div>
-          </div>
-
           {/* Account/Security actions */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <button className="primary-onboarding-btn" onClick={() => setShowPasswordModal(true)}>
-              Change Password
-            </button>
             <button className="secondary-onboarding-btn" style={{ borderColor: 'var(--error)', color: 'var(--error)' }} onClick={async () => { return ui.perform('Logout from seller panel?', async () => {return await logoutSeller();}); }}>
               Exit / Logout
             </button>
@@ -296,98 +256,8 @@ export const AccountTab = () => {
         </div>
       )}
 
-      {/* SUBTAB 4: HELP DESK / SUPPORT */}
-      {activeFinanceTab === 'Support' && (
-        <div style={{ padding: 16 }}>
-          <h4 className="onboarding-title" style={{ fontSize: 14 }}>Business Help Desk</h4>
-          
-          {/* Collapsible FAQ list */}
-          <div className="faq-row" onClick={() => triggerToast('Answer: In active panel tabs, choose products catalog tab, tap add product, input price specifications, variants, and tap save!')}>
-            <span className="faq-question">How to add products?</span>
-            <span className="faq-chevron">›</span>
-          </div>
-
-          <div className="faq-row" onClick={() => triggerToast('Answer: In active panel tabs, choose orders tab, select confirmed item, mark ship package.')}>
-            <span className="faq-question">How to track orders?</span>
-            <span className="faq-chevron">›</span>
-          </div>
-
-          <div className="faq-row" onClick={() => triggerToast('Answer: Under account menu, navigate to payouts subtab, select HDFC bank transfer payout option.')}>
-            <span className="faq-question">How to request payouts?</span>
-            <span className="faq-chevron">›</span>
-          </div>
-
-          {/* Ticket creator */}
-          <h4 className="onboarding-title" style={{ fontSize: 13, marginTop: 20, marginBottom: 12 }}>CREATE TICKET</h4>
-          <form onSubmit={handleCreateTicket}>
-            <div className="onboarding-form-group">
-              <label className="onboarding-label">Subject</label>
-              <input 
-                type="text" 
-                className="onboarding-input" 
-                placeholder="What is your issue about?" 
-                value={supportTicketSubject}
-                onChange={(e) => setSupportTicketSubject(e.target.value)}
-              />
-            </div>
-            <div className="onboarding-form-group">
-              <label className="onboarding-label">Describe Problem</label>
-              <textarea 
-                className="onboarding-textarea" 
-                placeholder="Provide details..." 
-                value={supportTicketDesc}
-                onChange={(e) => setSupportTicketDesc(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="primary-onboarding-btn">
-              Submit Ticket
-            </button>
-          </form>
-
-          {/* Active Support Tickets */}
-          <h4 className="onboarding-title" style={{ fontSize: 13, marginTop: 20, marginBottom: 12 }}>TICKET HISTORY</h4>
-          {tickets.map(t => (
-            <div key={t.id} className="review-summary-card" style={{ margin: '0 0 10px 0' }}>
-              <div className="review-item-row">
-                <span className="review-item-key">Ticket ID: {t.id}</span>
-                <span className="ticket-status-pill resolved" style={{ backgroundColor: t.status === 'Resolved' ? 'var(--primary-light)' : '#eff6ff', color: t.status === 'Resolved' ? 'var(--primary)' : 'var(--info)' }}>{t.status}</span>
-              </div>
-              <div className="review-item-row" style={{ marginTop: 4 }}>
-                <span className="review-item-key">{t.subject}</span>
-                <span className="review-item-val">{t.date}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* CHANGE PASSWORD DIALOG SHEET */}
-      {showPasswordModal && (
-        <ModalPortal className="seller-modal-overlay">
-          <div className="seller-modal-sheet">
-            <div className="modal-sheet-header">
-              <h3 className="modal-sheet-title">Change Password</h3>
-              <button className="modal-close-btn" onClick={() => setShowPasswordModal(false)}>✕</button>
-            </div>
-            <form onSubmit={handlePasswordChange}>
-              <div className="onboarding-form-group">
-                <label className="onboarding-label">Enter New Password</label>
-                <input 
-                  type="password" 
-                  className="onboarding-input" 
-                  placeholder="At least 6 characters" 
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <button type="submit" className="primary-onboarding-btn">
-                Confirm Update
-              </button>
-            </form>
-          </div>
-        </ModalPortal>
-      )}
+      {/* SUBTAB 4: HELP DESK / SUPPORT — the same tickets and live chat as the Support page */}
+      {activeFinanceTab === 'Support' && <SupportTab />}
     </>
   );
 };

@@ -8,6 +8,7 @@ export const BULK_COLUMNS = [
   'Header Category',
   'Main Category',
   'Sub Category',
+  'Product Type',
   'Brand',
   'Product Name',
   'Variant Name',
@@ -29,10 +30,11 @@ export const BULK_COLUMNS = [
 /**
  * Generates formatted Excel (.xlsx) template with styled headers & Data Validation Dropdowns
  *
- * @param {Array<Object>} categoriesTree - Pre-fetched categories from MongoDB
+ * @param {Array<Object>} categoriesTree - One entry per last-level category: { headerName, mainName, subName, typeName },
+ *   names below its last level left out
  * @returns {Promise<Buffer>} Excel buffer
  */
-export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'ecommerce', categoryHierarchy = [], fieldColumns = [], { deliveryMethodColumn = false } = {}) {
+export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'ecommerce', fieldColumns = [], { deliveryMethodColumn = false } = {}) {
   const workbook = new ExcelJS.Workbook();
 
   // Sheet 1: Main Product Template
@@ -41,13 +43,6 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
   // Sheet 2: Hidden Reference Sheet for Dropdowns
   const refSheet = workbook.addWorksheet('CategoriesRef');
   refSheet.state = 'hidden';
-
-  const toExcelDefinedName = (name) => {
-    if (!name) return '_General';
-    let s = String(name).trim().replace(/[^a-zA-Z0-9]/g, '_');
-    if (/^[0-9]/.test(s)) s = '_' + s;
-    return s;
-  };
 
   const getColumnLetter = (colIndex) => {
     let temp = '';
@@ -60,111 +55,49 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     return letter;
   };
 
-  // Build structured hierarchy if not supplied
-  let hierarchy = categoryHierarchy;
-  if (!hierarchy || hierarchy.length === 0) {
-    const hMap = new Map();
-    categoriesTree.forEach(row => {
-      const hName = row.headerName || 'General';
-      const mName = row.mainName || 'General';
-      const sName = row.subName || 'General';
-      if (!hMap.has(hName)) hMap.set(hName, new Map());
-      const mMap = hMap.get(hName);
-      if (!mMap.has(mName)) mMap.set(mName, new Set());
-      mMap.get(mName).add(sName);
-    });
-
-    hierarchy = [];
-    hMap.forEach((mMap, hName) => {
-      const mainCategories = [];
-      mMap.forEach((subSet, mName) => {
-        mainCategories.push({
-          mainName: mName,
-          subCategories: Array.from(subSet)
-        });
-      });
-      hierarchy.push({
-        headerName: hName,
-        mainCategories
-      });
-    });
-  }
-
-  // Column A: Header Categories List
-  const headerNames = hierarchy.map(h => h.headerName).filter(Boolean);
-  if (headerNames.length === 0) headerNames.push('General');
-
-  headerNames.forEach((hName, idx) => {
-    refSheet.getCell(`A${idx + 1}`).value = hName;
-  });
-
-  const registeredDefinedNames = new Set();
-  const headerListFormula = `CategoriesRef!$A$1:$A$${headerNames.length}`;
-
-  try {
-    workbook.definedNames.add(headerListFormula, 'HeaderCategories');
-    registeredDefinedNames.add('HeaderCategories');
-  } catch (e) {
-    console.warn('[ExcelJS] Could not add HeaderCategories defined name:', e.message);
-  }
-
-  let refColIdx = 2; // Column B onwards in CategoriesRef
-
-  // Write Main Categories per Header & add Defined Names
-  hierarchy.forEach(hItem => {
-    const hDefinedName = toExcelDefinedName(hItem.headerName);
-    if (!registeredDefinedNames.has(hDefinedName)) {
-      const mainList = (hItem.mainCategories || []).map(m => m.mainName).filter(Boolean);
-      if (mainList.length === 0) mainList.push('General');
-
-      const colLetter = getColumnLetter(refColIdx);
-      mainList.forEach((mName, rIdx) => {
-        refSheet.getCell(`${colLetter}${rIdx + 1}`).value = mName;
-      });
-
-      const rangeFormula = `CategoriesRef!$${colLetter}$1:$${colLetter}$${mainList.length}`;
-      try {
-        workbook.definedNames.add(rangeFormula, hDefinedName);
-        registeredDefinedNames.add(hDefinedName);
-      } catch (e) {
-        console.warn(`[ExcelJS] Could not add defined name ${hDefinedName}:`, e.message);
-      }
-
-      refColIdx++;
+  // Column A: Header Categories. Columns B and C: every category path ("|Fashion|Men") next to each of the names
+  // below it, so a name used in two places (Top Wear under Men and under Women) gets the right list in both.
+  const childrenOf = new Map([['', []]]);
+  for (const row of categoriesTree) {
+    let path = '';
+    for (const name of [row.headerName, row.mainName, row.subName, row.typeName]) {
+      const list = childrenOf.get(path);
+      const label = name || 'General';
+      if (!list.includes(label)) list.push(label);
+      if (label === 'General') break;
+      path += `|${label}`;
+      if (!childrenOf.has(path)) childrenOf.set(path, []);
     }
-  });
-
-  // Write Sub Categories per Main Category & add Defined Names
-  hierarchy.forEach(hItem => {
-    (hItem.mainCategories || []).forEach(mItem => {
-      const mDefinedName = toExcelDefinedName(mItem.mainName);
-      if (!registeredDefinedNames.has(mDefinedName)) {
-        const subList = (mItem.subCategories || []).filter(Boolean);
-        if (subList.length === 0) subList.push('General');
-
-        const colLetter = getColumnLetter(refColIdx);
-        subList.forEach((sName, rIdx) => {
-          refSheet.getCell(`${colLetter}${rIdx + 1}`).value = sName;
-        });
-
-        const rangeFormula = `CategoriesRef!$${colLetter}$1:$${colLetter}$${subList.length}`;
-        try {
-          workbook.definedNames.add(rangeFormula, mDefinedName);
-          registeredDefinedNames.add(mDefinedName);
-        } catch (e) {
-          console.warn(`[ExcelJS] Could not add defined name ${mDefinedName}:`, e.message);
-        }
-
-        refColIdx++;
-      }
+  }
+  const headerNames = childrenOf.get('');
+  if (headerNames.length === 0) headerNames.push('General');
+  headerNames.forEach((name, i) => { refSheet.getCell(`A${i + 1}`).value = name; });
+  let refRows = 0;
+  childrenOf.forEach((names, path) => {
+    if (!path) return;
+    names.forEach((name) => {
+      refRows += 1;
+      refSheet.getCell(`B${refRows}`).value = path;
+      refSheet.getCell(`C${refRows}`).value = name;
     });
   });
+  const headerListFormula = `CategoriesRef!$A$1:$A$${headerNames.length}`;
+  workbook.definedNames.add(headerListFormula, 'HeaderCategories');
+  /** The names below the categories chosen in these cells. */
+  const childListFormula = (cells) => {
+    const path = cells.map((cell) => `"|"&${cell}`).join('&');
+    const paths = `CategoriesRef!$B$1:$B$${Math.max(1, refRows)}`;
+    return `OFFSET(CategoriesRef!$C$1,MATCH(${path},${paths},0)-1,0,COUNTIF(${paths},${path}),1)`;
+  };
+
+  let refColIdx = 4; // option lists of the category fields: column D onwards in CategoriesRef
 
   // Define Columns & Widths
   const columnsList = [
     { header: 'Header Category', key: 'headerCategory', width: 22 },
     { header: 'Main Category', key: 'mainCategory', width: 22 },
     { header: 'Sub Category', key: 'subCategory', width: 22 },
+    { header: 'Product Type', key: 'productType', width: 22 },
     { header: 'Brand', key: 'brand', width: 18 },
     { header: 'Product Name', key: 'productName', width: 32 },
     { header: 'Variant Name', key: 'variantName', width: 18 },
@@ -193,6 +126,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
 
   // How each column is used — shown as a note when the header cell is hovered / tapped.
   const columnNotes = {
+    productType: 'The last category level, e.g. Fashion > Men Fashion > Top Wear > Shirt.\nFill it only when the drop-down offers choices for your Sub Category. "General" or empty = no further level.',
     productName: 'Required. One row = one product.\nTo add variants (500 g / 1 kg, S / M / L): repeat the SAME Product Name on several rows, one row per variant, each with its own Variant Name, price and stock. Product details (brand, description, images, category fields) go on the first row.',
     variantName: 'e.g. 500 g, 1 kg, Red, XL. Required when the product has several rows. If empty, Pack Size + Unit is used (e.g. "500 g").',
     unit: 'kg, g, litre, ml, piece, dozen or pack. Default: piece.',
@@ -279,8 +213,9 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
   const sample1 = categoriesTree[0] || {};
   const mockRowValues = [
     sample1.headerName || 'Automotive',
-    sample1.mainName || 'Car Accessories',
-    sample1.subName || 'Seat Covers',
+    sample1.mainName || (sample1.headerName ? 'General' : 'Car Accessories'),
+    sample1.subName || (sample1.headerName ? 'General' : 'Seat Covers'),
+    sample1.typeName || 'General',
     'Sample Brand',
     '[EXAMPLE] Leatherette Seat Covers Set (DO NOT EDIT)',
     'Universal Fit',
@@ -319,7 +254,7 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
 
   // Data Entry Rows (Row 4 to 1000)
   const unitsFormula = '"kg, g, litre, ml, piece, dozen, pack"';
-  const [colA, colB, colC, colUnit, colPrice, colMrp, colStock] = ['headerCategory', 'mainCategory', 'subCategory', 'unit', 'sellPrice', 'mrpPrice', 'stock'].map(columnOf);
+  const [colA, colB, colC, colD, colUnit, colPrice, colMrp, colStock] = ['headerCategory', 'mainCategory', 'subCategory', 'productType', 'unit', 'sellPrice', 'mrpPrice', 'stock'].map(columnOf);
 
   for (let rowIdx = 4; rowIdx <= 1000; rowIdx++) {
     // Unlock every data cell so Excel permits editing
@@ -336,17 +271,21 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     };
 
     // Main Category (depends on Header Category)
-    const indirectMainFormula = `=INDIRECT(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${colA}${rowIdx}," ","_"),"&","_"),"-","_"),"/","_"),"(","_"),")","_"),",","_"))`;
     worksheet.getCell(`${colB}${rowIdx}`).dataValidation = {
-      type: 'list', allowBlank: true, formulae: [indirectMainFormula], showErrorMessage: true,
+      type: 'list', allowBlank: true, formulae: [childListFormula([`$${colA}${rowIdx}`])], showErrorMessage: true,
       errorTitle: 'Invalid Main Category', error: 'Please select a valid Main Category for the selected Header Category.'
     };
 
     // Sub Category (depends on Main Category)
-    const indirectSubFormula = `=INDIRECT(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(${colB}${rowIdx}," ","_"),"&","_"),"-","_"),"/","_"),"(","_"),")","_"),",","_"))`;
     worksheet.getCell(`${colC}${rowIdx}`).dataValidation = {
-      type: 'list', allowBlank: true, formulae: [indirectSubFormula], showErrorMessage: true,
+      type: 'list', allowBlank: true, formulae: [childListFormula([`$${colA}${rowIdx}`, `$${colB}${rowIdx}`])], showErrorMessage: true,
       errorTitle: 'Invalid Sub Category', error: 'Please select a valid Sub Category for the selected Main Category.'
+    };
+
+    // Product Type (depends on Sub Category)
+    worksheet.getCell(`${colD}${rowIdx}`).dataValidation = {
+      type: 'list', allowBlank: true, formulae: [childListFormula([`$${colA}${rowIdx}`, `$${colB}${rowIdx}`, `$${colC}${rowIdx}`])], showErrorMessage: true,
+      errorTitle: 'Invalid Product Type', error: 'Please select a valid Product Type for the selected Sub Category.'
     };
 
     // Unit
@@ -568,6 +507,7 @@ export function generateBulkTemplateCSV(categoriesTree = []) {
     q(sample1.headerName || 'Grocery & Staples'),
     q(sample1.mainName || 'Dairy & Eggs'),
     q(sample1.subName || 'Milk'),
+    q(sample1.typeName || 'General'),
     q('Amul'),
     q('[EXAMPLE] Gold Milk 500ml'),
     q('500ml'),

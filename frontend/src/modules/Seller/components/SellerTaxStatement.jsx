@@ -3,10 +3,10 @@ import { rupees } from '../utils/sellerFinanceRead';
 import { apiUrl } from '../../../utils/api';
 import { boundedFetch } from '../../../utils/portalRequests';
 import { getPortalToken } from '../../../utils/portalSession';
-import { formatDateTime } from '../../../utils/dateFormat';
+
 
 const money = paise => (Number.isFinite(paise) ? rupees(paise / 100) : '—');
-const monthName = month => formatDateTime(`${month}-01T00:00:00Z`);
+const monthName = month => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 // Monthly TCS/TDS Bulkimart withheld, for the seller's own GST and income-tax filing.
 export default function SellerTaxStatement() {

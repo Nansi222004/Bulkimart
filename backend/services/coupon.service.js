@@ -3,6 +3,7 @@ import Coupon, { DISCOUNT_TYPE } from '../models/Coupon.js';
 import CouponRedemption from '../models/CouponRedemption.js';
 import Order from '../models/Order.js';
 import { httpError } from '../utils/response.js';
+import { categoryDescendants } from './categoryTree.service.js';
 
 /**
  * Coupon validation and discount calculation.
@@ -18,7 +19,7 @@ import { httpError } from '../utils/response.js';
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /** Items this coupon is allowed to discount. Empty scope arrays mean "all". */
-export const eligibleItems = (coupon, items = []) => {
+export const eligibleItems = (coupon, items = [], categoryIds = coupon.categories) => {
   const inList = (list, id) =>
     !list?.length || list.some((x) => String(x) === String(id));
 
@@ -29,7 +30,7 @@ export const eligibleItems = (coupon, items = []) => {
     // categoryId is only present on cart lines; order lines carry it too.
     if (coupon.categories?.length) {
       const cat = i.categoryId || i.category;
-      if (!coupon.categories.some((c) => String(c) === String(cat))) return false;
+      if (!categoryIds.some((c) => String(c) === String(cat))) return false;
     }
     return true;
   });
@@ -90,7 +91,9 @@ export const evaluateCoupon = async (coupon, {
   }
 
   // ---- scope --------------------------------------------------------------
-  const eligible = eligibleItems(coupon, items);
+  // A coupon for a category also covers the categories below it (products are filed on the last level).
+  const categoryIds = coupon.categories?.length ? await categoryDescendants(coupon.categories) : undefined;
+  const eligible = eligibleItems(coupon, items, categoryIds);
   if (eligible.length === 0) {
     return fail('This coupon does not apply to the items in your cart.');
   }

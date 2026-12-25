@@ -35,7 +35,7 @@ export default function SupportScreen() {
   const insets = useSafeAreaInsets();
   const ui = useFeedback();
   const { currentUser } = useUser();
-  const { tickets, categories, loading, fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket } = useTickets('customer');
+  const { tickets, categories, loading, error: ticketsError, fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket } = useTickets('customer');
   const [category, setCategory] = useState('');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -63,8 +63,11 @@ export default function SupportScreen() {
     } catch (err) { ui.notify(err.message, { type: 'error' }); }
   };
   const refreshDetail = async () => {
-    const body = await fetchTicketDetail(openTicket._id);
-    setOpenTicket(body.data.ticket); setOpenMessages(body.data.messages);
+    // The reply itself was already saved, so a failed refresh must not look like a failed send.
+    try {
+      const body = await fetchTicketDetail(openTicket._id);
+      setOpenTicket(body.data.ticket); setOpenMessages(body.data.messages);
+    } catch (err) { ui.notify(err.message, { type: 'error' }); }
     fetchMyTickets();
   };
 
@@ -101,6 +104,7 @@ export default function SupportScreen() {
           <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 16 }}>
             <Text style={{ marginBottom: 12, fontSize: 14, color: '#0f172a', fontWeight: '800' }}>MY TICKETS</Text>
             {loading ? <Text style={{ fontSize: 12, color: '#64748b' }}>Loading…</Text>
+              : ticketsError ? <View style={[styles.card, { padding: 16, borderRadius: 12, gap: 8, alignItems: 'center' }]} accessibilityRole="alert"><Text style={{ fontSize: 12, color: '#b91c1c', textAlign: 'center' }}>{ticketsError}</Text><Pressable onPress={() => fetchMyTickets()} accessibilityRole="button" hitSlop={8}><Text style={{ fontSize: 13, fontWeight: '800', color: '#078ccb' }}>Retry</Text></Pressable></View>
               : tickets.length === 0 ? <View style={[styles.card, { padding: 16, borderRadius: 12 }]}><Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center' }}>No tickets yet</Text></View>
                 : tickets.map(t => <Pressable key={t._id} onPress={() => openDetail(t)} accessibilityRole="button" style={styles.ticket}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -114,7 +118,7 @@ export default function SupportScreen() {
       </ScrollView>
     </KeyboardAvoidingView>
     {openTicket && <TicketDetailModal ticket={openTicket} messages={openMessages} currentUserId={currentUser?._id} onClose={() => setOpenTicket(null)}
-      onReply={async msg => { await sendMessage(openTicket._id, msg); await refreshDetail(); }}
+      onReply={async msg => { try { await sendMessage(openTicket._id, msg); } catch (err) { ui.notify(err.message, { type: 'error' }); throw err; } await refreshDetail(); }}
       onReopen={async () => { try { await reopenTicket(openTicket._id); await refreshDetail(); } catch (err) { ui.notify(err.message, { type: 'error' }); } }} />}
   </CustomerPage>;
 }

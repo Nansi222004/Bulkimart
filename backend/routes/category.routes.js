@@ -8,6 +8,7 @@ import {
   getCategoryStats,
   getCategoryById,
   createCategory,
+  copyCategory,
   updateCategory,
   deleteCategory
 } from '../controllers/category.controller.js';
@@ -34,6 +35,9 @@ router.post('/', protect, requireAdmin, requireCatalogPermission, uploadFields([
   { name: 'image', maxCount: 1 },
   { name: 'icon', maxCount: 1 }
 ]), createCategory);
+
+// the same category (and everything below it) in the other section
+router.post('/:id/copy', protect, requireAdmin, requireCatalogPermission, copyCategory);
 
 router.put('/:id', protect, requireAdmin, requireCatalogPermission, uploadFields([
   { name: 'image', maxCount: 1 },

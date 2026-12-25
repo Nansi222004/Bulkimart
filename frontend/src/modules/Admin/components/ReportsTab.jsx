@@ -418,7 +418,7 @@ export default function ReportsTab() {
   return orderId ? <ReportOrderPage id={orderId} /> : <ReportsMain />;
 }
 
-function ReportsMain() {
+export function ReportsMain() {
   const access = useAdminAccess();
   const financeAllowed = canDo(access, 'reports.view');
   const tabs = allowedReportTabs(access);

@@ -122,12 +122,22 @@ export function AuthProvider({ children }) {
     await loadStatus(intentRef.current);
   }, [loadStatus]);
 
+  const signingOut = useRef(false);
   const signOut = useCallback(async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
     const token = tokenRef.current;
-    // Remove this device's push token for the seller session first (keeps the on/off preference for next sign-in).
-    try { await deregisterPush(token); } catch { /* Local sign-out must not depend on the network. */ }
-    if (token) { try { await logoutSession(token); } catch { /* Local sign-out must not depend on the network. */ } }
-    await endSession();
+    // Remove this device's push token for the seller session first (keeps the on/off preference for next sign-in),
+    // then revoke the session. Both carry the token themselves, so they can finish after the local sign-out:
+    // a slow or missing connection holds the seller here for 1.5 seconds at most.
+    const cleanup = (async () => {
+      try { await deregisterPush(token); } catch { /* Local sign-out must not depend on the network. */ }
+      if (token) { try { await logoutSession(token); } catch { /* Local sign-out must not depend on the network. */ } }
+    })();
+    let timer;
+    await Promise.race([cleanup, new Promise((resolve) => { timer = setTimeout(resolve, 1500); })]);
+    clearTimeout(timer);
+    try { await endSession(); } finally { signingOut.current = false; }
   }, [endSession]);
 
   const refreshSeller = useCallback(() => loadStatus(), [loadStatus]);

@@ -1,5 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { DeliveryMap } from '../../../components/DeliveryMap';
 
 const PING_WINDOW_SECONDS = 60; // how long a rider has to accept before the offer expires
@@ -41,8 +41,12 @@ export const OrderPingModal = ({ order, onAccept, onDecline, onExpire }) => {
    * to `onDecline` only so an older caller that has not been updated yet does
    * not silently stop clearing the offer.
    */
+  // Once per offer: the callbacks are new functions on every render of the page above.
+  const expired = useRef(false);
   useEffect(() => {
-    if (timeLeft === 0) (onExpire || onDecline)();
+    if (timeLeft !== 0 || expired.current) return;
+    expired.current = true;
+    (onExpire || onDecline)();
   }, [timeLeft, onExpire, onDecline]);
 
   /**

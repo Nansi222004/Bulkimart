@@ -23,10 +23,10 @@ export function validateSearchImage(asset, maxBytes = 5 * 1024 * 1024) {
   if (asset.fileSize !== undefined && (!asset.fileSize || asset.fileSize > maxBytes)) throw new Error(`Choose an image smaller than ${(maxBytes / 1024 / 1024).toFixed(1)} MiB.`);
 }
 
-export async function searchProductsByImage(asset, { type, page = 1 }) {
+export async function searchProductsByImage(asset, { type, page = 1, signal }) {
   const form = new FormData();
   await appendFormFile(form, 'image', asset);
-  const { ok, status, body } = await request(`/api/products/search-by-image?type=${encodeURIComponent(type)}&page=${page}&limit=20`, { method: 'POST', form });
+  const { ok, status, body } = await request(`/api/products/search-by-image?type=${encodeURIComponent(type)}&page=${page}&limit=20`, { method: 'POST', form, signal });
   if (status === 503) throw new Error('Image search is not available right now. Please search by name or try again later.');
   if (!ok) throw new Error(body.message || 'Image search failed. Please try again.');
   return body;

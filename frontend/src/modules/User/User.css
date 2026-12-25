@@ -33,7 +33,7 @@
   background: var(--surface-background);
 }
 
-.user-main-content:is(.page-wholesale, .page-categories, .page-checkout) > .unified-header-container {
+.user-main-content:is(.page-wholesale, .page-categories, .page-checkout, .page-cart) > .unified-header-container {
   margin: 0;
 }
 

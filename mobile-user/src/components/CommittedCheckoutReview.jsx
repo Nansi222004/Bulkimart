@@ -8,7 +8,7 @@ import { resolvedCommittedPayment } from '../lib/committedCheckout';
 import { Text } from './ui';
 import { SecondaryButton } from './cart/CartUI';
 
-export default function CommittedCheckoutReview({ reference, orderId, onResolved, onOrders, onPay, onContinueCheckout, embedded = false }) {
+export default function CommittedCheckoutReview({ reference, orderId, onResolved, onOrders, onPay, onContinueCheckout, notice = '', embedded = false }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(true);
@@ -90,7 +90,8 @@ export default function CommittedCheckoutReview({ reference, orderId, onResolved
     <Text style={styles.p}>{reference ? (result ? 'Your orders have already been created.' : 'Checking whether this checkout has committed orders.') : 'Review or resume payment for this existing order.'} Checking status will not place another order or start another payment.</Text>
     <Text style={styles.p} accessibilityLiveRegion="polite">{checking ? 'Checking order and payment status…' : error ? 'Recovery status temporarily unavailable.' : message}</Text>
     {error ? <Text style={[styles.p, { color: '#b91c1c' }]} accessibilityRole="alert">{error}</Text> : null}
-    {paymentMessage ? <Text style={styles.p}>{paymentMessage}</Text> : null}
+    {/* Why the payment that brought the customer here did not go through, until a newer payment message replaces it. */}
+    {paymentMessage || notice ? <Text style={styles.p} accessibilityRole="alert">{paymentMessage || notice}</Text> : null}
     {result && <>
       <Text style={styles.p}>Server payment status: <Text style={{ fontWeight: '700' }}>{payment.status}</Text>{payment.reconciliationRequired ? ' · reconciliation required' : ''}</Text>
       {result.orders.map(order => <Text key={order._id} style={styles.p}>{'• '}{order.orderNo || payment.orderNo || order._id}</Text>)}

@@ -50,11 +50,14 @@ function BookingAnswers({ fields }) {
 
 export function ParcelsScreen({ navigation }) {
   const [state, setState] = useState({ loading: true, error: '', items: [], page: 1, pages: 1 });
+  const latest = useRef(0); // a slow answer for the previous page must not replace the page on screen
   const load = useCallback(async (page = 1) => {
+    const mine = ++latest.current;
     try {
       const body = await deliveryApi.getParcels(page);
+      if (mine !== latest.current) return;
       setState({ loading: false, error: '', items: body.data || [], page, pages: body.meta?.pages || 1 });
-    } catch (e) { setState((s) => ({ ...s, loading: false, error: e.message })); }
+    } catch (e) { if (mine === latest.current) setState((s) => ({ ...s, loading: false, error: e.message })); }
   }, []);
   useEffect(() => {
     load(state.page);
@@ -102,6 +105,8 @@ export function ParcelDetailScreen({ route, navigation }) {
   const [problem, setProblem] = useState(PARCEL_PROBLEMS[0][0]);
   const [payMode, setPayMode] = useState('cash'); // fare collection: 'cash' or 'upi' (QR)
   const lock = useRef(false);
+  const asking = useRef(false); // a confirmation is already open
+  const [refreshing, setRefreshing] = useState(false);
   // The rider's cancellation count, shown when they choose to cancel.
   const [cancellations, setCancellations] = useState(null);
   useEffect(() => { deliveryApi.getMyProfile().then((me) => setCancellations(me?.cancellations || null)).catch(() => {}); }, []);
@@ -183,9 +188,14 @@ export function ParcelDetailScreen({ route, navigation }) {
     }
     toast.show(PARCEL_ACTION_NOTICE[action] || 'Arrival recorded.', 'success');
   });
+  const ask = async (dialog) => {
+    if (asking.current || lock.current) return false;
+    asking.current = true;
+    try { return await confirmDialog(dialog); } finally { asking.current = false; }
+  };
   const notAvailable = async () => {
     const charge = detail.charges?.cancelCharge;
-    const yes = await confirmDialog({ title: 'Sender not available?', message: `This cancels the booking. The sender pays ${charge ? formatPaise(charge.totalPaise) : 'a cancellation fee'} and you get your share. Call the sender first. Your location is checked.`, confirmLabel: 'Mark not available', cancelLabel: 'Keep waiting', destructive: true });
+    const yes = await ask({ title: 'Sender not available?', message: `This cancels the booking. The sender pays ${charge ? formatPaise(charge.totalPaise) : 'a cancellation fee'} and you get your share. Call the sender first. Your location is checked.`, confirmLabel: 'Mark not available', cancelLabel: 'Keep waiting', destructive: true });
     if (!yes) return;
     run(async () => {
       const fix = await getCurrentPoint({ timeout: 10000 });
@@ -203,8 +213,7 @@ export function ParcelDetailScreen({ route, navigation }) {
   };
   // Cancelling hands the booking to other riders, so it leaves this rider's list: go back instead of reloading.
   const riderCancel = async ({ reason, note, photo }) => {
-    if (lock.current) return;
-    const yes = await confirmDialog({ title: 'Cancel this ride?', message: 'The parcel goes to another delivery partner. You cannot take it back.', confirmLabel: 'Cancel ride', cancelLabel: 'Keep ride', destructive: true });
+    const yes = await ask({ title: 'Cancel this ride?', message: 'The parcel goes to another delivery partner. You cannot take it back.', confirmLabel: 'Cancel ride', cancelLabel: 'Keep ride', destructive: true });
     if (!yes) return;
     lock.current = true; setBusy(true); setError('');
     try {
@@ -227,7 +236,7 @@ export function ParcelDetailScreen({ route, navigation }) {
       : `Collect ${formatPaise(collectPaise)} at ${detail.cashCollectionPoint === 'pickup' ? 'pickup from the sender' : 'delivery from the recipient'}`;
 
   return (
-    <Screen refreshing={false} onRefresh={load}>
+    <Screen refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await load(); } finally { setRefreshing(false); } }}>
       <View style={styles.titleRow}>
         <Text style={[type.title, styles.flex]}>{shortParcelNumber(detail)}</Text>
         <StatusPill tone={isOffer ? 'warning' : closed ? 'neutral' : 'info'} label={isOffer ? 'New request' : parcelStatus(detail.status)} />

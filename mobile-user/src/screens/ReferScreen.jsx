@@ -50,7 +50,7 @@ export default function ReferScreen() {
   return <CustomerPage protectedPage nav={false} headerColor={theme.header} background="#f8fafc">
     <AccountPageHeader title="Refer & Earn" />
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 + insets.bottom, gap: 14 }}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={load} colors={[theme.primary]} />}>
+      refreshControl={<RefreshControl refreshing={loading && Boolean(data)} onRefresh={load} colors={[theme.primary]} />}>
       {!data ? <View style={styles.card}><Text style={styles.muted}>{loading ? 'Loading Refer & Earn…' : `${error || 'Could not load Refer & Earn.'} Pull down to try again.`}</Text></View> : <>
         <View style={styles.totals}>
           <View style={[styles.total, { backgroundColor: theme.highlight }]}><Text style={styles.small}>Earned</Text><Text style={styles.big}>{paise(data.totals.earnedPaise)}</Text></View>

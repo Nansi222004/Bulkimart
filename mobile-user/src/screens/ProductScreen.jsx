@@ -125,7 +125,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
   const ui = useFeedback();
   const scrollRef = useRef(null);
   const infoY = useRef(0);
-  const { setSelectedProduct, addToCart, getItemQty, getDeliveryPoint, getSelectedAddress, getLocationDisplayName, replaceNav, isWishlisted, toggleWishlist, currentUser, logoutUser, serverCart, openWholesaleProduct } = useUser();
+  const { setSelectedProduct, addToCart, getItemQty, getDeliveryPoint, getSelectedAddress, getLocationDisplayName, replaceNav, isWishlisted, toggleWishlist, currentUser, logoutUser, serverCart, openWholesaleProduct, startGuestPurchase } = useUser();
   const wholesaleDetail = product.detailSource === 'wholesale';
   const retailAvailable = product.retailAvailable !== false;
   const isDigital = product.fulfillmentType === 'digital' || product.raw?.fulfillmentType === 'digital';
@@ -183,7 +183,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
       const { ok, body } = await request(`/api/products/${product.id}/reviews/eligibility`);
       setReviewEligibility(ok ? body.data : null);
     } catch { setReviewEligibility(null); }
-  }, [product.id, currentUser, wholesaleDetail]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [product.id, currentUser, wholesaleDetail]);
   useEffect(() => { loadReviewEligibility(); }, [loadReviewEligibility]);
   const submitReview = async () => {
     if (!myRating || submittingReview) return;
@@ -284,11 +284,17 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
   const wholesaleRelated = useWholesaleRecommendations(wholesale.mode === 'wholesale', product.id, currentUser?._id);
   const related = useMemo(() => (wholesale.mode === 'wholesale' ? wholesaleRelated : catalogue || []).filter(p => p.id !== product.id).slice(0, 8), [wholesale.mode, wholesaleRelated, catalogue, product.id]);
 
-  const promptCartSignIn = () => { if (currentUser) return false; setCartActionError(''); ui.notify('Please sign in to use your cart.', { type: 'info' }); return true; };
+  /** Guests go straight to sign-up; afterwards the item is in their cart and `next` opens. */
+  const guestSignUp = (next, returnOption) => {
+    if (currentUser) return false;
+    setCartActionError(''); setReturnSheet(null);
+    startGuestPurchase({ productId: product.id, variantId: selectedVariantId, type: product.type, next, returnOption: typeof returnOption === 'string' ? returnOption : undefined });
+    return true;
+  };
   const handleAddToCart = async (returnOption) => {
     if (cartActionPending || wholesale.mode !== 'retail' || !retailAvailable || wholesaleDetail) return;
-    if (promptCartSignIn()) return;
     if (easyReturns && typeof returnOption !== 'string') { setCartActionError(''); setReturnSheet('cart'); return; }
+    if (guestSignUp('cart', returnOption)) return;
     setCartActionPending(true); setCartActionError('');
     const result = await addToCart(product.id, 1, selectedVariantId || undefined, typeof returnOption === 'string' ? { returnOption } : {});
     setCartActionPending(false);
@@ -298,9 +304,9 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
   };
   const handleBuyNow = async (returnOption) => {
     if (cartActionPending || wholesale.mode !== 'retail' || !retailAvailable || wholesaleDetail) return;
-    if (promptCartSignIn()) return;
     // Already in the cart: its return option can be changed there.
-    if (easyReturns && qty === 0 && typeof returnOption !== 'string') { setCartActionError(''); setReturnSheet('buy'); return; }
+    if (easyReturns && (!currentUser || qty === 0) && typeof returnOption !== 'string') { setCartActionError(''); setReturnSheet('buy'); return; }
+    if (guestSignUp('checkout', returnOption)) return;
     setCartActionPending(true); setCartActionError('');
     if (qty === 0) {
       const result = await addToCart(product.id, 1, selectedVariantId || undefined, typeof returnOption === 'string' ? { returnOption } : {});

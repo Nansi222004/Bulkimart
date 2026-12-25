@@ -1437,7 +1437,7 @@ export const acceptOrder = asyncHandler(async (req, res) => {
     deliveryId: delivery._id,
     step: 'pickup',
     merchantName: shop.name || pickupSeller.businessName || 'Store',
-    merchantAddress: [shop.address, shop.city].filter(Boolean).join(', ') || pickup.address,
+    merchantAddress: [shop.address, shop.city].filter(Boolean).join(', ') || delivery.pickupLocation?.address || '',
     stage: 'accepted',
     // Customer details are sent by GET /orders/active once the order is picked up.
     dropArea: dropArea(order.shippingAddress),

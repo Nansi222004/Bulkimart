@@ -4,46 +4,14 @@ import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok } from '../utils/response.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
+import { MAX_CATEGORY_LEVELS, assertCategoryPlacement, buildUniqueSlug, copyCategoryToOtherChannel } from '../services/categoryTree.service.js';
 import { auditCategoryChange } from './catalogAttribute.controller.js';
 import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 
 
-/**
- * Build a unique slug from the FULL PATH, not just the leaf name.
- * "Rice" can legitimately exist under both Cooking Essentials and Fresh, but
- * Category.slug is a unique index — deriving from the name alone made the second
- * one fail with a raw E11000 error. A numeric suffix breaks any remaining tie.
- */
-const slugify = (str) =>
-  String(str).toLowerCase().trim()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-const buildUniqueSlug = async (name, parentId, ignoreId = null, channel = null) => {
-  let base = slugify(name);
-
-  if (parentId) {
-    // Children inherit the parent's slug, which already carries the channel.
-    const parent = await Category.findById(parentId, 'slug');
-    if (parent?.slug) base = `${parent.slug}--${base}`;
-  } else if (channel) {
-    // Level 1 must carry the channel, otherwise a Quick category reusing a
-    // Shop All name would collide with it — the same name legitimately exists
-    // in both sections (e.g. "Personal Care").
-    base = `${channel}--${base}`;
-  }
-
-  let slug = base;
-  let n = 2;
-  // eslint-disable-next-line no-await-in-loop
-  while (await Category.exists({ slug, isDeleted: { $ne: true }, ...(ignoreId ? { _id: { $ne: ignoreId } } : {}) })) {
-    slug = `${base}-${n}`;
-    n += 1;
-  }
-  return slug;
-};
+/** "Shop All" / "Quick", as the admin screens name the two sections. */
+const SECTION_LABEL = { [CHANNEL.ECOM]: 'Shop All', [CHANNEL.GROCERY]: 'Quick' };
 
 // @desc    Get all active categories
 // @route   GET /api/categories
@@ -76,7 +44,7 @@ export const getCategories = asyncHandler(async (req, res) => {
 // @desc    Get category tree hierarchy (parent-child nested)
 // @route   GET /api/categories/tree
 // @access  Public
-/** Level 1 → 2 → 3 tree. The shop sees active categories only; the admin screens also see switched-off ones. */
+/** Level 1 → 2 → 3 → 4 tree. The shop sees active categories only; the admin screens also see switched-off ones. */
 const categoryTree = async (type, { includeInactive = false } = {}) => {
   const filter = { isDeleted: { $ne: true }, type: { $in: [CHANNEL.GROCERY, CHANNEL.ECOM] } };
   if (!includeInactive) filter.isActive = true;
@@ -96,12 +64,12 @@ const categoryTree = async (type, { includeInactive = false } = {}) => {
     byParent.get(key).push(cat);
   }
 
-  // Level 1 (header) → Level 2 (main) → Level 3 (sub)
+  // Level 1 (header) → Level 2 (main) → Level 3 (sub) → Level 4 (product type)
   const build = (parentKey, level) =>
     (byParent.get(parentKey) || []).map((cat) => ({
       ...cat,
       level,
-      children: level < 3 ? build(String(cat._id), level + 1) : [],
+      children: level < MAX_CATEGORY_LEVELS ? build(String(cat._id), level + 1) : [],
     }));
 
   return build('root', 1);
@@ -205,7 +173,7 @@ export const getCategoryStats = asyncHandler(async (req, res) => {
   const levelOf = (cat) => {
     let level = 1;
     let cur = cat;
-    while (cur.parent && level < 3) {
+    while (cur.parent && level < MAX_CATEGORY_LEVELS) {
       cur = byId.get(String(cur.parent));
       if (!cur) break;
       level += 1;
@@ -214,7 +182,7 @@ export const getCategoryStats = asyncHandler(async (req, res) => {
   };
 
   const stats = {};
-  for (const channel of [CHANNEL.ECOM, CHANNEL.GROCERY]) stats[channel] = { l1: 0, l2: 0, l3: 0, leaves: 0, total: 0 };
+  for (const channel of [CHANNEL.ECOM, CHANNEL.GROCERY]) stats[channel] = { l1: 0, l2: 0, l3: 0, l4: 0, leaves: 0, total: 0 };
 
   for (const cat of all) {
     const bucket = stats[cat.type];
@@ -261,6 +229,7 @@ export const createCategory = asyncHandler(async (req, res) => {
       res.status(400);
       throw new Error('Parent category not found');
     }
+    await assertCategoryPlacement(parentDoc._id);
   }
 
   // A top-level (Level 1) category must state its section explicitly. The UI
@@ -319,10 +288,40 @@ export const createCategory = asyncHandler(async (req, res) => {
     allowedFields: ['name', 'slug', 'type', 'parent', 'isActive', 'sortOrder', 'showInNav', 'showOnHome', 'isPopular'],
     detail: `Created category ${category.name}${category.parent ? ' (subcategory)' : ''}`,
   });
+  // "Shop All and Quick": the same category is also made in the other section. The one asked for is already
+  // saved, so a problem there is reported instead of failing the request.
+  let copied, copyError;
+  if (req.body.bothChannels === true || req.body.bothChannels === 'true') {
+    try { copied = await copyAndAudit(req, category); } catch (error) { copyError = error.message; }
+  }
   res.status(201).json({
     success: true,
-    category
+    category,
+    ...(copied ? { copied } : {}),
+    ...(copyError ? { copyError } : {}),
   });
+});
+
+/** Copies a category into the other section and records each new one. */
+const copyAndAudit = async (req, category, options) => {
+  const { channel, categoryId, created, reused } = await copyCategoryToOtherChannel(category._id, options);
+  for (const copy of created) {
+    await recordDomainAudit({
+      req, module: 'catalog', action: 'catalog.category_created', recordType: 'category',
+      recordId: copy._id, recordName: copy.name, after: copy,
+      allowedFields: ['name', 'slug', 'type', 'parent', 'isActive', 'sortOrder', 'showInNav', 'showOnHome', 'isPopular'],
+      detail: `Copied category ${copy.name} to ${SECTION_LABEL[channel]}`,
+    });
+  }
+  return { channel, section: SECTION_LABEL[channel], categoryId, created: created.length, reused };
+};
+
+// @desc    Copy a category, with everything below it, into the other section (Shop All ↔ Quick)
+// @route   POST /api/categories/:id/copy
+// @access  Private/Admin
+export const copyCategory = asyncHandler(async (req, res) => {
+  const copied = await copyAndAudit(req, { _id: req.params.id }, { withChildren: true });
+  return ok(res, copied, copied.created ? `${copied.created} ${copied.created === 1 ? 'category' : 'categories'} added to ${copied.section}` : `Already in ${copied.section}`);
 });
 
 // @desc    Update category (Admin only)
@@ -355,6 +354,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('A category cannot be its own parent');
       }
+      await assertCategoryPlacement(newParent._id, category._id);
     }
     category.parent = parent || null;
   }

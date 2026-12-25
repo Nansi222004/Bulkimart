@@ -74,7 +74,7 @@ export const SellerKYCTab = () => {
         {error ? (
           <div role="alert" style={{ textAlign: 'center', padding: '40px 16px', color: '#b91c1c', width: '100%' }}>
             <div style={{ fontWeight: 700, marginBottom: 8 }}>{error}</div>
-            <button type="button" className="admin-btn-sm details" onClick={fetchLogs}>Retry</button>
+            <button type="button" className="admin-btn-sm details" onClick={() => fetchLogs(page, searchQuery)}>Retry</button>
           </div>
         ) : filteredLogs.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--admin-text-muted)', width: '100%' }}>

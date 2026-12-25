@@ -20,10 +20,15 @@ export const SupportTab = () => {
   const { triggerToast, userProfile, orders: sellerOrders } = useSeller();
   // Live chat sits beside tickets; it opens by default when the seller already has a chat or arrives from a chat notification.
   const [showChat, setShowChat] = useState(() => new URLSearchParams(window.location.search).has('chat'));
+  useEffect(() => {
+    const openChat = () => setShowChat(true);
+    window.addEventListener('bulkimart:open-support-chat', openChat);
+    return () => window.removeEventListener('bulkimart:open-support-chat', openChat);
+  }, []);
   const chatOrders = (Array.isArray(sellerOrders) ? sellerOrders : []).slice(0, 30)
     .map((o) => ({ id: o._id || o.id, label: `${o.orderNo || o.orderId || o._id || o.id}` }))
     .filter((o) => /^[a-f\d]{24}$/i.test(String(o.id)));
-  const { tickets, categories, loading, fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket } = useTickets('seller');
+  const { tickets, categories, loading, error: ticketsError, fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket } = useTickets('seller');
 
   const [category, setCategory] = useState('');
   const [subject, setSubject] = useState('');
@@ -89,9 +94,14 @@ export const SupportTab = () => {
   };
 
   const refreshDetail = async () => {
-    const body = await fetchTicketDetail(openTicket._id);
-    setOpenTicket(body.data.ticket);
-    setOpenMessages(body.data.messages);
+    // The reply itself was already saved, so a failed refresh must not look like a failed send.
+    try {
+      const body = await fetchTicketDetail(openTicket._id);
+      setOpenTicket(body.data.ticket);
+      setOpenMessages(body.data.messages);
+    } catch (err) {
+      triggerToast(err.message, {type:'error'});
+    }
     fetchMyTickets();
   };
 
@@ -188,6 +198,9 @@ export const SupportTab = () => {
         <h4 style={{ margin: '0 0 12px', fontSize: 12, fontWeight: 800 }}>TICKET HISTORY</h4>
         {loading ? (
           <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-muted)' }}><p style={{ margin: 0, fontSize: 12 }}>Loading…</p></div>
+        ) : ticketsError ? (
+          <div role="alert" style={{ textAlign: 'center', padding: '20px 0', color: '#b91c1c', fontSize: 12 }}>{ticketsError}{' '}
+            <button type="button" onClick={() => fetchMyTickets()}>Retry</button></div>
         ) : tickets.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-muted)' }}><p style={{ margin: 0, fontSize: 12 }}>No tickets yet</p></div>
         ) : tickets.map(t => (

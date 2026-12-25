@@ -11,7 +11,7 @@ const getUserId = () => {
 
 export const DeliverySupportPage = ({ orderId, orderNo } = {}) => {
   const { triggerToast } = useDelivery();
-  const { tickets, categories, loading, fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket } = useTickets('delivery');
+  const { tickets, categories, loading, error: ticketsError, fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket } = useTickets('delivery');
   const currentUserId = getUserId();
 
   const [category, setCategory] = useState(orderId ? 'Order / Delivery' : '');
@@ -55,9 +55,14 @@ export const DeliverySupportPage = ({ orderId, orderNo } = {}) => {
   };
 
   const refreshDetail = async () => {
-    const body = await fetchTicketDetail(openTicket._id);
-    setOpenTicket(body.data.ticket);
-    setOpenMessages(body.data.messages);
+    // The reply itself was already saved, so a failed refresh must not look like a failed send.
+    try {
+      const body = await fetchTicketDetail(openTicket._id);
+      setOpenTicket(body.data.ticket);
+      setOpenMessages(body.data.messages);
+    } catch (err) {
+      triggerToast(err.message, {type:'error'});
+    }
     fetchMyTickets();
   };
 
@@ -96,6 +101,9 @@ export const DeliverySupportPage = ({ orderId, orderNo } = {}) => {
       <h4 style={{ margin: '0 0 12px', fontSize: 12, fontWeight: 800 }}>MY TICKETS</h4>
       {loading ? (
         <div style={{ textAlign: 'center', padding: 20, color: '#94a3b8', fontSize: 12 }}>Loading…</div>
+      ) : ticketsError ? (
+        <div role="alert" style={{ textAlign: 'center', padding: 20, color: '#b91c1c', fontSize: 12 }}>{ticketsError}{' '}
+          <button type="button" onClick={() => fetchMyTickets()}>Retry</button></div>
       ) : tickets.length === 0 ? (
         <div style={{ textAlign: 'center', padding: 20, color: '#94a3b8', fontSize: 12 }}>No tickets yet</div>
       ) : tickets.map((t) => (

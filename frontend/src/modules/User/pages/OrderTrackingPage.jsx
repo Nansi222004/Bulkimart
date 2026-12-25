@@ -87,7 +87,7 @@ export const OrderTrackingPage = () => {
   const ui = useFeedback();
   const { cancelOrder, selectedOrder, setSelectedOrder, activeRider, returnPickupOtp, setReviewProductId, initiateOnlinePayment, addToCart, setActiveNav, switchCartChannel, setActiveMode } = useUser();
   const handleReorderSingleItem = async (item) => {
-    const pId = item.productId || item._id;
+    const pId = item.productId?._id || item.productId || item._id;
     const vId = item.variantId;
     const qty = item.qty || 1;
     if (!pId) return;
@@ -124,6 +124,8 @@ export const OrderTrackingPage = () => {
   const [riderLive, setRiderLive] = useState(null);
 
   const orderId = selectedOrder?._id;
+  // `selectedOrder` is a copy from the list; the tracking answer is newer. Reviews and returns open on it.
+  const isDelivered = ['delivered', 'return_requested', 'returned', 'refunded'].includes(track?.status || selectedOrder?.status);
 
   useEffect(() => { setTrack(null); setRiderLive(null); }, [orderId]);
 
@@ -239,7 +241,7 @@ export const OrderTrackingPage = () => {
   const authHeader = () => ({ Authorization: 'Bearer ' + localStorage.getItem('userToken') });
 
   const refreshReturnData = async () => {
-    if (!selectedOrder || selectedOrder.status !== 'delivered') return;
+    if (!selectedOrder || !isDelivered) return;
     const items = selectedOrder.items || [];
 
     const [eligEntries, returnsRes] = await Promise.all([
@@ -269,7 +271,7 @@ export const OrderTrackingPage = () => {
   useEffect(() => {
     refreshReturnData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOrder?._id, selectedOrder?.status]);
+  }, [selectedOrder?._id, isDelivered]);
 
   /**
    * Keep return statuses live while this order is open: a review, approval,
@@ -277,7 +279,7 @@ export const OrderTrackingPage = () => {
    * the page refreshes from the server instead of waiting for a re-open.
    */
   useEffect(() => {
-    if (!selectedOrder?._id || selectedOrder.status !== 'delivered') return;
+    if (!selectedOrder?._id || !isDelivered) return;
     const refresh = async () => {
       const grouped = await refreshReturnData();
       setViewingReturn(current => current ? (Object.values(grouped || {}).flat().find(r => r._id === current._id) || current) : current);
@@ -444,7 +446,7 @@ export const OrderTrackingPage = () => {
   };
 
   useEffect(() => {
-    if (!selectedOrder || selectedOrder.status !== 'delivered') return;
+    if (!selectedOrder || !isDelivered) return;
     const ids = [...new Set((selectedOrder.items || []).map(productIdOf).filter(Boolean))];
     if (ids.length === 0) return;
 

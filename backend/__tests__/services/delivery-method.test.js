@@ -102,7 +102,7 @@ describe('bulk upload delivery method column', () => {
 
   const headersOf = async (options) => {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await generateBulkTemplateExcelJS([], 'ecommerce', [], [], options));
+    await workbook.xlsx.load(await generateBulkTemplateExcelJS([], 'ecommerce', [], options));
     return workbook.worksheets[0].getRow(2).values.filter(Boolean);
   };
   test('template gains the column only when asked', async () => {

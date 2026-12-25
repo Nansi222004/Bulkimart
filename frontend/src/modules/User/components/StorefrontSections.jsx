@@ -12,7 +12,7 @@ import usePromotionNavigation from '../hooks/usePromotionNavigation';
 import { openWholesaleProduct } from '../utils/productRoute';
 const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value);
 export function MerchandisingCard({ product, deal = false, wholesale = false }) {
-  const { addToCart, setSelectedProduct, setActiveNav } = useUser();
+  const { addToCart, setSelectedProduct } = useUser();
   const navigate = usePromotionNavigation();
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [failed, setFailed] = useState(false);
   const id = product.id || product._id;
@@ -33,7 +33,7 @@ export function MerchandisingCard({ product, deal = false, wholesale = false }) 
     // Existing product details resolve variants and current authoritative deal prices.
     if (wholesale || deal || product.variants?.length) { open(); return; }
     setBusy(true); setMessage('');
-    try { const result = await addToCart(product); if (result?.ok) setMessage('Added to cart'); else if (/sign in/i.test(result?.message || '')) setActiveNav('account'); else setMessage(result?.message || 'Could not add item'); }
+    try { const result = await addToCart(product); if (result?.ok) setMessage('Added to cart'); else if (!result?.signIn) setMessage(result?.message || 'Could not add item'); }
     catch { setMessage('Could not add item. Try again.'); } finally { setBusy(false); }
   };
   const computedPercent = Number(original) > Number(price) ? Math.floor((original - price) / original * 100) : 0;

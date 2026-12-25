@@ -358,17 +358,23 @@ const ProfilePage = () => {
 
 
   // Handle Adding Address
+  // Bulkimart delivers in the account holder's name and mobile number whenever the profile has them
+  // (the server applies the same rule), so the form shows those instead of taking a value it would drop.
+  const lockedAddrName = (currentUser?.name || '').trim();
+  const lockedAddrPhone = (currentUser?.phone || '').trim();
   const handleAddAddressSubmit = async (e) => {
     e.preventDefault();
-    if (!newAddrName || !newAddrPhone || !newAddrLine1 || !newAddrPincode || !newAddrCity || !newAddrState) {
+    const receiverName = lockedAddrName || newAddrName;
+    const receiverPhone = lockedAddrPhone || newAddrPhone;
+    if (!receiverName || !receiverPhone || !newAddrLine1 || !newAddrPincode || !newAddrCity || !newAddrState) {
       setLocationError('Please fill out all address details');
       return;
     }
 
     const result = await addAddress({
       label: newAddrLabel,
-      name: newAddrName,
-      phone: newAddrPhone,
+      name: receiverName,
+      phone: receiverPhone,
       line1: newAddrLine1,
       line2: newAddrLine2 || '',
       city: newAddrCity,
@@ -647,15 +653,6 @@ const ProfilePage = () => {
                 </div>
               </div>
 
-              <div style={{ marginTop: '8px' }}>
-                {false && <button
-                  type="button"
-                  onClick={() => avatarInputRef.current?.click()}
-                  style={{ background: 'none', border: 'none', color: 'var(--sf-action-hover, #B50918)', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
-                >
-                  Upload Custom Photo
-                </button>}
-              </div>
 
               {/* Preset Avatars Bar */}
               <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'center', gap: '10px', alignItems: 'center' }}>
@@ -1168,7 +1165,8 @@ const ProfilePage = () => {
                   <label style={{ color: '#475569', fontWeight: '600' }}>Receiver Full Name</label>
                   <input 
                     type="text" 
-                    value={newAddrName} 
+                    value={lockedAddrName || newAddrName} 
+                    readOnly={Boolean(lockedAddrName)}
                     onChange={(e) => setNewAddrName(e.target.value)} 
                     placeholder="e.g. Rahul Sharma"
                     required
@@ -1179,12 +1177,14 @@ const ProfilePage = () => {
                   <label style={{ color: '#475569', fontWeight: '600' }}>Receiver Phone Number</label>
                   <input 
                     type="tel" 
-                    value={newAddrPhone} 
+                    value={lockedAddrPhone || newAddrPhone} 
+                    readOnly={Boolean(lockedAddrPhone)}
                     onChange={(e) => setNewAddrPhone(e.target.value)} 
                     placeholder="10-digit number"
-                    maxLength={10}
+                    maxLength={lockedAddrPhone ? undefined : 10}
                     required
                   />
+                  {(lockedAddrName || lockedAddrPhone) && <small style={{ color: '#64748b' }}>Taken from your profile. Change it in My Profile.</small>}
                 </div>
 
                 <div className="auth-input-group">

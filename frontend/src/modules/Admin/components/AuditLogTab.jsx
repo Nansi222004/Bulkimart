@@ -4,6 +4,7 @@ import { formatDateTime } from '../../../utils/dateFormat';
 import DateInput from '../../../components/DateInput';
 import ModalPortal from '../../../components/ModalPortal';
 import { Badge, Btn, CardHead, PageControls, Table } from './accessUi';
+import { downloadAdminFile, exportErrorText } from './ModuleReports';
 import './FbbTab.css';
 
 const ACTION_OPTIONS = [
@@ -134,6 +135,8 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [forbidden, setForbidden] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState(null);
 
   const [filterMeta, setFilterMeta] = useState({ modules: [], actors: [] });
 
@@ -195,6 +198,39 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
 
   const dateRangeInvalid = Boolean(fromDate && toDate && fromDate > toDate);
 
+  // The filters shown on screen; the list and the Excel download both send these.
+  const filterParams = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('sort', sort);
+    if (fixedModule) {
+      params.set('module', fixedModule);
+    } else if (moduleFilter && moduleFilter !== 'all') {
+      params.set('module', moduleFilter);
+    }
+    if (fixedRecordId) params.set('recordId', fixedRecordId);
+    if (actionFilter) params.set('action', actionFilter);
+    if (actorIdFilter) params.set('actorId', actorIdFilter);
+    if (outcomeFilter) params.set('outcome', outcomeFilter);
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
+    if (search) params.set('search', search);
+    return params;
+  }, [sort, fixedModule, moduleFilter, fixedRecordId, actionFilter, actorIdFilter, outcomeFilter, fromDate, toDate, search]);
+
+  const downloadExcel = async () => {
+    if (exporting || dateRangeInvalid) return;
+    setExporting(true);
+    setExportMessage(null);
+    try {
+      const filename = await downloadAdminFile(`/audit-logs/export?${filterParams().toString()}`);
+      setExportMessage({ ok: true, text: `Downloaded ${filename}` });
+    } catch (err) {
+      setExportMessage({ ok: false, text: exportErrorText(err) });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const loadLogs = useCallback(async () => {
     if (dateRangeInvalid) {
       setError('Start date (From) cannot be after End date (To).');
@@ -205,22 +241,9 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
+      const params = filterParams();
       params.set('page', String(page));
       params.set('limit', '20');
-      params.set('sort', sort);
-      if (fixedModule) {
-        params.set('module', fixedModule);
-      } else if (moduleFilter && moduleFilter !== 'all') {
-        params.set('module', moduleFilter);
-      }
-      if (fixedRecordId) params.set('recordId', fixedRecordId);
-      if (actionFilter) params.set('action', actionFilter);
-      if (actorIdFilter) params.set('actorId', actorIdFilter);
-      if (outcomeFilter) params.set('outcome', outcomeFilter);
-      if (fromDate) params.set('from', fromDate);
-      if (toDate) params.set('to', toDate);
-      if (search) params.set('search', search);
 
       const res = await adminGet(`/audit-logs?${params.toString()}`);
       const list = Array.isArray(res?.data) ? res.data : [];
@@ -242,20 +265,7 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
     } finally {
       setLoading(false);
     }
-  }, [
-    page,
-    sort,
-    fixedModule,
-    moduleFilter,
-    fixedRecordId,
-    actionFilter,
-    actorIdFilter,
-    outcomeFilter,
-    fromDate,
-    toDate,
-    search,
-    dateRangeInvalid,
-  ]);
+  }, [page, filterParams, dateRangeInvalid]);
 
   useEffect(() => {
     loadLogs();
@@ -322,12 +332,20 @@ export default function AuditLogTab({ module: fixedModule = '', embedded = false
               <Btn onClick={loadLogs} disabled={loading}>
                 {loading ? 'Loading…' : 'Refresh'}
               </Btn>
+              <Btn onClick={downloadExcel} disabled={exporting || loading || dateRangeInvalid}>
+                {exporting ? 'Preparing…' : 'Download Excel'}
+              </Btn>
               <Btn onClick={resetFilters}>Reset</Btn>
             </div>
           }
         >
           Filter by module, action, staff, outcome, or date range (DD-MM-YYYY).
         </CardHead>
+        {exportMessage && (
+          <p role={exportMessage.ok ? 'status' : 'alert'} style={{ margin: '0 0 12px', fontSize: 13, color: exportMessage.ok ? '#047857' : '#b91c1c' }}>
+            {exportMessage.text}
+          </p>
+        )}
 
         <div className="fbb-form" style={{ marginBottom: 16 }}>
           {!fixedModule && (

@@ -12,11 +12,14 @@ import { isValidSku, SKU_RULE } from './variantSku.service.js';
  *    option fields must use one of the configured options, per-variant fields are read per row.
  *  - Brand, Variant Name, Pack Size and Specifications are saved (they used to be dropped).
  *  - GST Rate (%) as in the form (QA #16): the product's own rate, else the category default
- *    (`getDefaultGst(categoryId, subCategoryId)`), else the product is refused — never a silent 0%.
+ *    (`getDefaultGst(categoryId)`), else the product is refused — never a silent 0%.
  *  - SKU ID is optional per row; it must be unique in the sheet and among the seller's products
  *    (`getUsedSkus(skus)` → Map(sku → product name)). Empty = assigned automatically by Product.js.
  *
- * `getFields(categoryId, subCategoryId)` returns the category's resolved fields (resolveCategoryFields);
+ *  - Header → Main → Sub Category → Product Type: filled down to the last level that exists, and the product is filed
+ *    on that one (`category`, with `subCategory` = the one above it), exactly as the form saves it.
+ *
+ * `getFields(categoryId)` returns the category's resolved fields (resolveCategoryFields);
  * it is injected so this stays testable without a database.
  */
 
@@ -77,6 +80,10 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
     else if (!imageMap.has(image.toLowerCase())) issues.push(`Image '${image}' is missing from the ZIP archive. Upload the matching ZIP or use an HTTP(S) image URL`);
   };
 
+  const named = (text) => categories.filter((c) => c.name.trim().toLowerCase() === text.toLowerCase());
+  const childrenOf = (category) => categories.filter((c) => category && c.parent && String(c.parent) === String(category._id));
+  const childNamed = (category, text) => childrenOf(category).find((c) => c.name.trim().toLowerCase() === text.toLowerCase());
+
   // 1. Read and check every row on its own.
   const groups = new Map();
   const skuRows = new Map(); // SKU ID (lower case) → first row using it
@@ -88,15 +95,22 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
     if (!name) issues.push('Product Name is required');
     else if (name.length < 3) issues.push('Product Name must be at least 3 characters');
 
-    const main = read(row, 'Main Category', 'Category'), headerName = read(row, 'Header Category', 'Header'), sub = read(row, 'Sub Category', 'Subcategory');
-    const matches = (text) => categories.filter((category) => category.name.trim().toLowerCase() === text.toLowerCase());
-    const headerCategory = headerName ? matches(headerName)[0] : null;
-    const mainMatches = matches(main || headerName);
-    const category = mainMatches.find((candidate) => !headerCategory || !main || String(candidate.parent) === String(headerCategory._id) || String(candidate._id) === String(headerCategory._id));
-    const subCategory = sub && sub.toLowerCase() !== 'general' ? matches(sub).find((candidate) => String(candidate.parent) === String(category?._id)) : null;
+    // "General" is what the template offers where a category has no further level.
+    const level = (...keys) => { const text = read(row, ...keys); return text.toLowerCase() === 'general' && !named(text).length ? '' : text; };
+    const headerName = level('Header Category', 'Header'), main = level('Main Category', 'Category'), sub = level('Sub Category', 'Subcategory'), type = level('Product Type');
+    const headerCategory = headerName ? named(headerName).find((c) => !c.parent) || named(headerName)[0] : null;
+    const mainMatches = named(main || headerName).filter((c) => !headerCategory || String(c._id) === String(headerCategory._id) || (main && String(c.parent) === String(headerCategory._id)));
+    const candidates = sub ? mainMatches.filter((c) => childNamed(c, sub)) : mainMatches;
+    const mainCategory = candidates[0] || mainMatches[0];
+    const subCategory = sub ? childNamed(mainCategory, sub) : null;
+    const productType = type && subCategory ? childNamed(subCategory, type) : null;
+    const category = productType || subCategory || mainCategory;
     if (headerName && !headerCategory) issues.push(`Header Category '${headerName}' does not exist in this storefront`);
-    if (!category) issues.push(`Main Category '${main || headerName}' is invalid for the selected header and storefront`);
-    if (sub && sub.toLowerCase() !== 'general' && !subCategory) issues.push(`Sub Category '${sub}' does not belong to the main category`);
+    if (!mainCategory) issues.push(`Main Category '${main || headerName}' is invalid for the selected header and storefront`);
+    else if (!headerCategory && candidates.length > 1) issues.push(`'${main}' exists in more than one place — fill Header Category`);
+    else if (sub && !subCategory) issues.push(`Sub Category '${sub}' does not belong to the main category`);
+    else if (type && !productType) issues.push(`Product Type '${type}' does not belong to the Sub Category`);
+    else if (childrenOf(category).length) issues.push(`'${category.name}' has further categories — choose one in ${productType || subCategory ? 'Product Type' : headerCategory === category ? 'Main Category' : 'Sub Category'}: ${childrenOf(category).slice(0, 10).map((c) => c.name).join(', ')}`);
 
     const rawPrice = read(row, 'Sell Price (₹)', 'Price (₹)', 'Price', 'price');
     const price = Number(rawPrice);
@@ -123,10 +137,10 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
 
     if (issues.length) { errors.push({ row: rowNumber, name, reason: issues.join('; ') }); continue; }
 
-    const key = `${name.toLowerCase().replace(/\s+/g, ' ')}|${category._id}|${subCategory?._id || ''}`;
+    const key = `${name.toLowerCase().replace(/\s+/g, ' ')}|${category._id}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({
-      rowNumber, name, category, subCategory, images, fields: fieldColumns(row),
+      rowNumber, name, category, images, fields: fieldColumns(row),
       brand: read(row, 'Brand'), description: read(row, 'Product Description', 'Description'),
       specText: read(row, 'Specifications'), tags: read(row, 'Search Tags', 'Tags'),
       gst: read(row, 'GST Rate (%)', 'GST Rate', 'GST %', 'GST').replace(/%$/, '').trim(),
@@ -170,7 +184,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
       if (PRODUCT_GST_RATES.includes(Number(first.gst))) gst = { gstRate: Number(first.gst), gstRateSource: 'seller' };
       else issues.push('GST Rate (%) must be 0, 5, 12, 18 or 28');
     } else {
-      const fallback = await getDefaultGst(first.category._id, first.subCategory?._id);
+      const fallback = await getDefaultGst(first.category._id);
       if (fallback) gst = { gstRate: fallback.gstRate, gstRateSource: 'category_default' };
       else issues.push(`${MISSING_GST_MESSAGE} — fill GST Rate (%) on row ${first.rowNumber}`);
     }
@@ -186,7 +200,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
     }
 
     // Category Fields, checked exactly like the Add Product form.
-    const fields = await getFields(first.category._id, first.subCategory?._id);
+    const fields = await getFields(first.category._id);
     const specsInput = {};
     const leftoverSpecs = [];
     for (const f of fields.filter((x) => !x.isVariant)) {
@@ -239,7 +253,7 @@ export async function validateBulkRows(rows, categories, imageMap = new Map(), {
       data: {
         name: first.name,
         category: first.category._id,
-        subCategory: first.subCategory?._id,
+        subCategory: first.category.parent || undefined,
         brandName: specBrandName(fields, attributeResult.specs) || first.brand || undefined,
         description,
         tags: first.tags.split(',').map((tag) => tag.trim()).filter(Boolean),

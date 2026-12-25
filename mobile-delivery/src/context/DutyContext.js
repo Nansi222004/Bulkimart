@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import { useAuth } from './AuthContext';
 import { useToast } from '../components/Toast';
+import { showAlert } from '../components/AppDialog';
 import * as deliveryApi from '../services/delivery.api';
 import { connectRiderSocket, disconnectRiderSocket, onRiderEvent } from '../services/socket';
 import { getCurrentPoint, watchPoint } from '../services/geo';
@@ -263,27 +264,31 @@ export function DutyProvider({ children }) {
   // to the foreground. The permission prompt is shown only on the first attempt of each duty session,
   // so a rider who said "not now" is not asked again every minute.
   const presenceAsked = useRef(false);
+  const presenceLive = useRef(false); // off duty or in the background: a late GPS fix is dropped
   const sendPresenceNow = useCallback(async () => {
     setPresence((p) => ({ ...p, state: 'updating' }));
     const ask = !presenceAsked.current;
     presenceAsked.current = true;
     const fix = await getCurrentPoint({ ask });
+    if (!presenceLive.current) return;
     if (!fix.ok) { setPresence((p) => ({ ...p, state: 'error', message: fix.message })); return; }
     try {
       await deliveryApi.sendPresence({ lat: fix.point.lat, lng: fix.point.lng, source: 'gps' });
+      if (!presenceLive.current) return;
       setRiderLocation({ lat: fix.point.lat, lng: fix.point.lng });
       setPresence({ state: 'ok', message: '', updatedAt: Date.now() });
     } catch {
-      setPresence((p) => ({ ...p, state: 'error', message: 'Live location could not update. Check your connection.' }));
+      if (presenceLive.current) setPresence((p) => ({ ...p, state: 'error', message: 'Live location could not update. Check your connection.' }));
     }
   }, []);
 
   useEffect(() => {
     if (!online) presenceAsked.current = false;
     if (!online || !approved || !appActive) { setPresence((p) => ({ ...p, state: 'idle' })); return undefined; }
+    presenceLive.current = true;
     sendPresenceNow();
     const t = setInterval(sendPresenceNow, PRESENCE_INTERVAL_MS);
-    return () => clearInterval(t);
+    return () => { presenceLive.current = false; clearInterval(t); };
   }, [online, approved, appActive, sendPresenceNow]);
 
   // ------------------------------------------------------------ on-duty background service
@@ -376,6 +381,13 @@ export function DutyProvider({ children }) {
     try {
       await deliveryApi.acceptOffer(orderId);
     } catch (e) {
+      if (!e.status) {
+        // No answer: the server may or may not have given the order to this rider. Ask it; otherwise keep the offer.
+        const now = await restoreActive();
+        if (now && String(now.orderId) === String(orderId)) { setOffer(null); toast.show('Order accepted. Head to the store.', 'success'); return true; }
+        toast.show(e.message || 'No connection. Check your internet and accept again.', 'error');
+        return false;
+      }
       setOffer(null); // a refused offer is stale; it comes off the screen
       toast.show(e.message || 'This order is no longer available.', 'error');
       return false;
@@ -495,6 +507,8 @@ export function DutyProvider({ children }) {
       toast.show(message, 'success');
       const codWarning = d.codCollection?.recorded === false
         ? `Delivered, but the cash amount was not saved: ${d.codCollection.message}. Report it from the Cash screen.` : null;
+      // The delivery screen closes as soon as the order completes, so this waits in a dialog the rider must dismiss.
+      if (codWarning) showAlert('Cash amount not saved', codWarning);
       return { ok: true, codWarning };
     } catch (e) {
       if (!e.status) {

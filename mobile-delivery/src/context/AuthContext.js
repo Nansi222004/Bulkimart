@@ -34,7 +34,7 @@ export function AuthProvider({ children }) {
     if (deregister && token) await deregisterPush(token);
     // A rider's own sign-out revokes this session on the server (a 401 sign-out has nothing left to revoke).
     // Never blocks the local sign-out.
-    if (deregister && token) await api.post('/api/auth/logout', null, { headers: { Authorization: `Bearer ${token}` }, timeout: 5000 }).catch(() => {});
+    if (deregister && token) await api.post('/api/auth/logout', null, { headers: { Authorization: `Bearer ${token}` }, timeout: 5000, skipUnauthorizedHandler: true }).catch(() => {});
     setApiToken(null);
     await clearSessionToken();
     setState({ phase: 'signedOut', token: null, profile: null, error: '' });

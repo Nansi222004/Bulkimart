@@ -61,6 +61,10 @@ export default function CategoriesScreen() {
   const opening = Boolean(target) && !selected && loading;
   const [sponsoredIds, setSponsoredIds] = useState([]);
   const [sponsoredSettled, setSponsoredSettled] = useState(false); // grid waits so sponsored cards do not jump out of it
+  // Another category or storefront starts clean, so the last one's sponsored products are not hidden from its grid.
+  const sponsoredKey = `${channel}:${selected?._id || ''}`;
+  const [sponsoredFor, setSponsoredFor] = useState(sponsoredKey);
+  if (sponsoredFor !== sponsoredKey) { setSponsoredFor(sponsoredKey); setSponsoredIds([]); setSponsoredSettled(false); }
   const openedFromGrid = useRef([]);
   const bottom = useNavPadding(18);
   const categoryIds = selected ? descendantIds(selected).join(',') : null;

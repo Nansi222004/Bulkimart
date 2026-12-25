@@ -23,10 +23,12 @@ export default function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const generation = useRef(0);
+  const retryPage = useRef(1); // the page that failed
   const [rating, setRating] = useState(null); // { kind, id, label } being rated
 
   const load = useCallback(async (p, type) => {
     const g = ++generation.current;
+    retryPage.current = p;
     setLoading(true); setError('');
     try {
       const body = await deliveryApi.getHistory({ type, page: p });
@@ -42,7 +44,8 @@ export default function HistoryScreen() {
     }
   }, []);
 
-  useEffect(() => { load(1, filter); }, [filter, load]);
+  // Another filter starts empty, so the previous filter's trips are never shown under it.
+  useEffect(() => { setRows([]); setPage(1); setPages(1); load(1, filter); }, [filter, load]);
 
   const header = (
     <View style={styles.filters}>
@@ -68,9 +71,9 @@ export default function HistoryScreen() {
       ListHeaderComponent={header}
       refreshControl={<RefreshControl refreshing={loading && page === 1 && rows.length > 0} onRefresh={() => load(1, filter)} colors={[colors.primaryDark]} />}
       onEndReachedThreshold={0.4}
-      onEndReached={() => { if (!loading && page < pages) load(page + 1, filter); }}
+      onEndReached={() => { if (!loading && !error && page < pages) load(page + 1, filter); }}
       ListEmptyComponent={loading ? <LoadingView /> : <EmptyView title="Nothing here yet" message="Finished, cancelled and missed trips appear here." />}
-      ListFooterComponent={rows.length && page < pages ? <AppButton small variant="ghost" title={loading ? 'Loading…' : 'Load more'} onPress={() => load(page + 1, filter)} /> : null}
+      ListFooterComponent={error ? <ErrorView message={error} onRetry={() => load(retryPage.current, filter)} /> : rows.length && page < pages ? <AppButton small variant="ghost" title={loading ? 'Loading…' : 'Load more'} onPress={() => load(page + 1, filter)} /> : null}
       renderItem={({ item }) => (
         <View style={styles.row}>
           <View style={styles.flex}>

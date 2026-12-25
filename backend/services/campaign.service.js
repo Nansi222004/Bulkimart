@@ -2,7 +2,7 @@ import { retailAllowed, retailVisibility } from '../utils/productChannels.js';
 import Campaign from '../models/Campaign.js';
 import CampaignParticipation from '../models/CampaignParticipation.js';
 import Product from '../models/Product.js';
-import Category from '../models/Category.js';
+import { categoryDescendants } from './categoryTree.service.js';
 
 /** Same three flags this codebase always checks before showing a product
  *  to a customer — cart.controller.js, order.controller.js and
@@ -45,8 +45,7 @@ export const eligibleProductsForCampaign = async (campaign) => {
   const filter = { $and: [retailVisibility()], isActive: true, isDeleted: false, status: 'approved', fulfillmentType: { $ne: 'digital' } };
   if (campaign.targetType === 'CATEGORY') {
     if (campaign.targetCategory) {
-      const childCategories = await Category.find({ parent: campaign.targetCategory }).select('_id').lean();
-      const catIds = [campaign.targetCategory, ...childCategories.map((c) => c._id)];
+      const catIds = await categoryDescendants([campaign.targetCategory]);
       filter.$or = [
         { category: { $in: catIds } },
         { subCategory: { $in: catIds } },

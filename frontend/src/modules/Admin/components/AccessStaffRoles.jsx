@@ -108,41 +108,6 @@ export function RoleForm({ catalogue, departments, role, onDone, onCancel }) {
     recordScopes: role?.recordScopes || {}, unmaskedFields: role?.unmaskedFields || [],
   }));
   const [busy, setBusy] = useState(false);
-  const [avatarUrl, setAvatarUrl] = useState(account?.avatar || null);
-  const [avatarBusy, setAvatarBusy] = useState(false);
-  const avatarFileRef = useRef(null);
-  const uploadAvatar = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !editing) return;
-    const problem = validateAdminAvatarFile(file);
-    if (problem) { ui.notify(problem, { type: 'error' }); return; }
-    setAvatarBusy(true);
-    try {
-      const fd = new FormData();
-      fd.append('avatar', file);
-      const res = await adminPost(`/access/staff/${account._id}/avatar`, fd);
-      setAvatarUrl(res.data?.avatar || null);
-      ui.notify(res.message || 'Profile picture updated.');
-    } catch (err) {
-      ui.notify(err.message || 'Could not upload profile picture.', { type: 'error' });
-    } finally {
-      setAvatarBusy(false);
-    }
-  };
-  const removeAvatar = async () => {
-    if (!editing) return;
-    setAvatarBusy(true);
-    try {
-      const res = await adminDelete(`/access/staff/${account._id}/avatar`);
-      setAvatarUrl(null);
-      ui.notify(res.message || 'Profile picture removed.');
-    } catch (err) {
-      ui.notify(err.message || 'Could not remove profile picture.', { type: 'error' });
-    } finally {
-      setAvatarBusy(false);
-    }
-  };
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setScope = (mod, scope) => setForm((f) => {
     const next = { ...(f.recordScopes || {}) };

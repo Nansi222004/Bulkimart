@@ -5,7 +5,7 @@ import { DeviceEventEmitter, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronRight, ClipboardList, History, MapPin, Package, Scale, Search } from 'lucide-react-native';
 import { blend, rupees, serviceIcon } from './serviceUi';
-import { boundedFetch, getToken, mediaUrl } from '../../api/client';
+import { getToken, mediaUrl } from '../../api/client';
 import { useUser } from '../../context/UserContext';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useRefreshHandler } from '../../lib/refresh';

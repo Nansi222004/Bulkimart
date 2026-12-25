@@ -23,7 +23,7 @@ const writeRecent = list => local.setItem(RECENT_KEY, JSON.stringify(list.slice(
 function createLatestRequest() {
   let current = null;
   return {
-    start() { current?.cancel(); const task = { cancelled: false, cancel() { this.cancelled = true; }, isCurrent: () => current === task && !task.cancelled }; current = task; return task; },
+    start() { current?.cancel(); const controller = new AbortController(); const task = { cancelled: false, signal: controller.signal, cancel() { this.cancelled = true; controller.abort(); }, isCurrent: () => current === task && !task.cancelled }; current = task; return task; },
     cancel() { current?.cancel(); current = null; },
   };
 }
@@ -67,6 +67,7 @@ export default function SearchScreen() {
   const [imageAsset, setImageAsset] = useState(null);
   const [imageMeta, setImageMeta] = useState({ page: 1, limit: 20, total: 0 }), [searchError, setSearchError] = useState('');
   const [imageMaxBytes, setImageMaxBytes] = useState(5 * 1024 * 1024);
+  const [searchRetry, setSearchRetry] = useState(0);
   const imageRequests = useRef(createLatestRequest());
   const bottom = useNavPadding(16);
 
@@ -85,7 +86,7 @@ export default function SearchScreen() {
     const task = imageRequests.current.start();
     setTerm(''); setImageMode(true); setLoading(true); setSearchError(''); setResults([]); setImageAsset(asset);
     try {
-      const body = await searchProductsByImage(asset, { type: searchType, page });
+      const body = await searchProductsByImage(asset, { type: searchType, page, signal: task.signal });
       if (!task.isCurrent()) return false;
       setResults(body.data || []); setImageMeta(body.meta || { page, limit: 20, total: 0 }); return true;
     } catch (error) {
@@ -113,18 +114,19 @@ export default function SearchScreen() {
   useEffect(() => {
     if (imageMode) return undefined;
     const q = term.trim();
+    setSearchError('');
     if (q.length < 2) { setResults([]); setLoading(false); return undefined; }
     setLoading(true);
     const controller = new AbortController();
     const handle = setTimeout(() => {
       boundedFetch(`/api/products/search?q=${encodeURIComponent(q)}&type=${searchType}${attrQuery}`, { signal: controller.signal })
-        .then(r => (r.ok ? r.json() : []))
+        .then(r => { if (!r.ok) throw new Error('Search failed'); return r.json(); })
         .then(rows => { if (!controller.signal.aborted) { const list = Array.isArray(rows) ? rows : []; setResults(list); learnCategory(list); } })
-        .catch(err => { if (!controller.signal.aborted && err.name !== 'AbortError') setResults([]); })
+        .catch(err => { if (!controller.signal.aborted && err.name !== 'AbortError') { setResults([]); setSearchError('Search could not load. Check your connection and try again.'); } })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 300);
     return () => { clearTimeout(handle); controller.abort(); };
-  }, [term, searchType, imageMode, attrsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [term, searchType, imageMode, attrsKey, searchRetry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openProduct = p => {
     rememberSearch(p.name, p.matchedImageUrl || p.images?.[0]);
@@ -157,10 +159,10 @@ export default function SearchScreen() {
         <Text>Similar product photos</Text>
         <Pressable onPress={() => applyTextSearch('')} style={[styles.smallBtn, { backgroundColor: theme.highlight }]}><Text style={{ color: theme.actionHover }}>Remove image</Text></Pressable>
       </View>}
-      {searchError ? <Text accessibilityRole="alert" style={styles.error}>{searchError}{imageAsset ? ' ' : ''}{imageAsset ? <Text onPress={() => { if (!loading) runImageSearch(imageAsset, imageMeta.page).catch(() => {}); }} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>Retry image search</Text> : null}</Text> : null}
+      {searchError ? <Text accessibilityRole="alert" style={styles.error}>{searchError}{' '}{!imageAsset ? <Text onPress={() => setSearchRetry(n => n + 1)} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>Retry search</Text> : null}{imageAsset ? <Text onPress={() => { if (!loading) runImageSearch(imageAsset, imageMeta.page).catch(() => {}); }} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>Retry image search</Text> : null}</Text> : null}
       {!imageMode && filterCategory && term.trim().length >= 2 ? <CategoryFilterBar categoryId={filterCategory} value={attrs} onChange={setAttrs} /> : null}
       {showingResults ? (loading ? <Text style={styles.empty}>Searching…</Text>
-        : results.length === 0 ? <Text style={styles.empty}>{searchError ? 'Image search could not finish. Please try again.' : imageMode ? 'No similar product photos found. Try a clearer photo or search by name.' : `No results for "${term}"`}</Text>
+        : results.length === 0 ? <Text style={styles.empty}>{searchError ? (imageMode ? 'Image search could not finish. Please try again.' : 'Nothing to show yet.') : imageMode ? 'No similar product photos found. Try a clearer photo or search by name.' : `No results for "${term}"`}</Text>
           : <>{grid(results, true)}
             {imageMode && imageMeta.total > imageMeta.limit && <View style={styles.pagination}>
               <Pressable disabled={loading || imageMeta.page <= 1} onPress={() => runImageSearch(imageAsset, imageMeta.page - 1).catch(() => {})} style={[styles.smallBtn, { backgroundColor: theme.highlight, opacity: imageMeta.page <= 1 ? 0.5 : 1 }]}><Text>Previous</Text></Pressable>

@@ -109,7 +109,6 @@ export const ShipmentExceptionsTab = () => {
       )}
 
       {active && (
-        <ModalPortal>
           <ModalPortal className="admin-modal-overlay" role="dialog" aria-modal="true" aria-label={`Shipment exception ${active.orderNo}`}>
             <div className="admin-modal" style={{ maxWidth: 560 }}>
               <div className="admin-modal-header">
@@ -166,7 +165,6 @@ export const ShipmentExceptionsTab = () => {
               </div>
             </div>
           </ModalPortal>
-        </ModalPortal>
       )}
       <SelfDeliveryIssues />
     </div>

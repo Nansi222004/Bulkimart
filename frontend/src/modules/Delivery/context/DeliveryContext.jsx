@@ -108,6 +108,9 @@ export const DeliveryProvider = ({ children }) => {
   // without fighting each other.
   const [returnPickupPingOffer, setReturnPickupPingOffer] = useState(null);
   const [locationInterval, setLocationInterval] = useState(null);
+  // Which job the running GPS watch reports for: `order:<id>` or `return:<id>`.
+  const broadcastFor = useRef(null);
+  const seenActiveReturn = useRef(null);
 
   /**
    * Where the rider is, as this device last saw it.
@@ -254,7 +257,7 @@ export const DeliveryProvider = ({ children }) => {
    * order and forcing it through that state risks breaking the existing
    * delivery flow this whole context already carries.
    */
-  const [returnPickups, setReturnPickups] = useState({ pending: [], active: [] });
+  const [returnPickups, setReturnPickups] = useState(null); // null until the first answer arrives
 
   /**
    * Reconciliation, same job `checkPendingPings` does for forward orders:
@@ -316,6 +319,7 @@ export const DeliveryProvider = ({ children }) => {
    */
   const startReturnPickupLocationBroadcast = (returnId) => {
     stopLocationBroadcast();
+    broadcastFor.current = `return:${returnId}`;
 
     if (!navigator.geolocation) {
       triggerToast('This device cannot share your location — the customer will not see you on the map.');
@@ -614,6 +618,7 @@ export const DeliveryProvider = ({ children }) => {
    */
   const startLocationBroadcast = (orderId) => {
     stopLocationBroadcast();
+    broadcastFor.current = `order:${orderId}`;
 
     if (!navigator.geolocation) {
       triggerToast('This device cannot share your location — the customer will not see you on the map.');
@@ -687,11 +692,21 @@ export const DeliveryProvider = ({ children }) => {
    * all day in a pocket.
    */
   const stopLocationBroadcast = () => {
+    broadcastFor.current = null;
     if (locationInterval !== null && locationInterval !== undefined) {
       navigator.geolocation?.clearWatch?.(locationInterval);
       setLocationInterval(null);
     }
   };
+
+  // A return pickup that has left the active list (received by the seller, or withdrawn) stops sharing GPS.
+  useEffect(() => {
+    const [kind, id] = String(broadcastFor.current || '').split(':');
+    if (kind !== 'return' || !returnPickups) return;
+    if ((returnPickups.active || []).some((r) => String(r._id) === id)) seenActiveReturn.current = id;
+    else if (seenActiveReturn.current === id) stopLocationBroadcast();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnPickups]);
 
   useEffect(() => {
     return () => {
@@ -849,7 +864,9 @@ export const DeliveryProvider = ({ children }) => {
         if ([401, 403].includes(session.status)) { clearDeliverySession(); return; }
         if (!session.ok) throw new Error('Session unavailable');
         const identity = await session.json();
-        if (cancelled || sessionToken !== localStorage.getItem('deliveryToken') || identity.userType !== 'user' || identity.sessionRole !== 'delivery') return;
+        if (cancelled || sessionToken !== localStorage.getItem('deliveryToken')) return;
+        // A signed-in session of another role can never load this panel: sign out instead of showing nothing.
+        if (identity.userType !== 'user' || identity.sessionRole !== 'delivery') { clearDeliverySession(); return; }
         const res = await portalRequest('delivery', sessionToken, '/api/delivery/me');
         if (cancelled || sessionToken !== localStorage.getItem('deliveryToken')) return;
 
@@ -1309,6 +1326,7 @@ export const DeliveryProvider = ({ children }) => {
         triggerToast(body.message || 'Could not submit payout request.');
         return;
       }
+      payoutAttempt.current = null; // a later cash-out of the same amount is a new request
       triggerToast(`Payout request of ₹${payoutBalance} submitted — it will be settled to your bank/UPI shortly.`);
       // Reflect the server's post-reservation balance rather than assuming.
       try {
@@ -1494,6 +1512,7 @@ export const DeliveryProvider = ({ children }) => {
       // backend reports both as success, and either way there is nothing
       // left on screen to show.
       triggerToast(body.message || 'Delivery cancelled.');
+      if (broadcastFor.current === `order:${orderId}`) stopLocationBroadcast();
       setActiveOrder(null);
     } catch (err) {
       triggerToast(err.message || 'Network error cancelling the delivery.', {type:'error'});

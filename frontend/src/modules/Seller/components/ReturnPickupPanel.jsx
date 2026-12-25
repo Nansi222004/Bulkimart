@@ -3,7 +3,12 @@ import { Bike, Package } from 'lucide-react';
 import { apiUrl } from '../../../utils/api';
 import { boundedFetch } from '../../../utils/portalRequests';
 
+// The rider has collected the item, or the courier delivered it: the seller confirms it arrived (same rule as the app).
+export const canMarkReceived = r => r?.pickup?.status === 'PICKED_UP'
+  || (r?.reverseBooking?.trackingState === 'DELIVERED' && r?.pickup?.status !== 'DELIVERED_TO_SELLER');
+
 export default function ReturnPickupPanel({ r, onChange }) {
+  const receivable = canMarkReceived(r);
   const [options, setOptions] = useState(null), [loading, setLoading] = useState(true);
   const [method, setMethod] = useState(''), [riderId, setRiderId] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
@@ -54,14 +59,14 @@ export default function ReturnPickupPanel({ r, onChange }) {
   const waiting = r.pickupMethod === 'MANUAL' && r.pickup?.status === 'NOT_ASSIGNED';
   const canChoose = options?.stateReady && !busy;
   return <div className="seller-delivery-methods seller-return-pickup">
-    <div className="seller-delivery-heading"><span className="seller-order-eyebrow">Return pickup</span><h2>Choose how to collect this return</h2></div>
-    <p>The item travels from the customer back to your store. Send a request after choosing a pickup method.</p>
+    <div className="seller-delivery-heading"><span className="seller-order-eyebrow">Return pickup</span><h2>{receivable ? 'Item collected from the customer' : 'Choose how to collect this return'}</h2></div>
+    <p>{receivable ? 'When the item reaches your store and you have checked it, tap Mark Received.' : 'The item travels from the customer back to your store. Send a request after choosing a pickup method.'}</p>
     {message && <p role="status">{message}</p>}
-    <div className="seller-rider-heading">
+    {!receivable && <div className="seller-rider-heading">
       <span>{loading ? 'Checking pickup availability…' : options?.stateReason}</span>
       <button type="button" className="order-action-btn-sm" disabled={loading || busy} onClick={load}>Refresh availability</button>
-    </div>
-    {options?.stateReady && <>
+    </div>}
+    {!receivable && options?.stateReady && <>
       <div className="seller-delivery-choices">
         <button type="button" disabled={!canChoose} aria-pressed={method === 'MANUAL'} onClick={() => setMethod('MANUAL')}>
           <span className="seller-delivery-choice-icon"><Bike size={24} /></span><span><strong>Manual Delivery / Local Rider</strong><small>Choose an available delivery partner for the pickup.</small></span>
@@ -94,7 +99,7 @@ export default function ReturnPickupPanel({ r, onChange }) {
       <button type="button" className="order-action-btn-sm" disabled={busy} onClick={() => perform('refresh')}>Refresh courier tracking</button>
       {r.reverseBooking?.state === 'booked' && (r.reverseBooking?.trackingRank || 0) < 2 && <button type="button" className="order-action-btn-sm" disabled={busy} onClick={() => perform('cancel')}>Request courier cancellation</button>}
     </div>}
-    {(r.pickup?.status === 'PICKED_UP' || r.reverseBooking?.trackingState === 'DELIVERED' && r.pickup?.status !== 'DELIVERED_TO_SELLER') &&
+    {receivable &&
       <button type="button" className="order-action-btn-sm" disabled={busy} onClick={() => perform('mark-received')}>Mark Received</button>}
   </div>;
 }

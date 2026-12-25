@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import AppButton from '../../components/AppButton';
@@ -20,10 +20,17 @@ export default function CampaignOffersScreen() {
   const [busy, setBusy] = useState(false);
   const [rowError, setRowError] = useState('');
 
-  const open = async (id) => {
-    if (openId === id) { setOpenId(null); return; }
-    setOpenId(id); setDetail(null); setSelected({}); setRowError('');
-    try { setDetail(await getCampaignOffer(id)); } catch (e) { setRowError(e.message || 'Could not load the campaign'); }
+  const latest = useRef(0); // only the campaign opened last may fill the panel
+  const loadDetail = async (id) => {
+    const mine = ++latest.current;
+    setDetail(null); setSelected({}); setRowError('');
+    try { const next = await getCampaignOffer(id); if (mine === latest.current) setDetail(next); }
+    catch (e) { if (mine === latest.current) setRowError(e.message || 'Could not load the campaign'); }
+  };
+  const open = (id) => {
+    if (busy) return;
+    if (openId === id) { latest.current++; setOpenId(null); return; }
+    setOpenId(id); loadDetail(id);
   };
   const ids = (status) => (detail?.products || []).filter((p) => p.status === status && selected[String(p.productId)]).map((p) => String(p.productId));
   const act = async (action, productIds) => {
@@ -58,7 +65,7 @@ export default function CampaignOffersScreen() {
             <AppButton small variant="outline" title={openId === id ? 'Close' : c.pending ? 'Review' : 'View'} onPress={() => open(id)} />
             {openId === id && (
               <View style={styles.detail}>
-                {!detail ? <Text style={type.small}>Loading…</Text> : detail.products.map((p) => {
+                {!detail ? (rowError ? <AppButton small variant="outline" title="Retry" onPress={() => loadDetail(id)} /> : <Text style={type.small}>Loading…</Text>) : detail.products.map((p) => {
                   const pid = String(p.productId);
                   const actionable = p.status === 'PENDING' || p.status === 'ACCEPTED';
                   return (

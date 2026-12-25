@@ -27,7 +27,7 @@ export default function DeliveryNotifications({ onNavigate, children }) {
   const visible = notifications.filter(notification => /^\/delivery(?:\/|$)/.test(notification.route || ''));
   const navigate = route => {
     if (route === '/delivery') route = '/delivery/dashboard';
-    if (!/^\/delivery\/(dashboard|earnings|history|returns|profile|support|parcels)(?:[?#]|$)/.test(route || '')) return;
+    if (!/^\/delivery\/(dashboard|earnings|history|returns|profile|support|parcels)(?:\/[a-f\d]{24})?(?:[?#]|$)/.test(route || '')) return;
     setOpen(false); onNavigate(route);
   };
   return <InboxContext.Provider value={{ open, unreadCount, show: () => setOpen(true) }}>

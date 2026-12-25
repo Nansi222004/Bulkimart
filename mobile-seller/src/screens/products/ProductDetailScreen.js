@@ -94,7 +94,8 @@ export default function ProductDetailScreen({ route, navigation }) {
         <>
           <AppButton title="Edit product" onPress={() => navigation.navigate('ProductForm', { channel: p.type || channel, product: p })} />
           {/* replace(): returning from Stock should not land on this pre-adjustment snapshot. */}
-          <AppButton title="Adjust stock" variant="outline" onPress={() => navigation.replace('Stock', { focusId: p._id, channel: p.type || channel })} />
+          {p.deliveryMethod === 'fbb' ? <InlineNotice tone="info">Stock is managed by the Bulkimart warehouse.</InlineNotice>
+            : <AppButton title="Adjust stock" variant="outline" onPress={() => navigation.replace('Stock', { focusId: p._id, channel: p.type || channel })} />}
         </>
       ) : (
         <InlineNotice tone="info">{isDigital(p) ? 'E-book listings' : 'Wholesale-only listing details'} are edited on the Bulkimart seller website for now.</InlineNotice>

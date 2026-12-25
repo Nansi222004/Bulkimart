@@ -30,7 +30,7 @@ export default function FulfillmentScreen({ route, navigation }) {
   const [size, setSize] = useState({ length: '', breadth: '', height: '' });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [courier, setCourier] = useState({ courierName: '', awb: '', trackingUrl: '', dispatchDate: new Date().toISOString().slice(0, 10) });
+  const [courier, setCourier] = useState({ courierName: '', awb: '', trackingUrl: '', dispatchDate: new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10) }); // today in India
   const [cancelPrompt, setCancelPrompt] = useState(null); // { version, warning }
 
   React.useEffect(() => { navigation.setOptions({ title: orderNo ? `Delivery · ${orderNo}` : 'Choose delivery method' }); }, [navigation, orderNo]);
@@ -59,7 +59,7 @@ export default function FulfillmentScreen({ route, navigation }) {
 
   const finish = (body) => {
     ToastAndroid.show(body?.message || 'Delivery method saved', ToastAndroid.LONG);
-    navigation.goBack(); // The order detail re-reads the order when it regains focus.
+    if (navigation.isFocused()) navigation.goBack(); // Not when the seller already left. The order detail re-reads the order when it regains focus.
   };
 
   const confirmManual = async () => {

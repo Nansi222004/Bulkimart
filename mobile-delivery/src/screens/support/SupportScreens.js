@@ -21,7 +21,12 @@ import { colors, radius, spacing, type } from '../../theme';
 const pickPhotos = async (current) => {
   const room = supportApi.TICKET_MAX_ATTACHMENTS - current.length;
   if (room <= 0) return { files: current, error: `At most ${supportApi.TICKET_MAX_ATTACHMENTS} photos.` };
-  const result = await launchImageLibrary({ mediaType: 'photo', selectionLimit: room, quality: 0.7, maxWidth: 1600, maxHeight: 1600 });
+  let result;
+  try { result = await launchImageLibrary({ mediaType: 'photo', selectionLimit: room, quality: 0.7, maxWidth: 1600, maxHeight: 1600 }); }
+  catch { return { files: current, error: 'Could not open your photos. Please try again.' }; }
+  if (result?.errorCode) {
+    return { files: current, error: result.errorCode === 'permission' ? 'Photo access is off. Allow it in Android Settings, then try again.' : result.errorMessage || 'Could not open your photos. Please try again.' };
+  }
   if (result?.didCancel || !result?.assets) return { files: current, error: '' };
   const bad = result.assets.map(checkPickedFile).find(Boolean);
   const ok = result.assets.filter((a) => !checkPickedFile(a)).map((a) => ({ uri: a.uri, name: a.fileName || 'photo.jpg', type: a.type || 'image/jpeg' }));

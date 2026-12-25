@@ -3,7 +3,9 @@
 // Not covered here: e-books (fulfillmentType 'digital') and Wholesale-only listings. Both stay on the web panel.
 
 export const GST_RATES = [0, 5, 12, 18, 28];
-export const UNITS = ['piece', 'kg', 'g', 'litre', 'ml', 'dozen', 'pack'];
+/** Unit saved on a variant → the name the seller sees. The saved values must match the server's list (Product.js). */
+export const UNIT_LABELS = { kg: 'Kg', g: 'Gram', ml: 'ML', litre: 'Litre', dozen: 'Dozen', pack: 'Pack', piece: 'Pieces' };
+export const UNITS = Object.keys(UNIT_LABELS);
 export const MAX_PRODUCT_IMAGES = 5; // 1 cover + 4 more (Product.images cap)
 
 // The backend dashboard counts stock below LOW_STOCK_THRESHOLD (backend/constants/enums.js = 20) as low.
@@ -290,24 +292,28 @@ export function effectiveCategory(tree, picks) {
   const l2 = l2List.find((c) => String(c._id) === picks.l2) || null;
   const l3List = l2?.children || [];
   const l3 = l3List.find((c) => String(c._id) === picks.l3) || null;
-  const id = l3 ? String(l3._id) : (l2 && !l3List.length) ? String(l2._id) : (l1 && !l2List.length) ? String(l1._id) : '';
+  const l4List = l3?.children || [];
+  const l4 = l4List.find((c) => String(c._id) === picks.l4) || null;
+  const id = l4 ? String(l4._id) : (l3 && !l4List.length) ? String(l3._id) : (l2 && !l3List.length) ? String(l2._id) : (l1 && !l2List.length) ? String(l1._id) : '';
   const message = !picks.l1 ? 'Please select a header category'
     : l2List.length && !picks.l2 ? 'Please select a main category'
       : l3List.length && !picks.l3 ? 'Please select a specific sub-category'
-        : !id ? 'Please select a valid category leaf' : '';
-  return { l1, l2, l3, l2List, l3List, id, message, breadcrumb: [l1?.name, l2?.name, l3?.name].filter(Boolean).join(' › ') };
+        : l4List.length && !picks.l4 ? 'Please select a product type'
+          : !id ? 'Please select a valid category leaf' : '';
+  return { l1, l2, l3, l4, l2List, l3List, l4List, id, message, breadcrumb: [l1?.name, l2?.name, l3?.name, l4?.name].filter(Boolean).join(' › ') };
 }
 
 // Re-select the saved category once the tree has loaded.
 export function picksForCategory(tree, savedId) {
   const target = String(savedId || '');
-  if (!target) return { l1: '', l2: '', l3: '' };
-  for (const l1 of tree) {
-    if (String(l1._id) === target) return { l1: target, l2: '', l3: '' };
-    for (const l2 of l1.children || []) {
-      if (String(l2._id) === target) return { l1: String(l1._id), l2: target, l3: '' };
-      for (const l3 of l2.children || []) if (String(l3._id) === target) return { l1: String(l1._id), l2: String(l2._id), l3: target };
+  const pathTo = (nodes) => {
+    for (const node of nodes || []) {
+      if (String(node._id) === target) return [target];
+      const below = pathTo(node.children);
+      if (below) return [String(node._id), ...below];
     }
-  }
-  return { l1: '', l2: '', l3: '' };
+    return null;
+  };
+  const [l1 = '', l2 = '', l3 = '', l4 = ''] = (target && pathTo(tree)) || [];
+  return { l1, l2, l3, l4 };
 }

@@ -155,6 +155,9 @@ export default function ParcelDelivery() {
     setCheckoutActive(true);
     try {
       const c=await request('customer',`/bookings/${b._id}/payment`,{method:'POST',headers:{'Idempotency-Key':paymentKey.current},body:JSON.stringify({policyVersion:b.policyVersion,acceptTerms:true})});
+      // Checkout is opening: a later try is a new attempt (the server refuses the key of one that failed).
+      // A request that never got this far keeps its key, so retrying it cannot start a second payment.
+      paymentKey.current=crypto.randomUUID();
       const result=await openRazorpayCheckout(c.data,parcelHeaders('customer'));
       if(result.ok){setJustBooked(b._id);setBooking(previous=>previous?._id===b._id?{...previous,paymentStatus:'paid',status:result.bookingStatus||'searching_for_driver'}:previous);}
       setNotice(result.ok?'Payment successful. We’re arranging your pickup.':result.cancelled?'Payment was not completed. You can continue when you’re ready.':result.message);refresh(x=>x+1);

@@ -7,7 +7,7 @@ import { useSeller } from '../context/SellerContext';
 import { boundedFetch } from '../../../utils/portalRequests';
 import { socket } from '../../../utils/socket';
 import { isSellerReturnNotification } from '../utils/returnNotification';
-import ReturnPickupPanel from './ReturnPickupPanel';
+import ReturnPickupPanel, { canMarkReceived } from './ReturnPickupPanel';
 import './SellerOrderDetails.css';
 import './SellerReturnDetails.css';
 import { useRefreshHandler } from '../../../utils/refreshRegistry';
@@ -301,7 +301,8 @@ export const SellerReturnsTab = ({ onDetailChange } = {}) => {
     </div>
   );
 
-  const pickupPanel = r => ['APPROVED', 'AWAITING_RETURN'].includes(r.status) && (!r.pickup?.status || ['NOT_ASSIGNED', 'CANCELLED'].includes(r.pickup.status)) && <ReturnPickupPanel key={r._id} r={r} onChange={reloadAll} />;
+  // Shown while a pickup must be arranged, and again when the item reaches the store and has to be marked received.
+  const pickupPanel = r => ['APPROVED', 'AWAITING_RETURN'].includes(r.status) && (!r.pickup?.status || ['NOT_ASSIGNED', 'CANCELLED'].includes(r.pickup.status) || canMarkReceived(r)) && <ReturnPickupPanel key={r._id} r={r} onChange={reloadAll} />;
 
   if (detailId) return <main className="seller-order-page seller-return-page" aria-label="Return details">
     <div className="seller-order-topbar">

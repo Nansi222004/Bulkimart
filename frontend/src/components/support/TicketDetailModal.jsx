@@ -19,6 +19,7 @@ const fmt = (iso) => formatDateTime(iso);
 export const TicketDetailModal = ({ ticket, messages, onClose, onReply, onReopen, currentUserId }) => {
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -27,16 +28,17 @@ export const TicketDetailModal = ({ ticket, messages, onClose, onReply, onReopen
 
   if (!ticket) return null;
 
+  // A failed send keeps the typed reply and says why, so nothing is lost silently.
+  const attempt = async (work, fallback) => {
+    if (sending) return;
+    setSending(true); setError('');
+    try { await work(); } catch (err) { setError(err?.message || fallback); } finally { setSending(false); }
+  };
   const handleSend = async () => {
     if (!reply.trim()) return;
-    setSending(true);
-    try {
-      await onReply(reply.trim());
-      setReply('');
-    } finally {
-      setSending(false);
-    }
+    await attempt(async () => { await onReply(reply.trim()); setReply(''); }, 'Could not send your reply. Please try again.');
   };
+  const handleReopen = () => attempt(() => onReopen(), 'Could not reopen this ticket. Please try again.');
 
   return (
     <ModalPortal style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px 12px', boxSizing: 'border-box' }} onClick={onClose}>
@@ -88,8 +90,9 @@ export const TicketDetailModal = ({ ticket, messages, onClose, onReply, onReopen
         </div>
 
         <div style={{ padding: 12, borderTop: '1px solid #f1f5f9' }}>
+          {error && <p role="alert" style={{ margin: '0 0 8px', fontSize: 12, fontWeight: 700, color: '#b91c1c' }}>{error}</p>}
           {ticket.status === 'RESOLVED' ? (
-            <button onClick={onReopen} style={{ width: '100%', padding: 12, borderRadius: 10, border: 'none', background: '#dc2626', color: '#fff', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}>
+            <button onClick={handleReopen} disabled={sending} style={{ width: '100%', padding: 12, borderRadius: 10, border: 'none', background: '#dc2626', color: '#fff', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}>
               Reopen Ticket
             </button>
           ) : ticket.status === 'CLOSED' ? (

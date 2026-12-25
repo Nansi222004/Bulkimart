@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import Commission from '../models/Commission.js';
 import CommissionCurrent, { commissionScopeKey } from '../models/CommissionCurrent.js';
 import Product from '../models/Product.js';
+import { categoryAncestors } from './categoryTree.service.js';
 import { httpError } from '../utils/response.js';
 
 const id = (value, name) => {
@@ -115,12 +116,14 @@ const currentRulesFor = async (channel, session) => {
 };
 
 // Product rule beats category rule beats the channel-wide rule; a switched-off
-// override simply falls through to the broader scope.
-export const resolveCommissionRule = (rules, { vendorType, productId, categoryId }) => rules
+// override simply falls through to the broader scope. `categoryIds` is the product's category and the ones
+// above it, nearest first: a rule on Fashion covers Fashion › Men › Shirts unless a nearer one has its own.
+export const resolveCommissionRule = (rules, { vendorType, productId, categoryId, categoryIds = [categoryId].filter(Boolean).map(String) }) => rules
   .filter(rule => rule.vendorType === vendorType && rule.isActive
     && (!rule.productId || String(rule.productId) === String(productId))
-    && (!rule.categoryId || String(rule.categoryId) === String(categoryId)))
-  .sort((a, b) => (Number(Boolean(b.productId)) * 2 + Number(Boolean(b.categoryId))) - (Number(Boolean(a.productId)) * 2 + Number(Boolean(a.categoryId))))[0] || null;
+    && (!rule.categoryId || categoryIds.includes(String(rule.categoryId))))
+  .sort((a, b) => (Number(Boolean(b.productId)) * 2 + Number(Boolean(b.categoryId))) - (Number(Boolean(a.productId)) * 2 + Number(Boolean(a.categoryId)))
+    || categoryIds.indexOf(String(a.categoryId)) - categoryIds.indexOf(String(b.categoryId)))[0] || null;
 
 export const COMMISSION_CHANNELS = ['ecommerce', 'quick', 'wholesale'];
 export const COMMISSION_VENDOR_TYPES = ['general'];
@@ -250,11 +253,16 @@ export const buildOrderFinancialSnapshot = async (order, session) => {
   const { getFinancePolicy } = await import('./financePolicy.service.js');
   const { tcsRatePercent, tdsRatePercent } = await getFinancePolicy({ session });
   const withholding = { tcsRatePercent, tdsRatePercent };
+  const listingCategory = item => {
+    const product = products.find(row => String(row._id) === String(item.productId));
+    return !product?.type || product.type === order.type ? product?.category
+      : product.channels?.find(channel => channel.type === order.type && channel.isActive !== false)?.category;
+  };
+  const ancestors = await categoryAncestors(order.items.map(listingCategory), session);
   const lines = order.items.map((item, index) => {
     const product = products.find(product => String(product._id) === String(item.productId));
-    const categoryId = !product?.type || product.type === order.type ? product?.category
-      : product.channels?.find(channel => channel.type === order.type && channel.isActive !== false)?.category;
-    const rule = resolveCommissionRule(rules, { vendorType: 'general', productId: item.productId, categoryId });
+    const categoryId = listingCategory(item);
+    const rule = resolveCommissionRule(rules, { vendorType: 'general', productId: item.productId, categoryIds: categoryId ? ancestors.get(String(categoryId)) : [] });
     const allocatedDiscounts = Object.fromEntries(discountKeys.map(key => [key, discounts[key][index]]));
     const eligiblePaise = gross[index] - Object.values(allocatedDiscounts).reduce((a, b) => a + b, 0);
     const tax = order.productTax?.lines[index];

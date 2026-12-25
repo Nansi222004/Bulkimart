@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { apiUrl } from '../../../utils/api';
+import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import { formatDate } from '../../../utils/dateFormat';
 
 export const FaqsTab = () => {
+  const ui = useFeedback();
+  const [error, setError] = useState('');
   const [faqs, setFaqs] = useState([]);
   const [filter, setFilter] = useState('unanswered');
   const [loading, setLoading] = useState(true);
@@ -10,16 +13,17 @@ export const FaqsTab = () => {
   const [submittingId, setSubmittingId] = useState(null);
 
   const fetchFaqs = async () => {
-    setLoading(true);
+    setLoading(true); setError('');
     try {
       const token = localStorage.getItem('sellerToken');
       const res = await fetch(apiUrl('/api/sellers/faqs'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || 'Could not load customer questions.');
       setFaqs(body.data?.faqs || []);
     } catch (err) {
-      console.error(err);
+      setError(err.message || 'Could not load customer questions.');
     } finally {
       setLoading(false);
     }
@@ -41,12 +45,15 @@ export const FaqsTab = () => {
         },
         body: JSON.stringify({ answer }),
       });
-      if (res.ok) {
-        setAnswerTexts((prev) => { const next = { ...prev }; delete next[faqId]; return next; });
-        fetchFaqs();
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || 'Could not save your answer. Please try again.');
       }
+      setAnswerTexts((prev) => { const next = { ...prev }; delete next[faqId]; return next; });
+      ui.notify('Answer published.', { type: 'success' });
+      fetchFaqs();
     } catch (err) {
-      console.error(err);
+      ui.notify(err.message, { type: 'error' });
     } finally {
       setSubmittingId(null);
     }
@@ -85,7 +92,11 @@ export const FaqsTab = () => {
       </div>
 
       {/* List */}
-      {filteredFaqs.length === 0 ? (
+      {error ? (
+        <div role="alert" style={{ padding: 40, textAlign: 'center', color: '#b91c1c', fontSize: 12.5 }}>
+          {error} <button type="button" onClick={fetchFaqs}>Retry</button>
+        </div>
+      ) : filteredFaqs.length === 0 ? (
         <div style={{ padding: 40, textAlign: 'center', color: '#94a3b8', fontSize: 12.5 }}>
           {filter === 'unanswered' ? 'No unanswered questions right now.' : 'No answered questions yet.'}
         </div>

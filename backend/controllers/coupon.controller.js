@@ -8,6 +8,7 @@ import { evaluateCoupon, applyCouponCode, buildEvaluationContext } from '../serv
 import { priceOrder } from '../services/pricing.service.js';
 import { CHANNEL, CHANNELS } from '../constants/enums.js';
 import { escapeRegex } from "../utils/regex.js";
+import { istDay } from '../utils/istYmd.js';
 import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
 import { maskPayloadForRequest } from '../services/masking.service.js';
 import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
@@ -139,6 +140,11 @@ export const getAvailableCoupons = asyncHandler(async (req, res) => {
    ADMIN SIDE
    ========================================================================== */
 
+// A plain date means that whole day in India: a coupon starts at its midnight and still works until the last
+// second of its end date. (Read as UTC, it used to stop at 5:30 am on the end date.)
+const couponDate = (value, istTime) =>
+  new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? `${value}T${istTime}+05:30` : value);
+
 const parseCouponBody = (body) => {
   const {
     code, title, description, discountType, value, maxDiscount, minOrderValue,
@@ -164,8 +170,8 @@ const parseCouponBody = (body) => {
   if (perUserLimit !== undefined) doc.perUserLimit = Number(perUserLimit) || 0;
   if (firstOrderOnly !== undefined) doc.firstOrderOnly = !!firstOrderOnly;
   if (isPublic !== undefined) doc.isPublic = !!isPublic;
-  if (startsAt !== undefined) doc.startsAt = startsAt ? new Date(startsAt) : undefined;
-  if (expiresAt !== undefined) doc.expiresAt = expiresAt ? new Date(expiresAt) : undefined;
+  if (startsAt !== undefined) doc.startsAt = startsAt ? couponDate(startsAt, '00:00:00.000') : undefined;
+  if (expiresAt !== undefined) doc.expiresAt = expiresAt ? couponDate(expiresAt, '23:59:59.999') : undefined;
   if (isActive !== undefined) doc.isActive = !!isActive;
   return doc;
 };
@@ -199,9 +205,9 @@ const validateCouponDoc = (doc) => {
     throw httpError(400, 'The end date cannot be before the start date');
   }
   if (doc.expiresAt) {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = istDay(); // India's calendar day: the UTC day is still "yesterday" until 5:30 am
     const expDate = new Date(doc.expiresAt);
-    const expStr = Number.isFinite(expDate.getTime()) ? expDate.toISOString().split('T')[0] : '';
+    const expStr = Number.isFinite(expDate.getTime()) ? istDay(expDate) : '';
     if (expStr && expStr <= todayStr) {
       throw httpError(400, 'Coupon expiration date cannot be today or in the past. It must be at least tomorrow.');
     }

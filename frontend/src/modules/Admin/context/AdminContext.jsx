@@ -1302,7 +1302,7 @@ export const AdminProvider = ({ children }) => {
       // Modal selection wrappers
       selectedSeller,
       setSelectedSeller,
-      selectedProduct, productRoute, productRevision, openAdminProduct, closeAdminProduct, productFilters,
+      selectedProduct, productRoute, productRevision, openAdminProduct, closeAdminProduct,
       setSelectedProduct,
       selectedPayout,
       setSelectedPayout,

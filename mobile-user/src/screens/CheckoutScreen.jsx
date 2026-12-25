@@ -245,12 +245,12 @@ export default function CheckoutScreen() {
       refreshCart?.();
     } catch (err) { setOrderError(err.message || 'Could not remove this item. Please try again.'); } finally { setRemovingLine(false); }
   };
-  const [orderConflict, setOrderConflict] = useState(() => {
-    for (const operation of ['basket', 'wholesale', 'unified', 'single', 'digital']) {
-      if (session.getItem('bulkimart:checkout:' + operation + ':' + (currentUser?._id || currentUser?.id || 'customer'))) return { code: 'CHECKOUT_OUTCOME_UNCERTAIN', operation };
-    }
-    return null;
-  });
+  const [orderConflict, setOrderConflict] = useState(null);
+  // An unfinished checkout is stored per customer, and the customer can load after this screen opens.
+  useEffect(() => {
+    const operation = ['basket', 'wholesale', 'unified', 'single', 'digital'].find(op => session.getItem('bulkimart:checkout:' + op + ':' + (recoveryCustomerId || 'customer')));
+    if (operation) setOrderConflict(current => current || { code: 'CHECKOUT_OUTCOME_UNCERTAIN', operation });
+  }, [recoveryCustomerId]);
   const [checkingCheckout, setCheckingCheckout] = useState(false);
   const recoveryRequired = Boolean(orderConflict && RECOVERY_CODES.includes(orderConflict.code) && !orderConflict.retryAllowed);
 
@@ -360,7 +360,7 @@ export default function CheckoutScreen() {
   </View>;
 
   if (committedReference && isOrdering) return <CustomerPage protectedPage nav={false} headerColor="#fff">{header}<View style={{ padding: 24 }} accessibilityLiveRegion="polite"><Text style={{ fontSize: 22, fontWeight: '800' }}>Complete your payment</Text><Text>Use the secure payment window to finish checkout.</Text></View></CustomerPage>;
-  if (committedReference) return <CustomerPage protectedPage nav={false} headerColor="#fff">{header}<CommittedCheckoutReview key={recoveryCustomerId + ':' + committedReference.key} reference={committedReference} onPay={initiateOnlinePayment}
+  if (committedReference) return <CustomerPage protectedPage nav={false} headerColor="#fff">{header}<CommittedCheckoutReview key={recoveryCustomerId + ':' + committedReference.key} reference={committedReference} notice={orderError} onPay={initiateOnlinePayment}
     onContinueCheckout={() => { deferCommittedCheckout(recoveryCustomerId, committedReference.key); setOrderSuccess(false); setOrderError(''); setPlacedOrderDetails(null); setPlacedOrders([]); refreshCommittedReference(v => v + 1); }}
     onOrders={() => setActiveNav('orders')}
     onResolved={key => { forgetCommittedCheckout(recoveryCustomerId, key); setOrderSuccess(false); setOrderError(''); setPlacedOrderDetails(null); setPlacedOrders([]); refreshCommittedReference(v => v + 1); setActiveNav('home'); }} /></CustomerPage>;

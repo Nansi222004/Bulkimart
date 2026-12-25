@@ -36,7 +36,8 @@ const SearchPage = () => {
   } = useUser();
   const searchType = activeMode === 'shop-all' ? 'ecommerce' : 'grocery';
 
-  const [term, setTerm] = useState('');
+  // A shared or refreshed /search?q=… link searches straight away.
+  const [term, setTerm] = useState(() => new URLSearchParams(window.location?.search || '').get('q') || '');
   const [results, setResults] = useState([]);
   // Filters for search results: the category most of the results belong to offers its filter chips.
   const [attrs, setAttrs] = useState({});
@@ -63,7 +64,7 @@ const SearchPage = () => {
   const [imageMaxBytes, setImageMaxBytes] = useState(5 * 1024 * 1024);
   const imageRequests = useRef(createLatestRequest());
   const closeImageSheet = () => { imageRequests.current.cancel(); if (imageMode) { setLoading(false); if (loading) { setImageMode(false); setImageFile(null); setResults([]); } } setImageSheetOpen(false); };
-  const useTextSearch = value => { imageRequests.current.cancel(); setImageMode(false); setImageFile(null); setSearchError(''); setTerm(value); };
+  const applyTextSearch = value => { imageRequests.current.cancel(); setImageMode(false); setImageFile(null); setSearchError(''); setTerm(value); };
   useEffect(() => {
     if (imageSearchRequest) { setImageSheetOpen(true); setImageSearchRequest(0); }
   }, [imageSearchRequest, setImageSearchRequest]);
@@ -94,7 +95,7 @@ const SearchPage = () => {
   // Handle incoming voice search queries from global mic button
   useEffect(() => {
     if (pendingVoiceQuery) {
-      useTextSearch(pendingVoiceQuery);
+      applyTextSearch(pendingVoiceQuery);
       rememberSearch(pendingVoiceQuery, '');
       setPendingVoiceQuery('');
     }
@@ -191,12 +192,12 @@ const SearchPage = () => {
             ref={inputRef}
             type="text"
             value={term}
-            onChange={(e) => useTextSearch(e.target.value)}
+            onChange={(e) => applyTextSearch(e.target.value)}
             placeholder={`Search ${activeMode === 'shop-all' ? 'Shop All' : 'Quick'} products or shops`}
             aria-label="Search"
           />
           {term ? (
-            <button type="button" aria-label="Clear" onClick={() => useTextSearch('')} className="search-page-clear">
+            <button type="button" aria-label="Clear" onClick={() => applyTextSearch('')} className="search-page-clear">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
               </svg>
@@ -221,7 +222,7 @@ const SearchPage = () => {
       </div>
 
       <div className="search-page-body">
-        {imageMode && <div className="image-search-summary">{imagePreview && <img src={imagePreview} alt="Image used for product search" />}<span>Similar product photos</span><button type="button" onClick={() => useTextSearch('')}>Remove image</button></div>}
+        {imageMode && <div className="image-search-summary">{imagePreview && <img src={imagePreview} alt="Image used for product search" />}<span>Similar product photos</span><button type="button" onClick={() => applyTextSearch('')}>Remove image</button></div>}
         {searchError && <p className="image-search-error" role="alert">{searchError} {imageFile ? <button disabled={loading} type="button" onClick={() => { void runImageSearch(imageFile, imageMeta.page).catch(() => {}); }}>Retry image search</button> : <button disabled={loading} type="button" onClick={() => setSearchRetry(n => n + 1)}>Retry search</button>}</p>}
         {!imageMode && filterCategory && term.trim().length >= 2 ? <CategoryFilterBar categoryId={filterCategory} value={attrs} onChange={setAttrs} /> : null}
         {showingResults ? (

@@ -102,7 +102,6 @@ const returnSchema = new Schema(
       }, { _id: false }),
       default: undefined,
     },
-    requestedAt:         { type: Date, default: Date.now },
     attachments: [
       {
         _id: false,

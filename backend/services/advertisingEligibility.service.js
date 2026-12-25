@@ -3,6 +3,7 @@ import Product from '../models/Product.js';
 import Seller from '../models/Seller.js';
 import User from '../models/User.js';
 import Category from '../models/Category.js';
+import { categoryAncestors } from './categoryTree.service.js';
 import { channelAllowed } from '../utils/productChannels.js';
 import { httpError } from '../utils/response.js';
 export const advertisingId = value => {
@@ -43,7 +44,9 @@ export async function validateAdvertisingSelection(campaign, session) {
     const categories = [];
     if (product.type === channel) categories.push(product.category, product.subCategory);
     for (const cross of product.channels || []) if (cross.type === channel && cross.isActive !== false) categories.push(cross.category, cross.subCategory);
-    if (!categories.some(c => c && String(c) === String(a.categoryId))) throw httpError(409, 'Product does not match the selected category and channel');
+    // A product on a lower level belongs to every category above it.
+    const above = await categoryAncestors(categories, session);
+    if (![...above.values()].flat().includes(String(a.categoryId))) throw httpError(409, 'Product does not match the selected category and channel');
     const variant = product.variants?.length ? product.variants.find(v => String(v._id) === String(item.variantId)) : product;
     if (!variant || (!product.variants?.length && item.variantId) || !Number.isSafeInteger(variant.stock) || variant.stock < 1 || !Number.isFinite(variant.price) || variant.price <= 0) throw httpError(409, 'Select an available purchasable variant');
   }

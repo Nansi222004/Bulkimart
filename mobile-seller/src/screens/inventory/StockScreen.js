@@ -23,13 +23,16 @@ function StockAdjustSheet({ product, onClose, onSaved }) {
   // product total), so the editor starts from that variant's own stock, not the total of all variants.
   const variants = useMemo(() => (product?.variants || []).filter((v) => v && v._id), [product]);
   const [variantId, setVariantId] = useState(null);
-  useEffect(() => { setVariantId(variants[0]?._id ? String(variants[0]._id) : null); }, [variants]);
+  // A refreshed product keeps the chosen variant; a different product starts from its first one.
+  useEffect(() => { setVariantId((id) => (variants.some((v) => String(v._id) === id) ? id : variants[0]?._id ? String(variants[0]._id) : null)); }, [variants]);
   const selected = variants.find((v) => String(v._id) === variantId);
   const current = Number((selected ? selected.stock : product?.stock) ?? 0);
   const [value, setValue] = useState(String(current));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { setValue(String(current)); setError(''); }, [product, current]);
+  const productId = product?._id;
+  useEffect(() => { setValue(String(current)); }, [productId, variantId, current]);
+  useEffect(() => { setError(''); }, [productId, variantId]);
   if (!product) return null;
 
   const target = Number(value);
@@ -87,7 +90,7 @@ export default function StockScreen({ route }) {
   const { channels, channel, setChannel, isHybrid } = useSellerChannel();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
-  const [adjusting, setAdjusting] = useState(null);
+  const [adjustingId, setAdjustingId] = useState(null); // the id, so the open sheet always shows the refreshed stock
 
   useEffect(() => { if (route.params?.channel && channels.includes(route.params.channel)) setChannel(route.params.channel); }, [route.params?.channel]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -105,7 +108,7 @@ export default function StockScreen({ route }) {
   useEffect(() => {
     if (focused.current || !data || !route.params?.focusId) return;
     const match = data.rows.find((p) => String(p._id) === String(route.params.focusId));
-    if (match) { focused.current = true; setAdjusting(match); }
+    if (match) { focused.current = true; if (match.deliveryMethod !== 'fbb') setAdjustingId(String(match._id)); }
   }, [data, route.params?.focusId]);
 
   const rows = useMemo(() => data?.rows || [], [data]);
@@ -117,6 +120,7 @@ export default function StockScreen({ route }) {
       return matches && (!q || (p.name || '').toLowerCase().includes(q) || [p.sku, ...(p.variants || []).map((v) => v.sku)].some((s) => (s || '').toLowerCase().includes(q)));
     });
   }, [rows, filter, search]);
+  const adjusting = adjustingId ? rows.find((p) => String(p._id) === adjustingId) || null : null;
   const k = data?.kpis;
 
   if (loading && !data) return <LoadingView message="Loading stock…" />;
@@ -162,15 +166,15 @@ export default function StockScreen({ route }) {
                   <Text style={[styles.health, { backgroundColor: bg, color: fg }]}>{label} · {item.stock}</Text>
                   {item.deliveryMethod === 'fbb'
                     ? <Text style={type.small}>Managed by Bulkimart warehouse</Text>
-                    : <AppButton small variant="outline" title="Adjust" onPress={() => setAdjusting(item)} />}
+                    : <AppButton small variant="outline" title="Adjust" onPress={() => setAdjustingId(String(item._id))} />}
                 </View>
               </View>
             </View>
           );
         }}
       />
-      <StockAdjustSheet product={adjusting} onClose={() => setAdjusting(null)}
-        onSaved={(opts) => { if (!opts?.keepOpen) setAdjusting(null); refresh(); }} />
+      <StockAdjustSheet product={adjusting} onClose={() => setAdjustingId(null)}
+        onSaved={(opts) => { if (!opts?.keepOpen) setAdjustingId(null); refresh(); }} />
     </>
   );
 }

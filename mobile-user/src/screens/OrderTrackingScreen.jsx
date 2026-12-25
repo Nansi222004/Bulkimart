@@ -75,7 +75,7 @@ const returnTimelineKeyFor = ret => {
   return ret.status;
 };
 const formatTime = iso => (iso ? formatTime12h(iso) : '');
-const formatDate = iso => (iso ? formatDmyDate(iso) : '');
+
 const newKey = () => globalThis.crypto?.randomUUID?.() || `rt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** Refund or Exchange, and for an exchange which option (same product, same price) to receive. */
@@ -197,7 +197,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
   }, [orderId]);
 
   const handleReorderSingleItem = async item => {
-    const pId = item.productId || item._id;
+    const pId = item.productId?._id || item.productId || item._id;
     if (!pId) return;
     try {
       const res = await addToCart(pId, item.qty || 1, item.variantId);
@@ -209,6 +209,8 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
     } catch (err) { ui.notify(err.message || 'Error adding item', { type: 'error' }); }
   };
 
+  // `selectedOrder` is a copy from the list; the tracking answer is newer. Reviews and returns open on it.
+  const isDelivered = ['delivered', 'return_requested', 'returned', 'refunded'].includes(track?.status || selectedOrder.status);
   // Reviews already on file (server), used for the "✓ Reviewed" badge.
   const [reviewedProductIds, setReviewedProductIds] = useState(new Set());
   const productIdOf = item => String(item?.productId?._id || item?.productId || '');
@@ -229,7 +231,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
   const [viewingReturn, setViewingReturn] = useState(null);
 
   const refreshReturnData = useCallback(async () => {
-    if (selectedOrder.status !== 'delivered') return undefined;
+    if (!isDelivered) return undefined;
     const items = selectedOrder.items || [];
     const [eligEntries, returnsRes] = await Promise.all([
       Promise.all(items.map(async item => {
@@ -243,10 +245,10 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
     for (const ret of returnsRes.data || []) { const key = String(ret.orderItemId); (grouped[key] = grouped[key] || []).push(ret); }
     setReturnsByItem(grouped);
     return grouped;
-  }, [selectedOrder._id, selectedOrder.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedOrder._id, isDelivered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshReturnData(); }, [refreshReturnData]);
   useEffect(() => {
-    if (selectedOrder.status !== 'delivered') return undefined;
+    if (!isDelivered) return undefined;
     const refresh = async () => {
       const grouped = await refreshReturnData();
       setViewingReturn(current => (current ? (Object.values(grouped || {}).flat().find(r => r._id === current._id) || current) : current));
@@ -258,7 +260,7 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
     socket.on('notification_new', onNotification); socket.on('return_pickup_assigned', refresh); socket.on('connect', refresh);
     const appState = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
     return () => { socket.off('notification_new', onNotification); socket.off('return_pickup_assigned', refresh); socket.off('connect', refresh); appState.remove(); };
-  }, [selectedOrder._id, selectedOrder.status, refreshReturnData]);
+  }, [selectedOrder._id, isDelivered, refreshReturnData]);
   useEffect(() => {
     if (!viewingReturn || viewingReturn.pickup?.status !== 'ASSIGNED') return undefined;
     const timer = setInterval(async () => {
@@ -299,13 +301,13 @@ function TrackingBody({ selectedOrder, close, theme, insets }) {
     } catch (err) { setReturnFormError(err.message || 'Error submitting return request'); } finally { setSubmittingReturn(false); }
   };
   useEffect(() => {
-    if (selectedOrder.status !== 'delivered') return undefined;
+    if (!isDelivered) return undefined;
     const ids = [...new Set((selectedOrder.items || []).map(productIdOf).filter(Boolean))];
     if (!ids.length) return undefined;
     let cancelled = false;
     request(`/api/products/reviews/mine?productIds=${ids.join(',')}`).then(({ ok, body }) => { if (!cancelled && ok) setReviewedProductIds(new Set(body.data?.reviewedProductIds || [])); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [selectedOrder._id, selectedOrder.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedOrder._id, isDelivered]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const statusSequence = ['placed', 'confirmed', 'preparing', 'dispatched', 'out_for_delivery', 'delivered'];
   const currentStatus = track?.status || selectedOrder.status || 'placed';

@@ -51,19 +51,25 @@ export function ring() {
 
 /**
  * Rings for one new Quick order until stopOrderRing(orderId) or the deadline (epoch ms, from the push's ringUntil;
- * 5 minutes when missing). Ringing the same order again only moves its deadline.
+ * 5 minutes when missing). Ringing the same order again only moves its deadline. A push that arrives after the
+ * deadline does not ring. Returns whether the order is ringing.
  */
 export function ringOrder(orderId, until) {
   const key = String(orderId || '');
-  if (!key) return;
+  if (!key) return false;
   const deadline = Number(until);
-  const ms = Number.isFinite(deadline) && deadline > Date.now() ? Math.min(deadline - Date.now(), MAX_RING_MS) : 5 * 60 * 1000;
+  if (isRingExpired(until)) { stopOrderRing(key); return false; }
+  const ms = Number.isFinite(deadline) && deadline > 0 ? Math.min(deadline - Date.now(), MAX_RING_MS) : 5 * 60 * 1000;
   clearTimeout(orders.get(key));
   orders.set(key, setTimeout(() => stopOrderRing(key), ms));
   loaded.then(() => {
     if (orders.has(key) && enabled) { try { Native?.start(); } catch { /* sound unavailable */ } }
   });
+  return true;
 }
+
+/** The accept deadline (epoch ms) is known and already past. */
+export const isRingExpired = (until) => { const deadline = Number(until); return Number.isFinite(deadline) && deadline > 0 && deadline <= Date.now(); };
 
 export const isOrderRinging = (orderId) => orders.has(String(orderId || ''));
 

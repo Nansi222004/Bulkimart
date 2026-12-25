@@ -206,7 +206,7 @@ export default function AdvertisingWorkspace({ admin = false }) {
           moduleKey="advertising"
           onDirectDelete={async (payload) => {
             await advertisingApi(true, `/packages/${deletePkg.id}`, { method: 'DELETE', body: payload });
-            await load();
+            setRefresh(n => n + 1);
           }}
           onClose={() => setDeletePkg(null)}
         />

@@ -45,6 +45,9 @@ const BRAND_SUGGESTIONS = ['Local Make', 'House Brand', 'Unbranded'];
 
 const slugify = (s) => (s || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 
+/** Unit saved on a variant → the name the seller sees (same names as the seller app). */
+const UNIT_LABELS = { kg: 'Kg', g: 'Gram', ml: 'ML', litre: 'Litre', dozen: 'Dozen', pack: 'Pack', piece: 'Pieces' };
+
 export const ProductModal = () => {
   const ui = useFeedback();
   const sellerCtx = useContext(SellerContext) || {};
@@ -105,7 +108,7 @@ export const ProductModal = () => {
     && sellerProfile?.wholesaleChannel?.status === 'approved'
     && sellerProfile?.salesChannels?.includes('wholesale');
 
-  // ---- category cascade: Header (L1) -> Main (L2) -> Sub (L3) --------------
+  // ---- category cascade: Header (L1) -> Main (L2) -> Sub (L3) -> Product type (L4) --------------
   // Only the deepest level chosen is submitted; the server re-checks it is an
   // active leaf in this seller's channel — exactly the rule the legacy modal
   // already enforced, carried over unchanged.
@@ -114,6 +117,7 @@ export const ProductModal = () => {
   const [pickL1, setPickL1] = useState('');
   const [pickL2, setPickL2] = useState('');
   const [pickL3, setPickL3] = useState('');
+  const [pickL4, setPickL4] = useState('');
 
   // E-books use the Shop All tree; everything else follows the active channel.
   const categoryTreeType = isDigital ? 'ecommerce' : activeChannel;
@@ -143,27 +147,31 @@ export const ProductModal = () => {
   const l2List = l1Node ? (l1Node.children || []) : [];
   const l2Node = useMemo(() => l2List.find((c) => c._id === pickL2) || null, [l2List, pickL2]);
   const l3List = l2Node ? (l2Node.children || []) : [];
+  const l3Node = useMemo(() => l3List.find((c) => c._id === pickL3) || null, [l3List, pickL3]);
+  const l4List = l3Node ? (l3Node.children || []) : [];
   const effectiveCategoryId = useMemo(() => {
-    if (pickL3) return pickL3;
+    if (pickL4) return pickL4;
+    if (pickL3 && l4List.length === 0) return pickL3;
     if (pickL2 && l3List.length === 0) return pickL2;
     if (pickL1 && l2List.length === 0) return pickL1;
     return '';
-  }, [pickL1, pickL2, pickL3, l2List.length, l3List.length]);
+  }, [pickL1, pickL2, pickL3, pickL4, l2List.length, l3List.length, l4List.length]);
 
   const categoryBreadcrumb = useMemo(() => {
     const parts = [];
     if (l1Node) parts.push(l1Node.name);
     if (l2Node) parts.push(l2Node.name);
-    const l3Node = l3List.find((c) => c._id === pickL3);
     if (l3Node) parts.push(l3Node.name);
+    const l4Node = l4List.find((c) => c._id === pickL4);
+    if (l4Node) parts.push(l4Node.name);
     return parts.join(' > ');
-  }, [l1Node, l2Node, l3List, pickL3]);
+  }, [l1Node, l2Node, l3Node, l4List, pickL4]);
 
   useEffect(() => {
     setNewProductForm((f) => ({ ...f, categoryId: effectiveCategoryId }));
   }, [effectiveCategoryId, setNewProductForm]);
 
-  const resetCategoryPicks = () => { setPickL1(''); setPickL2(''); setPickL3(''); };
+  const resetCategoryPicks = () => { setPickL1(''); setPickL2(''); setPickL3(''); setPickL4(''); };
 
   // Put the picker back on the category this listing was saved under, once
   // the tree has arrived — it's the tree that says which level it sits at.
@@ -178,6 +186,10 @@ export const ProductModal = () => {
         for (const l3 of l2.children || []) {
           if (String(l3._id) === target) {
             setPickL1(String(l1._id)); setPickL2(String(l2._id)); setPickL3(target);
+            return;
+          }
+          if ((l3.children || []).some((l4) => String(l4._id) === target)) {
+            setPickL1(String(l1._id)); setPickL2(String(l2._id)); setPickL3(String(l3._id)); setPickL4(target);
             return;
           }
         }
@@ -443,6 +455,8 @@ export const ProductModal = () => {
       errs.groups.push('Please select a main category');
     } else if (l3List.length > 0 && !pickL3) {
       errs.groups.push('Please select a specific sub-category');
+    } else if (l4List.length > 0 && !pickL4) {
+      errs.groups.push('Please select a product type');
     } else if (!effectiveCategoryId) {
       errs.groups.push('Please select a valid category leaf');
     }
@@ -486,7 +500,7 @@ export const ProductModal = () => {
     }
 
     return errs;
-  }, [categoryFields.fields, categoryFields.state, newProductForm, isDigital, pickL1, pickL2, pickL3, l2List.length, l3List.length, effectiveCategoryId, variants, wholesaleProductEditor, coverImage, isEditing, editingProduct, ebookFile, showReturnableBlock, catReturnPolicy, returnPolicyState, ebookMrpError, ebookStockError]);
+  }, [categoryFields.fields, categoryFields.state, newProductForm, isDigital, pickL1, pickL2, pickL3, pickL4, l2List.length, l3List.length, l4List.length, effectiveCategoryId, variants, wholesaleProductEditor, coverImage, isEditing, editingProduct, ebookFile, showReturnableBlock, catReturnPolicy, returnPolicyState, ebookMrpError, ebookStockError]);
 
   const allErrors = useMemo(() => Object.values(tabErrors).flat(), [tabErrors]);
   const creationTermsValid = !wholesaleProductEditor || (wholesaleAuthorized && (isEditing || variants.some(v=>v.wholesalePricing?.enabled)) && !variants.some(v=>Object.keys(validateWholesaleOffer(v.wholesalePricing,v.stock)).length));
@@ -624,14 +638,6 @@ export const ProductModal = () => {
                 {!isEditing ? 'New listing' : isDraftProduct ? 'Draft (customers cannot see it)' : editingProduct?.status === 'approved' ? 'Published' : editingProduct?.status === 'rejected' ? 'Rejected' : 'Waiting for admin review'}
               </p>
 
-              <label style={{ ...S.sideLabel, marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(newProductForm.isFeatured)}
-                  onChange={(e) => setNewProductForm({ ...newProductForm, isFeatured: e.target.checked })}
-                />
-                Featured
-              </label>
             </>}
           </div>
         </div>
@@ -1000,8 +1006,8 @@ export const ProductModal = () => {
                             <select disabled={wholesaleOnly||savingWholesale||savingProduct} className="onboarding-select" value={v.unit || 'piece'}
                               style={{ width: '100%', boxSizing: 'border-box', minWidth: 0 }}
                               onChange={(e) => updateVariant(i, 'unit', e.target.value)}>
-                              {['piece', 'kg', 'g', 'litre', 'ml', 'dozen', 'pack'].map((u) => (
-                                <option key={u} value={u}>{u}</option>
+                              {Object.entries(UNIT_LABELS).map(([u, name]) => (
+                                <option key={u} value={u}>{name}</option>
                               ))}
                             </select>
                           </div>
@@ -1054,7 +1060,7 @@ export const ProductModal = () => {
                     Main Group (Header) * <span style={{ fontWeight: 600, opacity: 0.7 }}>({categoryTreeType === 'ecommerce' ? 'Shop All' : 'Quick Commerce'} catalogue)</span>
                   </label>
                   <select className="onboarding-select" value={pickL1}
-                    onChange={(e) => { setPickL1(e.target.value); setPickL2(''); setPickL3(''); }} required>
+                    onChange={(e) => { setPickL1(e.target.value); setPickL2(''); setPickL3(''); setPickL4(''); }} required>
                     <option value="">{catsLoading ? 'Loading categories...' : 'Select header category'}</option>
                     {catTree.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
                   </select>
@@ -1064,7 +1070,7 @@ export const ProductModal = () => {
                   <div className="onboarding-form-group">
                     <label className="onboarding-label">Main Category *</label>
                     <select className="onboarding-select" value={pickL2}
-                      onChange={(e) => { setPickL2(e.target.value); setPickL3(''); }} required>
+                      onChange={(e) => { setPickL2(e.target.value); setPickL3(''); setPickL4(''); }} required>
                       <option value="">Select main category *</option>
                       {l2List.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
                     </select>
@@ -1080,13 +1086,29 @@ export const ProductModal = () => {
                   <div className="onboarding-form-group">
                     <label className="onboarding-label">Sub-Category *</label>
                     <select className="onboarding-select" value={pickL3}
-                      onChange={(e) => setPickL3(e.target.value)} required>
+                      onChange={(e) => { setPickL3(e.target.value); setPickL4(''); }} required>
                       <option value="">Select sub-category *</option>
                       {l3List.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
                     </select>
                     {!pickL3 && (
                       <span style={{ fontSize: 11, color: '#dc2626', marginTop: 4, display: 'block' }}>
                         * Specific sub-category is required to complete listing taxonomy.
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {pickL3 && l4List.length > 0 && (
+                  <div className="onboarding-form-group">
+                    <label className="onboarding-label">Product Type *</label>
+                    <select className="onboarding-select" value={pickL4}
+                      onChange={(e) => setPickL4(e.target.value)} required>
+                      <option value="">Select product type *</option>
+                      {l4List.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
+                    </select>
+                    {!pickL4 && (
+                      <span style={{ fontSize: 11, color: '#dc2626', marginTop: 4, display: 'block' }}>
+                        * Product type is required.
                       </span>
                     )}
                   </div>

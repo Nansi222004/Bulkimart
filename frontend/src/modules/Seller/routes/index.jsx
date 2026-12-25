@@ -34,13 +34,21 @@ const SIGNED_OUT = {
   rejectionReason: null,
 };
 
+// "Register" survives a page refresh in this tab, so an unfinished applicant returns to onboarding, not to login.
+const INTENT_KEY = 'bulkimart:seller-intent';
+const savedIntent = () => { try { return sessionStorage.getItem(INTENT_KEY) === 'register' ? 'register' : 'login'; } catch { return 'login'; } };
+
 const SellerRoutesContent = () => {
   const { toastMessage, userProfile } = useSeller();
 
   const [state, setState] = useState({ ...SIGNED_OUT, loading: true });
 
   // Default to 'login' mode (single phone number authentication)
-  const [intent, setIntent] = useState('login');
+  const [intent, setIntentState] = useState(savedIntent);
+  const setIntent = useCallback((next) => {
+    try { if (next === 'register') sessionStorage.setItem(INTENT_KEY, next); else sessionStorage.removeItem(INTENT_KEY); } catch { /* storage unavailable */ }
+    setIntentState(next);
+  }, []);
 
   const loadStatus = useCallback(async (activeIntent) => {
     setState((p) => ({ ...p, loading: true }));
@@ -56,7 +64,12 @@ const SellerRoutesContent = () => {
       const identity = await verified.json().catch(() => ({}));
       if (token !== localStorage.getItem('sellerToken')) return;
       if (verified.status >= 500) throw new Error('Session unavailable');
+      if (!verified.ok && ![401, 403].includes(verified.status)) throw new Error('Session unavailable');
       if (!verified.ok || !identity.success || identity.sessionRole !== 'seller' || !identity.profile?._id) {
+        // The server refused this session: forget it, or every visit would retry the same dead token.
+        clearPortalRequests('seller');
+        localStorage.removeItem('sellerToken');
+        localStorage.removeItem('sellerUserProfile');
         setState(SIGNED_OUT); return;
       }
       localStorage.setItem('sellerUserProfile', JSON.stringify(identity.profile));

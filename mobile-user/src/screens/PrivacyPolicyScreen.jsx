@@ -31,8 +31,8 @@ export default function PrivacyPolicyScreen() {
   return <CustomerPage nav={false} headerColor={theme.header} background="#f8fafc">
     <AccountPageHeader title="Privacy Policy" />
     <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 + insets.bottom, gap: 16 }}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={load} colors={[theme.primary]} />}>
-      {loading ? <View style={styles.empty}><Text style={styles.emptyText}>Loading privacy policy...</Text></View>
+      refreshControl={<RefreshControl refreshing={loading && Boolean(policy)} onRefresh={load} colors={[theme.primary]} />}>
+      {loading && !policy ? <View style={styles.empty}><Text style={styles.emptyText}>Loading privacy policy...</Text></View>
         : !policy ? <View style={styles.empty}><Text style={styles.emptyText}>Privacy policy content unavailable. Pull down to try again.</Text></View>
           : <>
             <View style={styles.head}>

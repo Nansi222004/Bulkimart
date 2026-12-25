@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
@@ -20,18 +20,30 @@ import { SAME_DAY_ENABLED } from '../../config/features';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WHOLESALE_STATUS = { not_requested: 'Not requested', pending: 'Request pending admin review', approved: 'Approved', rejected: 'Not approved', suspended: 'Suspended' };
 
+const sameDayForm = (seller) => {
+  const sd = seller?.sameDay || {};
+  return { enabled: !!sd.enabled, cutoffTime: sd.cutoffTime || '', radiusKm: sd.radiusKm != null ? String(sd.radiusKm) : '', availableDays: Array.isArray(sd.availableDays) ? sd.availableDays : [] };
+};
+const quickRadiusForm = (seller) => (seller?.quickRadiusKm != null ? String(seller.quickRadiusKm) : '');
+
 export default function BusinessSettingsScreen() {
   const { seller, limits, refreshSeller } = useAuth();
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState(null);
   const current = (seller?.salesChannels || []).filter((c) => c === 'ecommerce' || c === 'grocery');
-  const sd = seller?.sameDay || {};
-  const [sameDay, setSameDay] = useState({ enabled: !!sd.enabled, cutoffTime: sd.cutoffTime || '', radiusKm: sd.radiusKm != null ? String(sd.radiusKm) : '', availableDays: Array.isArray(sd.availableDays) ? sd.availableDays : [] });
+  const [sameDay, setSameDay] = useState(() => sameDayForm(seller));
   const [sameDayError, setSameDayError] = useState('');
   const maxRadius = Number(limits?.sameDayMaxRadiusKm);
   const wholesale = seller?.wholesaleChannel?.status;
   // Quick Commerce delivery radius (Quick Commerce or hybrid stores), capped by the admin maximum.
-  const [quickRadius, setQuickRadius] = useState(seller?.quickRadiusKm != null ? String(seller.quickRadiusKm) : '');
+  const [quickRadius, setQuickRadius] = useState(() => quickRadiusForm(seller));
+  // After "Your profile changed elsewhere" the boxes show what the server has now.
+  const resync = useRef(false);
+  useEffect(() => {
+    if (!resync.current || !seller) return;
+    resync.current = false;
+    setSameDay(sameDayForm(seller)); setQuickRadius(quickRadiusForm(seller));
+  }, [seller]);
   const [quickRadiusError, setQuickRadiusError] = useState('');
   const quickMax = Number(limits?.quickMaxRadiusKm);
   const saveQuick = () => {
@@ -45,7 +57,7 @@ export default function BusinessSettingsScreen() {
   const run = async (key, fn, okMessage) => {
     setBusy(key);
     try { const body = await fn(); ToastAndroid.show(body?.message || okMessage, ToastAndroid.SHORT); await refreshSeller(); return true; }
-    catch (e) { showAlert('Settings', e.status === 409 ? 'Your profile changed elsewhere. It has been refreshed; please try again.' : e.message || 'Could not save'); if (e.status === 409) await refreshSeller(); return false; }
+    catch (e) { showAlert('Settings', e.status === 409 ? 'Your profile changed elsewhere. It has been refreshed; please try again.' : e.message || 'Could not save'); if (e.status === 409) { resync.current = true; await refreshSeller(); } return false; }
     finally { setBusy(''); setProgress(null); }
   };
 

@@ -44,6 +44,43 @@ export const ActiveDeliveryPage = () => {
     return () => clearInterval(interval);
   }, [activeOrder]);
 
+  /**
+   * Where the map is pointing.
+   *
+   * Coordinates come from `/api/delivery/orders/active`, which already carries
+   * `merchantLocation` and `customerLocation` from the seller record and the
+   * order's shipping address. They are passed through untouched — the address
+   * strings below are for the rider to read, never for the map to navigate by.
+   * `undefined` when the order has no coordinates, which the map reports rather
+   * than papering over.
+   *
+   * Memoised because the SLA timer above re-renders this page every second. A
+   * fresh object each tick would restart the map's draw effect sixty times a
+   * minute — it would not buy a route (that is thresholded separately) but it is
+   * pointless work on a phone that is also running GPS.
+   */
+  const isTransit = activeOrder?.step === 'transit';
+
+  const pickupPoint = useMemo(
+    () => (activeOrder?.merchantLocation
+      ? { ...activeOrder.merchantLocation, name: activeOrder.merchantName }
+      : undefined),
+    [activeOrder?.merchantLocation, activeOrder?.merchantName]
+  );
+
+  const dropPoint = useMemo(
+    () => (activeOrder?.customerLocation
+      ? { ...activeOrder.customerLocation, name: activeOrder.customerName }
+      : undefined),
+    [activeOrder?.customerLocation, activeOrder?.customerName]
+  );
+
+  const riderProp = useMemo(
+    () => ({ leg: isTransit ? 'to_customer' : 'to_store', location: riderLocation }),
+    [isTransit, riderLocation]
+  );
+
+  // Every hook runs before this line, so the page can lose its delivery without a hook-order crash.
   if (!activeOrder) return null;
 
   const handleCheckboxChange = (idx) => {
@@ -117,42 +154,6 @@ export const ActiveDeliveryPage = () => {
   };
 
   const isSlaDelayed = timeLeft === 0;
-
-  /**
-   * Where the map is pointing.
-   *
-   * Coordinates come from `/api/delivery/orders/active`, which already carries
-   * `merchantLocation` and `customerLocation` from the seller record and the
-   * order's shipping address. They are passed through untouched — the address
-   * strings below are for the rider to read, never for the map to navigate by.
-   * `undefined` when the order has no coordinates, which the map reports rather
-   * than papering over.
-   *
-   * Memoised because the SLA timer above re-renders this page every second. A
-   * fresh object each tick would restart the map's draw effect sixty times a
-   * minute — it would not buy a route (that is thresholded separately) but it is
-   * pointless work on a phone that is also running GPS.
-   */
-  const isTransit = activeOrder.step === 'transit';
-
-  const pickupPoint = useMemo(
-    () => (activeOrder.merchantLocation
-      ? { ...activeOrder.merchantLocation, name: activeOrder.merchantName }
-      : undefined),
-    [activeOrder.merchantLocation, activeOrder.merchantName]
-  );
-
-  const dropPoint = useMemo(
-    () => (activeOrder.customerLocation
-      ? { ...activeOrder.customerLocation, name: activeOrder.customerName }
-      : undefined),
-    [activeOrder.customerLocation, activeOrder.customerName]
-  );
-
-  const riderProp = useMemo(
-    () => ({ leg: isTransit ? 'to_customer' : 'to_store', location: riderLocation }),
-    [isTransit, riderLocation]
-  );
 
   // Delivery mode verification: Quick Commerce or Same-Day delivery ONLY
   const isQuickCommerce = activeOrder.orderType === 'grocery' || activeOrder.type === 'grocery' || activeOrder.channel === 'grocery';

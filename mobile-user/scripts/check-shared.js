@@ -1,3 +1,4 @@
+/* global __dirname */
 // The storefront and celebration rules are copied verbatim from the backend's shared modules (the web imports
 // them directly). This fails when a copy has drifted, so the app never applies different rules from the web.
 const fs = require('fs');

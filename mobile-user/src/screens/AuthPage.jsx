@@ -14,6 +14,7 @@ import { Text, TextInput } from '../components/ui';
 import { ArrowRight } from '../components/icons';
 import RegistrationTerms from '../components/RegistrationTerms';
 import { feedback } from '../lib/feedback';
+import { guestPurchase } from '../lib/guestPurchase';
 import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../utils/inviteCode';
 
 const logo = require('../../assets/images/Bulkimart-logo-transparent.png');
@@ -33,7 +34,9 @@ export default function AuthPage() {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const { sendOtp, verifyOtp, updateUserProfile, setActiveNav } = useUser();
-  const [isLogin, setIsLogin] = useState(true);
+  // Sent here from Buy Now / Add to Cart: most are new customers, so Register is open first.
+  const [buying] = useState(() => Boolean(guestPurchase()));
+  const [isLogin, setIsLogin] = useState(!buying);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [successMessage, setSuccessMessage] = useState('');
@@ -154,6 +157,7 @@ export default function AuthPage() {
               <Text style={[styles.tabText, isLogin === login && { color: theme.action }]}>{label}</Text>
             </Pressable>)}
           </View>}
+          {buying && step === 'phone' ? <Text style={{ marginBottom: 14, textAlign: 'center', fontSize: 13, color: '#475569' }}>{isLogin ? 'Sign in to continue with your order.' : 'Register to continue with your order. Already have an account? Tap Sign In.'}</Text> : null}
           {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
           {errors.api ? <Text style={styles.apiError} accessibilityRole="alert">{errors.api}</Text> : null}
           {step === 'phone' ? <View style={{ gap: 16 }}>

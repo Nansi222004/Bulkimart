@@ -3,6 +3,7 @@ import ProductSellingModes from './ProductSellingModes';
 import SellerWholesaleProducts from './SellerWholesaleProducts';
 import React, { useEffect, useState } from 'react';
 import { useSeller } from '../context/SellerContext';
+import { LOW_STOCK_THRESHOLD } from '../utils/stock';
 import { ProductModal } from './ProductModal';
 import { BulkUploadModal } from './BulkUploadModal';
 import { StockHistoryModal } from './StockHistoryModal';
@@ -92,7 +93,7 @@ export const ProductsTab = () => {
   const activeCount = products.filter(p => p.status === 'Active').length;
   // Physical products and e-books with a seller copy limit both run out of stock.
   const stockedProducts = products.filter(p => p.raw?.fulfillmentType !== 'digital' || p.raw?.digital?.stockTracked);
-  const lowStockCount = stockedProducts.filter(p => p.stock > 0 && p.stock <= 10).length;
+  const lowStockCount = stockedProducts.filter(p => p.stock > 0 && p.stock < LOW_STOCK_THRESHOLD).length;
   const outStockCount = stockedProducts.filter(p => p.stock === 0).length;
 
   // The categories this seller actually has products in, for the current mode (Quick Commerce or
@@ -117,7 +118,7 @@ export const ProductsTab = () => {
     if (activeProductTab === 'Active') {
       matchesTab = p.status === 'Active';
     } else if (activeProductTab === 'Low Stock') {
-      matchesTab = (p.raw?.fulfillmentType !== 'digital' || p.raw?.digital?.stockTracked) && p.stock > 0 && p.stock <= 10;
+      matchesTab = (p.raw?.fulfillmentType !== 'digital' || p.raw?.digital?.stockTracked) && p.stock > 0 && p.stock < LOW_STOCK_THRESHOLD;
     } else if (activeProductTab === 'Out of Stock') {
       matchesTab = (p.raw?.fulfillmentType !== 'digital' || p.raw?.digital?.stockTracked) && p.stock === 0;
     }

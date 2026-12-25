@@ -570,7 +570,7 @@ export const OrdersTab = ({ detailPage = false }) => {
       </div>
 
       {bulkEnabled && !ordersLoading && !ordersError && (shown.length > 0 || channelOrders.some(canBulkAccept)) && (
-        <BulkOrderToolbar orders={shown} allAcceptableCount={channelOrders.filter(canBulkAccept).length}
+        <BulkOrderToolbar orders={shown} allAcceptableCount={channelOrders.filter(canBulkAccept).length} hasMorePages={(ordersPagination?.pages || 1) > 1}
           selectedIds={selectedOrderIds} setSelectedIds={setSelectedOrderIds}
           onDone={() => fetchSellerOrders?.('all', page)} notify={triggerToast} />
       )}

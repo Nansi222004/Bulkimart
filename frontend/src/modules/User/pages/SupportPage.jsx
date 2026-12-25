@@ -21,7 +21,7 @@ const SupportPage = () => {
   const ui = useFeedback();
   const { currentUser, orders: userOrders } = useUser();
   const {
-    tickets, categories, loading,
+    tickets, categories, loading, error: ticketsError,
     fetchCategories, fetchMyTickets, createTicket, fetchTicketDetail, sendMessage, reopenTicket,
   } = useTickets('customer');
 
@@ -87,9 +87,14 @@ const SupportPage = () => {
   };
 
   const refreshDetail = async () => {
-    const body = await fetchTicketDetail(openTicket._id);
-    setOpenTicket(body.data.ticket);
-    setOpenMessages(body.data.messages);
+    // The reply itself was already saved, so a failed refresh must not look like a failed send.
+    try {
+      const body = await fetchTicketDetail(openTicket._id);
+      setOpenTicket(body.data.ticket);
+      setOpenMessages(body.data.messages);
+    } catch (err) {
+      ui.notify(err.message, { type: 'error' });
+    }
     fetchMyTickets();
   };
 
@@ -165,6 +170,10 @@ const SupportPage = () => {
               <h4 style={{ margin: '0 0 12px', fontSize: '14px', color: '#0f172a', fontWeight: '800' }}>MY TICKETS</h4>
               {loading ? (
                 <p style={{ fontSize: 12, color: '#64748b' }}>Loading…</p>
+              ) : ticketsError ? (
+                <div role="alert" style={{ padding: '16px', background: '#ffffff', borderRadius: '12px', border: '1px solid #fecaca', textAlign: 'center', fontSize: 12, color: '#b91c1c' }}>
+                  {ticketsError}{' '}<button type="button" onClick={() => fetchMyTickets()}>Retry</button>
+                </div>
               ) : tickets.length === 0 ? (
                 <div style={{ padding: '16px', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', textAlign: 'center' }}>
                   <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>No tickets yet</p>

@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import DateInput from '../../../components/DateInput';
+import { istDay } from '../../../utils/dateFormat';
 
 /**
  * Self Delivery: hand the packed parcel to a courier the seller arranged and pays for.
  * Every field is required (untracked local couriers are not allowed). The server validates them
  * again, refuses a second delivery method, and lets the customer and admin follow the tracking link.
  */
-const today = () => new Date().toISOString().slice(0, 10);
 
 export default function ExternalCourierPanel({ option, busy, onSubmit }) {
-  const [form, setForm] = useState({ courierName: '', awb: '', trackingUrl: '', dispatchDate: today() });
+  const [form, setForm] = useState({ courierName: '', awb: '', trackingUrl: '', dispatchDate: istDay() });
   const [error, setError] = useState('');
   const set = (key) => (event) => setForm((value) => ({ ...value, [key]: event.target.value }));
 
@@ -38,7 +38,7 @@ export default function ExternalCourierPanel({ option, busy, onSubmit }) {
         <input className="onboarding-input" type="url" value={form.trackingUrl} onChange={set('trackingUrl')} maxLength={500} placeholder="https://…" required />
       </label>
       <label className="onboarding-label">Dispatch date
-        <DateInput className="onboarding-input" value={form.dispatchDate} max={today()} onChange={set('dispatchDate')} required />
+        <DateInput className="onboarding-input" value={form.dispatchDate} max={istDay()} onChange={set('dispatchDate')} required />
       </label>
       {error && <p role="alert" style={{ fontSize: 12, color: '#b91c1c' }}>{error}</p>}
       {!option?.available && option?.reason && <p style={{ fontSize: 11, color: '#b45309' }}>{option.reason}</p>}

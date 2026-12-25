@@ -23,6 +23,7 @@ import jwt from 'jsonwebtoken';
 import JSZip from 'jszip';
 import { validateBulkRows } from '../services/bulkProductValidation.service.js';
 import { findUsedSkus } from '../services/variantSku.service.js';
+import { MAX_CATEGORY_LEVELS } from '../services/categoryTree.service.js';
 import { categoryDefaultGstRate } from '../services/productGstDefaults.service.js';
 import { parseSpreadsheet, generateBulkTemplateExcelJS } from '../utils/excelParser.js';
 
@@ -72,43 +73,21 @@ async function sendTemplate(res, rawMode) {
   let categories = listableCategories(await Category.find({ isActive: true, type: targetChannel }).lean());
   if (!categories || categories.length === 0) categories = listableCategories(await Category.find({ isActive: true }).lean());
 
-  // Header → main → sub, for the dependent drop-downs.
-  const headerMap = new Map();
-  categories.forEach((cat) => {
-    if (!cat.parent) headerMap.set(String(cat._id), { headerId: String(cat._id), headerName: cat.name, mainMap: new Map() });
-  });
-  const mainToHeaderId = new Map();
-  categories.forEach((cat) => {
-    if (cat.parent && headerMap.has(String(cat.parent))) {
-      headerMap.get(String(cat.parent)).mainMap.set(String(cat._id), { mainId: String(cat._id), mainName: cat.name, subCategories: [] });
-      mainToHeaderId.set(String(cat._id), String(cat.parent));
-    }
-  });
-  categories.forEach((cat) => {
-    if (cat.parent && mainToHeaderId.has(String(cat.parent))) {
-      const mainObj = headerMap.get(mainToHeaderId.get(String(cat.parent)))?.mainMap.get(String(cat.parent));
-      if (mainObj && !mainObj.subCategories.includes(cat.name)) mainObj.subCategories.push(cat.name);
-    }
-  });
-
+  // Every last-level category with the names above it (header → main → sub → product type), for the dependent drop-downs.
+  const childrenOf = new Map();
+  for (const cat of categories) childrenOf.set(String(cat.parent || ''), [...(childrenOf.get(String(cat.parent || '')) || []), cat]);
   const categoriesTree = [];
-  const categoryHierarchy = [];
-  headerMap.forEach((h) => {
-    const mainList = [];
-    h.mainMap.forEach((m) => {
-      mainList.push({ mainName: m.mainName, mainId: m.mainId, subCategories: m.subCategories.length > 0 ? m.subCategories : ['General'] });
-      (m.subCategories.length ? m.subCategories : ['General']).forEach((subName) => categoriesTree.push({ headerName: h.headerName, mainName: m.mainName, subName }));
-    });
-    if (mainList.length === 0) {
-      mainList.push({ mainName: 'General', mainId: null, subCategories: ['General'] });
-      categoriesTree.push({ headerName: h.headerName, mainName: 'General', subName: 'General' });
-    }
-    categoryHierarchy.push({ headerName: h.headerName, headerId: h.headerId, mainCategories: mainList });
+  const addPaths = (parentId, names) => (childrenOf.get(parentId) || []).forEach((cat) => {
+    const path = [...names, cat.name];
+    if (childrenOf.has(String(cat._id)) && path.length < MAX_CATEGORY_LEVELS) return addPaths(String(cat._id), path);
+    const [headerName, mainName, subName, typeName] = path;
+    return categoriesTree.push({ headerName, mainName, subName, typeName });
   });
+  addPaths('', []);
 
   const fieldColumns = await templateFieldColumns(categories);
   // No Delivery Method column: new products inherit the seller's registered default delivery method.
-  const excelBuffer = await generateBulkTemplateExcelJS(categoriesTree, mode, categoryHierarchy, fieldColumns, { deliveryMethodColumn: false });
+  const excelBuffer = await generateBulkTemplateExcelJS(categoriesTree, mode, fieldColumns, { deliveryMethodColumn: false });
   const filename = isQuick ? 'Bulkimart_Quick_Commerce_Bulk_Product_Template.xlsx' : 'Bulkimart_Ecommerce_Bulk_Product_Template.xlsx';
 
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -192,9 +171,9 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
   const categories = listableCategories(await Category.find({ isActive: true, type }).lean());
 
   const fieldCache = new Map();
-  const getFields = (categoryId, subCategoryId) => {
-    const key = `${categoryId}:${subCategoryId || ''}`;
-    if (!fieldCache.has(key)) fieldCache.set(key, resolveCategoryFields(categoryId, subCategoryId).then((fields) => withSellerBrands(fields, seller?._id)));
+  const getFields = (categoryId) => {
+    const key = String(categoryId);
+    if (!fieldCache.has(key)) fieldCache.set(key, resolveCategoryFields(categoryId).then((fields) => withSellerBrands(fields, seller?._id)));
     return fieldCache.get(key);
   };
   // Delivery method: every new Shop All product inherits the seller's registered default, as in Add Product.
@@ -219,7 +198,7 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
   // Brands registered by other sellers (and not by this one) cannot be typed as a product's brand.
   const blockedBrandKeys = await blockedBrandKeysFor(seller?._id);
   const { products, errors } = await validateBulkRows(rows, categories, imageMap, {
-    getFields, blockedBrandKeys, getDefaultGst: (categoryId, subCategoryId) => categoryDefaultGstRate(subCategoryId, categoryId),
+    getFields, blockedBrandKeys, getDefaultGst: (categoryId) => categoryDefaultGstRate(categoryId),
     getUsedSkus: (skus) => findUsedSkus(skus, { sellerId: seller?._id || req.user?.sellerId }),
   });
   if (errors.length) throw httpError(400, 'Product sheet validation failed. Fix the listed rows and upload again. No products were imported.', { errors });

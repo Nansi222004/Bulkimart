@@ -1,13 +1,11 @@
 import React from 'react';
 import { useSeller } from '../context/SellerContext';
 import BrandLogo from '../../../components/BrandLogo';
-import { useAdvertisingNavigation } from '../../../components/advertising/useAdvertisingNavigation';
 import { useFbbNavigation } from './FbbTab';
 
 const NavIcon = ({ children }) => children;
 
 export const LeftNav = ({ isCollapsed, onToggleCollapse }) => {
-  const advertisingEnabled = useAdvertisingNavigation();
   const fbbVisible = useFbbNavigation();
   const { activeTab, setActiveTab, setTrackingOrder, setShowReturnPanel, logoutSeller } = useSeller();
 

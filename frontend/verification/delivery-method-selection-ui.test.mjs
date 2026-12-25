@@ -41,7 +41,8 @@ test('registration step 4 requires one default delivery method for Shop All, and
   assert.deepEqual(validation.sellerStepIssues(4, { ...base, deliveryChoice: { method: 'fbb', fbbChargesAccepted: true } }), []);
   assert.deepEqual(validation.sellerStepIssues(4, { ...base, deliveryChoice: { method: 'self_delivery' } }), []);
   // Quick Commerce only: no delivery method at all.
-  assert.deepEqual(validation.sellerStepIssues(4, { bizForm: { storeName: 'Store' }, selectedTypes: ['quick'] }), []);
+  assert.deepEqual(validation.sellerStepIssues(4, { bizForm: { storeName: 'Store' }, selectedTypes: ['quick'], quickRadius: '5' }), []);
+  assert.deepEqual(validation.sellerStepIssues(4, { bizForm: { storeName: 'Store' }, selectedTypes: ['quick'] }), ['Enter how far from your store you will deliver Quick Commerce orders (at least 0.5 km).']);
 });
 
 test('the registration picker lists the three methods with COD rules and asks FBB sellers to accept the charges', async () => {
@@ -56,7 +57,7 @@ test('the registration picker lists the three methods with COD rules and asks FB
     assert.match(text(h.tree), /change this default later from Store profile/);
     radios(h.tree).find((r) => r.props.value === 'fbb').props.onChange(); h.rerender();
     assert.deepEqual(changes.at(-1), { method: 'fbb', fbbChargesAccepted: false });
-    assert.match(text(h.tree), /does not switch it on straight away/);
+    assert.match(text(h.tree), /After Bulkimart approves your store, buy an FBB Service Subscription/);
     h.find((n) => n.type === 'input' && n.props.type === 'checkbox').props.onChange({ target: { checked: true } });
     assert.deepEqual(changes.at(-1), { method: 'fbb', fbbChargesAccepted: true });
   } finally { h.close(); }

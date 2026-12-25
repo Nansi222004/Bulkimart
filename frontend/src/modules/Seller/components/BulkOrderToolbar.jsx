@@ -13,7 +13,7 @@ import { useFeedback } from '../../../components/feedback/FeedbackProvider';
  *
  * The server runs every order through the same checks as its single buttons; eligible orders change, the rest
  * come back with a reason. Bulk actions never pack, ship or cancel. "Select all" picks every selectable order in
- * the list as currently filtered (tab + search); the list is not paginated, so hidden orders are never included.
+ * the page as currently filtered (tab + search). "Accept all pending" runs on the server over every page.
  */
 const actions = (order) => (Array.isArray(order.permittedActions) ? order.permittedActions : []);
 export const canBulkAccept = (order) => order.channel === 'ecommerce' && actions(order).some((a) => a.to === 'confirmed');
@@ -34,7 +34,7 @@ const post = async (path, body) => {
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, selectedIds, setSelectedIds, onDone, notify }) {
+export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, hasMorePages = false, selectedIds, setSelectedIds, onDone, notify }) {
   const ui = useFeedback();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -70,9 +70,10 @@ export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, selec
   };
 
   const runAcceptAll = async () => {
-    if (!allAcceptableCount) return;
+    if (!allAcceptableCount && !hasMorePages) return;
     const okToGo = await ui.ask({
-      title: `Accept all ${plural(allAcceptableCount, 'pending Shop All order')}?`,
+      // With more pages, the orders on screen are only some of those the server will accept.
+      title: hasMorePages ? 'Accept every pending Shop All order?' : `Accept all ${plural(allAcceptableCount, 'pending Shop All order')}?`,
       message: 'Every pending Shop All order in your store is accepted on its own. Orders that cannot be accepted (for example, payment not verified yet) are skipped and listed afterwards. Nothing is packed or shipped.',
       confirmLabel: 'Accept all', cancelLabel: 'Cancel',
     });
@@ -143,7 +144,7 @@ export default function BulkOrderToolbar({ orders, allAcceptableCount = 0, selec
         <span role="status" style={{ fontWeight: 800 }}>{selectedIds.length} selected</span>
         {selectedIds.length > 0 && <button type="button" className="seller-tab-btn" disabled={busy} onClick={() => setSelectedIds([])}>Clear selection</button>}
         <button type="button" className="seller-tab-btn active" disabled={busy || !toAccept.length} onClick={() => runStatus(toAccept, 'confirmed')}>Accept selected ({toAccept.length})</button>
-        <button type="button" className="seller-tab-btn" disabled={busy || !allAcceptableCount} onClick={runAcceptAll}>Accept all pending ({allAcceptableCount})</button>
+        <button type="button" className="seller-tab-btn" disabled={busy || (!allAcceptableCount && !hasMorePages)} onClick={runAcceptAll}>Accept all pending {hasMorePages ? '(all pages)' : `(${allAcceptableCount})`}</button>
         <button type="button" className="seller-tab-btn" disabled={busy || !toPrepare.length} onClick={() => runStatus(toPrepare, 'preparing')}>Start preparing ({toPrepare.length})</button>
         <button type="button" className="seller-tab-btn" disabled={busy || !toPick.length} onClick={openPicklist}>Pick list &amp; packing slips ({toPick.length})</button>
         <button type="button" className="seller-tab-btn" disabled={busy || !toLabel.length} onClick={printLabels}>🖨 Print labels ({toLabel.length})</button>

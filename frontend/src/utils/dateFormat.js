@@ -9,6 +9,9 @@ const pad2 = (n) => String(n).padStart(2, '0');
 /**
  * Convert an ISO YYYY-MM-DD string (or ISO timestamp prefix) into DD-MM-YYYY.
  */
+/** Calendar day in India (YYYY-MM-DD). `toISOString()` alone still says "yesterday" until 5:30 am. */
+export const istDay = (value = Date.now()) => new Date(new Date(value).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+
 export const formatIsoToDmy = (iso) => {
   const m = ISO_DATE_PREFIX.exec(String(iso ?? '').trim());
   return m ? `${m[3]}-${m[2]}-${m[1]}` : '';

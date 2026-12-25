@@ -6,7 +6,7 @@ import { useAdmin } from '../context/AdminContext';
 import { adminGet, adminPost, adminPatch, qs } from '../../../utils/adminApi';
 import { authPut, authDelete } from '../../../utils/adminApi';
 import DateInput from '../../../components/DateInput';
-import { formatDate } from '../../../utils/dateFormat';
+import { formatDate, istDay } from '../../../utils/dateFormat';
 
 /**
  * Coupon management.
@@ -94,11 +94,7 @@ export const CouponsTab = () => {
 
   const [redemptions, setRedemptions] = useState(null);
 
-  const tomorrowStr = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
-  }, []);
+  const tomorrowStr = useMemo(() => istDay(Date.now() + 86400000), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -140,8 +136,8 @@ export const CouponsTab = () => {
       perUserLimit: c.perUserLimit ?? 1,
       firstOrderOnly: !!c.firstOrderOnly,
       isPublic: c.isPublic !== false,
-      startsAt: c.startsAt ? String(c.startsAt).slice(0, 10) : '',
-      expiresAt: c.expiresAt ? String(c.expiresAt).slice(0, 10) : '',
+      startsAt: c.startsAt ? istDay(c.startsAt) : '',
+      expiresAt: c.expiresAt ? istDay(c.expiresAt) : '',
     });
     setShowForm(true);
   };
@@ -152,17 +148,7 @@ export const CouponsTab = () => {
     setFormError('');
 
     if (form.expiresAt) {
-      const todayStr = new Date().toISOString().split('T')[0];
-      if (form.expiresAt <= todayStr) {
-        setFormError('Expiration date cannot be today or in the past. It must be set to tomorrow or later.');
-        setSaving(false);
-        return;
-      }
-    }
-
-    if (form.expiresAt) {
-      const todayStr = new Date().toISOString().split('T')[0];
-      if (form.expiresAt <= todayStr) {
+      if (form.expiresAt <= istDay()) {
         setFormError('Expiration date cannot be today or in the past. It must be set to tomorrow or later.');
         setSaving(false);
         return;

@@ -24,8 +24,13 @@ export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange, cr
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
-  const apply = useCallback((next) => {
-    if (!alive.current || !next) return;
+  // Another order on the same screen starts clean, and a late answer about the previous one is ignored.
+  const showing = useRef(orderId);
+  showing.current = orderId;
+  useEffect(() => { setView(null); setError(''); setBusy(false); }, [orderId]);
+
+  const apply = useCallback((next, forOrder) => {
+    if (!alive.current || !next || forOrder !== showing.current) return;
     setView(next);
     onPaidChange(next.status === 'paid');
     if (next.status === 'paid') onModeChange('upi');
@@ -33,23 +38,23 @@ export default function CodUpiQr({ orderId, mode, onModeChange, onPaidChange, cr
 
   // On open (or after an app restart): is this order already paid by UPI, or is a QR still open?
   useEffect(() => {
-    getQr(orderId).then((res) => { const next = res?.data; if (next && next.status !== 'none') apply(next); }).catch(() => {});
+    getQr(orderId).then((res) => { const next = res?.data; if (next && next.status !== 'none') apply(next, orderId); }).catch(() => {});
   }, [orderId, apply, getQr]);
 
   const showQr = useCallback(async () => {
     setBusy(true); setError('');
-    try { apply((await createQr(orderId))?.data); }
+    try { apply((await createQr(orderId))?.data, orderId); }
     catch (e) {
-      if (!alive.current) return;
+      if (!alive.current || orderId !== showing.current) return;
       setError(e?.message || 'Online payment is not available right now. Collect cash instead.');
       onModeChange('cash');
-    } finally { if (alive.current) setBusy(false); }
+    } finally { if (alive.current && orderId === showing.current) setBusy(false); }
   }, [orderId, apply, onModeChange, createQr]);
 
   // Poll only while an active QR is on screen.
   useEffect(() => {
     if (mode !== 'upi' || view?.status !== 'active') return undefined;
-    const timer = setInterval(() => { getQr(orderId).then((res) => apply(res?.data)).catch(() => {}); }, POLL_MS);
+    const timer = setInterval(() => { getQr(orderId).then((res) => apply(res?.data, orderId)).catch(() => {}); }, POLL_MS);
     return () => clearInterval(timer);
   }, [mode, view?.status, orderId, apply, getQr]);
 

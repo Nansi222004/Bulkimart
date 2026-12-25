@@ -320,7 +320,7 @@ export function uniqueSponsoredProducts(rows, skipIds = []) {
 
 function SponsoredProductCard({ product, variantId, pilot, onOpen, width }) {
   const theme = useAppTheme();
-  const { addToCart, setActiveNav } = useUser();
+  const { addToCart } = useUser();
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [failed, setFailed] = useState(false);
   const available = product.fulfillmentType === 'digital' || product.stock > 0;
   const choose = product.variants.length > 1;
@@ -333,7 +333,6 @@ function SponsoredProductCard({ product, variantId, pilot, onOpen, width }) {
     try {
       const result = await addToCart(product, 1, variantId || undefined);
       if (result?.ok) setMessage('Added to cart');
-      else if (/sign in/i.test(result?.message || '')) setActiveNav('account');
       else if (result?.message) setMessage(result.message);
     } catch { setMessage('Could not add item. Try again.'); } finally { setBusy(false); }
   };

@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { useSeller } from '../context/SellerContext';
 import { ProductModal } from './ProductModal';
 
-// Keep in step with backend/constants/enums.js LOW_STOCK_THRESHOLD (the dashboard count uses it).
-const LOW_STOCK_THRESHOLD = 20;
+import { LOW_STOCK_THRESHOLD } from '../utils/stock';
 
 export const StockTab = () => {
   const {
     products,
+    productsLoading,
+    productsError,
+    fetchMyProducts,
     handleUpdateStock,
     selectedTypes,
     activeMode,
@@ -563,7 +565,13 @@ export const StockTab = () => {
         </div>
 
         {/* Quantities Table */}
-        {filteredProducts.length === 0 ? (
+        {productsError ? (
+          <div role="alert" style={{ textAlign: 'center', padding: '60px 0', color: '#b91c1c', fontSize: 13, fontWeight: 600 }}>
+            {productsError} <button type="button" onClick={() => fetchMyProducts()}>Retry</button>
+          </div>
+        ) : productsLoading && products.length === 0 ? (
+          <p role="status" style={{ textAlign: 'center', padding: '60px 0', color: '#64748b', fontSize: 13 }}>Loading stock…</p>
+        ) : filteredProducts.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '60px 0', color: '#64748b', fontSize: 13, fontWeight: 600 }}>
             No products found matching filters.
           </div>

@@ -22,7 +22,7 @@ import { describeFbbRates, getFbbChargePreview } from '../../services/fbb.api';
 import { DELIVERY_HINTS, DELIVERY_LABELS } from '../../utils/deliveryMethod';
 
 import {
-  GST_RATES, applyFieldDefaults, defaultEasyReturnsPolicy, MAX_PRODUCT_IMAGES, UNITS, blankVariant, buildCreateFormData, buildUpdateFormData,
+  GST_RATES, applyFieldDefaults, defaultEasyReturnsPolicy, MAX_PRODUCT_IMAGES, UNITS, UNIT_LABELS, blankVariant, buildCreateFormData, buildUpdateFormData,
   effectiveCategory, emptyForm, formFromProduct, picksForCategory, validateCategoryFields, validateProductForm,
 } from '../../utils/productForm';
 import { colors, radius, spacing, type } from '../../theme';
@@ -36,10 +36,10 @@ export default function ProductFormScreen({ route, navigation }) {
   const { seller, limits } = useAuth();
   const [form, setForm] = useState(() => (product ? formFromProduct(product) : emptyForm()));
   const [images, setImages] = useState([]);
-  const [replacePhotos, setReplacePhotos] = useState(!isEditing);
+  const [replacePhotos, setReplacePhotos] = useState(!isEditing || !product.images?.length); // nothing to replace: a draft without photos gets the picker at once
   const [tree, setTree] = useState([]);
   const [treeState, setTreeState] = useState('loading');
-  const [picks, setPicks] = useState({ l1: '', l2: '', l3: '' });
+  const [picks, setPicks] = useState({ l1: '', l2: '', l3: '', l4: '' });
   const [policy, setPolicy] = useState(null);
   const [policyState, setPolicyState] = useState('idle');
   const [policyAttempt, setPolicyAttempt] = useState(0);
@@ -254,16 +254,21 @@ export default function ProductFormScreen({ route, navigation }) {
           <>
             <OptionPicker label="Header category" required disabled={saving || treeState !== 'ready'} value={picks.l1} options={l1Options}
               placeholder={treeState === 'loading' ? 'Loading categories…' : 'Select header category'}
-              onChange={(v) => pick({ l1: v, l2: '', l3: '' })} />
+              onChange={(v) => pick({ l1: v, l2: '', l3: '', l4: '' })} />
             {category.l2List.length ? (
               <OptionPicker label="Main category" required disabled={saving} value={picks.l2}
                 options={category.l2List.map((c) => ({ value: String(c._id), label: c.name }))}
-                onChange={(v) => pick((p) => ({ ...p, l2: v, l3: '' }))} />
+                onChange={(v) => pick((p) => ({ ...p, l2: v, l3: '', l4: '' }))} />
             ) : null}
             {category.l3List.length ? (
               <OptionPicker label="Sub-category" required disabled={saving} value={picks.l3}
                 options={category.l3List.map((c) => ({ value: String(c._id), label: c.name }))}
-                onChange={(v) => pick((p) => ({ ...p, l3: v }))} />
+                onChange={(v) => pick((p) => ({ ...p, l3: v, l4: '' }))} />
+            ) : null}
+            {category.l4List.length ? (
+              <OptionPicker label="Product type" required disabled={saving} value={picks.l4}
+                options={category.l4List.map((c) => ({ value: String(c._id), label: c.name }))}
+                onChange={(v) => pick((p) => ({ ...p, l4: v }))} />
             ) : null}
             {category.id ? <Text style={type.small}>Listing category: {category.breadcrumb}</Text> : null}
           </>
@@ -440,7 +445,7 @@ export default function ProductFormScreen({ route, navigation }) {
               <AppInput style={styles.half} label={form.deliveryMethod === 'fbb' ? 'Stock (warehouse)' : 'Stock'} required={form.deliveryMethod !== 'fbb'} keyboardType="number-pad" value={String(v.stock ?? '')} editable={!saving && form.deliveryMethod !== 'fbb'} onChangeText={(t) => setVariant(i, 'stock', t.replace(/\D/g, ''))} />
               <AppInput style={styles.half} label="Weight (g)" keyboardType="decimal-pad" value={String(v.weight ?? '')} editable={!saving} onChangeText={(t) => setVariant(i, 'weight', t.replace(/[^0-9.]/g, ''))} />
             </View>
-            <OptionPicker label="Unit" value={v.unit || 'piece'} disabled={saving} options={UNITS.map((u) => ({ value: u, label: u }))} onChange={(u) => setVariant(i, 'unit', u)} />
+            <OptionPicker label="Unit" value={v.unit || 'piece'} disabled={saving} options={UNITS.map((u) => ({ value: u, label: UNIT_LABELS[u] }))} onChange={(u) => setVariant(i, 'unit', u)} />
           </View>
         ))}
         {showErrors && errors.variants.length ? <InlineNotice tone="error">{errorText(errors.variants)}</InlineNotice> : null}

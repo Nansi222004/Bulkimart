@@ -1,5 +1,5 @@
 import ModalPortal from '../../../components/ModalPortal';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const PING_WINDOW_SECONDS = 60; // same offer window as OrderPingModal — no server-provided expiry to prefer yet
 
@@ -17,7 +17,8 @@ export const ReturnPickupPingModal = ({ offer, onAccept, onDecline, onExpire }) 
 
   // Resets the clock whenever a genuinely new offer replaces this one —
   // dedup in DeliveryContext already keeps the SAME offer from re-triggering this.
-  useEffect(() => { setTimeLeft(PING_WINDOW_SECONDS); }, [offer?.returnId]);
+  const expired = useRef(false);
+  useEffect(() => { expired.current = false; setTimeLeft(PING_WINDOW_SECONDS); }, [offer?.returnId]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -29,7 +30,10 @@ export const ReturnPickupPingModal = ({ offer, onAccept, onDecline, onExpire }) 
   // Same split as OrderPingModal: running out the clock is not the rider
   // declining — acted on in its own effect, after render settles.
   useEffect(() => {
-    if (timeLeft === 0) (onExpire || onDecline)();
+    // Once per offer: the callbacks are new functions on every render of the page above.
+    if (timeLeft !== 0 || expired.current) return;
+    expired.current = true;
+    (onExpire || onDecline)();
   }, [timeLeft, onExpire, onDecline]);
 
   if (!offer) return null;

@@ -12,6 +12,8 @@ import { saveUserSession, clearUserSession, captureUserSession, isCurrentUserSes
 import { fetchProductDetail } from '../lib/productDetail';
 import { socket, connectSocket, disconnectSocket } from '../lib/socket';
 import { initPushNotifications, deregisterPushToken, setPushRecipient, getPushDeviceId } from '../lib/push';
+import { feedback } from '../lib/feedback';
+import { addGuestPurchase, forgetGuestPurchase, guestPurchase, rememberGuestPurchase } from '../lib/guestPurchase';
 import { rememberCommittedCheckout, committedCheckouts, deferCommittedCheckout } from '../lib/committedCheckout';
 import { readBrowsingLocation, saveBrowsingLocation, shouldPromptForLocation, rememberLocationChoice, validPoint, CURRENT_LOCATION } from '../lib/locationState';
 import { deviceAddressLabel, looksLikeCoordinates } from '../lib/gps';
@@ -400,6 +402,11 @@ export function UserProvider({ children }) {
       if (!ok) throw Object.assign(new Error(data.message || 'OTP verification failed'), { code: data.meta?.code || 'API_ERROR' });
       if (data.sessionRole !== 'buyer') throw new Error('Customer sign-in could not be completed. Please try again.');
       if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
+      // Bought something as a guest: it goes into the cart before the page changes, so checkout opens with it.
+      const purchase = guestPurchase();
+      forgetGuestPurchase();
+      const added = purchase && await addGuestPurchase(purchase, (method, path, body) => apiRequest(path, { method, auth: false, headers: { Authorization: `Bearer ${data.token}` }, body }));
+      if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
       saveUserSession(data);
       setCurrentUser(data.user);
       connectSocket(data.token, 'buyer', data.user._id);
@@ -420,6 +427,14 @@ export function UserProvider({ children }) {
         sessionStore.removeItem('bulkimart:product-return');
         if (saved && /^[a-f0-9]{24}$/i.test(saved.productId)) productReturn = saved;
       } catch { /* optional */ }
+      if (purchase && added.ok) {
+        destination = `/${purchase.next}`;
+        if (purchase.next === 'checkout') for (const reference of committedCheckouts(data.user._id)) if (!reference.deferred) deferCommittedCheckout(data.user._id, reference.key);
+      } else if (purchase) {
+        destination = productHref(purchase.productId, { variant: purchase.variantId || undefined });
+        // Signing in changes the page and clears notices; show this one after that.
+        setTimeout(() => feedback.notify(added.message, { type: 'error' }), 1200);
+      }
       router.dismissTo('/');
       if (destination !== '/') setTimeout(() => router.push(destination), 0);
       else if (productReturn) setTimeout(() => router.push(productHref(productReturn.productId, { purchase: 'wholesale', variant: /^[a-f0-9]{24}$/i.test(productReturn.variantId || '') ? productReturn.variantId : undefined })), 0);
@@ -585,6 +600,21 @@ export function UserProvider({ children }) {
     setDeliveryModeState(null);
   }, [activeMode]);
 
+  /**
+   * A guest tapped Buy Now or Add to Cart: straight to sign-up, and after it the item is in their cart with
+   * `next` ('checkout' or 'cart') open. Returns false for a signed-in customer.
+   */
+  const startGuestPurchase = ({ productId, variantId, returnOption, type, next = 'cart' }) => {
+    if (isSignedIn()) return false;
+    // A saved sign-in is still being checked: not a guest.
+    if (local.getItem('userToken')) { feedback.notify('Checking your sign-in. Please try again in a moment.', { type: 'info' }); return true; }
+    const nav = next === 'checkout' ? 'checkout' : 'account'; // both show the sign-in page to guests
+    rememberGuestPurchase({ productId: String(productId), variantId: variantId ? String(variantId) : '', returnOption, type, next, nav });
+    setActiveNav(nav);
+    return true;
+  };
+  useEffect(() => { const waiting = guestPurchase(); if (waiting && waiting.nav !== activeNav) forgetGuestPurchase(); }, [activeNav]);
+
   const cartCall = async (method, path, body) => {
     if (!isSignedIn()) return { ok: false, message: 'Please sign in to use your cart.' };
     try {
@@ -629,6 +659,7 @@ export function UserProvider({ children }) {
       return { ok: false, needsReturnOption: true, message: 'Choose a return option to add this item.' };
     }
     const resolvedVariantId = variantId || (variants.length === 1 ? (variants[0].id || variants[0]._id) : undefined);
+    if (startGuestPurchase({ productId, variantId: resolvedVariantId, returnOption: options.returnOption, type: product?.raw?.type || product?.type })) return { ok: false, signIn: true };
     const r = await cartCall('POST', '', { productId, qty, ...(resolvedVariantId ? { variantId: resolvedVariantId } : {}), ...(options.returnOption ? { returnOption: options.returnOption } : {}) });
     if (r.ok && r.data?.channel !== cartChannel) refreshCart();
     return { ...r, variantId: resolvedVariantId };
@@ -1127,7 +1158,7 @@ export function UserProvider({ children }) {
   }, [sessionKey]);
 
   const value = {
-    currentUser, logoutUser, sendOtp, verifyOtp, updateUserProfile, saveProfile, fetchProfile, session: restoredSession,
+    currentUser, logoutUser, startGuestPurchase, sendOtp, verifyOtp, updateUserProfile, saveProfile, fetchProfile, session: restoredSession,
     activeMode, setActiveMode, productTab, setProductTab, activeNav, setActiveNav, replaceNav, activeSubNav, setActiveSubNav, popSubNav,
     isVoiceModalOpen, setIsVoiceModalOpen, openVoiceSearch, closeVoiceSearch,
     imageSearchRequest, setImageSearchRequest, openImageSearch, pendingVoiceQuery, setPendingVoiceQuery,

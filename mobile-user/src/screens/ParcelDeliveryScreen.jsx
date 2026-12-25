@@ -16,7 +16,7 @@ import { on, EVENTS } from '../lib/events';
 import { CustomerPage } from '../components/Shell';
 import { Spinner, Text, TextInput } from '../components/ui';
 import { newIdempotencyKey } from '../components/services/ServicePayment';
-import { parcelBookingEnabled, parcelBookingReady } from '../components/services/ServiceEntries';
+import { parcelBookingReady } from '../components/services/ServiceEntries';
 import { PBtn, PCard, PSheet, parcelTint, ParcelBookingFlow, ParcelCustomerStatus, ParcelMap, ParcelOrderCard, latestRiderPoint } from '../components/parcels/ParcelUI';
 import { bookAgainDraft, parcelCustomerStatus, parcelHeaders, parcelMoney, parcelRequest } from '../components/parcels/parcelLogic';
 import { loadParcelCatalogue, savedParcelCatalogue } from '../components/parcels/parcelCatalogue';
@@ -168,6 +168,9 @@ function ParcelDelivery() {
     setCheckoutActive(true);
     try {
       const c = await parcelRequest(`/bookings/${b._id}/payment`, { method: 'POST', headers: { 'Idempotency-Key': paymentKey.current }, body: JSON.stringify({ policyVersion: b.policyVersion, acceptTerms: true }) });
+      // Checkout is opening: a later try is a new attempt (the server refuses the key of one that failed).
+      // A request that never got this far keeps its key, so retrying it cannot start a second payment.
+      paymentKey.current = newIdempotencyKey();
       const result = await openRazorpayCheckout(c.data, parcelHeaders());
       if (result.ok) { setJustBooked(b._id); setBooking(previous => (previous?._id === b._id ? { ...previous, paymentStatus: 'paid', status: result.bookingStatus || 'searching_for_driver' } : previous)); }
       setNotice(result.ok ? 'Payment successful. We’re arranging your pickup.' : result.cancelled ? 'Payment was not completed. You can continue when you’re ready.' : result.message);

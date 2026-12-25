@@ -84,11 +84,17 @@ export default function OrderDetailScreen({ route, navigation }) {
     } finally { if (alive.current) setBusy(false); }
   };
 
+  const askingReject = useRef(false);
   const onAction = (action) => {
     if (action.selfDeliver) { setPrompt({ kind: 'self_otp', action }); return; }
     if (action.reject) {
       if (order.vendorDecision?.status !== 'accepted') { setPrompt({ kind: 'reject', action }); return; }
-      getSellerCancelStanding().catch(() => null).then((standing) => { if (alive.current) setPrompt({ kind: 'reject', action, warning: cancelWarning(standing) }); });
+      if (askingReject.current) return;
+      askingReject.current = true; setBusy(true);
+      getSellerCancelStanding().catch(() => null).then((standing) => {
+        askingReject.current = false;
+        if (alive.current) { setBusy(false); setPrompt({ kind: 'reject', action, warning: cancelWarning(standing) }); }
+      });
       return;
     }
     if (action.setup) {
@@ -156,7 +162,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   const returnDescription = order.returnDescription || order.returnRequest?.customerDescription;
 
   return (
-    <Screen onRefresh={() => load()} refreshing={false}>
+    <Screen onRefresh={() => load()} refreshing={loading}>
       <Card title={order.orderNo} right={<StatusPill status={order.status} label={order.displayStatus || ORDER_LABEL[order.status] || order.status} />}>
         <KeyValueRow label="Placed" value={fullDate(order.placedAt)} />
         <KeyValueRow label="Storefront" value={order.channel === 'grocery' ? 'Quick Commerce' : 'E-Commerce'} />

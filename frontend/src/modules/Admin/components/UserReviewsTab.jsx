@@ -66,12 +66,8 @@ export const UserReviewsTab = () => {
 
 }});};
 
-  const handleDelete = async (id) => {
-    return ui.perform('Delete this review permanently? Rejecting hides it and keeps the record.', async () => {
-    return act(id, () => deleteCustomerReview(id));
-
-});
-};
+  // deleteCustomerReview opens its own confirmation, so nothing is asked here first.
+  const handleDelete = (id) => act(id, () => deleteCustomerReview(id));
 
   return (
     <>

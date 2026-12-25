@@ -255,6 +255,65 @@ export const CategoryImagePicker = ({ file, existingUrl = '', onPick }) => {
   );
 };
 
+/** Which storefront(s) a new category goes to. Each storefront has its own categories, so "both" makes one in each. */
+const SectionChoice = ({ both, onChange, section, other }) => (
+  <fieldset style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: 12, margin: 0, display: 'flex', flexDirection: 'column', gap: 8, backgroundColor: '#f8fafc' }}>
+    <legend style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase', padding: '0 4px' }}>Add to</legend>
+    {[[false, `${section} only`], [true, `Both ${section} and ${other}`]].map(([value, label]) => (
+      <label key={label} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, color: '#334155', cursor: 'pointer' }}>
+        <input type="radio" name="category-section" checked={both === value} onChange={() => onChange(value)} style={{ width: 16, height: 16 }} />
+        {label}
+      </label>
+    ))}
+    {both && <span style={{ fontSize: 11.5, color: '#64748b' }}>Missing parent categories are also made in {other}. Later changes are made in each section separately.</span>}
+  </fieldset>
+);
+
+/** One level of the hierarchy explorer. Without `onSelect` its rows are plain labels (the last level). */
+const ExplorerColumn = ({ title, icon, rows, selectedId, onSelect, prompt }) => (
+  <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ fontSize: 14 }}>{icon}</span>
+        <span style={{ fontSize: 13, fontWeight: 800, color: '#334155' }}>{title}</span>
+      </div>
+      <span style={{ fontSize: 10, fontWeight: 800, backgroundColor: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: 10 }}>{rows ? rows.length : 0}</span>
+    </div>
+    {!rows ? (
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', padding: 20 }}>
+        <span style={{ fontSize: 32, marginBottom: 12 }}>➡️</span>
+        <p style={{ margin: 0, fontSize: 12, fontWeight: 600, textAlign: 'center', lineHeight: 1.5 }}>{prompt}</p>
+      </div>
+    ) : (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', flex: 1, maxHeight: '420px' }}>
+        {rows.map((row) => {
+          const isSelected = selectedId === row._id;
+          const Row = onSelect ? 'button' : 'div';
+          return (
+            <Row
+              key={row._id}
+              {...(onSelect ? { type: 'button', onClick: () => onSelect(row._id) } : {})}
+              style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px',
+                border: '1.5px solid', borderColor: isSelected ? '#8b5cf6' : '#f1f5f9', borderRadius: 12,
+                backgroundColor: isSelected ? 'rgba(139, 92, 246, 0.05)' : '#ffffff',
+                cursor: onSelect ? 'pointer' : 'default', textAlign: 'left',
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <span style={{ fontSize: 16 }}>{icon}</span>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b', overflowWrap: 'anywhere' }}>{row.name}</span>
+              </span>
+              {onSelect && <span style={{ color: isSelected ? '#8b5cf6' : '#94a3b8', fontSize: 12 }}>❯</span>}
+            </Row>
+          );
+        })}
+        {rows.length === 0 && <span style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 20 }}>Nothing at this level yet.</span>}
+      </div>
+    )}
+  </div>
+);
+
 export const CategoriesTab = ({ subTab }) => {
   const ui = useFeedback();
   const { triggerToast, openDeleteDialog } = useAdmin();
@@ -266,7 +325,7 @@ export const CategoriesTab = ({ subTab }) => {
   const [sortBy, setSortBy] = useState('Newest');
 
   // ==========================================================================
-  // LIVE CATEGORY TREE — GET /api/categories/tree (3 levels).
+  // LIVE CATEGORY TREE — GET /api/categories/tree (4 levels).
   // Everything below derives from the database; nothing is hardcoded, and every
   // create/delete is persisted so it survives a refresh.
   // ==========================================================================
@@ -292,6 +351,7 @@ export const CategoriesTab = ({ subTab }) => {
     localStorage.setItem('adminCategoryChannel', next);   // survive a refresh
     setSelectedHeader('');
     setSelectedLevel2('');
+    setSelectedLevel3('');
     setHeaderFilter('All');
     setLevel2Filter('All');
     setSearchQuery('');
@@ -319,6 +379,7 @@ export const CategoriesTab = ({ subTab }) => {
   React.useEffect(() => { loadTree(); }, [loadTree]);
 
   const sectionLabel = (SECTIONS.find((s) => s.key === channel) || SECTIONS[0]).label;
+  const otherSectionLabel = SECTIONS.find((s) => s.key !== channel).label;
 
   // Flatten the tree into the three shapes this screen renders.
   const headerCategories = React.useMemo(
@@ -354,42 +415,46 @@ export const CategoriesTab = ({ subTab }) => {
     [tree]
   );
 
+  // Everything below Level 2: subcategories (Level 3) and the product types under them (Level 4).
   const subCategories = React.useMemo(
     () => tree.flatMap((l1) =>
-      (l1.children || []).flatMap((l2) =>
-        (l2.children || []).map((l3) => ({
-          id: l3._id, name: l3.name,
-          parentL1: l1.name, parentL2: l2.name, parentId: l2._id,
-          slug: l3.slug, type: l3.type,
-          status: l3.isActive ? 'active' : 'inactive',
-          isPopular: l3.isPopular || false,
-          showOnHome: l3.showOnHome || false,
-          icon: l3.icon || '',
-          image: l3.image || '',
-        }))
-      )
+      (l1.children || []).flatMap((l2) => {
+        const row = (node, level, parent, parentPath) => ({
+          id: node._id, name: node.name, level,
+          parentL1: l1.name, mainId: l2._id, parentPath, parentId: parent._id,
+          slug: node.slug, type: node.type,
+          status: node.isActive ? 'active' : 'inactive',
+          isPopular: node.isPopular || false,
+          showOnHome: node.showOnHome || false,
+          icon: node.icon || '',
+          image: node.image || '',
+        });
+        return (l2.children || []).flatMap((l3) => [
+          row(l3, 3, l2, l2.name),
+          ...(l3.children || []).map((l4) => row(l4, 4, l3, `${l2.name} › ${l3.name}`)),
+        ]);
+      })
     ),
     [tree]
   );
 
-  // Explorer columns, derived from the live tree instead of fixed lookup tables.
-  const level2Map = React.useMemo(() => {
-    const m = {};
-    tree.forEach((l1) => { m[l1.name] = (l1.children || []).map((c) => c.name); });
-    return m;
-  }, [tree]);
-
-  const subcategoryMap = React.useMemo(() => {
-    const m = {};
-    tree.forEach((l1) => (l1.children || []).forEach((l2) => {
-      m[l2.name] = (l2.children || []).map((c) => c.name);
-    }));
-    return m;
-  }, [tree]);
+  // Where a subcategory can be put: under a Level 2 category, or under a Level 3 one (making it Level 4).
+  const subParents = React.useMemo(
+    () => mainCategories.flatMap((m) => [
+      { id: m.id, name: m.name, type: m.type, level: 2, status: m.status, label: `${m.parent} › ${m.name}` },
+      ...subCategories.filter((s) => s.level === 3 && s.parentId === m.id)
+        .map((s) => ({ id: s.id, name: s.name, type: s.type, level: 3, status: s.status, label: `${m.parent} › ${m.name} › ${s.name}` })),
+    ]),
+    [mainCategories, subCategories]
+  );
 
   // State for Column selections (Explorer Tab)
   const [selectedHeader, setSelectedHeader] = useState('');
   const [selectedLevel2, setSelectedLevel2] = useState('');
+  const [selectedLevel3, setSelectedLevel3] = useState('');
+  const level2Nodes = tree.find((n) => n._id === selectedHeader)?.children;
+  const level3Nodes = level2Nodes?.find((n) => n._id === selectedLevel2)?.children;
+  const level4Nodes = level3Nodes?.find((n) => n._id === selectedLevel3)?.children;
 
   // State for Modals
   const [showAddHeaderModal, setShowAddHeaderModal] = useState(false);
@@ -398,6 +463,14 @@ export const CategoriesTab = ({ subTab }) => {
   const [newCategoryImage, setNewCategoryImage] = useState(null), [newSubcategoryImage, setNewSubcategoryImage] = useState(null);
   useEffect(() => { if (!showAddCategoryModal) setNewCategoryImage(null); }, [showAddCategoryModal]);
   useEffect(() => { if (!showAddSubcategoryModal) setNewSubcategoryImage(null); }, [showAddSubcategoryModal]);
+  // "Add to": this section only, or the other one as well.
+  const [addToBoth, setAddToBoth] = useState(false);
+  useEffect(() => { if (!showAddHeaderModal && !showAddCategoryModal && !showAddSubcategoryModal) setAddToBoth(false); }, [showAddHeaderModal, showAddCategoryModal, showAddSubcategoryModal]);
+  const createdToast = (message, res) => {
+    const body = res?.data?.category ? res.data : res;
+    if (body?.copyError) triggerToast(`${message} It could not be added to ${otherSectionLabel}: ${body.copyError}`, { type: 'error' });
+    else triggerToast(body?.copied ? `${message} ${body.copied.created ? 'Also added to' : 'It was already in'} ${otherSectionLabel}.` : message);
+  };
   // Plain JSON unless a picture was chosen, as for header categories.
   const postCategory = (fields, image) => {
     if (!image) return authPost('/api/categories', fields);
@@ -434,7 +507,7 @@ export const CategoriesTab = ({ subTab }) => {
     showOnHome: false,
   });
 
-  // New Subcategory form values (Level 3)
+  // New Subcategory form values (Level 3 or 4). parentL2 is the id of the category it goes under.
   const [newSubcategory, setNewSubcategory] = useState({
     name: '',
     slug: '',
@@ -479,18 +552,20 @@ export const CategoriesTab = ({ subTab }) => {
   const addImageInputRef = React.useRef(null);
   const editImageInputRef = React.useRef(null);
 
-  const handleHeaderClick = (name) => {
-    setSelectedHeader(name);
-    setSelectedLevel2(''); // Reset level 2 and sub
+  const handleHeaderClick = (id) => {
+    setSelectedHeader(id);
+    setSelectedLevel2('');
+    setSelectedLevel3('');
   };
 
-  const handleLevel2Click = (name) => {
-    setSelectedLevel2(name);
+  const handleLevel2Click = (id) => {
+    setSelectedLevel2(id);
+    setSelectedLevel3('');
   };
 
   // ==========================================================================
-  // CREATE — all three levels persist via POST /api/categories.
-  // Level is expressed purely by `parent`: null = header, L1 = main, L2 = sub.
+  // CREATE — all four levels persist via POST /api/categories.
+  // Level is expressed purely by `parent`: null = header, L1 = main, L2 = sub, L3 = product type.
   // ==========================================================================
 
   const handleAddHeaderSubmit = async (e) => {
@@ -510,22 +585,24 @@ export const CategoriesTab = ({ subTab }) => {
         isPopular: newHeader.isPopular,
         showOnHome: newHeader.showOnHome,
         showInNav: newHeader.showInNav,
+        bothChannels: addToBoth,
       };
 
       // Only pay the FormData/multipart cost when a file was actually
       // chosen — every other field keeps going through plain JSON, same as
       // before this feature existed.
+      let res;
       if (headerIconFile || headerImageFile) {
         const fd = new FormData();
         Object.entries(fields).forEach(([k, v]) => { if (v !== undefined) fd.append(k, v); });
         if (headerIconFile) fd.append('icon', headerIconFile);
         if (headerImageFile) fd.append('image', headerImageFile);
-        await authPost('/api/categories', fd);
+        res = await authPost('/api/categories', fd);
       } else {
-        await authPost('/api/categories', fields);
+        res = await authPost('/api/categories', fields);
       }
 
-      triggerToast(`Header category "${newHeader.name}" created.`);
+      createdToast(`Header category "${newHeader.name}" created.`, res);
       await loadTree();
       setNewHeader({
         name: '', slug: '', bg: '#FF1E1E', textColor: '#111111', iconColor: '#111111',
@@ -551,7 +628,7 @@ export const CategoriesTab = ({ subTab }) => {
     if (!parent) { triggerToast('Parent header not found.'); return; }
 
     try {
-      await postCategory({
+      const res = await postCategory({
         name: newCategory.name.trim(),
         type: parent.type,          // a child always lives in its parent's channel
         parent: parent.id,          // => Level 2 (main)
@@ -559,8 +636,9 @@ export const CategoriesTab = ({ subTab }) => {
         isActive: newCategory.status === 'Active',
         isPopular: newCategory.isPopular,
         showOnHome: newCategory.showOnHome,
+        bothChannels: addToBoth,
       }, newCategoryImage);
-      triggerToast(`"${newCategory.name}" created under "${parent.name}".`);
+      createdToast(`"${newCategory.name}" created under "${parent.name}".`, res);
       await loadTree();
       setNewCategory({ name: '', slug: '', parentHeader: '', status: 'Active', isPopular: false, showOnHome: false });
       setShowAddCategoryModal(false);
@@ -576,21 +654,22 @@ export const CategoriesTab = ({ subTab }) => {
       return;
     }
 
-    // parentL2 holds the Level 2 category's id: names can repeat under different headers.
-    const parent = mainCategories.find((m) => m.id === newSubcategory.parentL2);
+    // An id, not a name: names can repeat under different headers.
+    const parent = subParents.find((m) => m.id === newSubcategory.parentL2);
     if (!parent) { triggerToast('Parent category not found.'); return; }
 
     try {
-      await postCategory({
+      const res = await postCategory({
         name: newSubcategory.name.trim(),
         type: parent.type,
-        parent: parent.id,          // => Level 3 (sub)
+        parent: parent.id,          // => Level 3 (sub) or Level 4 (product type)
         sortOrder: subCategories.filter((sc) => sc.parentId === parent.id).length + 1,
         isActive: newSubcategory.status === 'Active',
         isPopular: newSubcategory.isPopular,
         showOnHome: newSubcategory.showOnHome,
+        bothChannels: addToBoth,
       }, newSubcategoryImage);
-      triggerToast(`Subcategory "${newSubcategory.name}" created under "${parent.name}".`);
+      createdToast(`"${newSubcategory.name}" created under "${parent.label}".`, res);
       await loadTree();
       setNewSubcategory({ name: '', slug: '', parentL2: '', status: 'Active', isPopular: false, showOnHome: false });
       setShowAddSubcategoryModal(false);
@@ -643,7 +722,7 @@ export const CategoriesTab = ({ subTab }) => {
         // If parent ID is a name, find the category object
         const resolvedParent = editingCategory.level === 2
           ? headerCategories.find(h => h.id === editForm.parent || h.name === editForm.parent)
-          : mainCategories.find(m => m.id === editForm.parent || m.name === editForm.parent);
+          : subParents.find(m => m.id === editForm.parent);
         if (resolvedParent) {
           payload.parent = resolvedParent.id;
         }
@@ -685,6 +764,29 @@ export const CategoriesTab = ({ subTab }) => {
       await loadTree();
     },
   });
+
+  // An existing category, with everything below it, into the other section too.
+  const copyToOther = async (c) => {
+    const go = await ui.ask({
+      title: `Add to ${otherSectionLabel}?`,
+      message: `"${c.name}" and everything below it will also be made in ${otherSectionLabel}, with the same pictures and Category Fields. Categories already there are not changed. Products are not copied.`,
+      confirmLabel: `Add to ${otherSectionLabel}`,
+    });
+    if (!go) return;
+    try {
+      const res = await authPost(`/api/categories/${c.id}/copy`);
+      triggerToast(res?.message || `Added to ${otherSectionLabel}.`);
+      await loadTree();
+    } catch (err) {
+      triggerToast(err.message, { type: 'error' });
+    }
+  };
+  const copyButton = (c) => !c.isSystem && (
+    <button type="button" onClick={() => copyToOther(c)} title={`Also add to ${otherSectionLabel}`} aria-label={`Also add ${c.name} to ${otherSectionLabel}`}
+      style={{ background: 'none', border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer', padding: '3px 8px', color: '#475569', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}>
+      + {otherSectionLabel}
+    </button>
+  );
 
   const handleDeleteHeader = (id, name) => removeCategory(id, name, 'Header category');
   const handleDeleteCategory = (id, name) => removeCategory(id, name, 'Category');
@@ -748,7 +850,7 @@ export const CategoriesTab = ({ subTab }) => {
           </div>
           <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.6 }}>
             Add a header category to start building the {sectionLabel} catalogue.
-            <br />Header → Main → Sub, up to three levels.
+            <br />Header → Main → Sub → Product type, up to four levels.
           </div>
         </div>
       )}
@@ -802,12 +904,13 @@ export const CategoriesTab = ({ subTab }) => {
                   <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#8b5cf6' }} />
                   Level 2: <strong style={{ color: '#0f172a' }}>{mainCategories.length}</strong>
                 </span>
-                <span style={{ whiteSpace: 'nowrap' }}>Subcategories: <strong style={{ color: '#0f172a' }}>{subCategories.length}</strong></span>
+                <span style={{ whiteSpace: 'nowrap' }}>Subcategories: <strong style={{ color: '#0f172a' }}>{subCategories.filter((c) => c.level === 3).length}</strong></span>
+                <span style={{ whiteSpace: 'nowrap' }}>Product types: <strong style={{ color: '#0f172a' }}>{subCategories.filter((c) => c.level === 4).length}</strong></span>
               </div>
             </div>
           </div>
 
-          {/* 3-Column Panel Explorer grid */}
+          {/* One column per level */}
           <div className="sa-cat-explorer-grid">
             
             {/* Column 1: Header Categories */}
@@ -848,11 +951,11 @@ export const CategoriesTab = ({ subTab }) => {
                 {headerCategories
                   .filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
                   .map(c => {
-                    const isSelected = selectedHeader === c.name;
+                    const isSelected = selectedHeader === c.id;
                     return (
                       <button
                         key={c.id}
-                        onClick={() => handleHeaderClick(c.name)}
+                        onClick={() => handleHeaderClick(c.id)}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -881,106 +984,12 @@ export const CategoriesTab = ({ subTab }) => {
               </div>
             </div>
 
-            {/* Column 2: Level 2 Categories */}
-            <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 14 }}>📂</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: '#334155' }}>Level 2 Categories</span>
-                </div>
-                <span style={{ fontSize: 10, fontWeight: 800, backgroundColor: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: 10 }}>
-                  {selectedHeader ? (level2Map[selectedHeader] || []).length : 0}
-                </span>
-              </div>
-
-              {!selectedHeader ? (
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', padding: 20 }}>
-                  <span style={{ fontSize: 32, marginBottom: 12 }}>➡️</span>
-                  <p style={{ margin: 0, fontSize: 12, fontWeight: 600, textAlign: 'center', lineHeight: 1.5 }}>
-                    Select a Header Category<br />to view its contents
-                  </p>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', flex: 1, maxHeight: '420px' }}>
-                  {(level2Map[selectedHeader] || []).map(lvl2 => {
-                    const isSelected = selectedLevel2 === lvl2;
-                    return (
-                      <button
-                        key={lvl2}
-                        onClick={() => handleLevel2Click(lvl2)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '10px 14px',
-                          border: '1.5px solid',
-                          borderColor: isSelected ? '#8b5cf6' : '#f1f5f9',
-                          borderRadius: 12,
-                          backgroundColor: isSelected ? 'rgba(139, 92, 246, 0.05)' : '#ffffff',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ fontSize: 16 }}>📂</span>
-                          <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b' }}>{lvl2}</span>
-                        </div>
-                        <span style={{ color: isSelected ? '#8b5cf6' : '#94a3b8', fontSize: 12 }}>❯</span>
-                      </button>
-                    );
-                  })}
-                  {(level2Map[selectedHeader] || []).length === 0 && (
-                    <span style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 20 }}>No Level 2 categories found.</span>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Column 3: Subcategories */}
-            <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 14 }}>🏷️</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: '#334155' }}>Subcategories</span>
-                </div>
-                <span style={{ fontSize: 10, fontWeight: 800, backgroundColor: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: 10 }}>
-                  {selectedLevel2 ? (subcategoryMap[selectedLevel2] || []).length : 0}
-                </span>
-              </div>
-
-              {!selectedLevel2 ? (
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', padding: 20 }}>
-                  <span style={{ fontSize: 32, marginBottom: 12 }}>➡️</span>
-                  <p style={{ margin: 0, fontSize: 12, fontWeight: 600, textAlign: 'center', lineHeight: 1.5 }}>
-                    Select a Level 2 Category<br />to view subcategories
-                  </p>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', flex: 1, maxHeight: '420px' }}>
-                  {(subcategoryMap[selectedLevel2] || []).map(sub => (
-                    <div
-                      key={sub}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        padding: '10px 14px',
-                        border: '1.5px solid #f1f5f9',
-                        borderRadius: 12,
-                        backgroundColor: '#ffffff'
-                      }}
-                    >
-                      <span style={{ fontSize: 16 }}>🏷️</span>
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b' }}>{sub}</span>
-                    </div>
-                  ))}
-                  {(subcategoryMap[selectedLevel2] || []).length === 0 && (
-                    <span style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 20 }}>No leaf subcategories found.</span>
-                  )}
-                </div>
-              )}
-            </div>
+            <ExplorerColumn title="Level 2 Categories" icon="📂" rows={selectedHeader ? level2Nodes || [] : null}
+              selectedId={selectedLevel2} onSelect={handleLevel2Click} prompt="Select a Header Category to view its contents" />
+            <ExplorerColumn title="Subcategories" icon="🏷️" rows={selectedLevel2 ? level3Nodes || [] : null}
+              selectedId={selectedLevel3} onSelect={setSelectedLevel3} prompt="Select a Level 2 Category to view subcategories" />
+            <ExplorerColumn title="Product Types (Level 4)" icon="🔖" rows={selectedLevel3 ? level4Nodes || [] : null}
+              prompt="Select a Subcategory to view its product types" />
 
           </div>
         </div>
@@ -1104,6 +1113,7 @@ export const CategoriesTab = ({ subTab }) => {
                       </td>
                       <td style={{ padding: '14px 20px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                          {copyButton(c)}
                           <button
                             onClick={() => handleEditClick(c, 1)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#64748b' }}
@@ -1333,6 +1343,7 @@ export const CategoriesTab = ({ subTab }) => {
                       </td>
                       <td style={{ padding: '14px 20px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                          {copyButton(c)}
                           <button 
                             onClick={() => handleEditClick(c, 2)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#64748b' }}
@@ -1369,7 +1380,7 @@ export const CategoriesTab = ({ subTab }) => {
             <div style={{ textAlign: 'left' }}>
               <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#0f172a' }}>Subcategories</h2>
               <p style={{ margin: '4px 0 0 0', fontSize: 13, color: '#64748b', fontWeight: 500 }}>
-                Manage level 3 categories linked to secondary categories
+                Manage Level 3 categories and the Level 4 product types under them
               </p>
             </div>
             
@@ -1458,7 +1469,7 @@ export const CategoriesTab = ({ subTab }) => {
             >
               <option value="All">All Level 2 Categories</option>
               {mainCategories.map(c => (
-                <option key={c.id} value={c.name}>{c.name}</option>
+                <option key={c.id} value={c.id}>{c.parent} › {c.name}</option>
               ))}
             </select>
 
@@ -1505,7 +1516,7 @@ export const CategoriesTab = ({ subTab }) => {
               <tbody>
                 {subCategories
                   .filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                  .filter(c => level2Filter === 'All' ? true : c.parentL2 === level2Filter)
+                  .filter(c => level2Filter === 'All' ? true : c.mainId === level2Filter)
                   .map(c => (
                     <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: 13, color: '#0f172a' }}>
                       <td style={{ padding: '14px 20px' }}>
@@ -1536,7 +1547,8 @@ export const CategoriesTab = ({ subTab }) => {
                       <td style={{ padding: '14px 20px', textAlign: 'left' }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                           <span style={{ fontSize: 9.5, color: '#94a3b8', fontWeight: 700 }}>• {c.parentL1}</span>
-                          <span style={{ fontSize: 12, color: '#334155', fontWeight: 800 }}>{c.parentL2}</span>
+                          <span style={{ fontSize: 12, color: '#334155', fontWeight: 800 }}>{c.parentPath}</span>
+                          <span style={{ fontSize: 9.5, color: '#94a3b8', fontWeight: 700 }}>Level {c.level}</span>
                         </div>
                       </td>
                       <td style={{ padding: '14px 20px', color: '#64748b', fontFamily: 'monospace' }}>{c.slug}</td>
@@ -1556,8 +1568,9 @@ export const CategoriesTab = ({ subTab }) => {
                       </td>
                       <td style={{ padding: '14px 20px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                          {copyButton(c)}
                           <button 
-                            onClick={() => handleEditClick(c, 3)}
+                            onClick={() => handleEditClick(c, c.level)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#64748b' }}
                             title="Edit"
                           >
@@ -1643,6 +1656,8 @@ export const CategoriesTab = ({ subTab }) => {
                 onImagePick={setHeaderImageFile}
                 imageInputRef={addImageInputRef}
               />
+
+              <SectionChoice both={addToBoth} onChange={setAddToBoth} section={sectionLabel} other={otherSectionLabel} />
 
               {/* Color pickers grid */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
@@ -1895,6 +1910,8 @@ export const CategoriesTab = ({ subTab }) => {
               
               <CategoryImagePicker file={newCategoryImage} onPick={setNewCategoryImage} />
 
+              <SectionChoice both={addToBoth} onChange={setAddToBoth} section={sectionLabel} other={otherSectionLabel} />
+
               {/* Input Fields */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 
@@ -2069,12 +2086,14 @@ export const CategoriesTab = ({ subTab }) => {
               
               <CategoryImagePicker file={newSubcategoryImage} onPick={setNewSubcategoryImage} />
 
+              <SectionChoice both={addToBoth} onChange={setAddToBoth} section={sectionLabel} other={otherSectionLabel} />
+
               {/* Input Fields */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 
-                {/* Parent Category (Level 2) dropdown selector */}
+                {/* Parent: a Level 2 category, or a Level 3 one for a product type */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <label style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Parent Category (Level 2)</label>
+                  <label style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Parent Category</label>
                   <select 
                     required
                     value={newSubcategory.parentL2}
@@ -2082,14 +2101,14 @@ export const CategoriesTab = ({ subTab }) => {
                     style={{ border: '1.5px solid #cbd5e1', borderRadius: 8, padding: 10, fontSize: 12.5, fontWeight: 700, outline: 'none', cursor: 'pointer', backgroundColor: '#fff' }}
                   >
                     <option value="">Select Parent Category</option>
-                    {mainCategories.map(c => (
-                      <option key={c.id} value={c.id}>{c.parent} › {c.name}{c.status === 'inactive' ? ' (inactive)' : ''}</option>
+                    {subParents.map(c => (
+                      <option key={c.id} value={c.id}>{c.label}{c.status === 'inactive' ? ' (inactive)' : ''}</option>
                     ))}
                   </select>
                   <span style={{ fontSize: 11.5, color: '#64748b' }}>
                     {mainCategories.length === 0
                       ? `The ${sectionLabel} catalogue has no Level 2 categories yet. Add one under Categories → Main Categories first, then add subcategories to it.`
-                      : `Only Level 2 categories are listed. To use another header, first add a Level 2 category under it (Main Categories).`}
+                      : `Pick a Level 2 category to add a subcategory (Fashion › Men Fashion → Top Wear), or a subcategory to add a product type under it (Fashion › Men Fashion › Top Wear → Shirt).`}
                   </span>
                 </div>
 
@@ -2232,7 +2251,7 @@ export const CategoriesTab = ({ subTab }) => {
               boxSizing: 'border-box'
             }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900, color: '#0f172a' }}>
-                Edit {editingCategory.level === 1 ? 'Header' : editingCategory.level === 2 ? 'Category' : 'Subcategory'} Details
+                Edit {editingCategory.level === 1 ? 'Header' : editingCategory.level === 2 ? 'Category' : editingCategory.level === 3 ? 'Subcategory' : 'Product Type'} Details
               </h3>
               <button 
                 onClick={() => { setShowEditModal(false); setEditingCategory(null); setEditIconFile(null); setEditImageFile(null); }}
@@ -2267,11 +2286,11 @@ export const CategoriesTab = ({ subTab }) => {
               {/* Input Fields */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
-                {/* Parent Category selector (for Level 2 and Level 3) */}
+                {/* Parent Category selector (every level below the header) */}
                 {editingCategory.level > 1 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <label style={{ fontSize: 11, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
-                      Parent {editingCategory.level === 2 ? 'Header' : 'Category (Level 2)'}
+                      Parent {editingCategory.level === 2 ? 'Header' : 'Category'}
                     </label>
                     <select 
                       required
@@ -2282,7 +2301,7 @@ export const CategoriesTab = ({ subTab }) => {
                       <option value="">Select Parent</option>
                       {editingCategory.level === 2 
                         ? headerCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)
-                        : mainCategories.map(c => <option key={c.id} value={c.id}>{c.parent} › {c.name}{c.status === 'inactive' ? ' (inactive)' : ''}</option>)
+                        : subParents.filter(c => c.id !== editingCategory.id).map(c => <option key={c.id} value={c.id}>{c.label}{c.status === 'inactive' ? ' (inactive)' : ''}</option>)
                       }
                     </select>
                   </div>

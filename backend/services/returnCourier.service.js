@@ -6,6 +6,7 @@ import User from '../models/User.js';
 import Product from '../models/Product.js';
 import * as provider from './shiprocket.service.js';
 import { httpError } from '../utils/response.js';
+import { istDay } from '../utils/istYmd.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { notifySeller, NOTIFICATION_EVENT } from './notification.service.js';
 import { originSeller } from './fulfilmentOrigin.service.js';
@@ -32,7 +33,7 @@ export const buildReversePayload = ({ ret, order, item, seller, customer, produc
   const weight = Number.isFinite(unitGrams) && unitGrams > 0 ? unitGrams * ret.quantity / 1000 : order.shiprocket?.package?.weight;
   const payload = {
     order_id: `RET-${ret._id}-${(ret.reverseBooking?.attemptCount || 0) + 1}`,
-    order_date: new Date().toISOString().slice(0, 10),
+    order_date: istDay(),
     pickup_customer_name: text(from.name), pickup_address: text(from.line1), pickup_address_2: text(from.line2),
     pickup_city: text(from.city), pickup_state: text(from.state), pickup_country: 'India', pickup_pincode: text(from.pincode),
     // Shiprocket needs a pickup email; phone-only customers use the platform's order address.

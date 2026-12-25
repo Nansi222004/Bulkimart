@@ -142,7 +142,8 @@ export default function OrdersScreen({ navigation, route }) {
         ...(data.slips?.length ? [{ text: 'Print / Save PDF', onPress: async () => {
           try {
             const link = await getPicklistPrintLink(data.slips.map((s) => String(s.orderId)));
-            await Linking.openURL(`${API_BASE_URL}${link?.data?.path}`);
+            if (!link?.data?.path) throw new Error('The pick list could not be prepared. Please try again.');
+            await Linking.openURL(`${API_BASE_URL}${link.data.path}`);
           } catch (e) { showAlert('Could not open', e.message || 'Try again.'); }
         } }] : []),
       ]);

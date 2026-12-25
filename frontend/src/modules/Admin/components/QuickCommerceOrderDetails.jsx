@@ -1,6 +1,7 @@
 import { returnOptionLabel, returnOptionRule } from '../../../components/EasyReturnBadge';
 import React from 'react';
 import { quickCommerceOrderRow, timeTaken } from '../utils/quickCommerceOrderDisplay';
+import { ecommerceDeliveryDisplay } from '../utils/ecommerceOrderDisplay';
 import { orderDiscountRows } from '../../../utils/orderDiscounts';
 import { orderDate, orderMoney, orderStatusLabel, paymentMethodLabel, paymentStatusLabel, sellerDecisionLabel, statusWords } from '../utils/adminOrderText';
 
@@ -17,6 +18,8 @@ function Rows({ values }) {
 export default function QuickCommerceOrderDetails({ order }) {
   const row = quickCommerceOrderRow(order), pricing = order.pricing || {};
   const rider = order.deliveryPartnerId, delivery = order.deliveryId;
+  // Shop All orders can go by courier; Quick Commerce is always a rider.
+  const courier = order.type === 'ecommerce' ? ecommerceDeliveryDisplay(order) : null;
   const discounts = orderDiscountRows(pricing);
   // Some historical orders have only couponDiscount, without a discount alias.
   if (!pricing.discountRepresentation && !pricing.discount && pricing.couponDiscount > 0) discounts.push(['Coupon discount', pricing.couponDiscount]);
@@ -47,6 +50,7 @@ export default function QuickCommerceOrderDetails({ order }) {
       [order.status === 'cancelled' ? 'Order total (cancelled)' : 'Total Amount', row.amount],
     ]} /></section>
     <section><h4>Delivery partner & progress</h4><Rows values={[
+      ...(courier ? [['Courier Partner', courier.courier], ['Tracking #', courier.tracking]] : []),
       ['Store / hub', row.hub], ['Rider', row.rider], ['Rider phone', rider?.userId?.phone],
       ['Vehicle', [rider?.vehicleType, rider?.vehicleNo].filter(Boolean).join(' ') || 'Not recorded'],
       ['Delivery status', delivery?.status ? statusWords(delivery.status) : 'Not recorded'], ['Time taken', timeTaken(order)],

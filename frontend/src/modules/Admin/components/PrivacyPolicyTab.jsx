@@ -5,7 +5,7 @@ import { useAdmin } from "../context/AdminContext";
 import { boundedFetch } from '../../../utils/portalRequests';
 import { privacyPolicyError } from '../utils/privacyPolicy';
 import DateInput from '../../../components/DateInput';
-import { formatIsoToDmy } from '../../../utils/dateFormat';
+import { formatIsoToDmy, istDay } from '../../../utils/dateFormat';
 
 const ROLE_TABS = [
   {
@@ -54,7 +54,7 @@ export const PrivacyPolicyTab = () => {
     slug: "user-policy",
     summary: "",
     version: "1.0.0",
-    effectiveDate: new Date().toISOString().split("T")[0],
+    effectiveDate: istDay(),
     sections: [],
   });
 
@@ -89,7 +89,7 @@ export const PrivacyPolicyTab = () => {
           version: body.data.version || "1.0.0",
           effectiveDate: body.data.effectiveDate
             ? new Date(body.data.effectiveDate).toISOString().split("T")[0]
-            : new Date().toISOString().split("T")[0],
+            : istDay(),
           sections: body.data.sections || [],
         });
       } else {
@@ -100,7 +100,7 @@ export const PrivacyPolicyTab = () => {
           slug: activeMeta.slug,
           summary: "",
           version: "1.0.0",
-          effectiveDate: new Date().toISOString().split("T")[0],
+          effectiveDate: istDay(),
           sections: [],
         });
       }

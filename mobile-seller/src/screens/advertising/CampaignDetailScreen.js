@@ -82,7 +82,7 @@ export default function CampaignDetailScreen({ route, navigation }) {
   };
 
   return (
-    <Screen onRefresh={load} refreshing={false}>
+    <Screen onRefresh={load} refreshing={loading}>
       <Card title={c.name}>
         <Text style={styles.label}>{campaignLabel(c)}</Text>
         <KeyValueRow label="Storefront" value={MODULE_LABEL[c.module] || c.module} />
