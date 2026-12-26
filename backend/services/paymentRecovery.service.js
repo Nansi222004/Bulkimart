@@ -36,18 +36,21 @@ export const providerRows = async fetchPage => {
 };
 export const COD_UPI_SOURCE = 'cod_upi_qr';
 const captureFor = (payment, debt) => payment.captures?.find(row => row.gatewayPaymentId === debt.gatewayPaymentId);
+// Razorpay turns a fully refunded payment from 'captured' into 'refunded'; it is still the same verified payment
+// (found 2026-12-26: every full refund stayed "Not confirmed yet").
+const isCaptured = capture => ['captured', 'refunded'].includes(capture?.status);
 const verifyCapture = async (payment, debt, client) => {
   if (!Number.isSafeInteger(debt.amountPaise) || debt.amountPaise <= 0 || debt.currency !== 'INR' || !debt.gatewayPaymentId || !debt.gatewayOrderId) throw conflict('Refund debt needs a verified capture reference');
   const capture = await client.payments.fetch(debt.gatewayPaymentId);
   if (debt.source === COD_UPI_SOURCE) {
     // A QR payment is not tied to a Razorpay order; bind it to the exact payment and QR amount recorded at the door.
-    if (capture?.id !== debt.gatewayPaymentId || capture.status !== 'captured' || capture.currency !== 'INR' || !Number.isSafeInteger(debt.capturedPaise) || capture.amount !== debt.capturedPaise
+    if (capture?.id !== debt.gatewayPaymentId || !isCaptured(capture) || capture.currency !== 'INR' || !Number.isSafeInteger(debt.capturedPaise) || capture.amount !== debt.capturedPaise
       || !Number.isSafeInteger(capture.amount_refunded ?? 0) || (capture.amount_refunded || 0) < 0 || (capture.amount_refunded || 0) > capture.amount || debt.amountPaise > capture.amount) throw conflict('Provider UPI payment does not match the stored obligation');
     return capture;
   }
   const recorded = captureFor(payment, debt);
   const expected = recorded?.amountPaise ?? Math.round(payment.amount * 100);
-  if (capture?.id !== debt.gatewayPaymentId || capture.order_id !== debt.gatewayOrderId || capture.status !== 'captured' || capture.currency !== 'INR' || capture.amount !== expected || !Number.isSafeInteger(capture.amount) || !Number.isSafeInteger(capture.amount_refunded ?? 0) || (capture.amount_refunded || 0) < 0 || (capture.amount_refunded || 0) > capture.amount || debt.amountPaise > capture.amount) throw conflict('Provider capture does not match the stored obligation');
+  if (capture?.id !== debt.gatewayPaymentId || capture.order_id !== debt.gatewayOrderId || !isCaptured(capture) || capture.currency !== 'INR' || capture.amount !== expected || !Number.isSafeInteger(capture.amount) || !Number.isSafeInteger(capture.amount_refunded ?? 0) || (capture.amount_refunded || 0) < 0 || (capture.amount_refunded || 0) > capture.amount || debt.amountPaise > capture.amount) throw conflict('Provider capture does not match the stored obligation');
   return capture;
 };
 const verifyRefund = (refund, debt, capture, { allowLegacy = false } = {}) => {
@@ -199,7 +202,7 @@ export const processRefundObligation = async ({ paymentId, key, actor: sender, r
     const knownIds = new Set(payment.refundObligations.filter(row => row.key !== key).map(row => row.providerRefundId).filter(Boolean));
     if (history.some(row => row.status !== 'failed' && row.id !== found?.id && !knownIds.has(row.id))) throw conflict('Existing provider refund requires allocation/reconciliation');
     const outstanding = capture.amount - Math.max(capture.amount_refunded || 0, history.filter(row => row.status === 'processed').reduce((sum, row) => sum + row.amount, 0)) - history.filter(row => row.status === 'pending').reduce((sum, row) => sum + row.amount, 0);
-    if (outstanding < debt.amountPaise) throw conflict('Refund exceeds the verified outstanding capture');
+    if (capture.status !== 'captured' || outstanding < debt.amountPaise) throw conflict('Refund exceeds the verified outstanding capture');
     // Each confirmed-failed retry gets a distinct receipt. Otherwise an old
     // failed refund could incorrectly resolve a newer, still-uncertain request.
     const requestReceipt = debt.requestDispatchedAt ? receiptFor(paymentId, `${key}:${(debt.attemptCount || 0) + 1}`) : debt.receipt;
