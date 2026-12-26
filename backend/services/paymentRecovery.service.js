@@ -8,7 +8,7 @@ import { getRazorpayClient } from './razorpay.service.js';
 import { razorpayEnvForPayment } from './razorpayAccount.service.js';
 
 const conflict = message => httpError(409, message, { code: 'PAYMENT_RECONCILIATION_REQUIRED' });
-const recoveryClient = async (payment) => {
+export const recoveryClient = async (payment) => {
   if (!['live', 'test'].includes(process.env.RAZORPAY_MODE)) throw httpError(503, 'Set RAZORPAY_MODE to live or test before recovering payments');
   return getRazorpayClient(await razorpayEnvForPayment(payment));
 };
@@ -24,7 +24,7 @@ export const validateRecoveryInput = (paymentId, key) => {
 
 // Page through a bounded provider collection. A truncated/incomplete response
 // must never establish absence or authorize a new financial request.
-const providerRows = async fetchPage => {
+export const providerRows = async fetchPage => {
   const rows = [];
   for (let skip = 0; skip < 1000; skip += 100) {
     const page = await fetchPage({ count: 100, skip });

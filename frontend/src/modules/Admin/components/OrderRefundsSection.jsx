@@ -6,7 +6,8 @@ import { formatDateTime } from '../../../utils/dateFormat';
 /**
  * Refunds of cancelled (or twice paid) online orders (backend services/orderRefund.service.js; owner decision
  * 2026-12-26). They are sent to Razorpay on their own; this list is for the ones that need a person. "Try again" sends
- * a refund Razorpay refused. "Check with Razorpay" only reads the result, so it can never pay the customer twice.
+ * a refund Razorpay refused. Completed refunds are looked at again after 10 minutes and a day; one that Razorpay lost
+ * or later failed comes back here, without a button that pays. "Check with Razorpay" only reads the result, so it can never pay the customer twice.
  */
 const LIMIT = 24;
 const rupees = (paise) => '₹' + ((Number(paise) || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -20,6 +21,11 @@ const STATUS = {
   failed: ['Refused by Razorpay', '#b91c1c'],
   processed: ['Refunded', '#047857'],
 };
+const MISSING = {
+  missing: ['Missing at Razorpay', 'Razorpay said it was done, but no longer shows it.'],
+  failed: ['Failed after it was sent', 'Razorpay first said it was done, then that it failed.'],
+};
+const RECHECK = { ok: 'The refund is at Razorpay', missing: 'Razorpay still does not show this refund', failed: 'Razorpay still says this refund failed' };
 const RESULT = {
   processed: 'Refund completed', processing: 'Refund sent. The bank is processing it.', failed: 'Razorpay refused this refund',
   pending: 'This refund was never sent. You can send it now.', reconciliation_required: 'Razorpay has not confirmed this refund yet',
@@ -47,8 +53,8 @@ export default function OrderRefundsSection() {
     setBusyKey(id);
     try {
       const result = await adminPost(`/payment-recovery/${row.paymentId}/refund/${action}`, { key: row.obligation.key });
-      const outcome = result.data?.status;
-      triggerToast(RESULT[outcome] || 'Refund updated', ['failed', 'reconciliation_required'].includes(outcome) ? { type: 'error' } : undefined);
+      const outcome = result.data?.recheck || result.data?.status;
+      triggerToast((result.data?.recheck ? RECHECK : RESULT)[outcome] || 'Refund updated', ['failed', 'missing', 'reconciliation_required'].includes(outcome) ? { type: 'error' } : undefined);
     } catch (err) { triggerToast(err.message || 'Could not update this refund', { type: 'error' }); }
     finally { setBusyKey(''); await load(); }
   };
@@ -76,16 +82,19 @@ export default function OrderRefundsSection() {
           {data && !data.rows.length ? <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>{status ? 'Nothing here.' : 'No refunds are waiting.'}</td></tr> : null}
           {(data?.rows || []).map((row) => {
             const debt = row.obligation, id = `${row.paymentId}:${debt.key}`, busy = busyKey === id;
-            const [text, color] = STATUS[debt.status] || [debt.status, '#0f172a'];
+            const missing = debt.missingAt ? MISSING[debt.missingReason] || MISSING.missing : null;
+            const [text, color] = missing ? [missing[0], '#b91c1c'] : STATUS[debt.status] || [debt.status, '#0f172a'];
             const send = ['pending', 'failed'].includes(debt.status);
             return <tr key={id} style={{ borderTop: '1px solid #f1f5f9' }}>
-              <td style={cell}><div style={{ fontWeight: 700 }}>{row.order?.orderNo || '—'}</div><div style={muted}>{debt.key.startsWith('CAPTURE:') ? 'Paid twice, or paid after the checkout was cancelled' : row.order?.cancelReason || 'Order cancelled'}</div></td>
+              <td style={cell}><div style={{ fontWeight: 700 }}>{row.order?.orderNo || '—'}</div><div style={muted}>{debt.key.startsWith('RETURN:') ? 'Item returned' : debt.key.startsWith('CAPTURE:') ? 'Paid twice, or paid after the checkout was cancelled' : row.order?.cancelReason || 'Order cancelled'}</div></td>
               <td style={cell}>{row.customer?.name || '—'}<div style={muted}>{row.customer?.phone || ''}</div></td>
               <td style={cell}><strong>{rupees(debt.amountPaise)}</strong><div style={muted}>{debt.createdAt ? formatDateTime(debt.createdAt) : ''}</div></td>
               <td style={cell}><span style={{ fontWeight: 700, color }}>{text}</span>
                 {debt.status === 'failed' && debt.failureReason ? <div style={muted}>{debt.failureReason}</div> : null}
+                {missing ? <div style={muted}>{missing[1]} Ask Razorpay with the ID below before paying again. If you then refund it in the Razorpay dashboard, press Check with Razorpay.</div> : null}
+                {debt.replacedBy ? <div style={muted}>Refunded by hand: {debt.replacedBy}</div> : null}
                 {debt.providerRefundId ? <div style={muted}>{debt.providerRefundId}</div> : null}</td>
-              <td style={cell}>{debt.status === 'processed' ? null
+              <td style={cell}>{debt.status === 'processed' && !missing ? null
                 : <button type="button" style={btn(send)} disabled={Boolean(busyKey)} onClick={() => act(row, send ? 'process' : 'reconcile')}>
                   {busy ? 'Please wait…' : debt.status === 'failed' ? 'Try again' : send ? 'Send now' : 'Check with Razorpay'}</button>}</td>
             </tr>;

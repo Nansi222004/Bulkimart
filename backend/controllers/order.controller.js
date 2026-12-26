@@ -84,7 +84,7 @@ import { distanceKm } from '../utils/geo.js';
 import { mutateInventory, resolveInventoryItem } from '../services/inventory.service.js';
 import { orderHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
 import { moveCodFeeFromCancelledOrder } from '../services/codFeeTransfer.service.js';
-import { customerCancellationView } from '../services/shipmentCancellation.service.js';
+import { customerCanCancelNow, customerCancellationView } from '../services/shipmentCancellation.service.js';
 import {
   createOrdersFromGroups,
   validateGroupsStock,
@@ -1271,6 +1271,8 @@ export const trackOrder = asyncHandler(async (req, res) => {
     status: order.status,
     // Booked with Shiprocket: whether the customer may ask to cancel, and where that request stands.
     ...(order.shiprocket?.orderId ? customerCancellationView(order) : {}),
+    // Not booked with a courier yet: the customer can cancel straight away.
+    canCancelNow: customerCanCancelNow(order),
     // Which storefront this came from. Live tracking is a Quick Commerce idea —
     // a Shop All parcel travels by courier for days and has no rider to follow —
     // so the client needs this to decide whether a map means anything.

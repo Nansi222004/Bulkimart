@@ -118,7 +118,7 @@ export const OrderTrackingPage = () => {
    * screen are finished and have nothing to track.
    */
   const [track, setTrack] = useState(null);
-  // Booked with Shiprocket: the courier booking is cancelled first, then the order (no admin approval before pickup).
+  // Before a courier is booked the order is cancelled at once. Booked with Shiprocket: the booking is cancelled first, then the order.
   const [cancelForm, setCancelForm] = useState(null); // null | { reason, busy, error }
   const [cancelOutcome, setCancelOutcome] = useState(null); // { message, view } after a request
   const [riderLive, setRiderLive] = useState(null);
@@ -127,7 +127,7 @@ export const OrderTrackingPage = () => {
   // `selectedOrder` is a copy from the list; the tracking answer is newer. Reviews and returns open on it.
   const isDelivered = ['delivered', 'return_requested', 'returned', 'refunded'].includes(track?.status || selectedOrder?.status);
 
-  useEffect(() => { setTrack(null); setRiderLive(null); }, [orderId]);
+  useEffect(() => { setTrack(null); setRiderLive(null); setCancelForm(null); setCancelOutcome(null); }, [orderId]);
 
   useEffect(() => {
     if (!orderId) return;
@@ -816,7 +816,10 @@ export const OrderTrackingPage = () => {
         {(() => {
           const view = cancelOutcome?.view || track || selectedOrder;
           const request = view?.cancellationRequest;
-          const canRequest = view?.canRequestCancellation && request?.status !== 'pending' && !isCancelled;
+          const cancelNow = Boolean(view?.canCancelNow);
+          const refundNote = selectedOrder.paymentMethod === 'online' ? 'If you have paid, your money goes back to the way you paid.'
+            : selectedOrder.paymentMethod === 'wallet' ? 'Your money goes back to your Bulkimart wallet.' : '';
+          const canRequest = (cancelNow || view?.canRequestCancellation) && request?.status !== 'pending' && !isCancelled;
           if (!request && !canRequest) return null;
           const tone = request?.status === 'pending' ? ['#fffbeb', '#92400e', '#fde68a'] : request?.status === 'cancelled' ? ['#f0fdf4', '#166534', '#bbf7d0'] : ['#f8fafc', '#334155', '#e2e8f0'];
           const primaryBtn = { background: '#dc2626', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 14px', fontWeight: 700, fontSize: 13, cursor: 'pointer' };
@@ -828,14 +831,16 @@ export const OrderTrackingPage = () => {
             const result = await cancelOrder(selectedOrder._id, reason);
             if (!result.ok) { setCancelForm((f) => ({ ...f, busy: false, error: result.message || 'Could not cancel your order' })); return; }
             setCancelForm(null);
-            setCancelOutcome({ message: result.message, view: { canRequestCancellation: false, cancellationRequest: { status: result.cancelled ? 'cancelled' : 'pending', message: result.message } } });
+            const message = cancelNow && result.cancelled ? `Your order has been cancelled. ${refundNote}`.trim() : result.message;
+            setCancelOutcome({ message, view: { canRequestCancellation: false, cancellationRequest: { status: result.cancelled ? 'cancelled' : 'pending', message } } });
+            if (result.cancelled) setTrack((previous) => (previous ? { ...previous, status: 'cancelled', canCancelNow: false } : previous));
           };
           return (
             <div className="profile-menu-card" style={{ padding: 16, background: request ? tone[0] : undefined, border: request ? `1px solid ${tone[2]}` : undefined }}>
               {request && <p role="status" style={{ margin: 0, fontSize: 13, fontWeight: 600, color: tone[1] }}>{request.message}</p>}
               {canRequest && !cancelForm && (
                 <>
-                  <p style={{ margin: request ? '8px 0 0' : 0, fontSize: 12.5, color: 'var(--text-muted)' }}>This order has already been packed and booked with the courier. You can still cancel it before the courier picks it up.</p>
+                  <p style={{ margin: request ? '8px 0 0' : 0, fontSize: 12.5, color: 'var(--text-muted)' }}>{cancelNow ? 'Changed your mind? You can cancel this order before it is sent.' : 'This order has already been packed and booked with the courier. You can still cancel it before the courier picks it up.'}</p>
                   <button type="button" style={{ ...plainBtn, marginTop: 10 }} onClick={() => setCancelForm({ reason: '', busy: false, error: '' })}>Cancel order</button>
                 </>
               )}
@@ -843,7 +848,7 @@ export const OrderTrackingPage = () => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <label style={{ fontSize: 12.5, fontWeight: 700 }} htmlFor="cancel-reason">Why do you want to cancel?</label>
                   <textarea id="cancel-reason" rows={2} maxLength={500} value={cancelForm.reason} onChange={(e) => setCancelForm((f) => ({ ...f, reason: e.target.value }))} style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1' }} />
-                  <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)' }}>The courier booking is cancelled first. Your order is cancelled, and any refund started, as soon as the courier confirms.</p>
+                  {(!cancelNow || refundNote) && <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)' }}>{cancelNow ? refundNote : 'The courier booking is cancelled first. Your order is cancelled, and any refund started, as soon as the courier confirms.'}</p>}
                   {cancelForm.error && <p role="alert" style={{ margin: 0, fontSize: 12, color: '#b91c1c' }}>{cancelForm.error}</p>}
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button type="button" style={primaryBtn} disabled={cancelForm.busy} onClick={submit}>{cancelForm.busy ? 'Cancelling…' : 'Cancel order'}</button>

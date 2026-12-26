@@ -19,6 +19,11 @@ const STUCK_CLAIM_MS = 5 * 60 * 1000;
 const FIRST_RETRY_MS = 10 * 60 * 1000;
 const MAX_RETRY_MS = 24 * 60 * 60 * 1000;
 const MAX_AUTOMATIC_HISTORY = 20;
+// Second looks at a refund Razorpay already called processed: a test refund vanished from Razorpay minutes later (2026-12-26).
+const RECHECK_KEY = /^(CANCEL|CAPTURE|RETURN):/;
+const RECHECK_AFTER_MS = [10 * 60 * 1000, 24 * 60 * 60 * 1000];
+const RECHECK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const RECHECK_RETRY_MS = 10 * 60 * 1000;
 
 const alertAdmins = async (payment, debt, status) => {
   if (payment.isReview) return;
@@ -77,6 +82,90 @@ export const nextRefundStep = (debt, claim, now = Date.now()) => {
   return ['processing', 'reconciliation_required'].includes(debt.status) ? 'check' : null;
 };
 
+const alertMissing = async (payment, debt, reason) => {
+  if (payment.isReview) return;
+  const order = debt.orderId ? await Order.findById(debt.orderId).select('orderNo').lean() : null;
+  const { notifyAllAdmins, NOTIFICATION_EVENT } = await import('./notification.service.js');
+  const amount = `₹${(debt.amountPaise / 100).toLocaleString('en-IN')}`;
+  await notifyAllAdmins({
+    event: NOTIFICATION_EVENT.REFUND_FAILED,
+    title: reason === 'failed' ? 'A sent refund has failed' : 'A refund is missing at Razorpay',
+    message: `${amount} for ${order?.orderNo ? `order ${order.orderNo}` : 'an online payment'} was sent, but Razorpay ${reason === 'failed' ? 'now says it failed' : 'no longer shows it'}. Ask Razorpay before paying again. Open Finance Center > Orders & COD > Refunds.`,
+    metadata: { paymentId: payment._id, ...(debt.orderId ? { orderId: debt.orderId } : {}) },
+    route: '/admin/finance-center?area=orders&view=refunds',
+    dedupeKey: `REFUND_MISSING:${payment._id}:${debt.key}:${reason}`,
+  });
+};
+
+/**
+ * Looks at a completed refund again. Only reads from Razorpay and never sends money: a missing refund can still turn
+ * up, so a person asks Razorpay first. Returns { status: 'ok' | 'missing' | 'failed' }; throws when Razorpay gave no
+ * clear answer (down, rate limited, or the payment itself is not visible with this key), which flags nothing.
+ */
+export const recheckProcessedRefund = async (paymentId, key, { scheduled = false } = {}) => {
+  const payment = await Payment.findById(paymentId).lean();
+  const debt = payment?.refundObligations?.find((row) => row.key === key);
+  if (!debt || debt.status !== 'processed' || !debt.providerRefundId || !RECHECK_KEY.test(key)) return null;
+  const mine = { _id: payment._id, refundObligations: { $elemMatch: { key, status: 'processed' } } };
+  // Written first, so an unclear answer waits before the next try.
+  await Payment.updateOne(mine, { $set: { 'refundObligations.$.recheckedAt': new Date() } });
+  const { recoveryClient, providerRows } = await import('./paymentRecovery.service.js');
+  const client = await recoveryClient(payment);
+  // A payment this key cannot see (made with an older key) proves nothing about its refund.
+  const capture = await client.payments.fetch(debt.gatewayPaymentId);
+  if (capture?.id !== debt.gatewayPaymentId) throw new Error('Razorpay did not return the original payment');
+  const rows = await providerRows((page) => client.refunds.all({ ...page, payment_id: debt.gatewayPaymentId }));
+  let refund = rows.find((row) => row.id === debt.providerRefundId);
+  if (!refund) {
+    try { refund = await client.refunds.fetch(debt.providerRefundId); }
+    catch (error) { if (error?.statusCode !== 400) throw error; }
+    if (refund?.id !== debt.providerRefundId) refund = null;
+  }
+  let reason = !refund ? 'missing' : refund.status === 'failed' ? 'failed' : null, replacedBy;
+  if (reason) {
+    // Paid again by hand in the Razorpay dashboard: same amount, and not the refund of another debt.
+    const known = new Set(payment.refundObligations.flatMap((row) => [row.providerRefundId, ...(row.key === key ? [] : [row.replacedBy])]).filter(Boolean));
+    replacedBy = rows.find((row) => row.status === 'processed' && row.amount === debt.amountPaise && !known.has(row.id))?.id;
+    if (replacedBy) reason = null;
+  }
+  const result = reason === 'missing' ? 'Razorpay no longer has this refund' : reason === 'failed' ? 'Razorpay now says this refund failed'
+    : replacedBy ? 'Refunded by hand in the Razorpay dashboard' : 'Refund found at Razorpay again';
+  const changed = (debt.missingReason || null) !== reason || Boolean(replacedBy && replacedBy !== debt.replacedBy);
+  await Payment.updateOne(mine, {
+    ...(reason ? { $set: { 'refundObligations.$.missingReason': reason, 'refundObligations.$.missingAt': debt.missingAt || new Date(), 'refundObligations.$.lastResult': result } }
+      : { $unset: { 'refundObligations.$.missingReason': 1, 'refundObligations.$.missingAt': 1 }, ...(changed ? { $set: { 'refundObligations.$.lastResult': result, ...(replacedBy ? { 'refundObligations.$.replacedBy': replacedBy } : {}) } } : {}) }),
+    ...(scheduled ? { $inc: { 'refundObligations.$.recheckCount': 1 } } : {}),
+    ...(changed ? { $push: { 'refundObligations.$.history': { status: 'processed', at: new Date(), result, providerId: replacedBy || debt.providerRefundId } } } : {}),
+  });
+  if (reason && changed) {
+    console.warn(`[ORDER REFUND] ${key}: ${result} (${debt.providerRefundId})`);
+    await alertMissing(payment, debt, reason).catch((error) => console.error('[ORDER REFUND] admin alert failed:', error.message));
+  }
+  return { status: reason || 'ok' };
+};
+
+/** Is a completed refund due for its next look? Twice: about 10 minutes and a day after it was sent. */
+export const recheckDue = (debt, now = Date.now()) => {
+  const wait = RECHECK_AFTER_MS[debt.recheckCount || 0];
+  if (wait === undefined || debt.status !== 'processed' || !debt.providerRefundId || !debt.processedAt || !RECHECK_KEY.test(debt.key)) return false;
+  const age = now - new Date(debt.processedAt).getTime();
+  return age >= wait && age <= RECHECK_WINDOW_MS && now - new Date(debt.recheckedAt || 0).getTime() >= RECHECK_RETRY_MS;
+};
+
+const recheckRefundsOnce = async (now) => {
+  const payments = await Payment.find({ 'gateway.provider': 'razorpay', refundObligations: { $elemMatch: { key: RECHECK_KEY, status: 'processed',
+    processedAt: { $gte: new Date(now - RECHECK_WINDOW_MS), $lte: new Date(now - RECHECK_AFTER_MS[0]) }, recheckCount: { $not: { $gte: RECHECK_AFTER_MS.length } },
+    recheckedAt: { $not: { $gt: new Date(now - RECHECK_RETRY_MS) } } } } }).select('refundObligations').sort({ updatedAt: 1 }).limit(100).lean();
+  let handled = 0;
+  for (const payment of payments) for (const debt of payment.refundObligations) {
+    // Razorpay limits how often it can be asked: a few per sweep, the rest two minutes later.
+    if (handled >= 20 || !recheckDue(debt, now)) continue;
+    handled += 1;
+    await recheckProcessedRefund(payment._id, debt.key, { scheduled: true }).catch((error) => console.warn(`[ORDER REFUND] ${debt.key} will be looked at again: ${error?.message || error?.error?.description || 'no clear answer'}`));
+  }
+  return handled;
+};
+
 let lastSweep = 0;
 let sweeping = false;
 export const sweepOrderRefundsOnce = async ({ now = Date.now(), force = false } = {}) => {
@@ -97,6 +186,6 @@ export const sweepOrderRefundsOnce = async ({ now = Date.now(), force = false } 
         handled += 1;
       }
     }
-    return handled;
+    return handled + await recheckRefundsOnce(now);
   } finally { sweeping = false; }
 };

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
-import { ORDER_STATUS } from '../constants/enums.js';
+import { CANCELLABLE_STATUSES, ORDER_STATUS } from '../constants/enums.js';
 import { httpError } from '../utils/response.js';
 import { notifyUser, notifySeller, notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
 import { logCourierEvent } from './courierTracking.service.js';
@@ -55,6 +55,15 @@ export function cancellationEligibility(order, actor = 'admin') {
   if (order.fbb?.handedOverAt) return { eligible: false, pickedUp: true, reason: 'This parcel has already left the Bulkimart warehouse.' };
   return { eligible: true };
 }
+
+/**
+ * Whether the customer may cancel right now, before any courier is booked (same rules as cancelOrder and its atomic
+ * claim). A separate field from canRequestCancellation: apps up to 1.0.34 describe that one as "booked with the courier".
+ */
+export const customerCanCancelNow = (order) => CANCELLABLE_STATUSES.includes(order?.status)
+  && !order.shiprocket?.orderId
+  && !['creating', 'assigning', 'reconciliation_required'].includes(order.shiprocket?.status)
+  && !order.fbb?.handedOverAt;
 
 /** What the customer sees about a cancellation of a booked shipment (never internal ids or provider replies). */
 export function customerCancellationView(order) {

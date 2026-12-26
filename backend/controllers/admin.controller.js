@@ -469,7 +469,10 @@ export const getCaptureRefundObligations = asyncHandler(async (req, res) => {
   if (req.query.scope !== undefined && req.query.scope !== 'orders') throw httpError(400, 'Invalid refund scope');
   // scope=orders: refunds of cancelled or double-paid shop orders, for Finance Center > Refunds.
   const forOrders = req.query.scope === 'orders';
-  const owed = { 'refundObligations.status': { $in: states }, ...(forOrders ? { 'refundObligations.key': ORDER_REFUND_KEY, isReview: { $ne: true } } : {}) };
+  // Completed refunds that Razorpay lost or later failed need a person too, whatever their kind.
+  const due = { 'refundObligations.status': { $in: states }, 'refundObligations.key': ORDER_REFUND_KEY };
+  const owed = !forOrders ? { 'refundObligations.status': { $in: states } }
+    : { isReview: { $ne: true }, ...(!req.query.status || req.query.status === 'all' ? { $or: [due, { 'refundObligations.missingAt': { $type: 'date' } }] } : due) };
   const orderDetails = forOrders ? [
     { $lookup: { from: 'orders', let: { order: { $ifNull: ['$obligation.orderId', '$orderId'] } }, pipeline: [{ $match: { $expr: { $eq: ['$_id', '$$order'] } } }, { $project: { orderNo: 1, cancelReason: 1 } }], as: 'order' } },
     { $lookup: { from: 'users', localField: 'userId', foreignField: '_id', pipeline: [{ $project: { name: 1, phone: 1 } }], as: 'customer' } },
