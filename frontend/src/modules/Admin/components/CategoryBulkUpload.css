@@ -1,0 +1,23 @@
+.cbu-layer { display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; background: rgba(15, 23, 42, 0.5); }
+.cbu { display: flex; flex-direction: column; width: min(620px, 100%); max-height: 100%; background: #fff; border-radius: 16px; color: #0f172a; text-align: left; overflow: hidden; }
+.cbu header, .cbu footer { display: flex; align-items: center; gap: 10px; padding: 14px 20px; }
+.cbu header { justify-content: space-between; border-bottom: 1px solid #e2e8f0; }
+.cbu footer { justify-content: flex-end; border-top: 1px solid #e2e8f0; }
+.cbu h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.cbu h4 { margin: 0; font-size: 14px; font-weight: 700; }
+.cbu-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 18px; }
+.cbu section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cbu p { margin: 0; font-size: 13px; line-height: 1.5; color: #475569; }
+.cbu label { display: flex; flex-direction: column; gap: 4px; width: 100%; font-size: 13px; font-weight: 600; }
+.cbu input[type='file'] { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+.cbu button { padding: 9px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; font-size: 13px; font-weight: 700; cursor: pointer; }
+.cbu button:disabled { opacity: 0.5; cursor: not-allowed; }
+.cbu .cbu-main { background: #0f172a; border-color: #0f172a; color: #fff; }
+.cbu .cbu-close { border: 0; padding: 4px 8px; font-size: 16px; color: #64748b; }
+.cbu p.cbu-error { color: #b91c1c; font-weight: 600; }
+.cbu p.cbu-warning { color: #92400e; }
+.cbu-list { width: 100%; box-sizing: border-box; max-height: 260px; overflow-y: auto; margin: 0; padding: 0; list-style: none; border: 1px solid #e2e8f0; border-radius: 8px; }
+.cbu-list li { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.cbu-list li + li { border-top: 1px solid #f1f5f9; }
+.cbu-list li > span { flex: 1 1 200px; }
+.cbu-list small { color: #64748b; font-size: 12px; }

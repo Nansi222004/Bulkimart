@@ -88,8 +88,11 @@ export const adminGet = async (path, options = {}) => {
 };
 
 /** Fetch a private admin-only file without ever turning it into a public URL. */
-export const adminGetBlob = async (path) => {
-  const response = await fetch(apiUrl(`/api/admin${path}`), { headers: authHeaders(false) });
+export const adminGetBlob = (path) => authGetBlob(`/api/admin${path}`);
+
+/** The same for an admin-guarded file outside /api/admin. */
+export const authGetBlob = async (path) => {
+  const response = await fetch(apiUrl(path), { headers: authHeaders(false) });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     reportAuditWarning(body, response);

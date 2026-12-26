@@ -1,5 +1,6 @@
 import ModalPortal from '../../../components/ModalPortal';
 import ModuleRecycleBinView from './ModuleRecycleBinView';
+import CategoryBulkUpload from './CategoryBulkUpload';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -493,6 +494,7 @@ export const CategoriesTab = ({ subTab }) => {
   const [newCategoryImage, setNewCategoryImage] = useState(null), [newSubcategoryImage, setNewSubcategoryImage] = useState(null);
   useEffect(() => { if (!showAddCategoryModal) setNewCategoryImage(null); }, [showAddCategoryModal]);
   useEffect(() => { if (!showAddSubcategoryModal) setNewSubcategoryImage(null); }, [showAddSubcategoryModal]);
+  const [showBulkUpload, setShowBulkUpload] = useState(false);
   // "Add to": this section only, or the other one as well.
   const [addToBoth, setAddToBoth] = useState(false);
   useEffect(() => { if (!showAddHeaderModal && !showAddCategoryModal && !showAddSubcategoryModal) setAddToBoth(false); }, [showAddHeaderModal, showAddCategoryModal, showAddSubcategoryModal]);
@@ -873,6 +875,10 @@ export const CategoriesTab = ({ subTab }) => {
         <span style={{ fontSize: 11, opacity: 0.65, marginLeft: 4 }}>
           Managing the <strong>{sectionLabel}</strong> catalogue
         </span>
+        <button type="button" onClick={() => setShowBulkUpload(true)}
+          style={{ marginLeft: 'auto', padding: '10px 16px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>
+          Bulk upload
+        </button>
       </div>
 
       {/* Quick starts empty until it is configured */}
@@ -2545,6 +2551,9 @@ export const CategoriesTab = ({ subTab }) => {
         </ModalPortal>
       )}
 
+      {showBulkUpload && (
+        <CategoryBulkUpload channel={channel} sectionLabel={sectionLabel} triggerToast={triggerToast} onAdded={loadTree} onClose={() => setShowBulkUpload(false)} />
+      )}
     </div>
     </ModuleRecycleBinView>
   );

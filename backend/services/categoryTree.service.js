@@ -60,7 +60,7 @@ export async function assertCategoryPlacement(parentId, categoryId = null) {
   }
 }
 
-const slugify = (str) => String(str).toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+export const slugify = (str) => String(str).toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /**
  * Build a unique slug from the FULL PATH, not just the leaf name.
@@ -92,10 +92,10 @@ export const buildUniqueSlug = async (name, parentId, ignoreId = null, channel =
   return slug;
 };
 
-const COPIED = ['name', 'image', 'icon', 'description', 'sortOrder', 'isActive', 'isPopular', 'showOnHome', 'showInNav',
+export const COPIED = ['name', 'image', 'icon', 'description', 'sortOrder', 'isActive', 'isPopular', 'showOnHome', 'showInNav',
   'backgroundColor', 'textColor', 'activeTabColor', 'requireProductApproval', 'defaultGstRate'];
-const FIELD_COPIED = ['attribute', 'required', 'isVariant', 'isFilter', 'showOnDetail', 'group', 'sortOrder', 'allowedOptions', 'defaultValue', 'isActive'];
-const pickSet = (row, keys) => Object.fromEntries(keys.filter((k) => row[k] !== undefined && row[k] !== null).map((k) => [k, row[k]]));
+export const FIELD_COPIED = ['attribute', 'required', 'isVariant', 'isFilter', 'showOnDetail', 'group', 'sortOrder', 'allowedOptions', 'defaultValue', 'isActive'];
+export const pickSet = (row, keys) => Object.fromEntries(keys.filter((k) => row[k] !== undefined && row[k] !== null).map((k) => [k, row[k]]));
 const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 /**

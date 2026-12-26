@@ -20,7 +20,7 @@ import DeliveryMethodChange from '../models/DeliveryMethodChange.js';
 import { selfDeliveryAreaConfigured } from '../services/selfDeliveryArea.service.js';
 import { JWT_SECRET, JWT_ALGORITHM } from '../config/jwt.js';
 import jwt from 'jsonwebtoken';
-import JSZip from 'jszip';
+import { readImageZip } from '../utils/imageZip.js';
 import { validateBulkRows } from '../services/bulkProductValidation.service.js';
 import { findUsedSkus } from '../services/variantSku.service.js';
 import { MAX_CATEGORY_LEVELS } from '../services/categoryTree.service.js';
@@ -146,21 +146,7 @@ export const processBulkUpload = asyncHandler(async (req, res) => {
   const excelFile = req.files?.excelFile?.[0], zipFile = req.files?.zipFile?.[0];
   if (!excelFile) throw httpError(400, 'Choose a completed .xlsx or .csv product sheet.');
   if (excelFile.buffer.length > 10 * 1024 * 1024) throw httpError(413, 'Product sheet must be 10 MB or smaller.');
-  if (zipFile && (!/\.zip$/i.test(zipFile.originalname) || !zipFile.buffer.length)) throw httpError(400, 'Choose a non-empty .zip image archive.');
-  const imageMap = new Map();
-  if (zipFile) {
-    try {
-      const archive = await JSZip.loadAsync(zipFile.buffer, { checkCRC32: true });
-      let bytes = 0;
-      for (const file of Object.values(archive.files)) {
-        // Skip folders and the hidden files macOS adds to ZIPs (__MACOSX/, ._photo.jpg).
-        if (file.dir || /(^|\/)(__MACOSX\/|\._)/.test(file.name) || !/\.(jpe?g|png|webp|gif)$/i.test(file.name)) continue;
-        const buffer = await file.async('nodebuffer'); bytes += buffer.length;
-        if (bytes > 100 * 1024 * 1024) throw Error('Extracted images exceed 100 MB.');
-        imageMap.set(file.name.toLowerCase(), buffer); imageMap.set(file.name.split('/').pop().toLowerCase(), buffer);
-      }
-    } catch (error) { throw httpError(400, 'Could not read image ZIP. Upload a valid ZIP archive. ' + error.message); }
-  }
+  const imageMap = await readImageZip(zipFile);
   let rows;
   try { rows = await parseSpreadsheet(excelFile.buffer, excelFile.originalname); }
   catch (error) { throw httpError(400, error.message); }

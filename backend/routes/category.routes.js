@@ -13,7 +13,8 @@ import {
   deleteCategory
 } from '../controllers/category.controller.js';
 import { protect, requireAdmin } from '../middlewares/auth.middleware.js';
-import { uploadFields } from '../middlewares/upload.middleware.js';
+import { uploadBulkFiles, uploadFields } from '../middlewares/upload.middleware.js';
+import { downloadCategoryTemplate, uploadCategorySheet } from '../controllers/categoryBulk.controller.js';
 import { requireCatalogPermission } from '../middlewares/catalogPermission.middleware.js';
 
 const router = express.Router();
@@ -29,6 +30,10 @@ router.get('/selectable', getSelectableCategories);
 // per-section counts for the Shop All / Quick badges
 router.get('/stats', getCategoryStats);
 router.get('/:id', getCategoryById);
+
+// many categories at once from an Excel sheet (checked first, saved with save=true)
+router.get('/bulk/template', protect, requireAdmin, requireCatalogPermission, downloadCategoryTemplate);
+router.post('/bulk', protect, requireAdmin, requireCatalogPermission, uploadBulkFiles, uploadCategorySheet);
 
 // Admin-only category modifications
 router.post('/', protect, requireAdmin, requireCatalogPermission, uploadFields([
