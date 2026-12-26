@@ -238,7 +238,7 @@ export async function driverAction(req,res) {
     await notifyRiderCancel(cancel);
     // Daily free cancellations and the charge after them (cancellationCharges.service.js), across parcels and shop orders.
     // An excused reason is not counted; one needing review waits for admin.
-    if(cancel.status!=='excused') {
+    if(cancel.status!=='excused'&&!b.isReview) {
       const charge=await recordRiderCancellation({ partnerId:req.parcelPartner._id, sourceKey:`RIDER:PARCEL:${b._id}:${(b.assignment?.history||[]).length}`,
         reasonCode:cancel.reason, reason:cancel.reason, review:cancel.status==='pending_review', parcelDeliveryId:b._id, reference:b.reference }).catch(e=>{ console.error('[CANCEL CHARGE] parcel:',e.message); return null; });
       if(charge) cancel.charge={ status:charge.status, amountPaise:charge.amountPaise, countNo:charge.countNo };

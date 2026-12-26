@@ -12,6 +12,7 @@ import { adCharge, requireAdvertisingGateway, requireAdvertisingRefundGateway } 
 import { razorpayModeAllowed } from '../config/paymentMode.js';
 import { paidAdvertisingEnabled } from './advertisingPaidEligibility.service.js';
 import { createRazorpayOrder, getRazorpayPaymentStatus, verifyRazorpayPaymentSignature, getRazorpayClient, validateRazorpayConfig, createRazorpayRefund } from './razorpay.service.js';
+import { razorpayEnvForPayment, razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { httpError } from '../utils/response.js';
 import { notifyAdvertisingChange } from './advertisingNotifications.service.js';
 
@@ -129,7 +130,7 @@ export async function initiateAdvertisingPayment(id,sellerId,userId,input) {
   let p=prepared.p;
   if(prepared.fresh) {
     try {
-      const order=await createRazorpayOrder({merchantOrderId:p.advertising.reference,amountPaise:p.advertising.expectedPaise,
+      const order=await createRazorpayOrder({userId:p.userId,merchantOrderId:p.advertising.reference,amountPaise:p.advertising.expectedPaise,
         notes:{purpose:'ADVERTISING_V2',advertisingPaymentId:String(p._id)}});
       if(order.amountPaise!==p.advertising.expectedPaise||order.currency!=='INR')fail('Gateway returned an amount/currency mismatch',502);
       p=await Payment.findOneAndUpdate({_id:p._id,'advertising.creation':'INITIALIZING'},{$set:{'advertising.creation':'ISSUED','gateway.orderId':order.orderId,
@@ -138,7 +139,7 @@ export async function initiateAdvertisingPayment(id,sellerId,userId,input) {
       if(!p)fail('Order association requires reconciliation');
     }catch(error){await Payment.updateOne({_id:prepared.p._id,'advertising.creation':'INITIALIZING'},{$set:{'advertising.creation':'UNKNOWN','advertising.reconciliation':'ORDER_CREATION_UNKNOWN'}});throw httpError(503,'Advertising order creation was not confirmed; reconcile before retrying');}
   }
-  return {payment:view(p),checkout:{orderId:String(p._id),keyId:process.env.RAZORPAY_KEY_ID,razorpayOrderId:p.gateway.orderId,
+  return {payment:view(p),checkout:{orderId:String(p._id),keyId:await razorpayKeyIdFor(p.gateway.orderId),razorpayOrderId:p.gateway.orderId,
     amountPaise:p.advertising.expectedPaise,currency:'INR',name:'Bulkimart Advertising',description:'Sponsored category package',verificationPath:'/api/sellers/advertising/payment-verification'}};
 }
 export async function settleAdvertisingCapture(paymentId,live,receiptId) {
@@ -234,18 +235,18 @@ export async function reconcileAdvertisingPayment(id,actor,input={}) {
   const {p}=await paymentForCampaign(id);if(!p)fail('Advertising payment not found',404);paymentGateway(p);
   if(!p.gateway.orderId){
     if(typeof input.gatewayOrderId!=='string'||!/^order_[A-Za-z0-9]+$/.test(input.gatewayOrderId))fail('Provide the gateway order reference for uncertain creation',400);
-    const order=await getRazorpayClient().orders.fetch(input.gatewayOrderId);
+    const order=await getRazorpayClient(await razorpayEnvForPayment(p)).orders.fetch(input.gatewayOrderId);
     if(order.amount!==p.advertising.expectedPaise||order.currency!=='INR'||order.receipt!==p.advertising.reference||order.notes?.advertisingPaymentId!==String(p._id))fail('Recovered gateway order does not match this advertising payment');
     await Payment.updateOne({_id:p._id,'gateway.orderId':null},{$set:{'gateway.orderId':order.id,'advertising.creation':'ISSUED','advertising.reconciliation':'ORDER_RECOVERED'}});
     p.gateway.orderId=order.id;
   }
-  const result=await getRazorpayClient().orders.fetchPayments(p.gateway.orderId);
+  const result=await getRazorpayClient(await razorpayEnvForPayment(p)).orders.fetchPayments(p.gateway.orderId);
   // Never settle a partial, truncated capture list as a completed reconciliation.
   if(!Array.isArray(result.items)||result.items.length>=100)fail('Gateway payment list needs manual pagination review');
   for(const payment of result.items) {
     if(['captured','refunded','failed'].includes(payment.status))await settleAdvertisingCapture(p._id,{orderId:payment.order_id,paymentId:payment.id,amountPaise:payment.amount,refundedPaise:payment.amount_refunded,currency:payment.currency,state:payment.status==='failed'?'FAILED':'COMPLETED'});
     if(['captured','refunded'].includes(payment.status)){
-      const listed=await getRazorpayClient().payments.fetchMultipleRefund(payment.id,{count:100});
+      const listed=await getRazorpayClient(await razorpayEnvForPayment(p)).payments.fetchMultipleRefund(payment.id,{count:100});
       if(!Array.isArray(listed.items)||listed.items.length>=100){await holdForReconciliation(id,'REFUND_LIST_INCOMPLETE');fail('Provider refund history needs pagination review');}
       for(const refund of listed.items)await reconcileAdvertisingRefund(id,actor,{providerRefundId:refund.id});
       const fresh=await Payment.findById(p._id);
@@ -367,10 +368,10 @@ export async function requestAdvertisingRefund(id,actor,input) {
 export async function reconcileAdvertisingRefund(id,actor,input) {
   const {p}=await paymentForCampaign(id);if(!p)fail('Advertising payment not found',404);paymentGateway(p);
   let live;
-  if(input.providerRefundId)live=await getRazorpayClient().refunds.fetch(input.providerRefundId);
+  if(input.providerRefundId)live=await getRazorpayClient(await razorpayEnvForPayment(p)).refunds.fetch(input.providerRefundId);
   else {
     const pending=p.advertising.refunds.find(r=>['DISPATCHING','UNKNOWN','PENDING'].includes(r.status)&&(!input.key||r.key===input.key));if(!pending)fail('No pending refund');
-    const result=await getRazorpayClient().payments.fetchMultipleRefund(pending.paymentId,{count:100});
+    const result=await getRazorpayClient(await razorpayEnvForPayment(p)).payments.fetchMultipleRefund(pending.paymentId,{count:100});
     const matches=result.items?.filter(r=>r.receipt===pending.receipt)||[];if(matches.length!==1)fail('Refund not uniquely found; keep reconciliation open');live=matches[0];
   }
   const expected=p.advertising.refunds.find(r=>r.receipt===live?.receipt||r.providerRefundId===live?.id);
@@ -421,7 +422,7 @@ export async function recognizeAdvertisingRevenue(id,actor,input) {
 }
 export async function advertisingFinanceReport(query) {
   const {page,limit,skip}=advertisingPagination(query);
-  const filter={'advertising.campaignId':{$exists:true}};
+  const filter={'advertising.campaignId':{$exists:true},isReview:{$ne:true}};
   const authorizationFilter={advertisingVersion:2,'advertising.review':'APPROVED','advertising.funding':'UNPAID','advertising.paid.authorizedBy':{$exists:false}};
   const [rows,total,totals,authorizationQueue,webhooks,authorizationTotal,webhookTotal]=await Promise.all([Payment.find(filter).sort({_id:-1}).skip(skip).limit(limit),Payment.countDocuments(filter),
     Payment.aggregate([{$match:filter},{$group:{_id:null,receivedPaise:{$sum:'$advertising.receiptPaise'},refundedPaise:{$sum:'$advertising.refundedPaise'},recognizedPaise:{$sum:'$advertising.recognizedPaise'}}}]),

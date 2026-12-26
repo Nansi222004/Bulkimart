@@ -17,6 +17,7 @@ import { riderIneligibility, riderPickupPosition } from './riderEligibility.serv
 import { canTakeAnother } from './riderCapacity.service.js';
 import { riderCashAllowsOrder } from './riderCashEligibility.service.js';
 import { getDispatchPolicy } from './dispatchPolicy.service.js';
+import { reviewUserIds } from '../models/_reviewAccounts.js';
 
 /** How long one rider has to answer an offer: the delivery app's OFFER_WINDOW_SECONDS. */
 export const OFFER_WINDOW_MS = 60 * 1000;
@@ -55,12 +56,14 @@ export async function dispatchCandidates(order, pickup, { policy } = {}) {
   const round = dispatchRound(order);
   const offered = new Set((order.offerAttempts || []).filter((a) => (Number(a.round) || 0) === round).map((a) => String(a.riderId)));
   const plain = { ...(order.toObject?.() || order), fulfillment: {} }; // a stale requested rider no longer limits the search
-  const riders = await DeliveryPartner.find({ status: 'approved', isAvailable: true }).populate('userId', 'name phone isActive roles').limit(2000);
+  // Store review orders go only to the review rider, wherever they are; real orders never do.
+  const review = Boolean(order.isReview), reviewers = await reviewUserIds();
+  const riders = await DeliveryPartner.find({ status: 'approved', isAvailable: true, ...(review ? { userId: { $in: reviewers } } : reviewers.length ? { userId: { $nin: reviewers } } : {}) }).populate('userId', 'name phone isActive roles').limit(2000);
   const out = [];
   for (const rider of riders) {
     const km = distanceKm(riderPickupPosition(rider), pickup);
     const goTo = Boolean(activeGoTo(rider));
-    if (!goTo && (km === undefined || !Number.isFinite(km) || km > rules.maxRadiusKm)) continue;
+    if (!review && !goTo && (km === undefined || !Number.isFinite(km) || km > rules.maxRadiusKm)) continue;
     const strict = !riderIneligibility(rider, rider.userId, plain, pickup);
     if (!strict && riderIneligibility(rider, rider.userId, plain, pickup, { ignoreCoverage: true })) continue;
     if (!(await canTakeAnother(rider._id)).ok) continue;
@@ -87,7 +90,7 @@ export async function pickDispatchBatch(order, pickup, { policy, now = new Date(
   if (!fresh.length) return [];
   let pool = [];
   for (let ring = Math.min(rules.stepKm, rules.maxRadiusKm); ; ring = Math.min(ring + rules.stepKm, rules.maxRadiusKm)) {
-    const inRing = fresh.filter((c) => activeGoTo(c.rider) || c.km <= ring);
+    const inRing = fresh.filter((c) => order.isReview || activeGoTo(c.rider) || c.km <= ring);
     pool = inRing.filter((c) => c.strict);
     if (!pool.length) pool = inRing;
     if (pool.length || ring >= rules.maxRadiusKm) break;

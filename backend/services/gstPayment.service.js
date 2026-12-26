@@ -4,6 +4,7 @@ import Payment from '../models/Payment.js';
 import { currentGstFee } from './gstFee.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { createRazorpayOrder, getRazorpayPaymentStatus, verifyRazorpayPaymentSignature, validateRazorpayConfig } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { reconcileCreationAttempt } from './paymentRecovery.service.js';
 import { addRefundObligation } from './paymentObligations.service.js';
 import { postLedgerEntry } from './sellerLedger.service.js';
@@ -53,7 +54,7 @@ export async function initiateGstPayment(id, userId, input, key) {
   let attempt = prepared.attempt;
   if (prepared.fresh) {
     try {
-      const gateway = await createRazorpayOrder({ merchantOrderId: attempt.merchantOrderId, amountPaise: attempt.amountPaise, notes: { gstAssistanceRequestId: String(id), quotationVersion: String(prepared.p.quotationVersion) } });
+      const gateway = await createRazorpayOrder({ userId: prepared.p.userId, merchantOrderId: attempt.merchantOrderId, amountPaise: attempt.amountPaise, notes: { gstAssistanceRequestId: String(id), quotationVersion: String(prepared.p.quotationVersion) } });
       await reconcileCreationAttempt({ paymentId: String(prepared.p._id), key: attempt.attemptId, actor: userId, gatewayOrderId: gateway.orderId });
       attempt = { ...attempt, gatewayOrderId: gateway.orderId };
     } catch {
@@ -61,7 +62,7 @@ export async function initiateGstPayment(id, userId, input, key) {
       fail('Checkout creation is uncertain. Check payment status before retrying.', 503);
     }
   }
-  return { orderId: String(id), razorpayOrderId: attempt.gatewayOrderId, keyId: process.env.RAZORPAY_KEY_ID, amountPaise: attempt.amountPaise, currency: 'INR', name: 'Bulkimart', description: 'GST registration assistance service fee', verificationPath: '/api/sellers/gst-assistance/payments/verify' };
+  return { orderId: String(id), razorpayOrderId: attempt.gatewayOrderId, keyId: await razorpayKeyIdFor(attempt.gatewayOrderId), amountPaise: attempt.amountPaise, currency: 'INR', name: 'Bulkimart', description: 'GST registration assistance service fee', verificationPath: '/api/sellers/gst-assistance/payments/verify' };
 }
 
 export async function settleGstPayment(paymentId, live) {

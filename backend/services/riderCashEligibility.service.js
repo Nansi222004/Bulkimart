@@ -34,7 +34,7 @@ export const riderCodCashBalances = async (partnerIds, { session = null, raw = f
   const duePaise = { $multiply: [{ $floor: { $add: [{ $divide: ['$financialSnapshot.expectedPaise', 100] }, 0.5] } }, 100] };
   const holdingPaise = { $cond: [{ $gt: [{ $ifNull: ['$codFinance.collectedPaise', 0] }, 0] }, '$codFinance.collectedPaise', duePaise] };
   const query = Order.aggregate([
-    { $match: { deliveryPartnerId: { $in: partnerIds }, paymentMethod: 'cod', 'financialSnapshot.version': 2,
+    { $match: { deliveryPartnerId: { $in: partnerIds }, paymentMethod: 'cod', isReview: { $ne: true }, 'financialSnapshot.version': 2,
       $or: [{ 'codFinance.collectedPaise': { $gt: 0 } }, { status: 'delivered', 'financialSnapshot.expectedPaise': { $gt: 0 } }] } },
     { $group: { _id: '$deliveryPartnerId', outstanding: { $sum: { $max: [0, { $subtract: [
       holdingPaise, { $add: [{ $ifNull: ['$codFinance.verifiedPaise', 0] }, { $ifNull: ['$codFinance.writtenOffPaise', 0] }] },

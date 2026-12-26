@@ -418,7 +418,7 @@ async function customerSteps(referral, at) {
       else done = done && at > deadline;
     } else if (s.step === 'first_order') {
       const orders = await Order.find({
-        userId: referral.refereeUserId, status: 'delivered', createdAt: { $gte: referral.createdAt },
+        userId: referral.refereeUserId, isReview: { $ne: true }, status: 'delivered', createdAt: { $gte: referral.createdAt },
         deliveredAt: { $lte: deadline }, ...(s.minOrderPaise ? { 'pricing.totalAmount': { $gte: s.minOrderPaise / 100 } } : {}),
       }).sort({ deliveredAt: 1 }).limit(20).select('_id orderId deliveredAt items.returnEligibleUntil pricing.totalAmount').lean();
       let final = null; let waiting = null;

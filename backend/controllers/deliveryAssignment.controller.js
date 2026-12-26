@@ -1,3 +1,4 @@
+import { reviewRiderMismatch } from '../models/_reviewAccounts.js';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import { orderPaymentReady } from '../services/orderPaymentEligibility.service.js';
@@ -40,6 +41,8 @@ const isRiderEligible = async (partner, pickup, order, { session = null, checkCa
   if (await riderComplianceBlock(partner, { session })) return false;
   const user = await User.findById(partner.userId).select('isActive roles').session(session);
   if (!user?.isActive || !user.roles?.includes('delivery')) return false;
+  if (await reviewRiderMismatch(order, partner.userId, session)) return false;
+  if (order.isReview) return !checkCapacity || (await canTakeAnother(partner._id, { session })).ok;
   const zones = partner.zones || [];
   if (zones.length && !zones.includes(pickup.pincode) && !zones.includes(order.shippingAddress?.pincode)) return false;
   if (partner.deliveryRadiusKm != null) {

@@ -110,7 +110,7 @@ const securedOrderStages = () => [
 // Exchange replacements (₹0, Order.exchange set) are a fulfilment of an earlier sale, not a new order (audit P4).
 // With orderId, the one order regardless of the date range (the order detail page of the Order Payments report).
 const placedOrders = (range, project, orderId = null) => Order.aggregate([
-  { $match: orderId ? { _id: new mongoose.Types.ObjectId(orderId), exchange: { $exists: false } } : { createdAt: { $gte: range.from, $lt: range.to }, exchange: { $exists: false } } }, ...securedOrderStages(), { $project: project },
+  { $match: orderId ? { _id: new mongoose.Types.ObjectId(orderId), exchange: { $exists: false } } : { createdAt: { $gte: range.from, $lt: range.to }, exchange: { $exists: false }, isReview: { $ne: true } } }, ...securedOrderStages(), { $project: project },
 ]).allowDiskUse(true);
 // Completed = status delivered; completion time = latest "delivered" timeline entry,
 // else the latest item deliveredAt, else updatedAt (Bug #194 fix: orders marked
@@ -125,6 +125,7 @@ const completedOrders = (range, project) => Order.aggregate([
     $match: {
       status: 'delivered',
       exchange: { $exists: false },
+      isReview: { $ne: true },
       $or: [
         { timeline: { $elemMatch: { status: 'delivered', timestamp: { $gte: range.from, $lt: range.to } } } },
         { 'items.deliveredAt': { $gte: range.from, $lt: range.to } },
@@ -138,17 +139,17 @@ const completedOrders = (range, project) => Order.aggregate([
   { $match: { _completedAt: { $gte: range.from, $lt: range.to } } },
   { $project: { ...project, _completedAt: 1 } },
 ]).allowDiskUse(true);
-const unattributedCompleted = () => Order.countDocuments({ status: 'delivered', timeline: { $not: { $elemMatch: { status: 'delivered' } } }, 'items.deliveredAt': { $exists: false } });
+const unattributedCompleted = () => Order.countDocuments({ isReview: { $ne: true }, status: 'delivered', timeline: { $not: { $elemMatch: { status: 'delivered' } } }, 'items.deliveredAt': { $exists: false } });
 
 // Completed refunds in the period. Item returns: Return REFUNDED by refundedAt
 // (any refund method, incl. COD and wallet). Whole-order (cancellation) refunds:
 // verified processed online refund obligations without a returnId, by verifiedAt,
 // counted once per provider refund id. Pending refunds are reported separately.
 const ORDER_PAYMENT_EXCLUSIONS = ['advertising', 'parcelDeliveryId', 'serviceApplicationId', 'quickFeeSnapshotId', 'subscriptionId', 'premiumMembershipId', 'sellerPromotionId', 'packagingOrderId', 'fbbObligationSellerId', 'fbbSubscriptionId', 'riderJoiningFeeId', 'sellerJoiningFeeId', 'riderDepositId', 'storeCashSellerId'];
-const orderPaymentMatch = () => ({ $or: [{ orderId: { $exists: true } }, { groupRef: { $exists: true } }], isWalletTopup: { $ne: true }, ...Object.fromEntries(ORDER_PAYMENT_EXCLUSIONS.map(key => [key, { $exists: false }])) });
+const orderPaymentMatch = () => ({ $or: [{ orderId: { $exists: true } }, { groupRef: { $exists: true } }], isWalletTopup: { $ne: true }, isReview: { $ne: true }, ...Object.fromEntries(ORDER_PAYMENT_EXCLUSIONS.map(key => [key, { $exists: false }])) });
 async function completedRefunds(range) {
   const rows = [];
-  const returns = await Return.find({ status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to } }).select('refundAmount refundedAt sellerId customerId orderId').lean();
+  const returns = await Return.find({ isReview: { $ne: true }, status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to } }).select('refundAmount refundedAt sellerId customerId orderId').lean();
   for (const ret of returns) rows.push({ source: 'return', at: ret.refundedAt, amount: ret.refundAmount, paise: null, sellerId: ret.sellerId, customerId: ret.customerId, orderId: ret.orderId });
   const obligations = await Payment.aggregate([
     { $match: { ...orderPaymentMatch(), 'refundObligations.verifiedAt': { $gte: range.from, $lt: range.to } } },
@@ -237,7 +238,7 @@ export async function overviewReport(params) {
     if (addRefund(refunds, row)) { const point = series.get(istDay(row.at)); point.refundsPaise += row.source === 'return' ? moneyPaise(row.amount) : row.paise; point.refundCount++; }
   }
   const pending = await Return.aggregate([
-    { $match: { status: 'REFUND_PENDING', ...(scopedOids ? { orderId: { $in: scopedOids } } : {}) } },
+    { $match: { isReview: { $ne: true }, status: 'REFUND_PENDING', ...(scopedOids ? { orderId: { $in: scopedOids } } : {}) } },
     { $project: { refundAmount: 1 } },
   ]);
   const pendingRefunds = measure(); for (const row of pending) addMoney(pendingRefunds, row.refundAmount);
@@ -256,11 +257,11 @@ export async function overviewReport(params) {
     { $match: { 'captures.disposition': 'settled', 'captures.receivedAt': { $gte: range.from, $lt: range.to } } }, { $project: { capture: '$captures' } }]);
   const seenCaptures = new Set();
   for (const row of captures) { if (seenCaptures.has(row.capture.gatewayPaymentId)) continue; seenCaptures.add(row.capture.gatewayPaymentId); addPaise(captured, row.capture.currency === 'INR' ? row.capture.amountPaise : NaN); }
-  for await (const order of Order.find({ ...(scopedOids ? { _id: { $in: scopedOids } } : {}), paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
+  for await (const order of Order.find({ ...(scopedOids ? { _id: { $in: scopedOids } } : {}), isReview: { $ne: true }, paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
     const last = order.codFinance.events.filter(event => event.action === 'verify').at(-1);
     if (last && last.at >= range.from && last.at < range.to) addPaise(cod, order.codFinance.verifiedPaise);
   }
-  const deliveries = await Delivery.aggregate([{ $match: { ...(scopedOids ? { orderId: { $in: scopedOids } } : {}), endTime: { $gte: range.from, $lt: range.to }, status: { $in: ['delivered', 'failed'] } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]);
+  const deliveries = await Delivery.aggregate([{ $match: { isReview: { $ne: true }, ...(scopedOids ? { orderId: { $in: scopedOids } } : {}), endTime: { $gte: range.from, $lt: range.to }, status: { $in: ['delivered', 'failed'] } } }, { $group: { _id: '$status', count: { $sum: 1 } } }]);
   const delivered = deliveries.find(row => row._id === 'delivered')?.count || 0, failed = deliveries.find(row => row._id === 'failed')?.count || 0;
   const completedSales = result(completed, 'Completed orders: saved order total (incl. delivery and tip; after checkout discounts) of orders delivered in the period, by delivery time.');
   const refundResult = { ...result(refunds, 'Completed refunds in the period: item return refunds by refund time, plus verified whole-order online refunds by verification time.'), count: refundRows.length };
@@ -404,7 +405,7 @@ export async function vendorsReport(params, { all = false } = {}) {
       products.set(product.productId, product);
     }
   }
-  for (const ret of await Return.find({ status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to }, sellerId: { $exists: true } }).select('sellerId orderId refundAmount').lean()) {
+  for (const ret of await Return.find({ isReview: { $ne: true }, status: 'REFUNDED', refundedAt: { $gte: range.from, $lt: range.to }, sellerId: { $exists: true } }).select('sellerId orderId refundAmount').lean()) {
     if (inVendorScope(id(ret.sellerId), ret.orderId)) addMoney(stat(id(ret.sellerId)).refunds, ret.refundAmount);
   }
   for await (const entry of Ledger.find({ account: 'commission_revenue', sellerId: { $exists: true }, createdAt: { $gte: range.from, $lt: range.to } }).select('sellerId orderId amount currency direction type metadata serviceApplicationId').lean().cursor()) {
@@ -486,7 +487,7 @@ export async function deliveryReport(params, { all = false } = {}) {
   const stat = key => { if (!stats.has(key)) stats.set(key, { assigned: 0, delivered: 0, failed: 0, rejected: 0, inProgress: 0, durations: [], earnings: measure(), cod: measure() }); return stats.get(key); };
   const totals = { assigned: 0, delivered: 0, failed: 0, rejected: 0, inProgress: 0, forward: 0, returnPickups: 0 };
   const durations = [];
-  for await (const trip of Delivery.find({ $and: [{ createdAt: { $gte: range.from, $lt: range.to } }, partnerScopeMatch, tripReportMatch] }).select('partnerId status direction startTime endTime partnerEarnings').lean().cursor()) {
+  for await (const trip of Delivery.find({ $and: [{ isReview: { $ne: true }, createdAt: { $gte: range.from, $lt: range.to } }, partnerScopeMatch, tripReportMatch] }).select('partnerId status direction startTime endTime partnerEarnings').lean().cursor()) {
     const s = stat(id(trip.partnerId)); s.assigned++; totals.assigned++;
     if (trip.direction === 'return_pickup') totals.returnPickups++; else totals.forward++;
     if (trip.status === 'delivered') {
@@ -498,16 +499,16 @@ export async function deliveryReport(params, { all = false } = {}) {
   // COD: cash riders recorded as collected in the period (collection time), cash
   // verified in the period, and what riders hold right now (collected − verified − written off).
   const collected = measure(), verified = measure();
-  for await (const order of Order.find({ $and: [{ paymentMethod: 'cod', 'codFinance.collectedAt': { $gte: range.from, $lt: range.to } }, orderPartnerScopeMatch, orderReportMatch] }).select('deliveryPartnerId codFinance.collectedPaise').lean().cursor()) {
+  for await (const order of Order.find({ $and: [{ isReview: { $ne: true }, paymentMethod: 'cod', 'codFinance.collectedAt': { $gte: range.from, $lt: range.to } }, orderPartnerScopeMatch, orderReportMatch] }).select('deliveryPartnerId codFinance.collectedPaise').lean().cursor()) {
     if (addPaise(collected, order.codFinance.collectedPaise)) stat(id(order.deliveryPartnerId)).cod.subtotal += order.codFinance.collectedPaise; else stat(id(order.deliveryPartnerId)).cod.invalid++;
   }
-  for await (const order of Order.find({ $and: [{ paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }, orderPartnerScopeMatch, orderReportMatch] }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
+  for await (const order of Order.find({ $and: [{ isReview: { $ne: true }, paymentMethod: 'cod', 'codFinance.events': { $elemMatch: { action: 'verify', at: { $gte: range.from, $lt: range.to } } } }, orderPartnerScopeMatch, orderReportMatch] }).select('codFinance.events.action codFinance.events.at codFinance.verifiedPaise').lean().cursor()) {
     const last = order.codFinance.events.filter(event => event.action === 'verify').at(-1);
     if (last && last.at >= range.from && last.at < range.to) addPaise(verified, order.codFinance.verifiedPaise);
   }
   const reported = measure();
-  for (const order of await Order.find({ $and: [{ paymentMethod: 'cod', 'codFinance.status': 'remittance_reported' }, orderPartnerScopeMatch, orderReportMatch] }).select('codFinance.reportedPaise').lean()) addPaise(reported, order.codFinance.reportedPaise);
-  const discrepancies = await Order.countDocuments({ $and: [{ paymentMethod: 'cod', 'codFinance.status': { $in: ['disputed', 'discrepancy'] } }, orderPartnerScopeMatch, orderReportMatch] });
+  for (const order of await Order.find({ $and: [{ isReview: { $ne: true }, paymentMethod: 'cod', 'codFinance.status': 'remittance_reported' }, orderPartnerScopeMatch, orderReportMatch] }).select('codFinance.reportedPaise').lean()) addPaise(reported, order.codFinance.reportedPaise);
+  const discrepancies = await Order.countDocuments({ $and: [{ isReview: { $ne: true }, paymentMethod: 'cod', 'codFinance.status': { $in: ['disputed', 'discrepancy'] } }, orderPartnerScopeMatch, orderReportMatch] });
   const filter = params.status && params.status !== 'all' ? { status: params.status } : {};
   if (scopedPartnerIds) filter._id = { $in: scopedPartnerIds };
   // Search runs in the database (audit P1). Rows stay sorted in memory because the sort keys (delivered, success

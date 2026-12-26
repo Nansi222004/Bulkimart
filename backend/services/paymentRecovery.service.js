@@ -5,11 +5,12 @@ import Order from '../models/Order.js';
 import Return from '../models/Return.js';
 import { httpError } from '../utils/response.js';
 import { getRazorpayClient } from './razorpay.service.js';
+import { razorpayEnvForPayment } from './razorpayAccount.service.js';
 
 const conflict = message => httpError(409, message, { code: 'PAYMENT_RECONCILIATION_REQUIRED' });
-const recoveryClient = () => {
+const recoveryClient = async (payment) => {
   if (!['live', 'test'].includes(process.env.RAZORPAY_MODE)) throw httpError(503, 'Set RAZORPAY_MODE to live or test before recovering payments');
-  return getRazorpayClient();
+  return getRazorpayClient(await razorpayEnvForPayment(payment));
 };
 const receiptFor = (paymentId, key) => `RF-${crypto.createHash('sha256').update(`${paymentId}:${key}`).digest('hex').slice(0, 32)}`;
 const record = (row, status, actor, result, providerId) => {
@@ -143,7 +144,7 @@ export const processRefundObligation = async ({ paymentId, key, actor, reconcile
   const { payment, debt, token } = claim;
   try {
     if (debt.status === 'processed') return debt;
-    const client = recoveryClient();
+    const client = await recoveryClient(payment);
     if (payment.merchandiseSettlementHold && !reconcile) throw conflict('Payment dispute requires reconciliation before another refund');
     if (!reconcile) await markRefund(paymentId, key, token, actor, 'processing', 'Exclusive processing claim acquired');
     const capture = await verifyCapture(payment, debt, client);
@@ -228,7 +229,7 @@ export const reconcileRefundEvent = async ({ refundId, refundPaymentId, amountPa
   if (!payment) return { handled: false };
   const debt = payment.refundObligations.find(row => row.providerRefundId === refundId || (reference && row.receipt === reference));
   if (!debt || refundPaymentId !== debt.gatewayPaymentId || amountPaise !== debt.amountPaise || (currency !== undefined && currency !== 'INR')) throw httpError(400, 'Refund event association mismatch');
-  const client = recoveryClient(), capture = await verifyCapture(payment, debt, client);
+  const client = await recoveryClient(payment), capture = await verifyCapture(payment, debt, client);
   const refund = await client.refunds.fetch(refundId);
   if (refund.id !== refundId) throw httpError(400, 'Refund evidence identifier mismatch');
   const outcome = await applyRefund({ paymentId: String(payment._id), key: debt.key, refund, capture });
@@ -244,7 +245,7 @@ export const verifyLegacyRefundEvent = async ({ refundId, refundPaymentId, amoun
   if (!payment || payment.gateway?.provider !== 'razorpay' || payment.refund?.razorpayRefId !== refundId) throw httpError(400, 'Legacy refund payment association mismatch');
   const debt = { gatewayPaymentId: payment.gateway.paymentId, gatewayOrderId: payment.gateway.orderId, amountPaise: Math.round(ret.refundAmount * 100), currency: 'INR' };
   if (refundPaymentId !== debt.gatewayPaymentId || amountPaise !== debt.amountPaise || (currency !== undefined && currency !== 'INR')) throw httpError(400, 'Legacy refund event mismatch');
-  const client = recoveryClient(), capture = await verifyCapture(payment, debt, client), refund = await client.refunds.fetch(refundId);
+  const client = await recoveryClient(payment), capture = await verifyCapture(payment, debt, client), refund = await client.refunds.fetch(refundId);
   if (refund?.id !== refundId) throw httpError(400, 'Legacy refund identifier mismatch');
   verifyRefund(refund, debt, capture, { allowLegacy: true });
   return refund.status;
@@ -318,7 +319,7 @@ export const reconcileCreationAttempt = async ({ paymentId, key, actor, gatewayO
   if (!payment) throw conflict('Attempt is resolved or already being reconciled');
   const attempt = payment.gatewayAttempts.find(row => row.attemptId === key);
   try {
-    const client = recoveryClient();
+    const client = await recoveryClient(payment);
     if (!attempt.merchantOrderId) throw conflict('Attempt has no persisted receipt; manual provider investigation required');
     const candidates = gatewayOrderId ? [await client.orders.fetch(gatewayOrderId)] : await providerRows(page => client.orders.all({ ...page, receipt: attempt.merchantOrderId.slice(0, 40) }));
     const associated = row => payment.gstAssistanceRequestId ? row.notes?.gstAssistanceRequestId === String(payment.gstAssistanceRequestId) && row.notes?.quotationVersion === String(payment.quotationVersion) : payment.parcelDeliveryId ? row.notes?.parcelDeliveryId === String(payment.parcelDeliveryId) && row.notes?.quotationVersion === String(payment.quotationVersion) : payment.serviceApplicationId ? row.notes?.[payment.servicePaymentKind === 'vendor_service' ? 'serviceApplicationId' : 'legalRequestId'] === String(payment.serviceApplicationId) && row.notes?.quotationVersion === String(payment.quotationVersion) : row.notes?.bulkimartOrderId === String(attempt.orderId);
@@ -342,7 +343,7 @@ export const reconcileCreationAttempt = async ({ paymentId, key, actor, gatewayO
 // before the normal capture handler can use it. Never trust event notes alone.
 export const recoverCreationFromWebhook = async ({ gatewayOrderId, amountPaise, currency }) => {
   let found;
-  try { found = await recoveryClient().orders.fetch(gatewayOrderId); }
+  try { found = await (await recoveryClient()).orders.fetch(gatewayOrderId); }
   catch (error) {
     if (error.statusCode === 404 || (error.statusCode === 400 && error.error?.code === 'BAD_REQUEST_ERROR')) return null;
     if (error.status) throw error;

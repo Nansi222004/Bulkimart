@@ -137,7 +137,7 @@ export const getSellerDetail = asyncHandler(async (req, res) => {
   // Stored Seller counters are not maintained by checkout. Count each order
   // once and attribute only this seller's delivered merchandise to revenue.
   const [orderMetrics] = await Order.aggregate([
-    { $match: { 'items.sellerId': seller._id } },
+    { $match: { 'items.sellerId': seller._id, isReview: { $ne: true } } },
     { $unwind: '$items' },
     { $match: { 'items.sellerId': seller._id } },
     { $group: { _id: '$_id', status: { $first: '$status' },
@@ -863,7 +863,7 @@ export const getConsumerOrdersSummary = asyncHandler(async (req, res) => {
 
   const orderValue = { $ifNull: ['$pricing.totalAmount', { $ifNull: ['$pricing.total', { $ifNull: ['$totalAmount', 0] }] }] };
   const rows = await Order.aggregate([
-    { $match: { createdAt: { $gte: startOfMonth } } },
+    { $match: { createdAt: { $gte: startOfMonth }, isReview: { $ne: true } } },
     {
       $group: {
         _id: '$type',
@@ -1741,7 +1741,7 @@ const computeCategorySales = async (limit = 5) => {
   const [categories, itemTotals] = await Promise.all([
     Category.find({}).select('name parent type').lean(),
     Order.aggregate([
-      { $match: { status: { $nin: REVENUE_EXCLUDED_STATUSES } } },
+      { $match: { status: { $nin: REVENUE_EXCLUDED_STATUSES }, isReview: { $ne: true } } },
       { $unwind: '$items' },
       { $group: { _id: '$items.productId', qty: { $sum: '$items.qty' } } },
     ]),
@@ -2573,7 +2573,7 @@ export const vendorDashboard = asyncHandler(async (req, res) => {
      * Revenue counts on delivery only — a placed order is a promise.
      */
     Order.aggregate([
-      { $match: { createdAt: { $gte: since } } },
+      { $match: { createdAt: { $gte: since }, isReview: { $ne: true } } },
       { $unwind: '$items' },
       { $match: { 'items.sellerId': { $ne: null } } },
       {
@@ -2603,7 +2603,7 @@ export const vendorDashboard = asyncHandler(async (req, res) => {
     ]),
 
     Order.aggregate([
-      { $match: { createdAt: { $gte: since }, status: 'delivered' } },
+      { $match: { createdAt: { $gte: since }, status: 'delivered', isReview: { $ne: true } } },
       { $unwind: '$items' },
       { $match: { 'items.sellerId': { $ne: null } } },
       {
@@ -3303,7 +3303,7 @@ export const getVendorSalesAdmin = asyncHandler(async (req, res) => {
       page, limit, total: 0, pages: 1,
     });
   }
-  const match = { exchange: { $exists: false }, 'items.sellerId': allowedSellerSet ? { $in: sellersScope.allowedIds } : { $exists: true }, status: status || { $ne: ORDER_STATUS.CANCELLED } };
+  const match = { exchange: { $exists: false }, isReview: { $ne: true }, 'items.sellerId': allowedSellerSet ? { $in: sellersScope.allowedIds } : { $exists: true }, status: status || { $ne: ORDER_STATUS.CANCELLED } };
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
     const sellerIds = (await Seller.find({ $or: [{ businessName: rx }, { 'storeDetails.name': rx }] }).select('_id').limit(500).lean()).map((s) => s._id);

@@ -1,6 +1,7 @@
 import Order from '../models/Order.js';
 import Delivery from '../models/Delivery.js';
 import { getRazorpayClient } from './razorpay.service.js';
+import { razorpayEnvForRef, razorpayEnvForUser, rememberRazorpayRef } from './razorpayAccount.service.js';
 import { recordCodGatewayCollection } from './orderFinance.service.js';
 import { codCashDuePaise } from '../utils/financeMoney.js';
 import { httpError } from '../utils/response.js';
@@ -41,7 +42,7 @@ export const codQrView = (order) => {
 };
 
 const riderOrder = async (orderId, partnerId) => {
-  const order = await Order.findById(orderId).select('orderNo paymentMethod financialSnapshot codFinance codUpiQr deliveryPartnerId deliveryId status');
+  const order = await Order.findById(orderId).select('userId orderNo paymentMethod financialSnapshot codFinance codUpiQr deliveryPartnerId deliveryId status');
   if (!order || (partnerId && String(order.deliveryPartnerId) !== String(partnerId))) throw httpError(404, 'Active delivery not found');
   if (order.paymentMethod !== 'cod' || order.financialSnapshot?.version !== 2) throw httpError(409, 'Only Cash on Delivery orders can be paid by UPI QR', { code: 'COD_QR_NOT_COD' });
   return order;
@@ -55,7 +56,7 @@ const settleIfPaid = async (order) => {
   const qr = order.codUpiQr;
   if (!qr?.qrId || qr.status === 'paid') return order;
   let rows;
-  try { rows = (await getRazorpayClient().qrCode.fetchAllPayments(qr.qrId, { count: 100 }))?.items || []; }
+  try { rows = (await getRazorpayClient(await razorpayEnvForRef(qr.qrId)).qrCode.fetchAllPayments(qr.qrId, { count: 100 }))?.items || []; }
   catch (error) { console.error('[COD QR] payment check failed:', error?.error?.description || error.message); return order; }
   const paid = rows.find((p) => p?.status === 'captured' && p.amount === qr.amountPaise && p.currency === 'INR');
   if (!paid) return order;
@@ -64,7 +65,7 @@ const settleIfPaid = async (order) => {
 };
 
 const closeQr = async (qrId) => {
-  try { await getRazorpayClient().qrCode.close(qrId); } catch { /* already closed or expired */ }
+  try { await getRazorpayClient(await razorpayEnvForRef(qrId)).qrCode.close(qrId); } catch { /* already closed or expired */ }
 };
 
 /** POST /api/delivery/orders/:id/cod-qr — show (or reuse) the one-time QR for the amount due. */
@@ -85,11 +86,13 @@ export const createCodUpiQr = async ({ orderId, partnerId }) => {
   if (!(amountPaise > 0)) throw httpError(409, 'Nothing to collect for this order');
   let qr;
   try {
-    qr = await getRazorpayClient().qrCode.create({
+    const env = await razorpayEnvForUser(order.userId);
+    qr = await getRazorpayClient(env).qrCode.create({
       type: 'upi_qr', name: 'Bulkimart', usage: 'single_use', fixed_amount: true, payment_amount: amountPaise,
       description: `Order ${order.orderNo}`, close_by: Math.floor(Date.now() / 1000) + QR_MINUTES * 60,
       notes: { purpose: COD_QR_PURPOSE, orderId: String(order._id), orderNo: String(order.orderNo || '') },
     });
+    await rememberRazorpayRef(env, qr?.id);
   } catch (error) {
     console.error('[COD QR] create failed:', error?.error?.description || error.message);
     throw unavailable();

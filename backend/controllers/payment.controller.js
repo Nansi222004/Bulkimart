@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import crypto from 'node:crypto';
 import { toPaise } from '../utils/money.js';
+import { isTestWebhookSignature, testWebhookIsOurs } from '../services/razorpayAccount.service.js';
+import { isReviewUser } from '../models/_reviewAccounts.js';
 import { razorpayAttempt, addRefundObligation } from '../services/paymentObligations.service.js';
 import { reconcileRefundEvent, recoverCreationFromWebhook, verifyLegacyRefundEvent } from '../services/paymentRecovery.service.js';
 import Payment from '../models/Payment.js';
@@ -228,6 +230,9 @@ export const initiatePayment = asyncHandler(async (req, res) => {
     throw httpError(400, `This order is already ${order.status}`);
   }
 
+  // A review account's order from before its orders were marked would be paid with the test key but count as real.
+  if (!order.isReview && await isReviewUser(order.userId)) throw httpError(409, 'This order can no longer be paid. Please place it again.');
+
   const payment = await Payment.findById(order.paymentId);
   if (!payment) throw httpError(404, 'Payment record not found for this order');
   if (payment.status === PAYMENT_STATUS.PAID) throw httpError(400, 'This order is already paid');
@@ -288,6 +293,7 @@ export const initiatePayment = asyncHandler(async (req, res) => {
     merchantOrderId,
     amountPaise,
     notes: { bulkimartOrderId: String(order._id), orderNo: order.orderNo },
+    userId: order.userId,
   }); } catch (error) {
     // Only an explicit provider validation rejection establishes no creation.
     // Timeouts, 5xx, malformed replies and connection errors stay unresolved.
@@ -388,7 +394,9 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
   }
   const signature = req.get('x-razorpay-signature');
   if (!verifyRazorpayWebhookSignature(req.rawBody, signature)) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
+    if (!isTestWebhookSignature(req.rawBody, signature)) return res.status(401).json({ success: false, message: 'Unauthorized' });
+    // Signed by the test key (store review accounts): it may only touch what the test key created.
+    if (!await testWebhookIsOurs(req.body)) return res.status(200).json({ success: true, message: 'Ignored event' });
   }
 
   const evt = parseRazorpayWebhookEvent(req.body);

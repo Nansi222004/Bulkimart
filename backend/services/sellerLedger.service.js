@@ -2,6 +2,7 @@ import { moneyPaise } from '../utils/financeMoney.js';
 import crypto from 'crypto';
 import SellerLedgerEntry, { SELLER_COURIER_OBLIGATION_TYPES } from '../models/SellerLedgerEntry.js';
 import { httpError } from '../utils/response.js';
+import { isReviewLedgerEntry } from '../models/_reviewAccounts.js';
 
 // Aggregation expression for the account an entry belongs to. Courier
 // obligations posted to seller_payable before they had their own account are
@@ -26,6 +27,8 @@ export const postLedgerEntry = async (payload, { session = null } = {}) => {
     ? await SellerLedgerEntry.findOne({ idempotencyKey: payload.idempotencyKey }).session(session)
     : await SellerLedgerEntry.findOne({ idempotencyKey: payload.idempotencyKey });
   if (existing) return verifyReplay(existing, payload);
+  // Review orders and test-key payments are not money: nothing is booked, so they reach no payout, debt, report or tax.
+  if (await isReviewLedgerEntry(payload, session)) return { entry: { ...payload }, alreadyProcessed: false, skipped: true };
   const data = { ...payload, entryNo: payload.entryNo || `SLE-${crypto.randomUUID()}` };
   try {
     const entry = session

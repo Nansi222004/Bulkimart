@@ -8,6 +8,7 @@ import { postLedgerEntry, sellerBalances } from './sellerLedger.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { razorpayAttempt, addRefundObligation } from './paymentObligations.service.js';
 import { createRazorpayOrder } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { getPaymentGateway } from '../config/runtime.js';
 import { httpError } from '../utils/response.js';
 import { currentChargeConfig } from './warehouse.service.js';
@@ -223,7 +224,7 @@ export const sellersWithFbbObligations = async () => {
 
 /* ------------------------------------------------------------------ advance payment -------------------------------- */
 
-const checkout = (payment) => ({ keyId: process.env.RAZORPAY_KEY_ID, razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount),
+const checkout = async (payment) => ({ keyId: await razorpayKeyIdFor(payment.gateway.orderId), razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount),
   currency: 'INR', orderId: String(payment._id), verificationPath: '/api/sellers/fbb/payments/verify', name: 'Bulkimart', description: 'FBB service charges' });
 
 /** Seller pays (part of) what they owe in advance. One open payment at a time; amount ≤ outstanding. */
@@ -236,7 +237,7 @@ export const startFbbObligationPayment = async ({ seller, userId, amount }) => {
   let payment = await Payment.findOne({ fbbObligationSellerId: seller._id, status: 'pending', checkoutAbandonedAt: { $exists: false } });
   if (payment && paise(payment.amount) !== amountPaise) throw httpError(409, 'Finish or cancel the payment already started before starting another');
   if (!payment) payment = await Payment.create({ userId, fbbObligationSellerId: seller._id, amount: rupees(amountPaise), method: 'online', status: 'pending' });
-  if (payment.gateway?.orderId) return { status: payment.status, checkout: checkout(payment) };
+  if (payment.gateway?.orderId) return { status: payment.status, checkout: await checkout(payment) };
   // First attempt keeps the original receipt; a retry after a provider refusal gets its own (-2, -3, …).
   const attemptNo = (payment.gatewayAttempts?.length || 0) + 1;
   const receipt = attemptNo === 1 ? `FBB-${payment._id}` : `FBB-${payment._id}-${attemptNo}`;
@@ -245,7 +246,7 @@ export const startFbbObligationPayment = async ({ seller, userId, amount }) => {
     { $push: { gatewayAttempts: { attemptId: receipt, merchantOrderId: receipt, provider: 'razorpay', amountPaise, currency: 'INR', status: 'initializing', createdAt: new Date() } } }, { returnDocument: 'after' });
   if (!reserved) throw httpError(409, 'Payment creation is in progress or needs a check by Bulkimart. Do not start another; nothing extra will be charged.');
   try {
-    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbObligationSellerId: String(seller._id) } });
+    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbObligationSellerId: String(seller._id) }, userId: payment.userId });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
     payment = await Payment.findOneAndUpdate({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.gatewayOrderId': gw.orderId, 'gatewayAttempts.$.status': 'issued',
       gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
@@ -260,7 +261,7 @@ export const startFbbObligationPayment = async ({ seller, userId, amount }) => {
     await Payment.updateOne({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.status': 'creation_unknown' } });
     throw httpError(503, 'Payment creation outcome needs reconciliation; no new charge will be created');
   }
-  return { status: payment.status, checkout: checkout(payment) };
+  return { status: payment.status, checkout: await checkout(payment) };
 };
 
 /**

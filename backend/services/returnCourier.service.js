@@ -57,6 +57,7 @@ export const buildReversePayload = ({ ret, order, item, seller, customer, produc
 
 export const bookReturnCourier = async ({ returnId, sellerId }) => {
   const { ret, order, item } = await ownership(returnId, sellerId);
+  if (ret.isReview || order.isReview) throw httpError(409, 'Shiprocket is not available for this return. Choose a Bulkimart rider.');
   if (!ready.includes(ret.status) || !['NOT_ASSIGNED', 'CANCELLED'].includes(ret.pickup?.status)) throw httpError(409, 'Return is not available for courier pickup');
   if (ret.reverseBooking?.state === 'booked') return ret;
   if (ret.pickupMethod === 'MANUAL' || ['creating', 'uncertain', 'cancel_pending'].includes(ret.reverseBooking?.state)) throw httpError(409, 'Existing pickup must be reconciled or cancelled before booking');

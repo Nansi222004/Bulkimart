@@ -7,6 +7,7 @@ import { postLedgerEntry, sellerBalances } from './sellerLedger.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { razorpayAttempt, addRefundObligation } from './paymentObligations.service.js';
 import { createRazorpayOrder } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { getPaymentGateway } from '../config/runtime.js';
 import { httpError } from '../utils/response.js';
 
@@ -29,7 +30,7 @@ const onlineAvailable = () => { try { return getPaymentGateway() === 'razorpay';
 
 async function sharesPaise(sellerId, session) {
   const query = Order.aggregate([
-    { $match: { paymentMethod: 'cod', 'externalShipment.kind': 'seller_self', 'codFinance.method': 'seller_offset', 'codFinance.sellerId': String(sellerId) } },
+    { $match: { paymentMethod: 'cod', isReview: { $ne: true }, 'externalShipment.kind': 'seller_self', 'codFinance.method': 'seller_offset', 'codFinance.sellerId': String(sellerId) } },
     { $group: { _id: null, share: { $sum: { $ifNull: ['$codFinance.storeSharePaise', 0] } }, cash: { $sum: { $ifNull: ['$codFinance.collectedPaise', 0] } }, orders: { $sum: 1 } } },
   ]);
   if (session) query.session(session);
@@ -71,7 +72,7 @@ export async function storeCashSummary(sellerId, { session = null, withOrders = 
   return summary;
 }
 
-const checkout = (payment) => ({ keyId: process.env.RAZORPAY_KEY_ID, razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount),
+const checkout = async (payment) => ({ keyId: await razorpayKeyIdFor(payment.gateway.orderId), razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount),
   currency: 'INR', orderId: String(payment._id), verificationPath: VERIFY_PATH, name: 'Bulkimart', description: 'Bulkimart share of COD you collected' });
 
 /** Starts a Razorpay payment for what the store owes (or part of it). One open payment at a time. */
@@ -90,7 +91,7 @@ export async function startStoreCashPayment({ seller, userId, amount }) {
     payment = null;
   }
   if (!payment) payment = await Payment.create({ userId, storeCashSellerId: seller._id, amount: rupees(amountPaise), method: 'online', status: 'pending' });
-  if (payment.gateway?.orderId) return { status: payment.status, checkout: checkout(payment) };
+  if (payment.gateway?.orderId) return { status: payment.status, checkout: await checkout(payment) };
   const attemptNo = (payment.gatewayAttempts?.length || 0) + 1;
   const receipt = attemptNo === 1 ? `SCP-${payment._id}` : `SCP-${payment._id}-${attemptNo}`;
   const reserved = await Payment.findOneAndUpdate(
@@ -98,7 +99,7 @@ export async function startStoreCashPayment({ seller, userId, amount }) {
     { $push: { gatewayAttempts: { attemptId: receipt, merchantOrderId: receipt, provider: 'razorpay', amountPaise, currency: 'INR', status: 'initializing', createdAt: new Date() } } }, { returnDocument: 'after' });
   if (!reserved) throw httpError(409, 'A payment is already being started. Do not start another; nothing extra will be charged.');
   try {
-    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { storeCashSellerId: String(seller._id), purpose: 'STORE_CASH' } });
+    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { storeCashSellerId: String(seller._id), purpose: 'STORE_CASH' }, userId: payment.userId });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
     payment = await Payment.findOneAndUpdate({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.gatewayOrderId': gw.orderId, 'gatewayAttempts.$.status': 'issued',
       gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
@@ -111,7 +112,7 @@ export async function startStoreCashPayment({ seller, userId, amount }) {
     await Payment.updateOne({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.status': 'creation_unknown' } });
     throw httpError(503, 'The payment could not be started and needs a check by Bulkimart. Contact support if money left your account.');
   }
-  return { status: payment.status, checkout: checkout(payment) };
+  return { status: payment.status, checkout: await checkout(payment) };
 }
 
 /**

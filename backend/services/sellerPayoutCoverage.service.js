@@ -5,7 +5,7 @@ import Order from '../models/Order.js';
 // sales explain the missing coverage; they never become a withdrawable amount.
 export async function sellerPayoutCoverage(sellerIds) {
   const rows = await Order.aggregate([
-    { $match: { status: 'delivered', financialPosting: { $nin: ['held', 'eligible', 'reversed'] }, ...(sellerIds ? { 'items.sellerId': { $in: sellerIds } } : {}) } },
+    { $match: { status: 'delivered', isReview: { $ne: true }, financialPosting: { $nin: ['held', 'eligible', 'reversed'] }, ...(sellerIds ? { 'items.sellerId': { $in: sellerIds } } : {}) } },
     { $unwind: '$items' },
     { $match: { 'items.sellerId': sellerIds ? { $in: sellerIds } : { $exists: true } } },
     { $lookup: { from: 'seller_ledger_entries', let: { order: '$_id', seller: '$items.sellerId', item: { $toString: '$items._id' } }, pipeline: [

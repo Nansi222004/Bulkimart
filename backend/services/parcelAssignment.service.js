@@ -20,6 +20,7 @@ import { riderSuspended, sweepParcelFraudWatchesOnce } from './parcelCharges.ser
 import { riderComplianceBlock, complianceReasonText } from './vehicleCompliance.service.js';
 import { setParcelProofPlan } from './parcelProof.service.js';
 import ParcelPolicy from '../models/ParcelPolicy.js';
+import { reviewRiderMismatch, reviewUserIds } from '../models/_reviewAccounts.js';
 export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   const c = b.pricing.policy;
   if (!p || p.status !== 'approved') return 'approval_required';
@@ -36,6 +37,9 @@ export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   if (compliance) return compliance;
   const u = await User.findById(p.userId).select('isActive roles').session(session);
   if (!u?.isActive || !u.roles?.includes('delivery')) return 'account_unavailable';
+  if (await reviewRiderMismatch(b,p.userId,session)) return 'account_unavailable';
+  // A store reviewer can be anywhere, so location rules do not apply to review parcels.
+  if (b.isReview) return parcelRiderBusy(p,c,session);
   const origin = p.currentLocation, km = distanceKm(origin,b.details.pickup);
   // Require a fresh current fix for cash and parcel custody. A home pin is not live availability.
   const age = Date.now()-new Date(p.currentLocation?.updatedAt || 0).getTime();
@@ -57,6 +61,9 @@ export async function parcelRiderIneligibility(p,b,session,reserved = false) {
   }
   // Cash parcels stop once the rider would owe more than the admin's limit (online parcels still come).
   if (await parcelDebtLimitReason(p._id,b,session)) return 'cash_debt_limit';
+  return parcelRiderBusy(p,c,session);
+}
+async function parcelRiderBusy(p,c,session) {
   const orders = await Order.countDocuments({deliveryPartnerId:p._id,status:{$nin:['delivered','cancelled','returned','refunded']}}).session(session);
   const returns = await Delivery.countDocuments({partnerId:p._id,direction:'return_pickup',status:{$nin:['rejected','delivered','failed']}}).session(session);
   const pendingReturn = await Return.exists({'pickup.partnerId':p._id,'pickup.status':{$in:[RETURN_PICKUP_STATUS.ASSIGNED,RETURN_PICKUP_STATUS.PICKED_UP]}}).session(session);
@@ -178,6 +185,7 @@ export async function assignParcel(id,{partnerId,actor,version,reason} = {}) {
     }
     let candidates = [];
     if (partnerId) candidates = [await Partner.findById(partnerId).session(session)];
+    else if (b.isReview) candidates = await Partner.find({status:'approved',isAvailable:true,userId:{$in:await reviewUserIds(session)},_id:{$nin:b.assignment.excludedPartnerIds || []}}).session(session);
     else if (new Set(b.assignment.attempts.map(a=>a.token)).size < b.pricing.policy.maxAttempts) {
       const lat = b.details.pickup.lat, lng = b.details.pickup.lng, delta = b.pricing.policy.assignmentRadiusKm/111;
       candidates = await Partner.find({status:'approved',isAvailable:true,'parcelReservation.bookingId':{$exists:false},'parcelReturnClaim.token':{$exists:false},

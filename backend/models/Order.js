@@ -1,3 +1,4 @@
+import { assertReviewCheckout } from './_reviewAccounts.js';
 import mongoose from "mongoose";
 import { istYmd } from "../utils/istYmd.js";
 import { validateProductTaxSnapshot } from "../services/productGst.service.js";
@@ -232,6 +233,8 @@ const orderSchema = new Schema(
   {
     orderNo: { type: String, unique: true }, // ORD-YYYYMMDD-RANDOM6
     userId:  { type: ObjectId, ref: "User", required: true },
+    // Placed by a store review account (models/_reviewAccounts.js): kept out of payouts, reports and GST.
+    isReview: { type: Boolean },
 
     /**
      * The checkout this order came out of, when one checkout produced several.
@@ -777,6 +780,8 @@ for (const operation of ['replaceOne', 'findOneAndReplace']) orderSchema.pre(ope
 // so a pre('save') hook would fire too late and the first two orders would collide on null.
 orderSchema.pre("validate", async function () {
   if (this.isNew) validateProductTaxSnapshot(this);
+  // Store review accounts: only from the review store, and marked so it never counts as real business.
+  if (this.isNew && await assertReviewCheckout(this.userId, (this.items || []).map((item) => item.sellerId), this.$session())) this.isReview = true;
   // An exchange replacement is not a sale: the original order's snapshot already carries the seller's earning.
   // Freezing one here would book the goods again as gross revenue with a 100% platform-funded discount.
   if (this.isNew && !this.financialSnapshot && !this.exchange?.returnId) {

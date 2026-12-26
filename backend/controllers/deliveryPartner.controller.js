@@ -1,3 +1,4 @@
+import { reviewRiderMismatch } from '../models/_reviewAccounts.js';
 import { customerRatingWindow, parcelFinishedAt } from '../services/customerRating.service.js';
 import { riderIneligibility, riderPickupPosition, isBikeLicenceOptional } from '../services/riderEligibility.service.js';
 import { activeGoTo, goToArrivalCheck } from '../services/goTo.service.js';
@@ -1180,6 +1181,7 @@ export const acceptOrder = asyncHandler(async (req, res) => {
   if (ineligible) {
     throw httpError(409, 'Your account, service coverage or pickup radius is not eligible for this order');
   }
+  if (await reviewRiderMismatch(candidate, partner.userId)) throw httpError(409, 'This order is no longer available');
   // Vehicle documents (licence, RC, insurance). Only blocks once document checks are switched on in code.
   const documentReason = await riderComplianceBlock(partner);
   if (documentReason) throw httpError(403, `${complianceReasonText(documentReason)} Update it in Vehicle documents to take orders again.`);
@@ -1579,7 +1581,7 @@ export const cancelDelivery = asyncHandler(async (req, res) => {
   await notifySellerAssignmentReleased(order);
   broadcastNewOrderToRiders(order._id).catch(console.error);
 
-  const charge = await recordRiderCancellation({ partnerId: partner._id, sourceKey: `RIDER:DELIVERY:${delivery._id}`, reasonCode, reason, review,
+  const charge = order.isReview ? null : await recordRiderCancellation({ partnerId: partner._id, sourceKey: `RIDER:DELIVERY:${delivery._id}`, reasonCode, reason, review,
     deliveryId: delivery._id, orderId: order._id, reference: order.orderNo }).catch((e) => { console.error('[CANCEL CHARGE] order:', e.message); return null; });
   const message = charge?.status === 'charged' ? `Delivery cancelled. ₹${charge.amountPaise / 100} will be taken from your next earnings.`
     : charge?.status === 'pending_review' ? 'Delivery cancelled. Your reason is with our team for review and is not counted for now.'
@@ -2180,6 +2182,7 @@ export const getPendingDeliveryOrders = asyncHandler(async (req, res) => {
     const shop = storePickup(seller);
     if (!shop) continue;
     if (riderIneligibility(partner, req.user, { ...order.toObject(), fulfillment: {} }, shop, { ignoreCoverage: true })) continue;
+    if (await reviewRiderMismatch(order, partner.userId)) continue;
     if (!await riderCashAllowsOrder(partner._id, order)) continue;
     const drop = { lat: order.shippingAddress.lat, lng: order.shippingAddress.lng };
     const legKm = distanceKm(shop, drop);

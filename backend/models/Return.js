@@ -1,3 +1,4 @@
+import { stampReviewOwner } from './_reviewAccounts.js';
 import mongoose from 'mongoose';
 import { istYmd } from '../utils/istYmd.js';
 import {
@@ -63,6 +64,7 @@ const returnSchema = new Schema(
     requestKey: { type: String },
 
     orderId:     { type: ObjectId, ref: 'Order', required: true, index: true },
+    isReview:    { type: Boolean }, // by a store review account (models/_reviewAccounts.js)
     orderItemId: { type: ObjectId, required: true, index: true }, // Order.items[]._id — a subdocument, not its own collection
 
     customerId: { type: ObjectId, ref: 'User', required: true, index: true },
@@ -247,6 +249,7 @@ const returnSchema = new Schema(
 returnSchema.index({ orderItemId: 1, status: 1 });
 returnSchema.index({ customerId: 1, requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: { $type: 'string' } } });
 returnSchema.index({ 'reverseBooking.shipmentId': 1 }, { unique: true, partialFilterExpression: { 'reverseBooking.shipmentId': { $type: 'string' } } });
+stampReviewOwner(returnSchema, 'customerId');
 returnSchema.index({ customerId: 1, requestedAt: -1 });
 returnSchema.index({ sellerId: 1, requestedAt: -1 });
 returnSchema.index({ status: 1, requestedAt: -1 });

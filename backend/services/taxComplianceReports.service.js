@@ -129,7 +129,7 @@ const salesReconReport = {
       ledgerRows({ account: 'seller_payable', type: 'payout_settlement', createdAt: { $gte: f.fromAt, $lte: f.toAt } }, 'direction amount createdAt'),
       buildIncomeRegister(f),
       BulkimartInvoice.find({ issuedAt: { $gte: f.fromAt, $lte: f.toAt } }).select('kind issuedAt taxablePaise cgstPaise sgstPaise igstPaise totalPaise').lean(),
-      Payment.find({ method: 'online', status: { $in: ['paid', 'refunded', 'partial_refund'] }, paidAt: { $gte: f.fromAt, $lte: f.toAt } }).select('amount paidAt refund.amount refund.status').lean(),
+      Payment.find({ isReview: { $ne: true }, method: 'online', status: { $in: ['paid', 'refunded', 'partial_refund'] }, paidAt: { $gte: f.fromAt, $lte: f.toAt } }).select('amount paidAt refund.amount refund.status').lean(),
     ]);
     const by = new Map();
     const row = (m) => { if (!by.has(m)) by.set(m, { month: m, onlinePaise: 0, onlineRefundPaise: 0, orders: new Set(), salesPaise: 0, returnsPaise: 0, feesPaise: 0, feesGstPaise: 0, payoutsPaise: 0, invoicedTaxablePaise: 0, invoicedGstPaise: 0, invoices: 0 }); return by.get(m); };

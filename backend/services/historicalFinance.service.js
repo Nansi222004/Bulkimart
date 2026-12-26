@@ -19,7 +19,7 @@ export { historicalManifestRow } from '../utils/historicalManifest.js';
 import { historicalManifestRow } from '../utils/historicalManifest.js';
 
 export const historicalExceptions = async ({ page = 1, limit = 50, orderIds, session = null } = {}) => {
-  const filter = { 'financialSnapshot.version': { $ne: 2 }, ...(orderIds ? { _id: { $in: orderIds } } : { status: 'delivered' }) };
+  const filter = { 'financialSnapshot.version': { $ne: 2 }, isReview: { $ne: true }, ...(orderIds ? { _id: { $in: orderIds } } : { status: 'delivered' }) };
   limit = Math.min(100, Math.max(1, Number(limit) || 50)); page = Math.max(1, Number(page) || 1);
   const orders = await Order.find(filter).sort({ _id: 1 }).skip((page - 1) * limit).limit(limit).session(session).lean();
   const policies = await Commission.find({}).select('_id').sort({ _id: 1 }).session(session).lean();

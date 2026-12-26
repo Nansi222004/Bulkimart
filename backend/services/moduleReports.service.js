@@ -687,6 +687,7 @@ export const runModuleReport = async ({ req, module, key, query = {}, exportAll 
 
   const filters = parseFilters(report, query);
   let filter = buildFilter(report, filters);
+  if (report.model.schema?.path('isReview')) filter = { $and: [filter, { isReview: { $ne: true } }] };
   if (report.audience) filter = { $and: [filter, await report.audience()] };
   if (report.scope) ({ filter } = await buildScopedMongoFilter(req, report.scope, filter));
   const maskedSet = await resolveMaskedFieldsForRequest(req);

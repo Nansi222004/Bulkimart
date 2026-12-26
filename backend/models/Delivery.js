@@ -6,6 +6,7 @@ const ObjectId = Schema.Types.ObjectId;
 const deliverySchema = new Schema(
   {
     orderId:        { type: ObjectId, ref: "Order" },
+    isReview:       { type: Boolean }, // trip of the store review rider (models/_reviewAccounts.js)
     subscriptionId: { type: ObjectId, ref: "Subscription" },
     partnerId:      { type: ObjectId, ref: "DeliveryPartner", required: true },
 
@@ -152,6 +153,12 @@ const deliverySchema = new Schema(
 
 deliverySchema.index({ partnerId: 1, status: 1 });
 deliverySchema.index({ returnId: 1 });
+
+// A trip for a store review order is marked like the order.
+deliverySchema.pre('validate', async function () {
+  if (this.isNew && this.orderId && mongoose.connection.readyState === 1
+    && await mongoose.models.Order?.exists({ _id: this.orderId, isReview: true }).session(this.$session())) this.isReview = true;
+});
 
 const Delivery = model("Delivery", deliverySchema);
 export default Delivery;

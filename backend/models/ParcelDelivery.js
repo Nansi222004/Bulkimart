@@ -1,10 +1,12 @@
 import mongoose from 'mongoose';
+import { stampReviewOwner } from './_reviewAccounts.js';
 export const PARCEL_STATES = ['payment_pending', 'payment_failed', 'searching_for_driver', 'needs_admin_assignment', 'driver_assigned', 'driver_arriving', 'arrived_at_pickup', 'picked_up', 'in_transit', 'arrived_at_dropoff', 'delivered', 'cancellation_review', 'cancelled', 'delivery_failed'];
 // Bookings paused until an admin decides: a rider asked for help or the customer asked to cancel.
 export const PARCEL_REVIEW_STATES = ['delivery_failed', 'cancellation_review'];
 const schema = new mongoose.Schema({
   reference: { type: String, required: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  isReview: { type: Boolean }, // booked by a store review account (models/_reviewAccounts.js)
   quoteId: { type: mongoose.Schema.Types.ObjectId, ref: 'ParcelQuote', required: true },
   requestHash: { type: String, required: true },
   details: { type: mongoose.Schema.Types.Mixed, required: true },
@@ -37,6 +39,7 @@ const schema = new mongoose.Schema({
   fraud: { type: mongoose.Schema.Types.Mixed, default: undefined },
   history: [{ _id: false, status: String, action: String, actorId: mongoose.Schema.Types.ObjectId, actorType: String, at: Date, reason: String }],
 }, { timestamps: true, optimisticConcurrency: true, minimize: false, autoIndex: false, autoCreate: false });
+stampReviewOwner(schema, 'customerId');
 schema.index({ reference: 1 }, { unique: true });
 schema.index({ customerId: 1, createdAt: -1 });
 // Rider lookups: the 10 s offer poll ("assigned to me"), earnings (this week's deliveries, newest first, and

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { adPaymentSchema } from './advertisingBilling.schema.js';
+import { stampReviewOwner } from './_reviewAccounts.js';
 
 const { Schema, model } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -8,6 +9,8 @@ const paymentSchema = new Schema(
   {
     advertising: { type: adPaymentSchema, default: undefined },
     userId:         { type: ObjectId, ref: "User", required: true },
+    // Paid by a store review account with the Razorpay test key (models/_reviewAccounts.js): never real money.
+    isReview:       { type: Boolean },
     parcelDeliveryId: { type: ObjectId, ref: 'ParcelDelivery' },
     serviceApplicationId: { type: ObjectId, ref: 'ServiceApplication' },
     servicePaymentKind: { type: String, enum: ['vendor_service'] },
@@ -168,6 +171,7 @@ paymentSchema.pre('validate', function () {
   if(this.advertising&&String(this._id)!==String(this.advertising.campaignId))throw new Error('Advertising payment identity must equal its campaign identity');
   if (this.parcelDeliveryId && (this.method !== 'online' || this.isWalletTopup || this.coinsUsed || this.coinDiscount || ['orderId','groupRef','subscriptionId','premiumMembershipId','sellerPromotionId','packagingOrderId','quickFeeSnapshotId','serviceApplicationId'].some(k=>this[k]) || this.gatewayAttempts?.some(a=>a.orderId) || this.refundObligations?.some(r=>r.orderId || r.returnId))) throw new Error('Parcel payment requires an exclusive online parcel reference');
 });
+stampReviewOwner(paymentSchema, 'userId');
 paymentSchema.index({ userId: 1, createdAt: -1 });
 paymentSchema.index({'gateway.orderId':1},{unique:true,name:'advertising_gateway_order_unique',partialFilterExpression:{'advertising.campaignId':{$type:'objectId'},'gateway.orderId':{$type:'string'}}});
 paymentSchema.index({'captures.gatewayPaymentId':1},{unique:true,name:'advertising_capture_unique',partialFilterExpression:{'advertising.campaignId':{$type:'objectId'},'captures.gatewayPaymentId':{$type:'string'}}});

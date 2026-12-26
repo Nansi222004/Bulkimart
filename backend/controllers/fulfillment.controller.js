@@ -350,6 +350,7 @@ export const createShiprocketShipment = asyncHandler(async (req, res) => {
   if (hasProviderReferences && priorEnvironment !== environment.mode) throw httpError(409, 'Shipment belongs to a different provider environment; use isolated test data and reconcile existing references');
   if (order.fulfillment?.assignmentPolicy && !order.fulfillment?.readyAt && !order.fulfillment?.method) throw httpError(409, 'Mark the parcel ready for pickup first');
   if (req.body?.confirm !== true) throw httpError(400, 'Vendor confirmation is required before shipment creation');
+  if (order.isReview) throw httpError(409, 'Shiprocket is not available for this order. Choose a Bulkimart rider.');
   if (order.type === CHANNEL.GROCERY) throw httpError(409, QUICK_RIDERS_ONLY);
   if (order.type !== CHANNEL.ECOM) throw httpError(409, 'Unsupported courier channel');
   if (orderDeliveryMethod(order) === DELIVERY_METHOD.SELF_DELIVERY) throw httpError(409, 'Self Delivery orders are delivered by you, not through Bulkimart Shiprocket. Choose a Bulkimart rider or your own courier.');

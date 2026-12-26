@@ -10,6 +10,7 @@ import { financialTransaction } from './financeSafety.service.js';
 import { riderCodCashBalances, riderDepositCreditBalances } from './riderCashEligibility.service.js';
 import { razorpayAttempt, addRefundObligation } from './paymentObligations.service.js';
 import { createRazorpayOrder } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { getPaymentGateway } from '../config/runtime.js';
 import { getFinancePolicy } from './financePolicy.service.js';
 import { RIDER_COD_CASH_LIMIT } from '../shared/deliveryCash.mjs';
@@ -209,7 +210,7 @@ export async function startOnlineDeposit({ partner, userId, amount, groupRef }) 
     { $push: { gatewayAttempts: { attemptId: receipt, merchantOrderId: receipt, provider: 'razorpay', amountPaise, currency: 'INR', status: 'initializing', createdAt: new Date() } } });
   let gw;
   try {
-    gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { riderDepositId: String(deposit._id), purpose: 'RIDER_DEPOSIT' } });
+    gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { riderDepositId: String(deposit._id), purpose: 'RIDER_DEPOSIT' }, userId });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
   } catch (error) {
     const refused = providerRefused(error);
@@ -222,7 +223,7 @@ export async function startOnlineDeposit({ partner, userId, amount, groupRef }) 
     gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
   return {
     deposit: depositView(await RiderDeposit.findById(deposit._id).lean()),
-    checkout: { keyId: process.env.RAZORPAY_KEY_ID, razorpayOrderId: fresh.gateway.orderId, amountPaise, currency: 'INR', orderId: String(payment._id),
+    checkout: { keyId: await razorpayKeyIdFor(fresh.gateway.orderId), razorpayOrderId: fresh.gateway.orderId, amountPaise, currency: 'INR', orderId: String(payment._id),
       verificationPath: VERIFY_PATH, name: 'Bulkimart', description: 'Deposit to Bulkimart (COD cash)' },
   };
 }
@@ -322,7 +323,7 @@ export async function applyRiderDepositCredit({ partnerId, depositId, actorId = 
     };
 
     const orders = await Order.find({
-      deliveryPartnerId: partner, paymentMethod: 'cod', status: 'delivered', 'financialSnapshot.version': 2, 'financialSnapshot.expectedPaise': { $gt: 0 },
+      deliveryPartnerId: partner, paymentMethod: 'cod', isReview: { $ne: true }, status: 'delivered', 'financialSnapshot.version': 2, 'financialSnapshot.expectedPaise': { $gt: 0 },
       $or: [{ codFinance: { $exists: false } }, { 'codFinance.status': { $in: DEPOSIT_SETTLEABLE_COD } }],
     }).sort({ createdAt: 1 }).select('_id orderNo financialSnapshot.expectedPaise codFinance.collectedPaise').session(session).lean();
     let shopLeft = false;

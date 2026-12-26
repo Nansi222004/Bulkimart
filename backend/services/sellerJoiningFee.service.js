@@ -10,6 +10,7 @@ import { financialTransaction } from './financeSafety.service.js';
 import { getFinancePolicy } from './financePolicy.service.js';
 import { razorpayAttempt, addRefundObligation } from './paymentObligations.service.js';
 import { createRazorpayOrder } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { getPaymentGateway } from '../config/runtime.js';
 import { httpError } from '../utils/response.js';
 
@@ -124,8 +125,8 @@ const abandonPayment = (paymentId) => Payment.updateOne(
 /* ------------------------------------------------------------------ online payment ---------------------------- */
 
 const VERIFY_PATH = '/api/sellers/joining-fee/verify';
-const checkoutFor = (payment, fee) => ({
-  keyId: process.env.RAZORPAY_KEY_ID, razorpayOrderId: payment.gateway.orderId, amountPaise: paiseOf(payment.amount), currency: 'INR',
+const checkoutFor = async (payment, fee) => ({
+  keyId: await razorpayKeyIdFor(payment.gateway.orderId), razorpayOrderId: payment.gateway.orderId, amountPaise: paiseOf(payment.amount), currency: 'INR',
   orderId: String(payment._id), verificationPath: VERIFY_PATH, name: 'Bulkimart',
   description: fee.choice === 'pay_now' ? 'Seller joining fee' : 'Seller joining fee (balance)',
 });
@@ -154,7 +155,7 @@ async function ensureGatewayOrder(payment, fee) {
     throw httpError(409, 'Your payment is already being started. Wait a moment; do not pay twice.', { code: 'JOINING_FEE_PAYMENT_IN_PROGRESS' });
   }
   try {
-    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { sellerJoiningFeeId: String(fee._id), purpose: 'SELLER_JOINING_FEE' } });
+    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { sellerJoiningFeeId: String(fee._id), purpose: 'SELLER_JOINING_FEE' }, userId: payment.userId });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
     return await Payment.findOneAndUpdate({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.gatewayOrderId': gw.orderId, 'gatewayAttempts.$.status': 'issued',
       gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
@@ -182,7 +183,7 @@ export async function startSellerJoiningFeeCheckout({ seller, userId }) {
   if (fee.openPaymentId) {
     const open = await Payment.findById(fee.openPaymentId);
     if (open && open.status === 'pending' && !open.checkoutAbandonedAt && paiseOf(open.amount) === amountPaise) {
-      return { fee: sellerJoiningFeeView(fee), checkout: checkoutFor(await ensureGatewayOrder(open, fee), fee) };
+      return { fee: sellerJoiningFeeView(fee), checkout: await checkoutFor(await ensureGatewayOrder(open, fee), fee) };
     }
     if (open) await abandonPayment(open._id);
   }
@@ -196,7 +197,7 @@ export async function startSellerJoiningFeeCheckout({ seller, userId }) {
     await abandonPayment(payment._id);
     return startSellerJoiningFeeCheckout({ seller, userId });
   }
-  return { fee: sellerJoiningFeeView(claimed), checkout: checkoutFor(await ensureGatewayOrder(payment, claimed), claimed) };
+  return { fee: sellerJoiningFeeView(claimed), checkout: await checkoutFor(await ensureGatewayOrder(payment, claimed), claimed) };
 }
 
 /**

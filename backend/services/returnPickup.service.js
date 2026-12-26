@@ -1,3 +1,4 @@
+import { reviewUserIds } from '../models/_reviewAccounts.js';
 import { noQuickRiderVehicles } from '../utils/riderVehicles.js';
 import mongoose from 'mongoose';
 import { scheduleRetry } from './retryScheduler.service.js';
@@ -59,6 +60,7 @@ const ACTIVE_REVERSE_BOOKING = ['creating', 'booked', 'uncertain', 'cancel_pendi
  */
 const ridersForPickup = async (ret, pickupPoint, { maxMeters, limit = 30, riderId } = {}) => {
   let riders = [];
+  const reviewers = await reviewUserIds();
   try {
     riders = await DeliveryPartner.find({
       ...(riderId ? { _id: riderId } : {}),
@@ -66,9 +68,13 @@ const ridersForPickup = async (ret, pickupPoint, { maxMeters, limit = 30, riderI
       isAvailable: true,
       vehicleType: { $nin: noQuickRiderVehicles() }, // riders who take no Quick orders (van, mini truck, added types left off)
       'parcelReservation.bookingId': { $exists: false },
-      'baseLocation.point': {
-        $near: { $geometry: { type: 'Point', coordinates: [pickupPoint.lng, pickupPoint.lat] }, $maxDistance: maxMeters },
-      },
+      // Store review returns go only to the review rider, wherever they are.
+      ...(ret.isReview ? { userId: { $in: reviewers } } : {
+        userId: { $nin: reviewers },
+        'baseLocation.point': {
+          $near: { $geometry: { type: 'Point', coordinates: [pickupPoint.lng, pickupPoint.lat] }, $maxDistance: maxMeters },
+        },
+      }),
     }).limit(limit).populate('userId', 'name phone isActive roles');
   } catch (e) {
     console.warn('[RETURN PICKUP] geo search failed:', e.message);
@@ -78,7 +84,7 @@ const ridersForPickup = async (ret, pickupPoint, { maxMeters, limit = 30, riderI
     if (!r.userId || r.userId.isActive === false || !r.userId.roles?.includes('delivery')) return false;
     if (licenceExpired(r)) return false;
     if (resolved.has(String(r._id))) return false;
-    if (r.deliveryRadiusKm === undefined || r.deliveryRadiusKm === null) return true;
+    if (ret.isReview || r.deliveryRadiusKm === undefined || r.deliveryRadiusKm === null) return true;
     const riderLoc = (r.currentLocation?.lat !== undefined) ? r.currentLocation : r.baseLocation;
     const km = distanceKm(riderLoc, pickupPoint);
     return km === undefined || km <= r.deliveryRadiusKm;
@@ -571,7 +577,7 @@ export const markReturnDeliveredToSeller = async ({ returnId, sellerId }) => {
       const delivery = await Delivery.findOne({ _id: ret.pickup.deliveryId, direction: 'return_pickup', partnerId: ret.pickup.partnerId, otpVerified: true }).session(session);
       if (!delivery) throw httpError(409, 'Verified pickup trip is required');
       if (delivery.status === 'delivered') throw httpError(409, 'Historical receipt/earnings require reconciliation');
-      const amount = riderPayout(delivery.route?.distanceKm, { mode: payoutModeOf({ type: 'grocery' }), rates: delivery.ratesUsed }).total;
+      const amount = ret.isReview ? 0 : riderPayout(delivery.route?.distanceKm, { mode: payoutModeOf({ type: 'grocery' }), rates: delivery.ratesUsed }).total;
       // Paid from the rates frozen when the rider accepted (or the live card for an
       // older trip without a snapshot). A missing rate id must not block the
       // seller's receipt or the rider's pay, matching forward deliveries.

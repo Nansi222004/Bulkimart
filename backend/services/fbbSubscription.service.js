@@ -10,6 +10,7 @@ import { postLedgerEntry } from './sellerLedger.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { razorpayAttempt, addRefundObligation } from './paymentObligations.service.js';
 import { createRazorpayOrder } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { fbbSellableFor, fbbSellerEligible } from './deliveryMethod.service.js';
 import { getPaymentGateway } from '../config/runtime.js';
 import { httpError } from '../utils/response.js';
@@ -273,8 +274,8 @@ const subscriptionNo = () => `FBS-${istYmd()}-${randomTail()}`;
 
 /* ------------------------------------------------------------------ checkout ---------------------------------- */
 
-const checkoutFor = (payment, sub) => ({
-  keyId: process.env.RAZORPAY_KEY_ID, razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount), currency: 'INR',
+const checkoutFor = async (payment, sub) => ({
+  keyId: await razorpayKeyIdFor(payment.gateway.orderId), razorpayOrderId: payment.gateway.orderId, amountPaise: paise(payment.amount), currency: 'INR',
   orderId: String(payment._id), verificationPath: '/api/sellers/fbb/subscriptions/verify', name: 'Bulkimart', description: `FBB Service Subscription: ${sub.planSnapshot.name}`.slice(0, 250),
 });
 
@@ -308,7 +309,7 @@ const ensureGatewayOrder = async (payment, sub) => {
     throw httpError(409, 'Your payment is already being started. Refresh in a moment; do not pay twice.', { code: 'FBB_SUBSCRIPTION_PAYMENT_IN_PROGRESS' });
   }
   try {
-    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbSubscriptionId: String(sub._id), purpose: 'FBB_SERVICE_SUBSCRIPTION' } });
+    const gw = await createRazorpayOrder({ merchantOrderId: receipt, amountPaise, notes: { fbbSubscriptionId: String(sub._id), purpose: 'FBB_SERVICE_SUBSCRIPTION' }, userId: payment.userId });
     if (gw.amountPaise !== amountPaise || gw.currency !== 'INR') throw new Error('Provider amount mismatch');
     return await Payment.findOneAndUpdate({ _id: payment._id, 'gatewayAttempts.attemptId': receipt }, { $set: { 'gatewayAttempts.$.gatewayOrderId': gw.orderId, 'gatewayAttempts.$.status': 'issued',
       gateway: { provider: 'razorpay', orderId: gw.orderId, merchantOrderId: receipt, initiatedAt: new Date() } } }, { returnDocument: 'after' });
@@ -329,7 +330,7 @@ const resumeCheckout = async (sub) => {
   if (!payment) throw httpError(409, 'This payment record is missing. Contact Bulkimart support.');
   if (payment.checkoutAbandonedAt) return { status: 'abandoned', subscription: subscriptionView(sub) };
   payment = await ensureGatewayOrder(payment, sub);
-  return { status: 'pending_payment', subscription: subscriptionView(sub), checkout: checkoutFor(payment, sub) };
+  return { status: 'pending_payment', subscription: subscriptionView(sub), checkout: await checkoutFor(payment, sub) };
 };
 
 /**

@@ -1,5 +1,6 @@
 import Parcel from '../models/ParcelDelivery.js';
 import { getRazorpayClient } from './razorpay.service.js';
+import { razorpayEnvForRef, razorpayEnvForUser, rememberRazorpayRef } from './razorpayAccount.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { notifyAllAdmins, NOTIFICATION_EVENT } from './notification.service.js';
 import { requireParcel, failParcel } from './parcelPolicy.service.js';
@@ -49,7 +50,7 @@ const riderParcel = async (id, partnerId) => {
 };
 
 const closeQr = async (qrId) => {
-  try { await getRazorpayClient().qrCode.close(qrId); } catch { /* already closed or expired */ }
+  try { await getRazorpayClient(await razorpayEnvForRef(qrId)).qrCode.close(qrId); } catch { /* already closed or expired */ }
 };
 
 /**
@@ -105,7 +106,7 @@ async function settleIfPaid(b) {
   const qr = b.upiQr;
   if (!qr?.qrId || qr.status === 'paid') return b;
   let rows;
-  try { rows = (await getRazorpayClient().qrCode.fetchAllPayments(qr.qrId, { count: 100 }))?.items || []; }
+  try { rows = (await getRazorpayClient(await razorpayEnvForRef(qr.qrId)).qrCode.fetchAllPayments(qr.qrId, { count: 100 }))?.items || []; }
   catch (error) { console.error('[PARCEL QR] payment check failed:', error?.error?.description || error.message); return b; }
   const paid = rows.find((p) => p?.status === 'captured' && p.amount === qr.amountPaise && p.currency === 'INR');
   if (!paid) return b;
@@ -130,11 +131,13 @@ export async function createParcelUpiQr({ id, partnerId }) {
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) failParcel('Nothing to collect for this parcel', 409);
   let qr;
   try {
-    qr = await getRazorpayClient().qrCode.create({
+    const env = await razorpayEnvForUser(b.customerId);
+    qr = await getRazorpayClient(env).qrCode.create({
       type: 'upi_qr', name: 'Bulkimart', usage: 'single_use', fixed_amount: true, payment_amount: amountPaise,
       description: `Parcel ${b.reference}`, close_by: Math.floor(Date.now() / 1000) + QR_MINUTES * 60,
       notes: { purpose: PARCEL_QR_PURPOSE, parcelDeliveryId: String(b._id), reference: String(b.reference || '') },
     });
+    await rememberRazorpayRef(env, qr?.id);
   } catch (error) {
     console.error('[PARCEL QR] create failed:', error?.error?.description || error.message);
     unavailable();

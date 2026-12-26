@@ -45,7 +45,7 @@ const SPLIT_TEXT = { cgst_sgst: 'CGST + SGST (same state)', igst: 'IGST (other s
 // ---------------------------------------------------------------- GST report
 async function gstReport(sellerId, { from, to }) {
   const rows = [], skipped = [];
-  const orders = await Order.find({ 'items.sellerId': sellerId, deliveredAt: { $gte: from, $lt: to }, 'productTax.version': PRODUCT_GST_VERSION,
+  const orders = await Order.find({ 'items.sellerId': sellerId, isReview: { $ne: true }, deliveredAt: { $gte: from, $lt: to }, 'productTax.version': PRODUCT_GST_VERSION,
     'exchange.originalOrderId': { $exists: false } }).select('_id orderNo deliveredAt').sort({ deliveredAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
   for (const order of orders) {
     let invoice;
@@ -56,7 +56,7 @@ async function gstReport(sellerId, { from, to }) {
         line.description, line.qty, line.gstRate ?? '', inr(line.taxableValuePaise), inr(line.cgstPaise), inr(line.sgstPaise), inr(line.igstPaise), inr(line.gstPaise), inr(line.grossPaise)]);
     }
   }
-  const returns = await Return.find({ sellerId, status: 'REFUNDED', refundedAt: { $gte: from, $lt: to } }).select('_id returnNumber refundedAt').sort({ refundedAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
+  const returns = await Return.find({ sellerId, isReview: { $ne: true }, status: 'REFUNDED', refundedAt: { $gte: from, $lt: to } }).select('_id returnNumber refundedAt').sort({ refundedAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
   for (const ret of returns) {
     let note;
     try { note = await issueCreditNote(ret._id); } catch (error) { skipped.push(`${ret.returnNumber}: ${error.message}`); continue; }
@@ -76,7 +76,7 @@ async function gstReport(sellerId, { from, to }) {
 
 // ---------------------------------------------------------------- Revenue
 async function revenueReport(sellerId, { from, to }) {
-  const orders = await Order.find({ 'items.sellerId': sellerId, deliveredAt: { $gte: from, $lt: to } })
+  const orders = await Order.find({ 'items.sellerId': sellerId, isReview: { $ne: true }, deliveredAt: { $gte: from, $lt: to } })
     .select('orderNo createdAt deliveredAt type paymentMethod status items financialSnapshot pricing').sort({ deliveredAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
   const sums = Array(7).fill(0);
   const rows = orders.map((order) => {
@@ -98,7 +98,7 @@ async function revenueReport(sellerId, { from, to }) {
 // each document. The line-by-line detail is in the GST report.
 async function taxInvoiceRegister(sellerId, { from, to }) {
   const rows = [], skipped = [];
-  const orders = await Order.find({ 'items.sellerId': sellerId, deliveredAt: { $gte: from, $lt: to }, 'productTax.version': PRODUCT_GST_VERSION,
+  const orders = await Order.find({ 'items.sellerId': sellerId, isReview: { $ne: true }, deliveredAt: { $gte: from, $lt: to }, 'productTax.version': PRODUCT_GST_VERSION,
     'exchange.originalOrderId': { $exists: false } }).select('_id orderNo deliveredAt').sort({ deliveredAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
   const docRow = (type, number, issuedAt, doc, sign, original = '') => {
     const t = doc.totals || {}, v = key => (Number.isFinite(t[key]) ? sign * inr(t[key]) : null);
@@ -109,7 +109,7 @@ async function taxInvoiceRegister(sellerId, { from, to }) {
     try { const inv = await sellerOrderInvoice(order._id, sellerId); rows.push(docRow(inv.document.title || 'Invoice', inv.invoiceNumber, inv.issuedAt, inv.document, 1)); }
     catch (error) { skipped.push(`${order.orderNo}: ${error.message}`); }
   }
-  const returns = await Return.find({ sellerId, status: 'REFUNDED', refundedAt: { $gte: from, $lt: to } }).select('_id returnNumber').sort({ refundedAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
+  const returns = await Return.find({ sellerId, isReview: { $ne: true }, status: 'REFUNDED', refundedAt: { $gte: from, $lt: to } }).select('_id returnNumber').sort({ refundedAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
   for (const ret of returns) {
     try { const note = await issueCreditNote(ret._id); rows.push(docRow('Credit note', note.creditNoteNumber, note.issuedAt, note.document, -1, note.document.originalInvoice?.invoiceNumber || '')); }
     catch (error) { skipped.push(`${ret.returnNumber}: ${error.message}`); }
@@ -125,7 +125,7 @@ async function taxInvoiceRegister(sellerId, { from, to }) {
 // What Bulkimart charged the seller in the month, order by order: commission and the GST on it (the figures a
 // supplier invoice from Bulkimart carries), plus TCS and TDS. Read from each order's frozen financial snapshot.
 async function bulkimartChargesReport(sellerId, { from, to }) {
-  const orders = await Order.find({ 'items.sellerId': sellerId, deliveredAt: { $gte: from, $lt: to } })
+  const orders = await Order.find({ 'items.sellerId': sellerId, isReview: { $ne: true }, deliveredAt: { $gte: from, $lt: to } })
     .select('orderNo deliveredAt type items financialSnapshot pricing').sort({ deliveredAt: 1, _id: 1 }).limit(MAX_ROWS).lean();
   const sums = [0, 0, 0, 0];
   const rows = orders.map((order) => {

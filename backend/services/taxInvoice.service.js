@@ -79,6 +79,7 @@ export function buildInvoiceDocument({ order, seller, issuedAt, invoiceNumber })
 const deliveredOrder = async (orderId) => {
   const order = await Order.findById(orderId).lean();
   if (!order) throw httpError(404, 'Order not found');
+  if (order.isReview) throw httpError(409, 'An invoice is not available for this order'); // never uses up a GST invoice number
   // An exchange replacement is not a new sale (audit N3): the goods were invoiced on the original order.
   if (order.exchange?.originalOrderId) throw httpError(409, `This is a free exchange replacement. The goods are covered by the invoice on the original order${order.exchange.returnNumber ? ` (exchange ${order.exchange.returnNumber})` : ''}.`);
   const isDelivered = order.status === 'delivered' || Boolean(order.deliveredAt) || order.items?.some(i => Boolean(i.deliveredAt));

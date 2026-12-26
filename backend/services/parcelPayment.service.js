@@ -3,6 +3,7 @@ import Parcel from '../models/ParcelDelivery.js';
 import Payment from '../models/Payment.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { createRazorpayOrder, getRazorpayPaymentStatus, verifyRazorpayPaymentSignature } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { reconcileCreationAttempt, processRefundObligation, reconcileRefundEvent } from './paymentRecovery.service.js';
 import { requireParcelGateway, failParcel, integer, boundedText } from './parcelPolicy.service.js';
 import { ownedParcel, parcelKey, parcelEvent, postParcel, touchParcel } from './parcelWorkflow.service.js';
@@ -34,14 +35,14 @@ export async function initiateParcelPayment(id,customerId,input,key) {
   let orderId = prepared.attempt.gatewayOrderId;
   if (prepared.fresh) {
     try {
-      const g = await createRazorpayOrder({merchantOrderId:prepared.attempt.merchantOrderId,amountPaise:prepared.attempt.amountPaise,notes:{parcelDeliveryId:String(id),quotationVersion:String(prepared.b.pricing.policyVersion)}});
+      const g = await createRazorpayOrder({userId:customerId,merchantOrderId:prepared.attempt.merchantOrderId,amountPaise:prepared.attempt.amountPaise,notes:{parcelDeliveryId:String(id),quotationVersion:String(prepared.b.pricing.policyVersion)}});
       await reconcileCreationAttempt({paymentId:String(prepared.p._id),key,actor:customerId,gatewayOrderId:g.orderId}); orderId=g.orderId;
     } catch {
       await Payment.updateOne({_id:prepared.p._id,gatewayAttempts:{$elemMatch:{attemptId:key,status:'initializing'}}},{$set:{'gatewayAttempts.$.status':'creation_unknown'}});
       failParcel('Payment order outcome uncertain; admin reconciliation is required',503);
     }
   }
-  return {orderId:String(id),razorpayOrderId:orderId,keyId:process.env.RAZORPAY_KEY_ID,amountPaise:prepared.b.pricing.totalPaise,currency:'INR',name:'Bulkimart',description:'Parcel delivery',verificationPath:'/api/parcel-delivery/payments/verify'};
+  return {orderId:String(id),razorpayOrderId:orderId,keyId:await razorpayKeyIdFor(orderId),amountPaise:prepared.b.pricing.totalPaise,currency:'INR',name:'Bulkimart',description:'Parcel delivery',verificationPath:'/api/parcel-delivery/payments/verify'};
 }
 export async function captureParcel(paymentId,live) {
   requireParcelGateway();

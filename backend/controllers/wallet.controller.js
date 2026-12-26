@@ -118,7 +118,7 @@ export const initiateWalletTopup = asyncHandler(async (req, res) => {
   if (amountPaise < 100) throw httpError(400, 'Top-up amount must be at least ₹1');
   const paymentId = new mongoose.Types.ObjectId();
   const merchantOrderId = `TOPUP-${paymentId}`;
-  const gw = await createRazorpayOrder({ merchantOrderId, amountPaise, notes: { paymentId: String(paymentId), purpose: 'wallet_topup' } });
+  const gw = await createRazorpayOrder({ merchantOrderId, amountPaise, notes: { paymentId: String(paymentId), purpose: 'wallet_topup' }, userId: req.user._id });
   await Payment.create({
     _id: paymentId, userId: req.user._id, amount: amountPaise / 100, method: 'online',
     status: PAYMENT_STATUS.PENDING, isWalletTopup: true,

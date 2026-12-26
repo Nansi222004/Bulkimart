@@ -1,3 +1,4 @@
+import { assertReviewCheckout } from '../models/_reviewAccounts.js';
 import { publishEligibleSellerOrder } from '../services/sellerOrderNotification.service.js';
 import { riderVehicleDisplay } from '../utils/riderVehicles.js';
 import { buildCustomerBasket } from '../services/customerBasket.service.js';
@@ -663,6 +664,7 @@ export const createOrder = asyncHandler(async (req, res) => {
   let singleWarehouseId = null;
   const executeOrderCommit = async (txnSession = null) => {
     const opts = txnSession ? { session: txnSession } : {};
+    await assertReviewCheckout(req.user._id, lines.map(line => line.sellerId), txnSession);
     await fenceCheckoutSellers(lines.map(line => line.sellerId), txnSession);
     writeStage = 'checkout_attempt.create';
     await CheckoutAttempt.create([{

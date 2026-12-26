@@ -9,7 +9,7 @@ import { codSettlementTargetPaise } from '../utils/financeMoney.js';
 
 const cents = value => Math.round(Number(value || 0) * 100);
 export const financialReconciliation = async ({ page = 1, limit = 50 } = {}) => {
-  const filter = { 'financialSnapshot.version': 2 };
+  const filter = { 'financialSnapshot.version': 2, isReview: { $ne: true } };
   const [orders, total, negative, duplicateKeys] = await Promise.all([
     Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
     Order.countDocuments(filter),

@@ -84,6 +84,7 @@ export const codFeeSplit = (order, snapshot) => {
 export const codSettledPaise = cash => (cash?.verifiedPaise || 0) + (cash?.writtenOffPaise || 0);
 // Settled means the rounded cash due was received (or its shortage written off).
 const codCashSettled = (cash, expectedPaise) => ['verified', 'allocated'].includes(cash?.status) && codSettledPaise(cash) === codSettlementTargetPaise(cash, expectedPaise);
+const refuseReview = order => { if (order.isReview) throw httpError(409, 'Store review orders carry no earnings'); };
 const lockOrder = async (id, session, review) => {
   if (!mongoose.isValidObjectId(id)) throw httpError(400, 'Invalid order reference');
   const order = await Order.findOneAndUpdate({ _id: id }, { $inc: { financialRevision: 1 } }, { session, returnDocument: 'after' });
@@ -383,6 +384,7 @@ export const postOrderFinance = async (orderId, actorId, review) => {
   return financialTransaction(async session => {
     const order = await lockOrder(orderId, session, review && { ...review, actorId, action: 'postOrderFinance' });
     if (order.financialPosting) return { status: order.financialPosting, alreadyProcessed: true };
+    refuseReview(order);
     if (order.status !== 'delivered') throw httpError(409, 'Only completed deliveries can accrue merchandise earnings');
     // A delivery only the seller reported (own courier) posts after the customer's confirmation hold, and never
     // while the customer has reported it as not received (externalCourier.service.js).
@@ -500,6 +502,10 @@ const rateConfigurationIdOf = rates => (rates?.rateId ? String(rates.rateId) : `
 export const recordDeliveryEarning = async ({ order, delivery, settlement, session }) => {
   // Called only within the existing OTP completion transaction. Legacy orders
   // keep their current behavior; v2 COD earns into held, never pending cash.
+  if (order.isReview) {
+    await Delivery.updateOne({ _id: delivery._id }, { $set: { financialEarningStatus: 'zero_value' } }, { session });
+    return { credited: false, status: 'zero_value' };
+  }
   if (!order.financialSnapshot) return false;
   const verified = ['total', 'tip', 'base', 'perKm', 'distanceKm'].every(key => Number.isFinite(settlement[key]) && settlement[key] >= 0)
     && Number.isFinite(delivery.route?.distanceKm) && delivery.route.distanceKm >= 0 && frozenRatesUsable(delivery.ratesUsed);

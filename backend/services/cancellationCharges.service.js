@@ -168,6 +168,7 @@ export async function sellerCancelStanding(sellerId, now = new Date()) {
  * penalty when it applies and is switched on, tells the seller, and alerts admin. Idempotent per order.
  */
 export async function recordSellerCancellation({ order, seller, reason, now = new Date() }) {
+  if (order.isReview) return null;
   const sourceKey = `SELLER:ORDER:${order._id}`;
   const existing = await CancellationCharge.findOne({ sourceKey });
   if (existing) return existing;

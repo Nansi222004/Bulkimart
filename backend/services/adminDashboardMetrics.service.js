@@ -175,7 +175,7 @@ export async function getAdminFinancialMetrics() {
       // Project only finance fields; no names, contacts, destinations or provider calls.
       // Exchange replacements move no money and carry no commission (the original order does), so they are
       // neither order value nor a missing-commission issue.
-      for await (const order of Order.aggregate([{$match:{exchange:{$exists:false}}},{$project:orderProjection},{$lookup:{from:Payment.collection.name,localField:'paymentId',foreignField:'_id',pipeline:[{$project:Object.fromEntries(['_id','userId','orderId','groupRef','method',...otherPurposes].map(key=>[key,1]))}],as:'paymentEvidence'}},
+      for await (const order of Order.aggregate([{$match:{exchange:{$exists:false},isReview:{$ne:true}}},{$project:orderProjection},{$lookup:{from:Payment.collection.name,localField:'paymentId',foreignField:'_id',pipeline:[{$project:Object.fromEntries(['_id','userId','orderId','groupRef','method',...otherPurposes].map(key=>[key,1]))}],as:'paymentEvidence'}},
         {$lookup:{from:Ledger.collection.name,localField:'_id',foreignField:'orderId',pipeline:[{$match:{'metadata.source':'historical-reviewed-v1',account:'merchandise_gross',direction:'credit'}},{$project:{'metadata.itemId':1}}],as:'historicalEvidence'}}]).session(session).cursor()) {
         addCompletedOrder(orderValue,order);
         const historicalCovered = order.items?.length > 0 && order.items.every(item => order.historicalEvidence.some(entry => entry.metadata?.itemId === id(item._id)));
@@ -188,7 +188,7 @@ export async function getAdminFinancialMetrics() {
           || (payment.groupRef ? payment.groupRef!==order.groupRef : id(payment.orderId)!==id(order._id))
           || otherPurposes.some(key=>key==='isWalletTopup'?payment[key]===true:payment[key]!=null)))) addIssue(collections, 'payment_link_missing');
       }
-      const purposeMatch = { $or:[{orderId:{$exists:true}},{groupRef:{$exists:true}}], isWalletTopup:{$ne:true} };
+      const purposeMatch = { $or:[{orderId:{$exists:true}},{groupRef:{$exists:true}}], isWalletTopup:{$ne:true}, isReview:{$ne:true} };
       for (const key of otherPurposes.filter(key=>key!=='isWalletTopup')) purposeMatch[key] = {$exists:false};
       const pipeline = [{$match:purposeMatch}, {$project:{_id:1,userId:1,orderId:1,groupRef:1,amount:1,method:1,status:1,captures:1,refundObligations:1,refund:1}},
         {$lookup:{from:Order.collection.name,let:{payment:'$_id'},pipeline:[{$match:{$expr:{$eq:['$paymentId','$$payment']}}},{$project:orderProjection}],as:'orders'}},

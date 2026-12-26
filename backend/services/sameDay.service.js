@@ -1,3 +1,4 @@
+import { reviewUserIds } from '../models/_reviewAccounts.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import { distanceKm, etaMinutes } from '../utils/geo.js';
 import { httpError } from '../utils/response.js';
@@ -226,6 +227,7 @@ const aRiderCouldTakeIt = async (shop, cache) => {
     riders = await DeliveryPartner.find({
       status: VENDOR_STATUS.APPROVED,
       isAvailable: true,
+      userId: { $nin: await reviewUserIds() },
       'baseLocation.point': {
         $near: {
           $geometry: { type: 'Point', coordinates: [shop.lng, shop.lat] },

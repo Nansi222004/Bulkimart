@@ -1,3 +1,4 @@
+import { assertReviewCheckout } from '../models/_reviewAccounts.js';
 import { checkoutCodFees, loadCodChargeSetting } from './codCharge.service.js';
 import crypto from 'crypto';
 import { sumMoney } from '../utils/money.js';
@@ -171,6 +172,7 @@ export const createOrdersFromGroups = async ({
   user, address, groups, paymentMethod, notes, session, groupRef = newGroupRef(), tip = 0, purchaseMode = 'retail', cartSnapshots, beforeWrite = () => {}, fbbRoutes = null,
 }) => {
   if (!groups?.length) throw httpError(400, 'There is nothing in your basket to order');
+  await assertReviewCheckout(user._id, groups.flatMap((g) => linesOf(g).map((l) => l.sellerId)), session);
   // Self Delivery is prepaid only: a COD checkout holding any Self Delivery group is refused before any write.
   // The method comes from the live product (fulfilmentGroups), never from the client.
   assertPaymentMethodAllowed(paymentMethod, groups.map((g) => g.deliveryMethod));

@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { MAX_CHECKOUT_PAISE } from '../utils/money.js';
+import { isTestCheckoutSignature, razorpayEnvForRef, razorpayEnvForUser, rememberRazorpayRef } from './razorpayAccount.service.js';
 
-let cachedClient = null;
-let cachedKeyId = null;
+const clients = new Map();
 
 export const validateRazorpayConfig = (env = process.env) => {
   const required = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET']
@@ -19,11 +19,10 @@ export const validateRazorpayConfig = (env = process.env) => {
 
 export const getRazorpayClient = (env = process.env) => {
   validateRazorpayConfig(env);
-  if (!cachedClient || cachedKeyId !== env.RAZORPAY_KEY_ID) {
-    cachedClient = new Razorpay({ key_id: env.RAZORPAY_KEY_ID, key_secret: env.RAZORPAY_KEY_SECRET });
-    cachedKeyId = env.RAZORPAY_KEY_ID;
+  if (!clients.has(env.RAZORPAY_KEY_ID)) {
+    clients.set(env.RAZORPAY_KEY_ID, new Razorpay({ key_id: env.RAZORPAY_KEY_ID, key_secret: env.RAZORPAY_KEY_SECRET }));
   }
-  return cachedClient;
+  return clients.get(env.RAZORPAY_KEY_ID);
 };
 
 const safeEqualHex = (expected, received) => {
@@ -37,7 +36,7 @@ export const verifyRazorpayPaymentSignature = ({ orderId, paymentId, signature }
   const expected = crypto.createHmac('sha256', env.RAZORPAY_KEY_SECRET)
     .update(`${orderId}|${paymentId}`)
     .digest('hex');
-  return safeEqualHex(expected, String(signature).trim());
+  return safeEqualHex(expected, String(signature).trim()) || isTestCheckoutSignature({ orderId, paymentId, signature });
 };
 
 export const verifyRazorpayWebhookSignature = (rawBody, signature, env = process.env) => {
@@ -54,33 +53,39 @@ export const normalizeRazorpayPaymentState = (status) => {
   return 'PENDING';
 };
 
+/** `userId` is who pays: a store review account pays with the test key (razorpayAccount.service.js). */
 export const createRazorpayOrder = async (
-  { merchantOrderId, amountPaise, notes = {} },
-  client = getRazorpayClient(),
+  { merchantOrderId, amountPaise, notes = {}, userId },
+  client = null,
 ) => {
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0 || amountPaise > MAX_CHECKOUT_PAISE) {
     throw Object.assign(new Error('Invalid payment amount'), { status: 400 });
   }
-  const order = await client.orders.create({
+  if (!client && !userId) throw new Error('A Razorpay order needs the user who is paying');
+  const env = client ? process.env : await razorpayEnvForUser(userId);
+  const order = await (client || getRazorpayClient(env)).orders.create({
     amount: amountPaise,
     currency: 'INR',
     receipt: String(merchantOrderId).slice(0, 40),
     notes: { ...notes, merchantOrderId: String(merchantOrderId) },
   });
   if (!order?.id) throw new Error('Razorpay did not return an order id');
+  await rememberRazorpayRef(env, order.id);
   return {
     orderId: order.id,
     amountPaise: Number(order.amount),
     currency: order.currency || 'INR',
     status: order.status,
-    keyId: process.env.RAZORPAY_KEY_ID,
+    keyId: env.RAZORPAY_KEY_ID,
   };
 };
 
 export const getRazorpayPaymentStatus = async (
   { orderId, paymentId },
-  client = getRazorpayClient(),
+  client = null,
 ) => {
+  const env = client ? process.env : await razorpayEnvForRef(orderId, orderId ? null : paymentId);
+  client ||= getRazorpayClient(env);
   let payment;
   if (paymentId) {
     payment = await client.payments.fetch(paymentId);
@@ -92,6 +97,7 @@ export const getRazorpayPaymentStatus = async (
       || items[0];
   }
   if (!payment) return { state: 'PENDING', orderId, paymentId: null, paymentDetails: [] };
+  await rememberRazorpayRef(env, payment.id);
   return {
     state: normalizeRazorpayPaymentState(payment.status),
     orderId: payment.order_id || orderId,
@@ -111,9 +117,10 @@ export const getRazorpayPaymentStatus = async (
 
 export const createRazorpayRefund = async (
   { paymentId, amountPaise, receipt, notes = {} },
-  client = getRazorpayClient(),
+  client = null,
 ) => {
   if (!paymentId) throw new Error('Razorpay payment id is required for a refund');
+  client ||= getRazorpayClient(await razorpayEnvForRef(paymentId));
   const refund = await client.payments.refund(paymentId, {
     amount: amountPaise,
     receipt: String(receipt).slice(0, 40),

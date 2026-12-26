@@ -32,11 +32,11 @@ const paiseOf = (rupees) => Math.round(Number(rupees) * 100);
 /** Posts one wallet entry and keeps the older earnings counters in step. Idempotent per key. */
 export async function postRiderWallet({ partnerId, key, type, direction, paise, description, reference, metadata = {}, session }) {
   if (!Number.isSafeInteger(paise) || paise <= 0) return { alreadyProcessed: true };
-  const { alreadyProcessed } = await postLedgerEntry({
+  const { alreadyProcessed, skipped } = await postLedgerEntry({
     idempotencyKey: `RIDER_WALLET:${key}`, partnerId, account: 'rider_payable', type, direction, bucket: 'eligible',
     amount: paise / 100, description, reference, metadata: { source: 'rider-wallet', ...metadata },
   }, { session });
-  if (!alreadyProcessed) {
+  if (!alreadyProcessed && !skipped) {
     const rupees = (direction === 'credit' ? 1 : -1) * paise / 100;
     await DeliveryPartner.updateOne({ _id: partnerId }, { $inc: { 'earnings.pending': rupees, ...(type === 'parcel_earning' ? { 'earnings.total': rupees } : {}) } }, { session });
   }
@@ -54,6 +54,7 @@ const parcelRef = (b) => `#${String(b.reference || b._id).slice(-6).toUpperCase(
 // ---------------------------------------------------------------- parcel events (called inside the parcel's transaction)
 /** Cash collected for a parcel: the rider now owes the whole amount until their earning is added. */
 export async function parcelCashToWallet(b, session) {
+  if (b.isReview) return;
   await postRiderWallet({
     partnerId: b.partnerId, key: `PARCEL:${b._id}:CASH`, type: 'parcel_cash_due', direction: 'debit', paise: b.cash.amountPaise,
     description: `COD cash collected for parcel ${parcelRef(b)}`, reference: b.reference,
@@ -63,6 +64,7 @@ export async function parcelCashToWallet(b, session) {
 
 /** Parcel delivered: the rider's earning goes into the wallet (immediately available; parcels have no return window). */
 export async function parcelEarningToWallet(b, session) {
+  if (b.isReview) return;
   await postRiderWallet({
     partnerId: b.partnerId, key: `PARCEL:${b._id}:EARNING`, type: 'parcel_earning', direction: 'credit', paise: b.pricing.driverPaise,
     description: `Earning for parcel ${parcelRef(b)}`, reference: b.reference,

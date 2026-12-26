@@ -6,6 +6,7 @@ import { fail } from './serviceForms.service.js';
 import { requireServiceGateway } from './servicePaymentPolicy.service.js';
 import { financialTransaction } from './financeSafety.service.js';
 import { createRazorpayOrder, getRazorpayPaymentStatus, verifyRazorpayPaymentSignature } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { reconcileCreationAttempt } from './paymentRecovery.service.js';
 import { addRefundObligation } from './paymentObligations.service.js';
 import { postLedgerEntry } from './sellerLedger.service.js';
@@ -82,7 +83,7 @@ export async function initiateServicePayment(id, user, vendor, input, key) {
   let attempt = prepared.attempt;
   if (prepared.fresh) {
     try {
-      const gateway = await createRazorpayOrder({ merchantOrderId: attempt.merchantOrderId, amountPaise: attempt.amountPaise,
+      const gateway = await createRazorpayOrder({ userId: prepared.p.userId, merchantOrderId: attempt.merchantOrderId, amountPaise: attempt.amountPaise,
         notes: { serviceApplicationId: String(id), quotationVersion: String(prepared.p.quotationVersion) } });
       await reconcileCreationAttempt({ paymentId: String(prepared.p._id), key: attempt.attemptId, actor: user, gatewayOrderId: gateway.orderId });
       attempt = { ...attempt, gatewayOrderId: gateway.orderId };
@@ -91,7 +92,7 @@ export async function initiateServicePayment(id, user, vendor, input, key) {
       fail('Checkout creation is uncertain. Check payment status before retrying.', 503);
     }
   }
-  return { orderId: String(id), razorpayOrderId: attempt.gatewayOrderId, keyId: process.env.RAZORPAY_KEY_ID, amountPaise: attempt.amountPaise,
+  return { orderId: String(id), razorpayOrderId: attempt.gatewayOrderId, keyId: await razorpayKeyIdFor(attempt.gatewayOrderId), amountPaise: attempt.amountPaise,
     currency: 'INR', name: 'Bulkimart', description: 'Service fee', verificationPath: vendor ? '/api/services/payments/verify' : '/api/customer-services/payments/verify' };
 }
 

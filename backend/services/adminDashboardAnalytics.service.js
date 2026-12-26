@@ -22,6 +22,7 @@ function distribution(rows, keys, total) {
 // Operational counts only. No Payment join or financial attribution.
 export async function getAdminOrderAnalytics() {
   const [result] = await Order.aggregate([
+    { $match: { isReview: { $ne: true } } },
     { $project: { _id: 0, status: 1, type: 1, salesChannel: 1 } },
     { $facet: {
       total: [{ $count: 'count' }],

@@ -1,3 +1,4 @@
+import { reviewUserIds } from '../models/_reviewAccounts.js';
 import crypto from 'node:crypto';
 import { httpError } from '../utils/response.js';
 const parcelMoneyText = paise => '₹' + (paise / 100).toFixed(2);
@@ -51,7 +52,7 @@ export async function postParcel(b, key, account, direction, paise, session, buc
  */
 export async function parcelVehicleEtas(policy, pickup, vehicles, weightKg = null) {
   const delta = policy.assignmentRadiusKm / 111, cos = Math.max(.1, Math.cos(pickup.lat * Math.PI / 180));
-  const riders = await Partner.find({ status:'approved', isAvailable:true, 'parcelReservation.bookingId':{ $exists:false },
+  const riders = await Partner.find({ status:'approved', isAvailable:true, userId:{ $nin:await reviewUserIds() }, 'parcelReservation.bookingId':{ $exists:false },
     'currentLocation.updatedAt':{ $gte:new Date(Date.now() - policy.locationMaxAgeSeconds * 1000) },
     'currentLocation.lat':{ $gte:pickup.lat - delta, $lte:pickup.lat + delta }, 'currentLocation.lng':{ $gte:pickup.lng - delta / cos, $lte:pickup.lng + delta / cos } })
     .select('vehicleType vehicleNo drivingLicense currentLocation').limit(200).lean();

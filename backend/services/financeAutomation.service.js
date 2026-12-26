@@ -92,7 +92,7 @@ const createWeeklyPayouts = async (policy, now, summary) => {
 export const runFinanceAutomationOnce = async ({ now = Date.now() } = {}) => {
   const flags = financeFlags(), summary = {};
   if (!operationsEnabled(flags)) return { skipped: 'operations disabled' };
-  const snapshot = { 'financialSnapshot.version': 2 };
+  const snapshot = { 'financialSnapshot.version': 2, isReview: { $ne: true } };
 
   const toPost = await Order.find({ ...snapshot, 'financialSnapshot.state': 'configured', status: 'delivered', financialPosting: { $exists: false }, $and: [cashSettled, due(now), externalHoldClearedFilter(now)] }).select('_id').limit(BATCH).lean();
   for (const { _id } of toPost) await attempt(_id, 'post', () => postOrderFinance(_id, null), summary);
@@ -104,11 +104,11 @@ export const runFinanceAutomationOnce = async ({ now = Date.now() } = {}) => {
   const refunds = await Return.find({ status: 'REFUNDED', financeReconciledAt: { $exists: false }, financeSkipReason: { $exists: false },
     $or: [{ financeRetryAfter: { $exists: false } }, { financeRetryAfter: { $lte: new Date(now) } }] }).select('_id orderId').sort({ _id: 1 }).limit(BATCH * 4).lean();
   if (refunds.length) {
-    const orders = await Order.find({ _id: { $in: refunds.map(row => row.orderId) } }).select('_id financialSnapshot.version financialPosting').lean();
+    const orders = await Order.find({ _id: { $in: refunds.map(row => row.orderId) } }).select('_id isReview financialSnapshot.version financialPosting').lean();
     const byId = new Map(orders.map(order => [String(order._id), order]));
     for (const ret of refunds) {
       const order = byId.get(String(ret.orderId));
-      if (!order || order.financialSnapshot?.version !== 2) { await Return.updateOne({ _id: ret._id }, { $set: { financeSkipReason: 'no_finance_snapshot' } }); continue; }
+      if (!order || order.isReview || order.financialSnapshot?.version !== 2) { await Return.updateOne({ _id: ret._id }, { $set: { financeSkipReason: 'no_finance_snapshot' } }); continue; }
       // Earnings not added yet; check again later rather than crowding the queue.
       if (!order.financialPosting) { await Return.updateOne({ _id: ret._id }, { $set: { financeRetryAfter: new Date(now + RETRY_MS) } }); continue; }
       if (!await attempt(order._id, 'refund', () => reverseRefundedReturn(ret._id, null), summary)) await Return.updateOne({ _id: ret._id }, { $set: { financeRetryAfter: new Date(now + RETRY_MS) } });

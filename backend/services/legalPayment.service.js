@@ -7,6 +7,7 @@ import { moneyPaise } from './vendorCommission.service.js';
 import { requireLegalGateway, currentQuote, quotePayable, ratio, requireLegalFlag } from './legalPolicy.service.js';
 import { approvedProvider, event, posting, captureLegalPayment, notifyLegal } from './legalWorkflow.service.js';
 import { createRazorpayOrder, getRazorpayPaymentStatus, verifyRazorpayPaymentSignature } from './razorpay.service.js';
+import { razorpayKeyIdFor } from './razorpayAccount.service.js';
 import { processRefundObligation, reconcileRefundEvent, reconcileCreationAttempt } from './paymentRecovery.service.js';
 
 export async function initiateLegalPayment(id, user, input, key) {
@@ -43,7 +44,7 @@ export async function initiateLegalPayment(id, user, input, key) {
   let attempt = prepared.attempt;
   if (prepared.fresh) {
     try {
-      const gw = await createRazorpayOrder({ merchantOrderId: attempt.merchantOrderId, amountPaise: attempt.amountPaise, notes: { legalRequestId: String(id), quotationVersion: String(prepared.p.quotationVersion) } });
+      const gw = await createRazorpayOrder({ userId: prepared.p.userId, merchantOrderId: attempt.merchantOrderId, amountPaise: attempt.amountPaise, notes: { legalRequestId: String(id), quotationVersion: String(prepared.p.quotationVersion) } });
       if (gw.amountPaise !== attempt.amountPaise || gw.currency !== 'INR') fail('Gateway order mismatch', 502);
       // Reuse the existing recovery binder even on the ordinary success path:
       // independently verify receipt, request, quote version, amount and currency.
@@ -54,7 +55,7 @@ export async function initiateLegalPayment(id, user, input, key) {
       fail('Gateway order creation outcome is uncertain. Admin reconciliation is required before retry.', 503);
     }
   }
-  return { orderId: String(id), razorpayOrderId: attempt.gatewayOrderId, keyId: process.env.RAZORPAY_KEY_ID, amountPaise: attempt.amountPaise, currency: 'INR', name: 'Bulkimart', description: 'Confirmed legal service quotation', verificationPath: '/api/customer-services/payments/verify' };
+  return { orderId: String(id), razorpayOrderId: attempt.gatewayOrderId, keyId: await razorpayKeyIdFor(attempt.gatewayOrderId), amountPaise: attempt.amountPaise, currency: 'INR', name: 'Bulkimart', description: 'Confirmed legal service quotation', verificationPath: '/api/customer-services/payments/verify' };
 }
 export async function verifyLegalPayment(id, user, input, poll = false) {
   requireLegalGateway();
