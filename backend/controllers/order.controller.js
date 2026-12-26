@@ -14,6 +14,7 @@ import Payment from '../models/Payment.js';
 import Seller from '../models/Seller.js';
 import User from '../models/User.js';
 import { coordinateOnlineCancellation } from '../services/paymentObligations.service.js';
+import { refundCancelledOrder } from '../services/orderRefund.service.js';
 import { fenceCheckoutSellers } from '../services/sellerCheckout.service.js';
 import { assertWholesaleBuyer } from '../services/wholesaleEligibility.service.js';
 import { wholesaleQuoteHash } from '../services/wholesaleQuote.service.js';
@@ -1390,6 +1391,10 @@ export const trackOrder = asyncHandler(async (req, res) => {
   });
 });
 
+// Money taken for this order is still held: the payment is paid, or only other orders of the same checkout were refunded.
+const cancelledOrderWasPaid = (payment) => payment?.status === PAYMENT_STATUS.PAID
+  || (payment?.status === PAYMENT_STATUS.PARTIAL_REFUND && Boolean(payment.groupRef));
+
 // @desc    Cancel an order and return the stock
 // @route   PATCH /api/orders/:id/cancel
 // @access  Private
@@ -1449,7 +1454,7 @@ export const cancelOrder = asyncHandler(async (req, res) => {
       } else if (order.paymentId) {
         const payment = await Payment.findById(order.paymentId).session(session);
         if (payment) await coordinateOnlineCancellation(payment, order, session);
-        if (payment && payment.status === PAYMENT_STATUS.PAID) {
+        if (cancelledOrderWasPaid(payment)) {
           // `??`, not `||` (audit P3): a ₹0 order inside a grouped payment owes ₹0, not the whole group's payment.
           const rawTotal = payment.groupRef ? (order.pricing?.totalAmount ?? payment.amount) : payment.amount;
           const refundAmount = rawTotal;
@@ -1465,7 +1470,8 @@ export const cancelOrder = asyncHandler(async (req, res) => {
               session,
             });
 
-            payment.refund = {
+            // A sibling's earlier return keeps its own refund totals here.
+            if (payment.status === PAYMENT_STATUS.PAID) payment.refund = {
               amount: refundAmount,
               reason: order.cancelReason,
               status: 'processed',
@@ -1515,6 +1521,7 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   }
 
   order.status = ORDER_STATUS.CANCELLED;
+  refundCancelledOrder(order);
   if (codFeeMovedTo) notifyCodFeeMoved(order, codFeeMovedTo);
   if (convertedExchange) notifyConversion(convertedExchange, 'the replacement order was cancelled');
   // The shop may already have confirmed or started preparing this order.
@@ -1638,7 +1645,7 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
       } else if (order.paymentId) {
         const payment = await Payment.findById(order.paymentId).session(session);
         if (payment) await coordinateOnlineCancellation(payment, order, session);
-        if (payment && payment.status === PAYMENT_STATUS.PAID) {
+        if (cancelledOrderWasPaid(payment)) {
           const refundAmount = payment.groupRef ? (order.pricing?.totalAmount || 0) : payment.amount;
           if (payment.method === PAYMENT_METHOD.WALLET) {
             await refundToWallet({
@@ -1650,7 +1657,8 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
               idempotencyKey: `CANCEL_REFUND:${order._id}`,
               session,
             });
-            payment.refund = { amount: refundAmount, reason, status: 'processed', processedAt: new Date() };
+            // A sibling's earlier return keeps its own refund totals here.
+            if (payment.status === PAYMENT_STATUS.PAID) payment.refund = { amount: refundAmount, reason, status: 'processed', processedAt: new Date() };
             if (!payment.groupRef) payment.status = PAYMENT_STATUS.REFUNDED;
             await payment.save({ session });
           } else if (payment.groupRef) {
@@ -1691,6 +1699,7 @@ export const cancelOrderAndRestore = async (orderId, { reason, allowedFrom, canc
     await session.endSession();
   }
   order.status = ORDER_STATUS.CANCELLED;
+  refundCancelledOrder(order);
   if (codFeeMovedTo) notifyCodFeeMoved(order, codFeeMovedTo);
   if (convertedExchange) notifyConversion(convertedExchange, 'the replacement order was cancelled');
 

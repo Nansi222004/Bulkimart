@@ -1,3 +1,4 @@
+import { ORDER_REFUND_KEY } from '../services/orderRefund.service.js';
 import { FLAG_LOW_COUNT, riderRatingSummary } from '../services/customerRating.service.js';
 import { riderVehicleLabel } from '../utils/riderVehicles.js';
 import { itemGrossExpression } from '../services/productGst.service.js';
@@ -465,12 +466,21 @@ export const getCaptureRefundObligations = asyncHandler(async (req, res) => {
   const states = req.query.status === 'all' ? ['pending', 'processing', 'failed', 'reconciliation_required', 'processed'] : req.query.status ? [req.query.status] : ['pending', 'processing', 'failed', 'reconciliation_required'];
   if (states.some(status => !['pending', 'processing', 'failed', 'reconciliation_required', 'processed'].includes(status))) throw httpError(400, 'Invalid refund status');
   if (!Number.isSafeInteger(page) || page < 1 || page > 1000 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw httpError(400, 'Invalid refund queue pagination');
+  if (req.query.scope !== undefined && req.query.scope !== 'orders') throw httpError(400, 'Invalid refund scope');
+  // scope=orders: refunds of cancelled or double-paid shop orders, for Finance Center > Refunds.
+  const forOrders = req.query.scope === 'orders';
+  const owed = { 'refundObligations.status': { $in: states }, ...(forOrders ? { 'refundObligations.key': ORDER_REFUND_KEY, isReview: { $ne: true } } : {}) };
+  const orderDetails = forOrders ? [
+    { $lookup: { from: 'orders', let: { order: { $ifNull: ['$obligation.orderId', '$orderId'] } }, pipeline: [{ $match: { $expr: { $eq: ['$_id', '$$order'] } } }, { $project: { orderNo: 1, cancelReason: 1 } }], as: 'order' } },
+    { $lookup: { from: 'users', localField: 'userId', foreignField: '_id', pipeline: [{ $project: { name: 1, phone: 1 } }], as: 'customer' } },
+    { $set: { order: { $first: '$order' }, customer: { $first: '$customer' } } },
+  ] : [];
   const [result] = await Payment.aggregate([
-    { $match: { 'refundObligations.status': { $in: states } } },
+    { $match: owed },
     { $unwind: '$refundObligations' },
-    { $match: { 'refundObligations.status': { $in: states } } },
+    { $match: owed },
     { $sort: { 'refundObligations.createdAt': 1, _id: 1 } },
-    { $facet: { data: [{ $skip: (page - 1) * limit }, { $limit: limit }, { $project: { paymentId: '$_id', groupRef: 1, obligation: '$refundObligations' } }], count: [{ $count: 'total' }] } },
+    { $facet: { data: [{ $skip: (page - 1) * limit }, { $limit: limit }, { $project: { paymentId: '$_id', groupRef: 1, ...(forOrders ? { orderId: 1, userId: 1 } : {}), obligation: '$refundObligations' } }, ...orderDetails], count: [{ $count: 'total' }] } },
   ]).option({ maxTimeMS: 2000, allowDiskUse: false });
   return ok(res, result?.data || [], 'Refund obligations require reconciliation; no refund has been executed.', { page, limit, total: result?.count[0]?.total || 0 });
 });

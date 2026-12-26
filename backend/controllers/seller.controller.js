@@ -12,7 +12,7 @@ import { notifyAllAdmins, notifyUser, stopSellerQuickRing, NOTIFICATION_EVENT } 
 import { sellerDelayedQuickOrders } from '../services/quickOrderDelay.service.js';
 import { cancellationPending, sellerOrderActions, shipmentLocked, unclaimedRiderDispatch } from '../services/sellerOrderActions.service.js';
 import { sellerOrderAmounts } from '../services/sellerOrderAmounts.service.js';
-import { eligiblePaymentStages, orderPaymentReady, sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
+import { eligiblePaymentStages, orderPaymentReady, paymentCoversOrder, PAYMENT_COVER_FIELDS, sellerHistoryPaymentStages } from '../services/orderPaymentEligibility.service.js';
 import Delivery from '../models/Delivery.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import Return from '../models/Return.js';
@@ -757,7 +757,7 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
   const total = history?.count?.[0]?.total || 0;
   const paymentIds = [...new Set(orders.map((o) => String(o.paymentId || '')).filter(Boolean))];
   const payments = paymentIds.length
-    ? new Map((await Payment.find({ _id: { $in: paymentIds } }).select('status method').lean()).map((p) => [String(p._id), p]))
+    ? new Map((await Payment.find({ _id: { $in: paymentIds } }).select(`${PAYMENT_COVER_FIELDS} method`).lean()).map((p) => [String(p._id), p]))
     : new Map();
 
   /**
@@ -809,7 +809,7 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
     return {
       _id: o._id,
       version: o.__v,
-      permittedActions: (o.items || []).every(i => String(i.sellerId) === String(seller._id)) ? sellerOrderActions(releasedDelivery ? { ...o, deliveryId: null } : o, o.paymentMethod === 'cod' || payments.get(String(o.paymentId))?.status === 'paid') : [],
+      permittedActions: (o.items || []).every(i => String(i.sellerId) === String(seller._id)) ? sellerOrderActions(releasedDelivery ? { ...o, deliveryId: null } : o, o.paymentMethod === 'cod' || paymentCoversOrder(o, payments.get(String(o.paymentId)))) : [],
       displayStatus: o.deliveryType === 'external' && o.status === 'dispatched' ? 'Handed to your courier'
         : !COURIER_DELIVERY_TYPES.includes(o.deliveryType) && o.status === 'dispatched' ? (o.deliveryPartnerId ? 'Delivery assigned' : 'Awaiting rider acceptance') : o.status === 'preparing' && o.fulfillment?.readyAt ? 'Ready for pickup'
         // Otherwise none: the seller app and web fall back to their own labels ("New", "Delivered");
@@ -846,7 +846,7 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
       salesChannel: o.salesChannel || 'retail',
       status: o.status,
       paymentMethod: o.paymentMethod,
-      paymentStatus: o.paymentMethod === 'cod' && payments.get(String(o.paymentId))?.status !== 'paid' ? codPaymentStatus(o) : payments.get(String(o.paymentId))?.status || 'pending',
+      paymentStatus: o.paymentMethod === 'cod' && payments.get(String(o.paymentId))?.status !== 'paid' ? codPaymentStatus(o) : o.paymentMethod !== 'cod' && paymentCoversOrder(o, payments.get(String(o.paymentId))) ? 'paid' : payments.get(String(o.paymentId))?.status || 'pending',
       vendorDecision: o.vendorDecision || { status: 'pending' },
       placedAt: o.createdAt,
       items: mine.map((i) => ({
@@ -967,8 +967,8 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   if (req.body.version !== undefined && req.body.version !== order.__v) throw httpError(409, 'The order changed. Refresh before acting.');
   if (status === 'ready_for_pickup') {
     if (order.status !== 'preparing' || order.vendorDecision?.status !== 'accepted' || shipmentLocked(order) || order.deliveryId) throw httpError(409, 'Only an accepted, preparing order can be marked ready');
-    const payment = order.paymentId ? await Payment.findById(order.paymentId).select('status') : null;
-    if (order.paymentMethod !== 'cod' && payment?.status !== 'paid') throw httpError(409, 'Payment is not verified');
+    const payment = order.paymentId ? await Payment.findById(order.paymentId).select(PAYMENT_COVER_FIELDS) : null;
+    if (order.paymentMethod !== 'cod' && !paymentCoversOrder(order, payment)) throw httpError(409, 'Payment is not verified');
     if (order.fulfillment?.readyAt) return res.json({ success: true, data: order, message: 'Parcel already ready for pickup' });
     const updated = await Order.findOneAndUpdate({ _id: order._id, status: 'preparing', __v: order.__v, 'shiprocket.orderId': null, 'shiprocket.shipmentId': null, 'shiprocket.status': { $nin: ['creating', 'assigning', 'reconciliation_required'] }, deliveryId: null }, { $set: { 'fulfillment.readyAt': new Date() }, $inc: { __v: 1 }, $push: { timeline: { status: 'preparing', timestamp: new Date(), note: 'Seller marked the parcel ready for pickup' } } }, { returnDocument: 'after' });
     if (!updated) throw httpError(409, 'Order changed. Refresh before acting.');
@@ -1035,8 +1035,8 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
    * already moved to CONFIRMED before the vendor responded.
    */
   if (status === ORDER_STATUS.CONFIRMED && currentStatus === ORDER_STATUS.CONFIRMED) {
-    const payment = order.paymentId ? await Payment.findById(order.paymentId).select('status method') : null;
-    if (order.paymentMethod !== 'cod' && payment?.status !== 'paid') {
+    const payment = order.paymentId ? await Payment.findById(order.paymentId).select(PAYMENT_COVER_FIELDS) : null;
+    if (order.paymentMethod !== 'cod' && !paymentCoversOrder(order, payment)) {
       throw httpError(409, 'Online payment has not been verified yet. Accept the order after payment succeeds.');
     }
     order.vendorDecision = { status: 'accepted', sellerId: seller._id, decidedAt: new Date() };
@@ -1123,8 +1123,8 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
 
 
   if (status === ORDER_STATUS.CONFIRMED) {
-    const payment = order.paymentId ? await Payment.findById(order.paymentId).select('status method') : null;
-    const paymentVerified = order.paymentMethod === 'cod' || payment?.status === 'paid';
+    const payment = order.paymentId ? await Payment.findById(order.paymentId).select(PAYMENT_COVER_FIELDS) : null;
+    const paymentVerified = order.paymentMethod === 'cod' || paymentCoversOrder(order, payment);
     if (!paymentVerified) {
       throw httpError(409, 'Online payment has not been verified yet. Accept the order after payment succeeds.');
     }

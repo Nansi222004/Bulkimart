@@ -1,3 +1,4 @@
+import { paymentCoversOrder, PAYMENT_COVER_FIELDS } from '../services/orderPaymentEligibility.service.js';
 import { calculateProductGst } from '../services/productGst.service.js';
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
@@ -157,7 +158,7 @@ export const getDigitalLibrary = asyncHandler(async (req, res) => {
   const entitlements = await DigitalEntitlement.find({ userId: req.user._id })
     .populate('productId', 'name images digital.author digital.language digital.licenseTerms isDeleted')
     .populate('orderId', 'orderNo status createdAt')
-    .populate('paymentId', 'status paidAt gateway.provider gateway.paymentId')
+    .populate('paymentId', 'status paidAt gateway.provider gateway.paymentId groupRef refundObligations.orderId')
     .sort({ createdAt: -1 })
     .lean();
   return ok(res, entitlements.map((entry) => ({
@@ -168,8 +169,8 @@ export const getDigitalLibrary = asyncHandler(async (req, res) => {
     downloadCount: entry.downloadCount,
     product: entry.productId,
     order: entry.orderId,
-    payment: entry.paymentId,
-    downloadAvailable: entry.status === 'active' && entry.paymentId?.status === 'paid',
+    payment: entry.paymentId && { _id: entry.paymentId._id, status: entry.paymentId.status, paidAt: entry.paymentId.paidAt, gateway: entry.paymentId.gateway },
+    downloadAvailable: entry.status === 'active' && paymentCoversOrder({ _id: entry.orderId?._id || entry.orderId }, entry.paymentId),
   })), 'Digital library');
 });
 
@@ -177,9 +178,9 @@ export const downloadDigitalBook = asyncHandler(async (req, res) => {
   const entitlement = await DigitalEntitlement.findOne({ _id: req.params.entitlementId, userId: req.user._id }).select('+fileId');
   if (!entitlement) throw httpError(404, 'E-book not found in your library');
   if (entitlement.status !== 'active') throw httpError(403, 'This download is not currently available');
-  const payment = await Payment.findById(entitlement.paymentId).select('status');
+  const payment = await Payment.findById(entitlement.paymentId).select(PAYMENT_COVER_FIELDS);
   const order = await Order.findOne({ _id: entitlement.orderId, userId: req.user._id, 'items.productId': entitlement.productId }).select('status orderNo');
-  if (!payment || payment.status !== 'paid' || !order || order.status === 'cancelled' || order.status === 'refunded') {
+  if (!payment || !order || !paymentCoversOrder(order, payment) || order.status === 'cancelled' || order.status === 'refunded') {
     throw httpError(403, 'A verified eligible purchase is required');
   }
   const product = await Product.findById(entitlement.productId).select('name');

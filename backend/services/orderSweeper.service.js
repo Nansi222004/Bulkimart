@@ -58,7 +58,7 @@ export const sweepUnacceptedOrdersOnce = async () => {
     { $lookup: { from: 'payments', localField: 'paymentId', foreignField: '_id',
       pipeline: [{ $project: { status: 1, paidAt: 1 } }], as: '_acceptancePayment' } },
     { $match: { $or: [{ paymentMethod: 'cod', createdAt: { $lt: cutoff } },
-      { paymentMethod: { $ne: 'cod' }, '_acceptancePayment.status': 'paid',
+      { paymentMethod: { $ne: 'cod' }, '_acceptancePayment.status': { $in: ['paid', 'partial_refund'] },
         $expr: { $lt: [{ $ifNull: [{ $arrayElemAt: ['$_acceptancePayment.paidAt', 0] }, '$createdAt'] }, cutoff] } }] } },
     { $limit: 50 }, { $project: { _id: 1, orderNo: 1 } },
   ]);
@@ -95,6 +95,8 @@ export const startOrderSweeper = () => {
     sweepSellerPickupSync().catch(() => console.warn('[PICKUP SYNC] Worker unavailable; durable jobs retained.'));
     sweepCourierTrackingOnce().catch((err) => console.warn('[COURIER TRACKING] reconciliation will retry:', err.message));
     sweepUnacceptedOrdersOnce().catch((err) => console.error('[SWEEPER] failed:', err.message));
+    // Refunds of cancelled online orders that were not sent straight after the cancel (self-throttled to 2 minutes).
+    import('./orderRefund.service.js').then((m) => m.sweepOrderRefundsOnce()).catch((err) => console.error('[ORDER REFUND SWEEPER] failed:', err.message));
     // Quick orders accepted but not packed in time: ring + spoken "order is delayed" reminder to the seller.
     import('./quickOrderDelay.service.js').then((m) => m.sweepDelayedQuickOrdersOnce()).catch((err) => console.error('[QUICK DELAY SWEEPER] failed:', err.message));
     // Abandoned-cart reminders, when the admin has turned automatic sending on (self-throttled to every 10 min).

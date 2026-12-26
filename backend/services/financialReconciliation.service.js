@@ -1,3 +1,4 @@
+import { paymentCoversOrder } from './orderPaymentEligibility.service.js';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import Return from '../models/Return.js';
@@ -44,7 +45,7 @@ export const financialReconciliation = async ({ page = 1, limit = 50 } = {}) => 
       if (cash !== expectedCustody) issue('cod_custody_mismatch', `Ledger ${cash} paise; expected custody ${expectedCustody} paise`);
       if (order.codFinance?.status === 'discrepancy') issue('cash_discrepancy', `Shortage ${order.codFinance.shortagePaise} paise; excess ${order.codFinance.excessPaise} paise`);
       if (order.codFinance?.status === 'disputed') issue('cash_disputed', 'Cash receipt is under investigation; settlement is blocked');
-    } else if (order.financialPosting && payment?.status !== 'paid' && !returns.length) issue('payment_settlement_mismatch', 'Allocated order lacks paid customer payment');
+    } else if (order.financialPosting && !paymentCoversOrder(order, payment) && !returns.length) issue('payment_settlement_mismatch', 'Allocated order lacks paid customer payment');
     if (order.financialPosting) for (const line of snapshot.lines) {
       for (const [account, type, expected] of [['seller_payable','order_earning',line.netPaise],['commission_revenue','platform_commission',line.commissionPaise],['tax_liability','commission_tax',line.taxPaise],
         ['tcs_liability','tcs_deduction',line.tcsPaise || 0],['tds_liability','tds_deduction',line.tdsPaise || 0],['platform_discount_expense','platform_discount',snapshot.discountFunding === 'platform' ? line.platformDiscountPaise || 0 : 0]]) {

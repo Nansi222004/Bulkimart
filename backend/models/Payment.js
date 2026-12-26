@@ -119,6 +119,8 @@ const paymentSchema = new Schema(
       source: String, capturedPaise: Number,
       attemptCount: { type: Number, default: 0 }, requestDispatchedAt: Date,
       processedAt: Date, verifiedAt: Date, lastResult: String,
+      // Razorpay's own words when it refused the last request (e.g. not enough balance), for the admin refund list.
+      failureReason: String,
       history: [{ _id: false, status: String, at: Date, actor: ObjectId, result: String, providerId: String, receipt: String }],
     }],
     // No automatic lease takeover may issue another refund. Expired claims
@@ -173,6 +175,8 @@ paymentSchema.pre('validate', function () {
 });
 stampReviewOwner(paymentSchema, 'userId');
 paymentSchema.index({ userId: 1, createdAt: -1 });
+// Refund sweep and the admin refund list: only payments that owe a refund are indexed.
+paymentSchema.index({ 'refundObligations.status': 1 }, { sparse: true });
 paymentSchema.index({'gateway.orderId':1},{unique:true,name:'advertising_gateway_order_unique',partialFilterExpression:{'advertising.campaignId':{$type:'objectId'},'gateway.orderId':{$type:'string'}}});
 paymentSchema.index({'captures.gatewayPaymentId':1},{unique:true,name:'advertising_capture_unique',partialFilterExpression:{'advertising.campaignId':{$type:'objectId'},'captures.gatewayPaymentId':{$type:'string'}}});
 paymentSchema.index({ fbbSubscriptionId: 1 }, { unique: true, partialFilterExpression: { fbbSubscriptionId: { $type: 'objectId' } } });

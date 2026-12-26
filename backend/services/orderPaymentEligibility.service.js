@@ -1,16 +1,26 @@
 import Payment from '../models/Payment.js';
 
-export const paymentAllowsFulfilment = (order, payment) => order.paymentMethod === 'cod' || payment?.status === 'paid';
+// One checkout payment can fund several stores' orders. Once one of them is cancelled and refunded the payment reads
+// 'partial_refund', but the others are still fully paid and must go on. An order that owns a refund is not.
+export const paymentCoversOrder = (order, payment) => payment?.status === 'paid'
+  || (payment?.status === 'partial_refund' && Boolean(payment.groupRef)
+    && !payment.refundObligations?.some((row) => row.orderId && String(row.orderId) === String(order._id)));
+export const PAYMENT_COVER_FIELDS = 'status groupRef refundObligations.orderId';
+export const paymentAllowsFulfilment = (order, payment) => order.paymentMethod === 'cod' || paymentCoversOrder(order, payment);
 export async function orderPaymentReady(order) {
   if (order.paymentMethod === 'cod') return true;
-  const payment = order.paymentId ? await Payment.findById(order.paymentId).select('status') : null;
+  const payment = order.paymentId ? await Payment.findById(order.paymentId).select(PAYMENT_COVER_FIELDS) : null;
   return paymentAllowsFulfilment(order, payment);
 }
 // Used before pagination/counting: unpaid online orders must not inflate the
 // actionable seller queue. Admin/customer order monitoring stays unchanged.
 export const eligiblePaymentStages = () => [
   { $lookup: { from: 'payments', localField: 'paymentId', foreignField: '_id', as: '_eligibilityPayment' } },
-  { $match: { $or: [{ paymentMethod: 'cod' }, { '_eligibilityPayment.status': 'paid' }] } },
+  // Same rule as paymentCoversOrder above.
+  { $match: { $or: [{ paymentMethod: 'cod' }, { '_eligibilityPayment.status': 'paid' }, { $expr: { $anyElementTrue: [{ $map: { input: '$_eligibilityPayment', as: 'pay', in: { $and: [
+    { $eq: ['$$pay.status', 'partial_refund'] }, { $gt: ['$$pay.groupRef', null] },
+    { $not: [{ $in: ['$_id', { $ifNull: ['$$pay.refundObligations.orderId', []] }] }] },
+  ] } } }] } }] } },
   { $unset: '_eligibilityPayment' },
 ];
 

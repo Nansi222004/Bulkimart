@@ -131,7 +131,12 @@ const markRefund = async (paymentId, key, token, actor, status, result) => {
   });
 };
 
-export const processRefundObligation = async ({ paymentId, key, actor, reconcile = false, providerRefundId }) => {
+// `actor` is stored as an admin id. Automatic senders pass a name such as 'system:store-cash', which the database
+// refuses, and every one of those refunds stopped there (found 2026-12-26): only a real id is kept.
+const actorId = actor => /^[a-f\d]{24}$/i.test(String(actor || '')) ? actor : undefined;
+
+export const processRefundObligation = async ({ paymentId, key, actor: sender, reconcile = false, providerRefundId }) => {
+  const actor = actorId(sender);
   const purpose = await Payment.findById(paymentId).select('serviceApplicationId servicePaymentKind serviceGatewayMode parcelDeliveryId gstAssistanceRequestId advertising');
   if (purpose?.serviceApplicationId && (purpose.serviceGatewayMode || 'test') !== process.env.RAZORPAY_MODE) throw conflict('Service payment environment changed; reconciliation requires the original gateway mode');
   if (purpose?.gstAssistanceRequestId) { const { requireGstGateway } = await import('./gstPayment.service.js'); requireGstGateway(); }
@@ -207,6 +212,8 @@ export const processRefundObligation = async ({ paymentId, key, actor, reconcile
     } catch (error) {
       const rejected = error.statusCode === 400 && error.error?.code === 'BAD_REQUEST_ERROR';
       await markRefund(paymentId, key, token, actor, rejected ? 'failed' : 'reconciliation_required', rejected ? 'Provider confirmed request rejection' : 'Provider outcome uncertain; reconcile before retry');
+      const failureReason = String(error.error?.description || error.message || '').slice(0, 200);
+      await Payment.updateOne({ _id: paymentId, 'refundObligations.key': key }, { $set: { 'refundObligations.$.failureReason': failureReason } });
       return { key, status: rejected ? 'failed' : 'reconciliation_required' };
     }
     if (!created?.id) throw conflict('Provider refund identifier missing');
