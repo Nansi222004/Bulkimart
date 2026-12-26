@@ -14,8 +14,10 @@ export const portalTokenKey = (scope = portalScope()) => scope === 'admin' ? 'ad
 export const getPortalToken = (scope = portalScope()) => sessionMatchesBackend(scope) ? localStorage.getItem(portalTokenKey(scope)) : null;
 export const pushTokenKey = (scope = portalScope()) => scope === 'admin' ? 'bulkimart_admin_fcm_token' : scope === 'seller' ? 'bulkimart_seller_fcm_token' : scope === 'delivery' ? 'bulkimart_delivery_fcm_token' : 'nhcone_fcm_token';
 
+// The server's sessionRole decides. user.roles gains 'seller' only on admin approval,
+// so new and pending sellers must be able to sign in without it (same as the seller app).
 export function saveSellerSession(body) {
-  if (!body.success || typeof body.token !== 'string' || !body.token || !body.user?._id || body.sessionRole !== 'seller' || !body.user.roles?.includes('seller')) {
+  if (!body.success || typeof body.token !== 'string' || !body.token || !body.user?._id || body.sessionRole !== 'seller') {
     throw new Error('Invalid seller session. Please sign in again.');
   }
   clearPortalRequests('seller');
