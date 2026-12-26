@@ -39,5 +39,6 @@ export const getCorsOptions = (env = process.env) => ({
   credentials: true,
   methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   optionsSuccessStatus: 204,
-  exposedHeaders: ['X-Request-ID'],
+  // The admin site is on another host than the API: without these, every downloaded file was named ebook.pdf.
+  exposedHeaders: ['X-Request-ID', 'Content-Disposition', 'X-Audit-Warning'],
 });

@@ -33,10 +33,10 @@ export default function CategoryBulkUpload({ channel, sectionLabel, onClose, onA
     return authPost(`/api/categories/bulk?type=${channel}`, form);
   };
   const template = once('template', async () => {
-    const { blob, filename } = await authGetBlob('/api/categories/bulk/template');
+    const { blob } = await authGetBlob('/api/categories/bulk/template');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = url; link.download = filename;
+    link.href = url; link.download = 'Bulkimart_Category_Template.xlsx';
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });

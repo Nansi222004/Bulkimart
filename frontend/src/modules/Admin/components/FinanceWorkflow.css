@@ -1,7 +1,8 @@
 .finance-workflow { color: #16354a; max-width: 1400px; }
 .finance-workflow nav, .finance-pagination { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0; }
 .finance-workflow button { background: #087fa2; color: white; border: 1px solid #087fa2; padding: 10px 14px; border-radius: 8px; cursor: pointer; margin: 4px; min-height: 44px; }
-.finance-workflow button[aria-pressed=true] { background: #bd5211; border-color: #bd5211; }
+/* Selected: the same teal as the pills above. The colour and :hover are set too, or the admin button style in Admin.css wins. */
+.finance-workflow button[aria-pressed=true], .finance-workflow nav button[aria-pressed=true]:hover:not(:disabled) { background: #087fa2; border-color: #087fa2; color: white; }
 .finance-workflow button:disabled { opacity: .55; cursor: not-allowed; }
 .finance-workflow :focus-visible { outline: 3px solid #f78c30; outline-offset: 3px; }
 .finance-panel, .finance-notice { background: white; border: 1px solid #cae6ec; border-radius: 12px; padding: 18px; margin: 14px 0; overflow-wrap: anywhere; }
