@@ -75,7 +75,10 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
         return;
       }
       setFormError(result?.message || 'Could not send OTP.');
-      if (result?.code === 'SELLER_EXISTS') setCurrentMode('login');
+      if (result?.code === 'SELLER_EXISTS') {
+        setCurrentMode('login');
+        onToggleMode?.('login'); // Also forget the saved "register" choice, or a refresh reopens the Register form.
+      }
     }
   };
 

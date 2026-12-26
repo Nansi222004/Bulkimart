@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, ToastAndroid, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import AppButton from '../../components/AppButton';
@@ -73,19 +73,27 @@ export default function NotificationsScreen({ navigation }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
 
+  // Only the newest request may change the list: a slow "load more" must not land on top of a refresh and skip a page.
+  const generation = useRef(0);
+
   const load = useCallback(async (nextPage = 1, mode = 'load') => {
+    const current = ++generation.current;
     if (mode === 'refresh') setRefreshing(true); else if (mode === 'more') setLoadingMore(true); else setLoading(true);
     setError('');
     try {
       const body = await listNotifications(nextPage, PAGE_SIZE);
+      if (current !== generation.current) return;
       const rows = Array.isArray(body?.data) ? body.data : [];
-      setItems((current) => (nextPage === 1 ? rows : [...current, ...rows.filter((r) => !current.some((c) => c._id === r._id))]));
+      setItems((shown) => (nextPage === 1 ? rows : [...shown, ...rows.filter((r) => !shown.some((c) => c._id === r._id))]));
       setPage(nextPage);
       setTotal(Number(body?.meta?.total) || 0);
     } catch (e) {
+      if (current !== generation.current) return;
       if (nextPage === 1) setItems([]);
       setError(e.message || 'Could not load notifications');
-    } finally { setLoading(false); setRefreshing(false); setLoadingMore(false); }
+    } finally {
+      if (current === generation.current) { setLoading(false); setRefreshing(false); setLoadingMore(false); }
+    }
   }, []);
 
   React.useEffect(() => { load(1); }, [load]);
@@ -126,7 +134,7 @@ export default function NotificationsScreen({ navigation }) {
       )}
       ListEmptyComponent={<EmptyView title="No notifications" message="Order, return and payout updates will appear here." />}
       onEndReachedThreshold={0.4}
-      onEndReached={() => { if (!loadingMore && !loading && items.length < total) load(page + 1, 'more'); }}
+      onEndReached={() => { if (!loadingMore && !loading && !refreshing && items.length < total) load(page + 1, 'more'); }}
       ListFooterComponent={loadingMore ? <Text style={[type.small, styles.footer]}>Loading more…</Text> : null}
       renderItem={({ item }) => (
         <Pressable accessibilityRole="button" onPress={() => open(item)} style={[styles.row, !item.isRead && styles.unread]}>

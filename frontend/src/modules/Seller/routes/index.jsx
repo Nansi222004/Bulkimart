@@ -116,12 +116,10 @@ const SellerRoutesContent = () => {
   }, [intent]);
 
   useEffect(() => {
-    if (window.location.pathname === '/seller/logout') {
-      signOut();
-    } else {
-      loadStatus();
-    }
-  }, [loadStatus]);
+    // SellerContext signs out on /seller/logout and then opens /seller; here only the saved "register" choice is dropped.
+    if (window.location.pathname === '/seller/logout') setIntent('login');
+    else loadStatus();
+  }, [loadStatus, setIntent]);
 
   useEffect(() => {
     const changed = event => { if (!event.key || event.key === 'sellerToken') loadStatus(); };
