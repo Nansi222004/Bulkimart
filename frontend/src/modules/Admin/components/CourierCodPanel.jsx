@@ -49,6 +49,8 @@ export default function CourierCodPanel() {
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const [form, setForm] = useState(emptyForm), [paste, setPaste] = useState(''), [result, setResult] = useState(null);
   const [reapply, setReapply] = useState(null), [expanded, setExpanded] = useState(null);
+  // The form stays folded until there is something to record.
+  const [recordOpen, setRecordOpen] = useState(false), formRef = useRef(null);
 
   const load = async () => {
     const current = ++generation.current;
@@ -68,6 +70,8 @@ export default function CourierCodPanel() {
   });
   const addFromReport = (row) => {
     addLines([{ awb: row.shipment.awb, amount: String(row.amounts.outstandingPaise / 100) }]);
+    setRecordOpen(true);
+    setTimeout(() => formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0);
     setMessage(`Added ${row.shipment.awb}. Change the amount if Shiprocket sent a different figure.`);
   };
   const importPaste = () => {
@@ -110,7 +114,9 @@ export default function CourierCodPanel() {
   const pages = report ? Math.max(1, Math.ceil(report.total / report.limit)) : 1;
   return <section className="finance-workflow courier-cod">
     <div><h2>Courier COD (Shiprocket)</h2>
-    <p className="courier-cod-intro">When a Shiprocket courier delivers a COD order, it collects the cash and Shiprocket later sends it to Bulkimart’s bank. Record each payout from Shiprocket here (Seller Remittance / COD remittance report, or the bank credit). Until it is recorded, the order stays “cash pending” and the seller’s earning for it is not released. Delivery alone never counts as cash received.</p></div>
+    <p className="courier-cod-intro">Record the COD money Shiprocket sends to Bulkimart’s bank.</p>
+    <details className="courier-cod-help"><summary>How it works</summary>
+      <p className="courier-cod-intro">The courier collects the cash and Shiprocket later sends it to Bulkimart’s bank. Record each payout from Shiprocket’s COD remittance report or the bank credit. Until then the order stays “cash pending” and the seller’s earning is not released. Delivery alone never counts as cash received.</p></details></div>
     {error && <p role="alert">{error}</p>}
     {message && <p role="status" className="finance-notice">{message}</p>}
 
@@ -119,12 +125,12 @@ export default function CourierCodPanel() {
         <label className="courier-cod-check"><input type="checkbox" checked={needsAction} onChange={(e) => { setNeedsAction(e.target.checked); setPage(1); }} /> Only orders still waiting for cash</label></div>
       {!report ? <p role="status">Loading…</p> : <>
         {!report.rows.length ? <p className="courier-cod-empty">{needsAction ? 'No Shiprocket COD order is waiting for cash.' : 'No COD orders have been shipped with Shiprocket yet.'}</p>
-        : <div className="finance-table courier-cod-orders" role="region" tabIndex={0} aria-label="Courier COD orders"><table><thead><tr>{['Order', 'AWB', 'Delivery', 'Expected', 'Received', 'Still due', 'Cash', 'What to do', ''].map((h) => <th key={h} className={['Expected', 'Received', 'Still due'].includes(h) ? 'is-money' : undefined}>{h}</th>)}</tr></thead><tbody>
+        : <div className="finance-table courier-cod-orders" role="region" tabIndex={0} aria-label="Courier COD orders"><table><thead><tr>{['Order', 'AWB', 'Delivery', 'Expected', 'Received', 'Still due', 'Cash', ''].map((h) => <th key={h} className={['Expected', 'Received', 'Still due'].includes(h) ? 'is-money' : undefined}>{h}</th>)}</tr></thead><tbody>
           {report.rows.map((row) => <tr key={row.orderId}>
             <td>{row.orderNo}</td><td>{row.shipment.awb || '—'}</td>
-            <td>{row.orderStatus}{row.shipment.tracking ? <small>{row.shipment.tracking}</small> : null}</td>
+            <td><span className="finance-capitalize">{String(row.orderStatus || '').replaceAll('_', ' ')}</span>{row.shipment.tracking ? <small>{row.shipment.tracking}</small> : null}</td>
             <td className="is-money">{money(row.amounts.grossCodPaise)}</td><td className="is-money">{money(row.amounts.remittedPaise)}</td><td className="is-money">{money(row.amounts.outstandingPaise)}</td>
-            <td>{COD_STATUS[row.cashStatus] || row.cashStatus}</td><td className="is-todo">{row.action}</td>
+            <td className="is-todo">{COD_STATUS[row.cashStatus] || row.cashStatus}{row.action ? <small>{row.action}</small> : null}</td>
             <td className="is-action">{row.orderStatus === 'delivered' && row.shipment.awb && row.amounts.outstandingPaise > 0 && <button type="button" onClick={() => addFromReport(row)}>Add to remittance</button>}</td>
           </tr>)}
         </tbody></table></div>}
@@ -132,8 +138,9 @@ export default function CourierCodPanel() {
       </>}
     </div>
 
-    <form className="finance-panel" onSubmit={submit}>
-      <h3>Record a Shiprocket COD remittance</h3>
+    <details ref={formRef} className="finance-panel courier-cod-record" open={recordOpen} onToggle={(e) => setRecordOpen(e.currentTarget.open)}>
+      <summary>Record a Shiprocket COD remittance</summary>
+      <form onSubmit={submit}>
       <div className="finance-grid">
         <label>Remittance reference<input required minLength={3} maxLength={100} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />{hint('The remittance ID or bank UTR from Shiprocket. Each reference can be recorded only once.', 'CRF-2026-12-23 or UTR 4123…')}</label>
         <label>Date received<input type="date" required max={today()} value={form.remittedAt} onChange={(e) => setForm({ ...form, remittedAt: e.target.value })} /></label>
@@ -151,14 +158,16 @@ export default function CourierCodPanel() {
         <button type="button" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, { awb: '', amount: '' }] }))}>Add line</button>
         <strong>Total: {money(totalPaise)} · {lines.length} line{lines.length === 1 ? '' : 's'}</strong>
       </div></div>
-      <div className="courier-cod-block"><label>Paste from Shiprocket’s report (optional)
+      <details className="courier-cod-help"><summary>Paste many lines from Shiprocket’s report</summary>
+      <div className="courier-cod-block"><label>AWB and amount
         <textarea rows={3} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'80218579265, 1250.00\n80218579270, 499'} />
         {hint('One AWB and its amount per line, copied from the remittance report or Excel.')}
       </label>
-      <div className="courier-cod-actions"><button type="button" onClick={importPaste} disabled={!paste.trim()}>Add pasted lines</button></div></div>
+      <div className="courier-cod-actions"><button type="button" onClick={importPaste} disabled={!paste.trim()}>Add pasted lines</button></div></div></details>
       <div className="courier-cod-submit"><button className="is-primary" disabled={busy}>{busy ? 'Saving…' : 'Record remittance'}</button>
-      {hint('Enter what Shiprocket actually sent for each AWB. If it is less than expected, the order shows “part received” and waits for the rest or a finance review; nothing is written off automatically.')}</div>
-    </form>
+      {hint('Enter what Shiprocket actually sent. If it is less than expected, the order shows “part received” and waits for the rest.')}</div>
+      </form>
+    </details>
 
     {result && <div className="finance-panel" role="status"><h3>Result · {result.reference}</h3>
       <div className="finance-table"><table><thead><tr><th>AWB</th><th className="is-money">Amount</th><th>Result</th></tr></thead><tbody>

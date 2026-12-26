@@ -1,25 +1,31 @@
 /* Courier COD (Shiprocket) screen only. Everything is under .courier-cod so other finance screens keep their look. */
-.finance-workflow.courier-cod { display: grid; gap: 16px; max-width: none; }
+.finance-workflow.courier-cod { display: grid; gap: 12px; max-width: none; }
 .courier-cod > * { min-width: 0; }
 .courier-cod h2, .courier-cod h3, .courier-cod h4, .courier-cod p { margin: 0; }
-.courier-cod h2 { font-size: 20px; line-height: 1.3; }
-.courier-cod h3 { font-size: 16px; line-height: 1.35; }
+.courier-cod h2 { font-size: 18px; line-height: 1.3; }
+.courier-cod h3 { font-size: 15px; line-height: 1.35; }
 .courier-cod h4 { font-size: 14px; line-height: 1.35; }
-.courier-cod .courier-cod-intro { margin-top: 6px; max-width: 90ch; font-size: 14px; line-height: 1.55; color: #47627a; }
-.courier-cod .finance-panel { display: grid; gap: 16px; margin: 0; padding: 20px; }
+.courier-cod .courier-cod-intro { margin-top: 4px; max-width: 90ch; font-size: 13px; line-height: 1.5; color: #47627a; }
+.finance-workflow.courier-cod .finance-panel { display: grid; gap: 12px; margin: 0; padding: 14px 16px; }
+.finance-workflow.courier-cod details.finance-panel { display: block; padding: 14px 16px; border: 1px solid #cae6ec; }
+.courier-cod .courier-cod-record > summary { padding: 0; font-size: 15px; font-weight: 700; }
+.courier-cod .courier-cod-record > form { display: grid; gap: 14px; margin-top: 14px; }
+.courier-cod .courier-cod-record > form > * { min-width: 0; }
+.finance-workflow.courier-cod details.courier-cod-help { padding: 0; border: 0; }
+.courier-cod .courier-cod-help > summary { width: fit-content; padding: 4px 0; color: #0369a1; font-size: 13px; font-weight: 600; }
 .courier-cod .finance-panel > * { min-width: 0; }
-.courier-cod .finance-notice { margin: 0; padding: 12px 16px; }
+.finance-workflow.courier-cod .finance-notice { margin: 0; padding: 9px 14px; }
 .courier-cod .courier-cod-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
 
 .finance-workflow.courier-cod label { margin: 0; gap: 6px; font-size: 13px; font-weight: 600; }
 .finance-workflow.courier-cod label.courier-cod-check { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; width: auto; min-height: 32px; font-weight: 500; cursor: pointer; }
 .finance-workflow.courier-cod label.courier-cod-check input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; }
 .finance-workflow.courier-cod .finance-hint { font-weight: 400; line-height: 1.45; }
-.courier-cod .finance-grid { align-items: start; gap: 16px; }
+.finance-workflow.courier-cod .finance-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: start; gap: 12px 16px; }
 .finance-workflow.courier-cod textarea { width: 100%; min-height: 84px; padding: 10px; box-sizing: border-box; resize: vertical; border: 1px solid #a9cbd5; border-radius: 7px; background: #fff; color: #16354a; font: inherit; font-size: 14px; line-height: 1.5; }
 
-.finance-workflow.courier-cod button { margin: 0; min-height: 40px; padding: 8px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; background: #fff; color: #087fa2; border: 1px solid #087fa2; }
-.finance-workflow.courier-cod button.is-primary { min-height: 44px; padding: 10px 22px; font-size: 14px; background: #087fa2; color: #fff; }
+.finance-workflow.courier-cod button { margin: 0; min-height: 36px; padding: 7px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; background: #fff; color: #087fa2; border: 1px solid #087fa2; }
+.finance-workflow.courier-cod button.is-primary { min-height: 40px; padding: 8px 20px; font-size: 14px; background: #087fa2; color: #fff; }
 .courier-cod .courier-cod-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .courier-cod .courier-cod-submit { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding-top: 16px; border-top: 1px solid #e1edf1; }
 .courier-cod .courier-cod-submit .finance-hint { flex: 1 1 320px; }
@@ -32,18 +38,19 @@
 .courier-cod .finance-table .is-money { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .courier-cod .finance-table .is-action { width: 1%; white-space: nowrap; }
 .courier-cod .finance-table small { display: block; color: #64748b; }
-.courier-cod .courier-cod-orders table { min-width: 860px; }
+.courier-cod .courier-cod-orders table { min-width: 760px; }
 .finance-workflow.courier-cod .finance-table th:first-child, .finance-workflow.courier-cod .finance-table td:first-child { min-width: 0; }
-.courier-cod .courier-cod-orders th, .courier-cod .courier-cod-orders td { padding-inline: 9px; }
+.finance-workflow.courier-cod .courier-cod-orders th, .finance-workflow.courier-cod .courier-cod-orders td { padding-inline: 8px; }
 .courier-cod .courier-cod-orders td:first-child { white-space: nowrap; }
 .courier-cod .courier-cod-orders td.is-todo { min-width: 130px; }
 .courier-cod .is-action .courier-cod-actions { flex-wrap: nowrap; justify-content: flex-end; gap: 8px; }
 .courier-cod .courier-cod-history table { min-width: 620px; }
 .courier-cod .courier-cod-line { font-size: 12.5px; padding: 2px 0; }
-.courier-cod .courier-cod-empty { padding: 22px 16px; border: 1px dashed #cae6ec; border-radius: 12px; background: #f8fcfd; text-align: center; font-size: 14px; color: #47627a; }
+.courier-cod .courier-cod-empty { padding: 14px 16px; border: 1px dashed #cae6ec; border-radius: 12px; background: #f8fcfd; text-align: center; font-size: 13px; color: #47627a; }
 
 @media (max-width: 600px) {
-  .courier-cod .finance-panel { padding: 14px; }
+  .finance-workflow.courier-cod .finance-panel { padding: 12px; }
+  .finance-workflow.courier-cod button { min-height: 44px; }
   .courier-cod .courier-cod-lines th, .courier-cod .courier-cod-lines td { padding: 8px 6px; }
   .finance-workflow.courier-cod .courier-cod-lines button { padding: 8px 10px; }
   .finance-workflow.courier-cod button.is-primary { width: 100%; }

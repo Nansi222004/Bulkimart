@@ -285,22 +285,22 @@ export default function FinanceWorkflowTab({ initialTab = 'commissions', hideNav
         {rules.length ? rules.map(rule => <details key={rule._id}><summary>{CHANNEL_NAMES[rule.channel] || rule.channel} · {rateText(rule)} · {current.some(item => String(item._id) === String(rule._id)) ? (rule.isActive ? 'Current' : 'Current (off)') : 'Replaced'} · {formatDateTime(rule.createdAt || rule.effectiveDate)}</summary><p>Version: {rule.version}<br />GST: {rule.taxTreatment} {rule.taxRate}%<br />Changed by: {rule.createdBy}<br />Reason: {rule.reason}<br />Product: {rule.productId || 'All'} · Category: {rule.categoryId || 'All'}</p></details>) : <p>No commission rules yet. Until one is switched on, delivered orders cannot add seller earnings.</p>}
       </div>
     </> : <>
-      {['cod','orders'].includes(tab) && <form className="finance-panel finance-grid" onSubmit={event => { event.preventDefault(); applyFilters(); }}>
-        <label>Order number<input value={search} onChange={e => setSearch(e.target.value)} />{hint('Search by full or partial order ID.', 'ORD-20261023')}</label>
-        <label>Cash status<select value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{['expected','collected','remittance_reported','verified','allocated','discrepancy','disputed'].map(value => <option key={value} value={value}>{label(COD_STATUS, value)}{value === 'allocated' ? ' (earnings added)' : ''}</option>)}</select>{hint(tab === 'cod' ? 'Filter by rider cash handover stage.' : 'Filter by cash-on-delivery stage (if COD).')}</label>
-        <details className="finance-advanced" style={{ gridColumn: '1 / -1', margin: '4px 0', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 14px', background: '#f8fafc' }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#0369a1', fontSize: '13px' }}>📅 Filter by date range (optional)</summary>
+      {['cod','orders'].includes(tab) && <form className="finance-panel finance-filters" onSubmit={event => { event.preventDefault(); applyFilters(); }}>
+        <label>Order number<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Full or part, e.g. ORD-20261023" /></label>
+        <label>Cash status<select value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{['expected','collected','remittance_reported','verified','allocated','discrepancy','disputed'].map(value => <option key={value} value={value}>{label(COD_STATUS, value)}{value === 'allocated' ? ' (earnings added)' : ''}</option>)}</select></label>
+        <div className="finance-filters-actions">
+          <button disabled={busy} type="submit">Search</button>
+          {(search || status || from || to) && <button className="is-quiet" disabled={busy} type="button" onClick={() => applyFilters(true)}>Clear filters</button>}
+          <button className="is-quiet" disabled={busy} type="button" onClick={refreshOrders}>Refresh orders</button>
+          <button className="is-quiet" disabled={busy} type="button" onClick={exportCsv}>Download CSV</button>
+        </div>
+        <details>
+          <summary>Filter by date</summary>
           <div className="finance-grid" style={{ marginTop: 10 }}>
             <label>From<DateTimeInput aria-label="From date" value={from} onChange={e => setFrom(e.target.value)} />{hint('Order placed on or after.')}</label>
             <label>To<DateTimeInput aria-label="To date" value={to} onChange={e => setTo(e.target.value)} />{hint('Order placed on or before.')}</label>
           </div>
         </details>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', gridColumn: '1 / -1', flexWrap: 'wrap' }}>
-          <button disabled={busy} type="submit">Search</button>
-          {(search || status || from || to) && <button disabled={busy} type="button" onClick={() => applyFilters(true)} style={{ background: '#f1f5f9', color: '#475569', borderColor: '#cbd5e1' }}>Clear filters</button>}
-          <button disabled={busy} type="button" onClick={refreshOrders}>Refresh orders</button>
-          <button disabled={busy} type="button" onClick={exportCsv} style={{ marginLeft: 'auto' }}>Download CSV</button>
-        </div>
       </form>}
       {riderView && <p className="finance-muted">Totals cover all riders. Each entry below names its rider, delivery and order.</p>}
       {tab === 'ledger' && <div className="finance-grid">{balances.map(row => <div className="finance-panel" key={`${row._id.account}:${row._id.bucket}`}><strong>{label(ACCOUNT, row._id.account)}</strong><p>{label(BUCKET, row._id.bucket)}: {rupees(Math.round(row.amount * 100))}</p></div>)}</div>}
@@ -322,7 +322,7 @@ export default function FinanceWorkflowTab({ initialTab = 'commissions', hideNav
         </tr>)}
         {!rows.length && <tr><td colSpan={tab === 'ledger' || tab === 'payouts' ? 5 : 6}>{busy ? 'Loading…' : readError ? 'Orders could not be loaded. Please try again.' : ['orders','cod'].includes(tab) ? 'No orders match these filters.' : 'Nothing to show here.'}</td></tr>}
       </tbody></table></div>
-      <div className="finance-pagination"><button disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page} of {pages}</span><button disabled={busy || page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>
+      {(pages > 1 || page > 1) && <div className="finance-pagination"><button disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page} of {pages}</span><button disabled={busy || page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>}
       {tab === 'payouts' && actionForm}
     </>}
 
