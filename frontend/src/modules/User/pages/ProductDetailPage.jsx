@@ -7,7 +7,7 @@ import { useUser } from '../context/UserContext';
 import { useProducts } from '../hooks/useProducts';
 import { useProductDeliveryOptions } from '../hooks/useDeliveryOptions';
 import { formatCurrency } from '../utils/helpers';
-import { optionState, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
+import { optionState, variantForImage, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
 import { apiUrl } from '../../../utils/api';
 import ProductWholesaleOffer from '../components/ProductWholesaleOffer';
 import { useProductWholesale } from '../hooks/useProductWholesale';
@@ -542,7 +542,13 @@ const ProductDetailPage = () => {
               key={`${item.type}-${idx}`}
               type="button"
               className={`pd-thumbnail-btn ${activeImageIndex === idx ? 'active' : ''}`}
-              onClick={() => setActiveImageIndex(idx)}
+              onClick={() => {
+                setActiveImageIndex(idx);
+                if (item.type === 'image') {
+                  const next = variantForImage(productVariants, selectedVariant, item.url);
+                  if (next && variantId(next) !== String(selectedVariantId)) chooseVariant(variantId(next));
+                }
+              }}
               aria-label={item.type === 'video' ? `Play video ${idx - allImages.length + 1}` : undefined}
             >
               {item.type === 'video' ? (

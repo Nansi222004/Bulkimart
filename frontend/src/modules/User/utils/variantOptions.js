@@ -46,3 +46,21 @@ export function optionState(variants, current, code, value) {
   const exact = (variants || []).find((v) => valueOf(v, code) === String(value) && others.every((o) => valueOf(v, o.code) === String(o.value)));
   return !exact ? 'other' : Number(exact.stock) > 0 ? 'available' : 'out';
 }
+
+const imageUrl = (img) => (typeof img === 'string' ? img : img?.url || img?.secure_url || '');
+
+/** The variant owning `url`, preferring the current choice's other options and in-stock variants. */
+export function variantForImage(variants, current, url) {
+  const target = imageUrl(url);
+  if (!target) return null;
+  const hasImage = (v) => (v?.images || []).some((img) => imageUrl(img) === target);
+  if (current && hasImage(current)) return current;
+  const currentOptions = current?.options || [];
+  let best = null, bestScore = -1;
+  for (const v of variants || []) {
+    if (!hasImage(v)) continue;
+    const score = currentOptions.filter((o) => valueOf(v, o.code) === String(o.value)).length * 2 + (Number(v.stock) > 0 ? 1 : 0);
+    if (score > bestScore) { best = v; bestScore = score; }
+  }
+  return best;
+}

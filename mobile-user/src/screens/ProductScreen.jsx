@@ -26,7 +26,7 @@ import { BoltIcon, HeartIcon, ShareIcon } from '../components/icons';
 import { Sheet, Text, TextInput, money } from '../components/ui';
 import { formatCurrency } from '../components/home/ProductCards';
 import { formatDate, formatTime12h } from '../utils/dateFormat';
-import { optionState, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
+import { optionState, variantForImage, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
 
 const STAR = '12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26';
 function Stars({ rating, size = 14 }) {
@@ -358,7 +358,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
         {wholesale.mode === 'retail' && savingPercent > 0 && <Text style={styles.offerBadge}>{savingPercent}% OFF</Text>}
       </View>
       {gallery.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ backgroundColor: '#fff' }} contentContainerStyle={{ gap: 10, paddingVertical: 12, paddingHorizontal: 16, flexGrow: 1, justifyContent: 'center' }}>
-        {gallery.map((item, idx) => <Pressable key={`${item.type}-${idx}`} onPress={() => setActiveImageIndex(idx)} style={[styles.thumb, activeImageIndex === idx && { borderColor: primary }]}
+        {gallery.map((item, idx) => <Pressable key={`${item.type}-${idx}`} onPress={() => { setActiveImageIndex(idx); if (item.type === 'image' && !wholesale.pending) { const next = variantForImage(productVariants, selectedVariant, item.url); if (next && variantId(next) !== String(selectedVariantId)) chooseVariant(variantId(next)); } }} style={[styles.thumb, activeImageIndex === idx && { borderColor: primary }]}
           accessibilityLabel={item.type === 'video' ? `Play ${product.name} video ${idx - allImages.length + 1}` : `${product.name} ${idx + 1}`}>
           {item.type === 'video'
             ? <View style={styles.videoThumb}><Text style={styles.videoThumbIcon}>▶</Text><Text style={styles.videoThumbText}>Video</Text></View>
