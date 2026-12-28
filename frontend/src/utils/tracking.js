@@ -15,6 +15,7 @@ const getSessionId = () => {
 };
 
 export function trackEvent(app, event, meta) {
+  if (typeof process !== 'undefined' && process.versions?.node) return;
   try {
     const token = localStorage.getItem('userToken');
     fetch(apiUrl('/api/tracking/event'), {
