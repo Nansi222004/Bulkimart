@@ -2,6 +2,7 @@ import FunnelEvent from '../models/FunnelEvent.js';
 import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import User from '../models/User.js';
+import Order from '../models/Order.js';
 
 export const FUNNEL_APPS = ['seller', 'rider', 'customer'];
 export const FUNNEL_PLATFORMS = ['web', 'mobile', 'server'];
@@ -41,7 +42,7 @@ export async function getFunnelSummary({ days = 30 } = {}) {
   const windowDays = Math.min(365, Math.max(1, Number(days) || 30));
   const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
 
-  const [eventRows, sellerStatuses, riderStatuses, customerCount] = await Promise.all([
+  const [eventRows, sellerStatuses, riderStatuses, customerCount, incompleteSellers, incompleteRiders, recentCustomers] = await Promise.all([
     FunnelEvent.aggregate([
       { $match: { createdAt: { $gte: since } } },
       {
@@ -63,7 +64,61 @@ export async function getFunnelSummary({ days = 30 } = {}) {
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
     User.countDocuments({ isDeleted: { $ne: true }, customerRegistered: { $ne: false } }),
+    Seller.find({ isDeleted: { $ne: true }, status: { $in: ['incomplete', 'rejected'] } })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .select('userId businessName storeDetails.name storeDetails.phone status onboardingStep updatedAt')
+      .populate('userId', 'name phone')
+      .lean(),
+    DeliveryPartner.find({ isDeleted: { $ne: true }, status: { $in: ['incomplete', 'rejected'] } })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .select('userId status onboardingStep vehicleType updatedAt')
+      .populate('userId', 'name phone')
+      .lean(),
+    User.find({ isDeleted: { $ne: true }, customerRegistered: { $ne: false }, createdAt: { $gte: since } })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select('name phone createdAt')
+      .lean(),
   ]);
+
+  const customerIds = recentCustomers.map((u) => u._id);
+  const orderedUserIds = customerIds.length
+    ? new Set((await Order.distinct('userId', { userId: { $in: customerIds } })).map(String))
+    : new Set();
+
+  const leads = [
+    ...incompleteSellers.map((s) => ({
+      role: 'seller',
+      id: String(s._id),
+      name: s.storeDetails?.name || s.businessName || s.userId?.name || 'Unnamed Seller',
+      phone: s.userId?.phone || s.storeDetails?.phone || '—',
+      stage: s.status === 'rejected' ? 'Rejected' : `Step ${Number(s.onboardingStep || 0)} of 5`,
+      status: s.status,
+      updatedAt: s.updatedAt,
+    })),
+    ...incompleteRiders.map((r) => ({
+      role: 'rider',
+      id: String(r._id),
+      name: r.userId?.name || 'Unnamed Rider',
+      phone: r.userId?.phone || '—',
+      stage: r.status === 'rejected' ? 'Rejected' : `Step ${Number(r.onboardingStep || 0)} of 4`,
+      status: r.status,
+      updatedAt: r.updatedAt,
+    })),
+    ...recentCustomers
+      .filter((u) => !orderedUserIds.has(String(u._id)))
+      .map((u) => ({
+        role: 'customer',
+        id: String(u._id),
+        name: u.name || 'Customer',
+        phone: u.phone || '—',
+        stage: 'Registered (no order yet)',
+        status: 'no_order',
+        updatedAt: u.createdAt,
+      })),
+  ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
   const events = { seller: {}, rider: {}, customer: {} };
   for (const row of eventRows) {
@@ -87,5 +142,6 @@ export async function getFunnelSummary({ days = 30 } = {}) {
       rider: byStatusMap(riderStatuses),
       customer: { totalRegistered: customerCount },
     },
+    leads,
   };
 }

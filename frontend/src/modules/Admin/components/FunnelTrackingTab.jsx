@@ -43,6 +43,7 @@ const cardStyle = {
 
 export const FunnelTrackingTab = () => {
   const [days, setDays] = useState(30);
+  const [roleFilter, setRoleFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
@@ -111,6 +112,7 @@ export const FunnelTrackingTab = () => {
   const sellerPipe = data?.pipeline?.seller || {};
   const riderPipe = data?.pipeline?.rider || {};
   const customerPipe = data?.pipeline?.customer || {};
+  const leads = (data?.leads || []).filter((l) => roleFilter === 'all' || l.role === roleFilter);
 
   return (
     <div style={{ padding: 20, display: 'grid', gap: 18 }}>
@@ -152,6 +154,70 @@ export const FunnelTrackingTab = () => {
           {renderSection('Customer Signup & Shopping Funnel', 'customer', [
             ['Total Registered Customers', customerPipe.totalRegistered],
           ])}
+
+          <div style={cardStyle}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Incomplete / Drop-off Leads ({leads.length})</h3>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
+                  Sellers &amp; Riders who haven&apos;t completed onboarding, and Customers registered in the selected period with no order yet.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {['all', 'seller', 'rider', 'customer'].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRoleFilter(r)}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: 999,
+                      border: '1px solid #cbd5e1',
+                      background: roleFilter === r ? '#0f172a' : '#fff',
+                      color: roleFilter === r ? '#fff' : '#334155',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textTransform: 'capitalize',
+                    }}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {leads.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>No incomplete or drop-off leads found for this filter.</p>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
+                      <th style={{ padding: '8px 10px' }}>Role</th>
+                      <th style={{ padding: '8px 10px' }}>Name</th>
+                      <th style={{ padding: '8px 10px' }}>Phone</th>
+                      <th style={{ padding: '8px 10px' }}>Stopped At</th>
+                      <th style={{ padding: '8px 10px' }}>Last Activity</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leads.map((lead) => (
+                      <tr key={`${lead.role}-${lead.id}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '9px 10px', textTransform: 'capitalize', fontWeight: 600 }}>{lead.role}</td>
+                        <td style={{ padding: '9px 10px', color: '#0f172a' }}>{lead.name}</td>
+                        <td style={{ padding: '9px 10px', fontWeight: 600, color: '#2563eb' }}>{lead.phone}</td>
+                        <td style={{ padding: '9px 10px' }}>{lead.stage}</td>
+                        <td style={{ padding: '9px 10px', color: '#64748b' }}>
+                          {lead.updatedAt ? new Date(lead.updatedAt).toLocaleString('en-IN') : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>
