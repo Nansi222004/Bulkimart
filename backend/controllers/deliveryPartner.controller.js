@@ -22,6 +22,7 @@ import Product from '../models/Product.js';
 import Payment from '../models/Payment.js';
 import { orderPaymentReady } from '../services/orderPaymentEligibility.service.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
+import { recordFunnelEvent } from '../services/funnelTracking.service.js';
 import { ok, httpError, paginated, getPagination } from '../utils/response.js';
 import ParcelPolicy from '../models/ParcelPolicy.js';
 import { registerableRiderVehicles, riderVehicleType, riderVehicleLabel, riderVehicleNeedsLicence } from '../utils/riderVehicles.js';
@@ -519,6 +520,7 @@ export const submitApplication = asyncHandler(async (req, res) => {
   partner.status = VENDOR_STATUS.PENDING;
   partner.rejectionReason = undefined;
   await partner.save();
+  void recordFunnelEvent({ app: 'rider', event: 'submitted', actorId: partner._id });
 
   return ok(res, { status: partner.status }, 'Application submitted for verification');
 });

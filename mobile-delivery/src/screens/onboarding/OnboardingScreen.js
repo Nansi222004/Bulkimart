@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { trackEvent } from '../../utils/tracking';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
@@ -35,6 +36,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function OnboardingScreen({ navigation }) {
   const { profile, mergeProfile, refreshProfile, signOut } = useAuth();
+  useEffect(() => { trackEvent('rider', 'onboarding_screen_view'); }, []);
   const toast = useToast();
   const p = profile || {};
   const vehicleTypes = useVehicleTypes(p.vehicleType, p.vehicleTypeInfo);

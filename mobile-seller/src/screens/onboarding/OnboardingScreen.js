@@ -25,6 +25,7 @@ import { LocationError, currentPosition } from '../../utils/location';
 import { sectionIssues, sellerBankErrors } from '../../utils/onboardingValidation';
 import { colors, radius, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
+import { trackEvent } from '../../utils/tracking';
 
 /**
  * Native port of frontend/src/modules/Seller/pages/OnboardingPage.jsx + SellerContext.submitSellerApplication.
@@ -55,6 +56,7 @@ const SECTION_STAGE = { channels: 'start', identity: 'step2', business: 'step1',
 const sameChannels = (a, b) => a.length === b.length && a.every((c) => b.includes(c));
 
 export default function OnboardingScreen() {
+  useEffect(() => { trackEvent('seller', 'onboarding_screen_view'); }, []);
   const { seller, identity, refreshSeller, signOut } = useAuth();
   const store = seller?.storeDetails || {};
   const [index, setIndex] = useState(0);

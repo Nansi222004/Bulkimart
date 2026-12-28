@@ -13,6 +13,7 @@ import { sendSellerOtp } from '../../services/auth.api';
 import { isValidIndianMobile, normalizePhoneInput } from '../../utils/phone';
 import { describeOtpError, isDeadOtpError, usePhoneNumberHint, useSmsOtpListener } from '../../utils/otpAutofill';
 import { colors, radius, spacing, type } from '../../theme';
+import { trackEvent } from '../../utils/tracking';
 
 // Port of frontend/src/modules/Seller/pages/SellerLoginPage.jsx (phone OTP, login or register intent).
 // Phone Number Hint prefills the number; SMS Retriever prefills the OTP. Neither
@@ -23,6 +24,8 @@ const DEFAULT_OTP_LENGTH = 6;
 export default function LoginScreen() {
   const { completeOtpLogin, setIntent } = useAuth();
   const [mode, setMode] = useState('login');
+  useEffect(() => { trackEvent('seller', 'signup_screen_view'); }, []);
+  useEffect(() => { if (mode === 'register') trackEvent('seller', 'register_tab_view'); }, [mode]);
   const [phone, setPhone] = useState('');
   const [referralCode, setReferralCode] = useState('');
   // Installed from a friend's Refer & Earn link: their code is filled in (utils/inviteCode).

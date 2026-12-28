@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import Order from '../models/Order.js';
 import CheckoutAttempt from '../models/CheckoutAttempt.js';
 import { logCheckoutFailure } from '../services/checkoutDiagnostics.service.js';
+import { recordFunnelEvent } from '../services/funnelTracking.service.js';
 import Cart from '../models/Cart.js';
 import Product from '../models/Product.js';
 import Payment from '../models/Payment.js';
@@ -1100,6 +1101,7 @@ export const createUnifiedOrder = asyncHandler(async (req, res) => {
     if (paymentMethod !== 'online') void emailOrderConfirmation(req.user._id, orders);
   } catch { console.warn('[NOTIFICATION] Eligible seller order delivery will retry.'); }
 
+  void recordFunnelEvent({ app: 'customer', event: 'order_placed', actorId: req.user._id, meta: { ordersCount: orders.length, paymentMethod } });
   return created(res, {
     groupRef,
     orders: orders.map((o) => ({

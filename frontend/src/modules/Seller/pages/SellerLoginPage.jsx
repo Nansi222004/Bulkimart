@@ -5,6 +5,7 @@ import RegistrationTerms from '../../../components/RegistrationTerms';
 import { apiUrl } from '../../../utils/api';
 import { normalizePhoneInput, safeErrorMessage } from '../utils/sellerAuth';
 import { cleanReferralCode, savedReferralCode } from '../../../utils/referralCode';
+import { trackEvent } from '../../../utils/tracking';
 
 /**
  * Seller sign-in and store registration entry.
@@ -33,6 +34,8 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
   } = useSeller();
 
   const [currentMode, setCurrentMode] = useState(mode || 'login');
+  useEffect(() => { trackEvent('seller', 'signup_screen_view'); }, []);
+  useEffect(() => { if (currentMode === 'register') trackEvent('seller', 'register_tab_view'); }, [currentMode]);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [referralCode, setReferralCode] = useState(() => savedReferralCode('seller'));

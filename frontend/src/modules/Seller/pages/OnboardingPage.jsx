@@ -11,6 +11,7 @@ import RegistrationDeliveryMethod from '../components/RegistrationDeliveryMethod
 import RegistrationQuickRadius from '../components/RegistrationQuickRadius';
 import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
 import SellerJoiningFeeCard from '../components/SellerJoiningFeeCard';
+import { trackEvent } from '../../../utils/tracking';
 
 const DELIVERY_LABELS = { easy_ship: 'Easy Ship', self_delivery: 'Self Delivery', fbb: 'Fulfilled by Bulkimart (FBB)' };
 
@@ -57,6 +58,7 @@ const reviewRow = (label, value) => (
 );
 
 export const OnboardingPage = ({ onSubmitted }) => {
+  useEffect(() => { trackEvent('seller', 'onboarding_screen_view'); }, []);
   const {
     onboardingStep,
     setOnboardingStep,

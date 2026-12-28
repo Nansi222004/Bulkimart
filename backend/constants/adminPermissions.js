@@ -134,6 +134,7 @@ export const ROUTE_RULES = [
   { match: /^\/api\/admin\/assignments\/[a-f0-9]{24}(\/|$)/i, module: 'access' },
   { match: /^\/api\/admin\/dashboard\/financial-metrics$/, module: 'finance', action: 'view' },
   { match: /^\/api\/admin\/dashboard(\/|$)/, module: 'dashboard' },
+  { match: /^\/api\/admin\/funnel-tracking$/, module: 'dashboard' },
   { match: /^\/api\/admin\/reports(\/|$)/, module: 'reports' },
   // The admin order lists (E-Commerce, Quick Commerce, Wholesale) read orders through /consumers/orders; the
   // controller scopes and masks them as 'orders', so the permission must be Orders, not Customers.

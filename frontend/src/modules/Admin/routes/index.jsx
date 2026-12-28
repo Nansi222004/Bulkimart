@@ -25,6 +25,7 @@ import ReportsTab from '../components/ReportsTab';
 import CustomerActivityLogTab from '../components/CustomerActivityLogTab';
 import ConsumerOrdersTab from '../components/ConsumerOrdersTab';
 import ConsumerDashboardTab from '../components/ConsumerDashboardTab';
+import FunnelTrackingTab from '../components/FunnelTrackingTab';
 import UsersTab from '../components/UsersTab';
 import DeliveryTab from '../components/DeliveryTab';
 import DeliveryDashboardTab from '../components/DeliveryDashboardTab';
@@ -121,6 +122,7 @@ const AdminRoutesContent = ({ onLogout }) => {
       case 'user-activity':     return <CustomerActivityLogTab />;
       case 'user-reviews':      return <UserReviewsTab />;
       case 'user-dashboard':    return <ConsumerDashboardTab />;
+      case 'funnel-tracking':   return <FunnelTrackingTab />;
       case 'user-orders':       return <ConsumerOrdersTab />;
       case 'vendor-ratings-reviews': return <UserReviewsTab />;
       case 'vendor-dashboard': return <VendorDashboardTab />;

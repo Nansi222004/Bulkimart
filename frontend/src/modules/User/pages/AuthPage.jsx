@@ -5,12 +5,15 @@ import RegistrationTerms from '../../../components/RegistrationTerms';
 import { cleanReferralCode, forgetReferralCode, savedReferralCode } from '../../../utils/referralCode';
 import { feedback } from '../../../utils/feedback';
 import { guestPurchase } from '../utils/guestPurchase';
+import { trackEvent } from '../../../utils/tracking';
 
 const AuthPage = () => {
   const { sendOtp, verifyOtp, updateUserProfile, setActiveNav } = useUser();
   // Sent here from Buy Now / Add to Cart: most are new customers, so Register is open first.
   const [buying] = useState(() => Boolean(guestPurchase()));
   const [isLogin, setIsLogin] = useState(!buying);
+  useEffect(() => { trackEvent('customer', 'signup_screen_view'); }, []);
+  useEffect(() => { if (!isLogin) trackEvent('customer', 'register_tab_view'); }, [isLogin]);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [successMessage, setSuccessMessage] = useState('');

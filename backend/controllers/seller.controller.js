@@ -24,6 +24,7 @@ import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import Notification from '../models/Notification.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
+import { recordFunnelEvent } from '../services/funnelTracking.service.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
 import {
@@ -398,6 +399,7 @@ export const submitApplication = asyncHandler(async (req, res) => {
 
   seller.status = 'pending';
   await seller.save();
+  void recordFunnelEvent({ app: 'seller', event: 'submitted', actorId: seller._id });
   await queuePickupSafely(seller);
 
   // The application is already saved; a notification failure must not fail the submission.

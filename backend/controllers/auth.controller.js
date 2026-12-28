@@ -14,6 +14,7 @@ import { accessSummary } from "../services/adminRbac.service.js";
 import { checkPasswordLink, completePasswordLink } from "../services/adminStaff.service.js";
 import { isMockIntegrationEnabled } from "../config/runtime.js";
 import { normalizePhone, phoneLookupCandidates } from "../utils/phone.js";
+import { recordFunnelEvent } from "../services/funnelTracking.service.js";
 
 const findUserByPhone = async (rawPhone) => {
   const phone = normalizePhone(rawPhone);
@@ -106,6 +107,7 @@ export const requestOTP = asyncHandler(async (req, res) => {
   checkCustomerEntry(existingUser, isLogin);
 
   const result = await sendLoginOtp(phone, { appHash: req.body.appHash, app: 'user' });
+  if (isLogin === false) void recordFunnelEvent({ app: 'customer', event: 'otp_requested' });
 
   if (isMockIntegrationEnabled('OTP_MODE')) {
     return res.status(200).json({
@@ -189,6 +191,7 @@ export const verifyAndLogin = asyncHandler(async (req, res) => {
     : undefined;
 
   const session = await resolveLoginSession(user, 'buyer');
+  if (isNewUser) void recordFunnelEvent({ app: 'customer', event: 'registered', actorId: user._id });
   const token = generateToken(user._id, "user", session.sessionRole);
 
   res.status(200).json({
@@ -252,6 +255,7 @@ export const requestSellerOTP = asyncHandler(async (req, res) => {
   }
 
   const result = await sendLoginOtp(phone, { appHash: req.body.appHash, app: 'seller' });
+  if (sellerIntent === 'register') void recordFunnelEvent({ app: 'seller', event: 'otp_requested' });
 
   if (isMockIntegrationEnabled('OTP_MODE')) {
     return res.status(200).json({
@@ -331,6 +335,7 @@ export const verifySellerOTP = asyncHandler(async (req, res) => {
   const referral = sellerIntent === 'register' && !seller && req.body.referralCode
     ? await attachReferral({ programme: 'seller', refereeUserId: user._id, code: req.body.referralCode, deviceId: req.body.deviceId || req.headers['x-device-id'] })
     : undefined;
+  if (sellerIntent === 'register' && !seller) void recordFunnelEvent({ app: 'seller', event: 'registered', actorId: user._id });
 
   // "seller" here means "authenticated through the seller entry point" —
   // not yet proof of an *approved* Seller record.
@@ -370,6 +375,7 @@ const deliveryEntry = async (req, verify) => {
 export const requestDeliveryOTP = asyncHandler(async (req, res) => {
   const { phone } = await deliveryEntry(req, false);
   const result = await sendLoginOtp(phone, { appHash: req.body.appHash, app: 'delivery' });
+  if (req.body.intent === 'register') void recordFunnelEvent({ app: 'rider', event: 'otp_requested' });
   res.json({ success: true, message: 'OTP sent successfully', ...otpMeta(result), ...(isMockIntegrationEnabled('OTP_MODE') ? { otp: result.otp } : {}) });
 });
 
@@ -382,6 +388,7 @@ export const verifyDeliveryOTP = asyncHandler(async (req, res) => {
     const partner = await DeliveryPartner.findOneAndUpdate({ userId: user._id },
       { $setOnInsert: { status: 'incomplete', onboardingStep: 1 } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     await User.updateOne({ _id: user._id }, { $set: { deliveryPartnerId: partner._id } });
+    void recordFunnelEvent({ app: 'rider', event: 'registered', actorId: partner._id });
     // Referral & Earn: a new rider may have entered a rider friend's code. A bad code never stops registration.
     if (req.body.referralCode) referral = await attachReferral({ programme: 'rider', refereeUserId: user._id, refereePartnerId: partner._id, code: req.body.referralCode, deviceId: req.body.deviceId || req.headers['x-device-id'] });
   }

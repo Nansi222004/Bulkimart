@@ -10,7 +10,7 @@
  */
 const MODULE_TABS = {
   self: ['approvals', 'my-sessions', 'record-assignments', 'audit-log', 'recycle-bin'],
-  dashboard: ['overview', 'dashboard'],
+  dashboard: ['overview', 'dashboard', 'funnel-tracking'],
   reports: ['reports'],
   customers: ['users', 'users-all', 'users-active', 'users-inactive', 'users-blocked', 'user-dashboard', 'user-activity', 'user-orders', 'user-reviews', 'vendor-ratings-reviews'],
   customer_wallets: ['user-wallets'],

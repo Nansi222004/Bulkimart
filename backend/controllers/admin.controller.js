@@ -12,6 +12,7 @@ import { notifySeller } from '../services/notification.service.js';
 import { diffAuditFields, recordDomainAudit } from '../services/auditDiff.service.js';
 import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/recordDeleteApproval.service.js';
 import Seller from '../models/Seller.js';
+import { recordFunnelEvent } from '../services/funnelTracking.service.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
@@ -355,6 +356,7 @@ export const approveSeller = asyncHandler(async (req, res) => {
   // CRITICAL: grant the role on the User document. Without this the seller can log
   // in but requireRole('seller') still rejects them, so the dashboard stays locked.
   await User.findByIdAndUpdate(seller.userId, { $addToSet: { roles: ROLE.SELLER } });
+  void recordFunnelEvent({ app: 'seller', event: 'approved', actorId: seller._id });
 
   // Referral & Earn: credits the referrer's "store approved" step (the sweeper also picks this up). Not awaited: approval never waits on it.
   const { onRefereeApproved } = await import('../services/referral.service.js');
@@ -504,6 +506,7 @@ export const rejectSeller = asyncHandler(async (req, res) => {
   seller.status = VENDOR_STATUS.REJECTED;
   seller.rejectionReason = reason;
   await seller.save();
+  void recordFunnelEvent({ app: 'seller', event: 'rejected', actorId: seller._id });
   await recordDomainAudit({
     req, module: 'sellers', action: 'sellers.rejected', recordType: 'seller',
     recordId: seller._id, recordName: seller.storeDetails?.name || seller.businessName,
@@ -1255,6 +1258,7 @@ export const approveDeliveryPartner = asyncHandler(async (req, res) => {
 
   // CRITICAL: the role is what actually unlocks the rider app.
   await User.findByIdAndUpdate(partner.userId, { $addToSet: { roles: ROLE.DELIVERY } });
+  void recordFunnelEvent({ app: 'rider', event: 'approved', actorId: partner._id });
 
   // Referral & Earn: the rider's step days start now (the sweeper also picks this up). Not awaited: approval never waits on it.
   const { onRefereeApproved } = await import('../services/referral.service.js');
@@ -1280,6 +1284,7 @@ export const rejectDeliveryPartner = asyncHandler(async (req, res) => {
   partner.status = VENDOR_STATUS.REJECTED;
   partner.rejectionReason = reason;
   await partner.save();
+  void recordFunnelEvent({ app: 'rider', event: 'rejected', actorId: partner._id });
   await recordDomainAudit({
     req, module: 'delivery', action: 'delivery.rejected', recordType: 'delivery_partner',
     recordId: partner._id, recordName: partner.vehicleNo || String(partner._id),

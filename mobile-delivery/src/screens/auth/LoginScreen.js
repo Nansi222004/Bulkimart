@@ -14,6 +14,7 @@ import { isValidPhone } from '../../utils/riderDocuments';
 import { describeOtpError, isDeadOtpError, usePhoneNumberHint, useSmsOtpListener } from '../../utils/otpAutofill';
 import { API_CONFIGURED } from '../../config/env';
 import { colors, radius, spacing, type } from '../../theme';
+import { trackEvent } from '../../utils/tracking';
 
 const DEFAULT_RESEND_SECONDS = 30; // same countdown as the web DeliveryAuthPage
 const DEFAULT_OTP_LENGTH = 6;
@@ -27,6 +28,8 @@ const DEFAULT_OTP_LENGTH = 6;
 export default function LoginScreen() {
   const { signIn } = useAuth();
   const [mode, setMode] = useState('login');
+  useEffect(() => { trackEvent('rider', 'signup_screen_view'); }, []);
+  useEffect(() => { if (mode === 'register') trackEvent('rider', 'register_tab_view'); }, [mode]);
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [referralCode, setReferralCode] = useState('');

@@ -6,6 +6,7 @@ import { requireFinancePermission } from '../middlewares/financePermission.middl
 import { getReport, getReportOrder, exportAdminReport } from '../controllers/adminReports.controller.js';
 import * as sellerBrands from '../controllers/sellerBrand.controller.js';
 import { getDashboardFinancialMetrics, getDashboardOrderAnalytics } from '../controllers/adminDashboardMetrics.controller.js';
+import { getFunnelSummary } from '../services/funnelTracking.service.js';
 import { verifySellerPayoutBeneficiaryAdmin } from '../controllers/adminSellerFinance.controller.js';
 import express from 'express';
 import { marketingPermission } from '../services/storefrontPolicy.service.js';
@@ -175,6 +176,12 @@ router.get('/dashboard/pending-counts', getPendingCounts);
 router.get('/dashboard/overview', getDashboardOverview);
 router.get('/dashboard/financial-metrics', requireFinancePermission, getDashboardFinancialMetrics);
 router.get('/dashboard/order-analytics', getDashboardOrderAnalytics);
+router.get('/funnel-tracking', async (req, res, next) => {
+  try {
+    const data = await getFunnelSummary({ days: req.query.days });
+    return res.status(200).json({ success: true, data });
+  } catch (err) { return next(err); }
+});
 
 // ---- general vendors (sellers) ---------------------------------------------
 // Static segment before /sellers/:id, same ordering rule as the fleet stats.

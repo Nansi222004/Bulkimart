@@ -1,5 +1,6 @@
 import { resolveProductGst, productGstLine } from '../services/productGst.service.js';
 import { logCartActivity } from '../services/cartRecovery.service.js';
+import { recordFunnelEvent } from '../services/funnelTracking.service.js';
 import { buildCustomerBasket } from '../services/customerBasket.service.js';
 import mongoose from 'mongoose';
 import { channelAllowed, retailAllowed } from '../utils/productChannels.js';
@@ -530,6 +531,7 @@ export const addToCart = asyncHandler(async (req, res) => {
   }
   if (!committed) throw httpError(409, 'Your cart changed at the same time. Please try again.');
   if (!alreadyThere) logCartActivity(req.user._id, channel, lineLog({ ...newLine, productId: product._id, name: newLine.name || product.name }, { action: 'add', qty: quantity }));
+  void recordFunnelEvent({ app: 'customer', event: 'add_to_cart', actorId: req.user._id, meta: { channel } });
 
   const { items, warnings } = await loadReconciledCart(req.user._id, channel);
   return ok(res, await shape(channel, items, warnings, req.user, req.body.coupon), `"${product.name}" added to your ${channel === CHANNEL.GROCERY ? 'Quick' : 'Shop All'} cart`);

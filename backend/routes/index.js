@@ -43,6 +43,7 @@ import helplineRoutes from './helpline.routes.js';
 import { publicSiteInfo } from '../controllers/siteInfo.controller.js';
 import { catalogPublicRouter, catalogAdminRouter } from './catalog.routes.js';
 import { trainingRouter, adminTrainingRouter } from './training.routes.js';
+import trackingRoutes from './tracking.routes.js';
 
 const router = express.Router();
 // A failed audit write during a request is reported back to the admin (meta.auditWarning) and to server logs.
@@ -56,6 +57,7 @@ router.get('/picklist-print/:token', renderPicklistPrintPage);
 router.use('/catalog', catalogPublicRouter);
 router.use('/admin/catalog', catalogAdminRouter);
 router.use('/training', trainingRouter);
+router.use('/tracking', trackingRoutes);
 router.use('/admin/training-videos', adminTrainingRouter);
 router.use('/media', mediaApiRouter);
 router.use('/admin/media', mediaAdminRouter);

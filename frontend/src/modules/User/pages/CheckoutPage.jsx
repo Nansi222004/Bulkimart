@@ -18,8 +18,10 @@ import WholesaleMinimumNotice from '../components/WholesaleMinimumNotice';
 import '../components/CartCheckout.css';
 import { formatCurrency } from '../utils/helpers';
 import { formatTime12h } from '../../../utils/dateFormat';
+import { trackEvent } from '../../../utils/tracking';
 
 const CheckoutPage = () => {
+  useEffect(() => { trackEvent('customer', 'checkout_started'); }, []);
   const {
     savedAddresses,
     selectedAddressId,

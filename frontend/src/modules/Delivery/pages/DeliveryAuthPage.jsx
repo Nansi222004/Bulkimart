@@ -3,6 +3,7 @@ import { useDelivery } from '../context/DeliveryContext';
 import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
 import { cleanReferralCode, savedReferralCode } from '../../../utils/referralCode';
+import { trackEvent } from '../../../utils/tracking';
 
 /**
  * Rider sign-in and registration.
@@ -21,6 +22,8 @@ export const DeliveryAuthPage = () => {
   } = useDelivery();
 
   const [mode, setMode] = useState('login');   // 'register' | 'login'
+  useEffect(() => { trackEvent('rider', 'signup_screen_view'); }, []);
+  useEffect(() => { if (mode === 'register') trackEvent('rider', 'register_tab_view'); }, [mode]);
   const [name, setName] = useState('');
   const [referralCode, setReferralCode] = useState(() => savedReferralCode('rider'));
   const [phone, setPhone] = useState('');

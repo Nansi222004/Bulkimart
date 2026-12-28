@@ -15,6 +15,7 @@ import { useRiderVehicleList, riderVehicleIsMotor } from '../utils/riderVehicleT
 import { VEHICLE_PICTURES } from '../../../components/parcels/vehiclePictures';
 import JoiningFeeCard from '../components/JoiningFeeCard';
 import { ReferralCodeBox } from '../../../components/referral/ReferEarnPanel';
+import { trackEvent } from '../../../utils/tracking';
 
 /** What the server accepts, with labels a rider recognises. */
 const VEHICLES = [
@@ -88,6 +89,7 @@ export const FileField = ({ label, file, onPick, disabled, required }) => {
 };
 
 export const DeliveryOnboardingPage = () => {
+  useEffect(() => { trackEvent('rider', 'onboarding_screen_view'); }, []);
   const {
     onboardingStep,
     setOnboardingStep,

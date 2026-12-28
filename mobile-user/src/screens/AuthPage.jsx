@@ -16,6 +16,7 @@ import RegistrationTerms from '../components/RegistrationTerms';
 import { feedback } from '../lib/feedback';
 import { guestPurchase } from '../lib/guestPurchase';
 import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../utils/inviteCode';
+import { trackEvent } from '../utils/tracking';
 
 const logo = require('../../assets/images/Bulkimart-logo-transparent.png');
 
@@ -37,6 +38,8 @@ export default function AuthPage() {
   // Sent here from Buy Now / Add to Cart: most are new customers, so Register is open first.
   const [buying] = useState(() => Boolean(guestPurchase()));
   const [isLogin, setIsLogin] = useState(!buying);
+  useEffect(() => { trackEvent('customer', 'signup_screen_view'); }, []);
+  useEffect(() => { if (!isLogin) trackEvent('customer', 'register_tab_view'); }, [isLogin]);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [successMessage, setSuccessMessage] = useState('');
