@@ -8,7 +8,7 @@ const { Schema, model } = mongoose;
  */
 const funnelEventSchema = new Schema(
   {
-    app: { type: String, enum: ['seller', 'rider', 'customer'], required: true },
+    app: { type: String, enum: ['seller', 'rider', 'customer', 'legal'], required: true },
     platform: { type: String, enum: ['web', 'mobile', 'server'], default: 'server' },
     event: { type: String, required: true, trim: true, maxlength: 64 },
     sessionId: { type: String, trim: true, maxlength: 96 },

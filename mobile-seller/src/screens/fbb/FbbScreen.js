@@ -1,4 +1,5 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { trackEvent } from '../../utils/tracking';
 import { StyleSheet, View } from 'react-native';
 import { Text } from '../../components/AppText';
 import Screen from '../../components/Screen';
@@ -21,6 +22,7 @@ const CHARGE_LABEL = { storage: 'Storage', packaging: 'Packaging', fulfillment: 
 const day = (d) => (d ? formatDate(d) : '—');
 
 export default function FbbScreen() {
+  useEffect(() => { trackEvent('seller', 'fbb_screen_view'); }, []);
   const loader = useCallback(() => getSellerFbb(), []);
   const { data, error, loading, refreshing, refresh, reload } = useApiResource(loader, [loader]);
   const [amount, setAmount] = useState('');

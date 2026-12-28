@@ -1,5 +1,6 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
+import { verifySessionToken } from '../config/jwt.js';
 import { CLIENT_ALLOWED_EVENTS, recordFunnelEvent } from '../services/funnelTracking.service.js';
 
 const router = express.Router();
@@ -21,11 +22,22 @@ router.post('/event', trackingLimiter, async (req, res) => {
   if (!allowed || !allowed.has(event)) {
     return res.status(204).end();
   }
+  let actorId;
+  try {
+    const auth = req.headers.authorization || '';
+    if (auth.startsWith('Bearer ')) {
+      const decoded = verifySessionToken(auth.slice(7).trim());
+      if (decoded?.id) actorId = decoded.id;
+    }
+  } catch {
+    // optional auth for tracking only
+  }
   await recordFunnelEvent({
     app,
     platform: platform === 'mobile' ? 'mobile' : 'web',
     event,
     sessionId,
+    actorId,
     meta,
   });
   return res.status(204).end();

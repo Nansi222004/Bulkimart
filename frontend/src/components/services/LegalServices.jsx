@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useEffect, useRef, useState } from 'rea
 import { apiUrl } from '../../utils/api';
 import { boundedFetch } from '../../utils/portalRequests';
 import { DynamicFields } from './ServicesPanel';
+import { trackEvent } from '../../utils/tracking';
 import ServicePaymentPanel, { payServiceFee, FeeBreakdown } from './ServicePaymentPanel';
 import { SERVICE_FILE_BYTES, SERVICE_FILE_COUNT, SERVICE_ANSWER_BYTES, serializedAnswerBytes } from '../../../../shared/serviceLimits.mjs';
 import './legalServices.css';
@@ -84,6 +85,28 @@ export default function LegalServices() {
   }, [request, history, id, search, page, revision]);
   // "Buy" from the Services tab (?buy=1): jump to the order form. A service that asks for nothing goes straight to the Pay step.
   const formRef = useRef(null);
+  const trackedServiceRef = useRef('');
+  const trackedStartRef = useRef('');
+  useEffect(() => {
+    if (history || !detail?._id) return;
+    if (trackedServiceRef.current !== detail._id) {
+      trackedServiceRef.current = detail._id;
+      trackEvent('legal', 'service_form_view', { serviceId: detail._id, serviceName: detail.name });
+    }
+  }, [history, detail]);
+  useEffect(() => {
+    if (history || !detail?._id) return;
+    const hasInput = Object.values(answers || {}).some((v) => String(v ?? '').trim() !== '') || Object.values(files || {}).some(Boolean);
+    if (hasInput && trackedStartRef.current !== detail._id) {
+      trackedStartRef.current = detail._id;
+      trackEvent('legal', 'service_form_started', { serviceId: detail._id, serviceName: detail.name });
+    }
+  }, [history, detail, answers, files]);
+  useEffect(() => {
+    if (!history && detail?._id && review) {
+      trackEvent('legal', 'service_review_step', { serviceId: detail._id, serviceName: detail.name });
+    }
+  }, [history, detail, review]);
   useEffect(() => {
     if (history || !detail?._id || new URLSearchParams(window.location.search).get('buy') !== '1') return;
     if (!detail.fields?.length) setReview(true);

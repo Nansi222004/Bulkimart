@@ -31,6 +31,11 @@ const FUNNEL_STEPS = {
     { key: 'checkout_started', label: 'Opened Checkout' },
     { key: 'order_placed', label: 'Order Placed' },
   ],
+  legal: [
+    { key: 'service_form_view', label: 'Opened Service Form' },
+    { key: 'service_form_started', label: 'Started Filling Details' },
+    { key: 'service_review_step', label: 'Clicked Continue (Review)' },
+  ],
 };
 
 const cardStyle = {
@@ -154,6 +159,10 @@ export const FunnelTrackingTab = () => {
           ])}
           {renderSection('Customer Signup & Shopping Funnel', 'customer', [
             ['Total Registered Customers', customerPipe.totalRegistered],
+          ])}
+
+          {renderSection('Legal & Business Services Form Steps', 'legal', [
+            ['Submitted / Pending / Completed', Object.values(servicesPipe.legal || {}).reduce((s, n) => s + n, 0)],
           ])}
 
           <div style={cardStyle}>

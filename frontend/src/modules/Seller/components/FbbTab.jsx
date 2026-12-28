@@ -6,6 +6,7 @@ import { openRazorpayCheckout } from '../../../utils/razorpayCheckout';
 import { FbbChargeSummary } from './DeliveryMethodField';
 import './SellerFbb.css';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
+import { trackEvent } from '../../../utils/tracking';
 import DateInput from '../../../components/DateInput';
 import { formatDate } from '../../../utils/dateFormat';
 
@@ -93,7 +94,9 @@ function PackagePicker({ plans, renewing, onBought }) {
   // The result shows above the package cards; bring it into view so a click never looks like it did nothing.
   useEffect(() => { if (message) messageRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); }, [message]);
   const ui = useFeedback();
+  useEffect(() => { trackEvent('seller', 'fbb_screen_view'); }, []);
   const buy = async (plan) => {
+    trackEvent('seller', 'fbb_buy_clicked', { planId: plan._id, planName: plan.name });
     const ok = await ui.ask({ title: `Buy ${plan.name}?`, confirmLabel: `Pay ${money(plan.price)}`, cancelLabel: 'Not now',
       message: `${durationLabel(plan.durationDays)} · ${pickupsLabel(plan)}${plan.maxWeightKgPerPickup ? ` · up to ${plan.maxWeightKgPerPickup} kg per pickup` : ''}.${renewing ? ' Its pickups can be used as soon as your current pickups run out; its days start when your current package ends, so you lose no days.' : ''} This fee is separate from FBB storage, packaging and fulfilment charges.` });
     if (!ok) return;

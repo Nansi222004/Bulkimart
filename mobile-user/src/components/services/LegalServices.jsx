@@ -24,6 +24,7 @@ import ServicePaymentPanel, { DynamicFields, feeText, newIdempotencyKey, payServ
 import { blend, rupees, serviceIcon } from './serviceUi';
 import { SERVICE_ANSWER_BYTES, SERVICE_FILE_BYTES, SERVICE_FILE_COUNT, serializedAnswerBytes } from '../../shared/serviceLimits';
 import { formatDate, formatDateTime } from '../../utils/dateFormat';
+import { trackEvent } from '../../utils/tracking';
 
 export const statusLabel = s => String(s || '').replaceAll('_', ' ');
 export const shortServiceReference = (value, prefix = 'SR') => { const id = String(value?._id || value || ''); return id ? `${prefix}-${id.slice(-6).toUpperCase()}` : '—'; };
@@ -135,6 +136,28 @@ export default function LegalServices({ view, id: routeId, embedded = false, buy
   useEffect(() => { if (listPage && !embedded) router.replace({ pathname: '/services', params: { tab: 'legal' } }); }, [listPage, embedded, router]);
   // "Buy now": once the service has loaded, scroll to its order form. A service that asks for nothing goes straight to Pay.
   const detailY = useRef(0), formY = useRef(0), jumped = useRef(false);
+  const trackedServiceRef = useRef('');
+  const trackedStartRef = useRef('');
+  useEffect(() => {
+    if (history || !detail?._id) return;
+    if (trackedServiceRef.current !== detail._id) {
+      trackedServiceRef.current = detail._id;
+      trackEvent('legal', 'service_form_view', { serviceId: detail._id, serviceName: detail.name });
+    }
+  }, [history, detail]);
+  useEffect(() => {
+    if (history || !detail?._id) return;
+    const hasInput = Object.values(answers || {}).some((v) => String(v ?? '').trim() !== '') || Object.values(files || {}).some(Boolean);
+    if (hasInput && trackedStartRef.current !== detail._id) {
+      trackedStartRef.current = detail._id;
+      trackEvent('legal', 'service_form_started', { serviceId: detail._id, serviceName: detail.name });
+    }
+  }, [history, detail, answers, files]);
+  useEffect(() => {
+    if (!history && detail?._id && review) {
+      trackEvent('legal', 'service_review_step', { serviceId: detail._id, serviceName: detail.name });
+    }
+  }, [history, detail, review]);
   useEffect(() => {
     if (!buy || history || !detail?._id || jumped.current) return;
     jumped.current = true;

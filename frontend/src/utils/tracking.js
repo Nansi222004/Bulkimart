@@ -16,9 +16,13 @@ const getSessionId = () => {
 
 export function trackEvent(app, event, meta) {
   try {
+    const token = localStorage.getItem('userToken');
     fetch(apiUrl('/api/tracking/event'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ app, platform: 'web', event, sessionId: getSessionId(), ...(meta ? { meta } : {}) }),
       keepalive: true,
     }).catch(() => {});

@@ -6,15 +6,18 @@ import Order from '../models/Order.js';
 import GstAssistanceRequest from '../models/GstAssistanceRequest.js';
 import ServiceApplication from '../models/ServiceApplication.js';
 import SellerFbbSubscription from '../models/SellerFbbSubscription.js';
+import SellerJoiningFee from '../models/SellerJoiningFee.js';
+import RiderJoiningFee from '../models/RiderJoiningFee.js';
 
-export const FUNNEL_APPS = ['seller', 'rider', 'customer'];
+export const FUNNEL_APPS = ['seller', 'rider', 'customer', 'legal'];
 export const FUNNEL_PLATFORMS = ['web', 'mobile', 'server'];
 
 /** Events that public web/mobile clients are allowed to send via POST /api/tracking/event. */
 export const CLIENT_ALLOWED_EVENTS = {
-  seller: new Set(['signup_screen_view', 'register_tab_view', 'onboarding_screen_view']),
+  seller: new Set(['signup_screen_view', 'register_tab_view', 'onboarding_screen_view', 'fbb_screen_view', 'fbb_buy_clicked']),
   rider: new Set(['signup_screen_view', 'register_tab_view', 'onboarding_screen_view']),
   customer: new Set(['signup_screen_view', 'register_tab_view', 'checkout_started']),
+  legal: new Set(['service_form_view', 'service_form_started', 'service_review_step']),
 };
 
 /** Fire-and-forget event recorder; never throws into the caller's request. */
@@ -60,6 +63,7 @@ export async function getFunnelSummary({ days = 30 } = {}) {
     gstLeads,
     legalLeads,
     fbbLeads,
+    legalFormStarted,
   ] = await Promise.all([
     FunnelEvent.aggregate([
       { $match: { createdAt: { $gte: since } } },
@@ -130,32 +134,82 @@ export async function getFunnelSummary({ days = 30 } = {}) {
       .select('sellerId snapshot.name status updatedAt')
       .populate({ path: 'sellerId', select: 'userId businessName storeDetails.name storeDetails.phone', populate: { path: 'userId', select: 'name phone' } })
       .lean(),
+    FunnelEvent.find({ app: 'legal', event: 'service_form_started', actorId: { $ne: null }, createdAt: { $gte: since } })
+      .sort({ createdAt: -1 })
+      .limit(40)
+      .lean(),
   ]);
+
+  const sellerIds = incompleteSellers.map((s) => s._id);
+  const riderIds = incompleteRiders.map((r) => r._id);
+  const [sellerFees, riderFees] = await Promise.all([
+    sellerIds.length ? SellerJoiningFee.find({ sellerId: { $in: sellerIds }, status: { $in: ['pending_payment', 'due'] } }).select('sellerId status').lean() : [],
+    riderIds.length ? RiderJoiningFee.find({ partnerId: { $in: riderIds }, status: { $in: ['pending_payment', 'due'] } }).select('partnerId status').lean() : [],
+  ]);
+  const sellerFeeStatus = new Map(sellerFees.map((f) => [String(f.sellerId), f.status]));
+  const riderFeeStatus = new Map(riderFees.map((f) => [String(f.partnerId), f.status]));
 
   const customerIds = recentCustomers.map((u) => u._id);
   const orderedUserIds = customerIds.length
     ? new Set((await Order.distinct('userId', { userId: { $in: customerIds } })).map(String))
     : new Set();
 
+  const legalFormActorIds = [...new Set(legalFormStarted.map((e) => String(e.actorId)).filter(Boolean))];
+  const [legalFormUsers, legalSubmittedApps] = legalFormActorIds.length
+    ? await Promise.all([
+        User.find({ _id: { $in: legalFormActorIds } }).select('name phone').lean(),
+        ServiceApplication.find({ user: { $in: legalFormActorIds }, createdAt: { $gte: since } }).select('user service').lean(),
+      ])
+    : [[], []];
+  const legalUserById = new Map(legalFormUsers.map((u) => [String(u._id), u]));
+  const legalSubmittedPairs = new Set(legalSubmittedApps.map((a) => `${String(a.user)}:${String(a.service)}`));
+  const seenLegalDraft = new Set();
+  const legalDraftLeads = [];
+  for (const ev of legalFormStarted) {
+    const uid = String(ev.actorId);
+    const sid = String(ev.meta?.serviceId || '');
+    const pairKey = `${uid}:${sid}`;
+    if (seenLegalDraft.has(pairKey) || (sid && legalSubmittedPairs.has(pairKey))) continue;
+    seenLegalDraft.add(pairKey);
+    const u = legalUserById.get(uid);
+    legalDraftLeads.push({
+      role: 'legal',
+      id: `draft-${uid}-${sid || ev._id}`,
+      name: u?.name || 'Customer',
+      phone: u?.phone || '—',
+      stage: `${ev.meta?.serviceName ? `${ev.meta.serviceName} · ` : ''}Filling details (before Continue)`,
+      status: 'form_started',
+      updatedAt: ev.createdAt,
+    });
+  }
+
   const leads = [
-    ...incompleteSellers.map((s) => ({
-      role: 'seller',
-      id: String(s._id),
-      name: s.storeDetails?.name || s.businessName || s.userId?.name || 'Unnamed Seller',
-      phone: s.userId?.phone || s.storeDetails?.phone || '—',
-      stage: s.status === 'rejected' ? 'Rejected' : `Step ${Number(s.onboardingStep || 0)} of 5`,
-      status: s.status,
-      updatedAt: s.updatedAt,
-    })),
-    ...incompleteRiders.map((r) => ({
-      role: 'rider',
-      id: String(r._id),
-      name: r.userId?.name || 'Unnamed Rider',
-      phone: r.userId?.phone || '—',
-      stage: r.status === 'rejected' ? 'Rejected' : `Step ${Number(r.onboardingStep || 0)} of 4`,
-      status: r.status,
-      updatedAt: r.updatedAt,
-    })),
+    ...incompleteSellers.map((s) => {
+      const fee = sellerFeeStatus.get(String(s._id));
+      const feeNote = fee === 'pending_payment' ? ' · Joining fee payment pending' : fee === 'due' ? ' · Joining fee: Pay from earnings (ready to submit)' : '';
+      return {
+        role: 'seller',
+        id: String(s._id),
+        name: s.storeDetails?.name || s.businessName || s.userId?.name || 'Unnamed Seller',
+        phone: s.userId?.phone || s.storeDetails?.phone || '—',
+        stage: s.status === 'rejected' ? 'Rejected' : `Step ${Number(s.onboardingStep || 0)} of 5${feeNote}`,
+        status: s.status,
+        updatedAt: s.updatedAt,
+      };
+    }),
+    ...incompleteRiders.map((r) => {
+      const fee = riderFeeStatus.get(String(r._id));
+      const feeNote = fee === 'pending_payment' ? ' · Joining fee payment pending' : fee === 'due' ? ' · Joining fee: Pay from earnings (ready to submit)' : '';
+      return {
+        role: 'rider',
+        id: String(r._id),
+        name: r.userId?.name || 'Unnamed Rider',
+        phone: r.userId?.phone || '—',
+        stage: r.status === 'rejected' ? 'Rejected' : `Step ${Number(r.onboardingStep || 0)} of 4${feeNote}`,
+        status: r.status,
+        updatedAt: r.updatedAt,
+      };
+    }),
     ...recentCustomers
       .filter((u) => !orderedUserIds.has(String(u._id)))
       .map((u) => ({
@@ -185,6 +239,7 @@ export async function getFunnelSummary({ days = 30 } = {}) {
       status: l.status,
       updatedAt: l.updatedAt,
     })),
+    ...legalDraftLeads,
     ...fbbLeads.map((f) => ({
       role: 'fbb',
       id: String(f._id),
@@ -196,7 +251,7 @@ export async function getFunnelSummary({ days = 30 } = {}) {
     })),
   ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
-  const events = { seller: {}, rider: {}, customer: {} };
+  const events = { seller: {}, rider: {}, customer: {}, legal: {} };
   for (const row of eventRows) {
     const { app, event } = row._id;
     if (!events[app]) continue;
