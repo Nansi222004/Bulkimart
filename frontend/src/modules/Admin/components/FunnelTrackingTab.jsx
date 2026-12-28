@@ -112,6 +112,7 @@ export const FunnelTrackingTab = () => {
   const sellerPipe = data?.pipeline?.seller || {};
   const riderPipe = data?.pipeline?.rider || {};
   const customerPipe = data?.pipeline?.customer || {};
+  const servicesPipe = data?.pipeline?.services || {};
   const leads = (data?.leads || []).filter((l) => roleFilter === 'all' || l.role === roleFilter);
 
   return (
@@ -156,6 +157,36 @@ export const FunnelTrackingTab = () => {
           ])}
 
           <div style={cardStyle}>
+            <h3 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Services Funnel (GST Assistance, Legal Services &amp; FBB)</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+              {[
+                ['GST Assistance', servicesPipe.gst || {}],
+                ['Legal & Business Services', servicesPipe.legal || {}],
+                ['FBB Applications', servicesPipe.fbbApplications || {}],
+                ['FBB Subscriptions', servicesPipe.fbbSubscriptions || {}],
+              ].map(([title, map]) => {
+                const entries = Object.entries(map);
+                return (
+                  <div key={title} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, background: '#f8fafc' }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>{title}</div>
+                    {entries.length === 0 ? (
+                      <div style={{ fontSize: 12, color: '#64748b' }}>No records yet</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {entries.map(([k, v]) => (
+                          <span key={k} style={{ fontSize: 11.5, fontWeight: 600, background: '#fff', border: '1px solid #e2e8f0', color: '#334155', padding: '3px 8px', borderRadius: 999 }}>
+                            {k.replace(/_/g, ' ')}: {v}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Incomplete / Drop-off Leads ({leads.length})</h3>
@@ -164,7 +195,7 @@ export const FunnelTrackingTab = () => {
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
-                {['all', 'seller', 'rider', 'customer'].map((r) => (
+                {['all', 'seller', 'rider', 'customer', 'gst', 'legal', 'fbb'].map((r) => (
                   <button
                     key={r}
                     type="button"

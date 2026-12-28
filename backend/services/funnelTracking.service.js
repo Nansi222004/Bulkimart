@@ -3,6 +3,9 @@ import Seller from '../models/Seller.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import User from '../models/User.js';
 import Order from '../models/Order.js';
+import GstAssistanceRequest from '../models/GstAssistanceRequest.js';
+import ServiceApplication from '../models/ServiceApplication.js';
+import SellerFbbSubscription from '../models/SellerFbbSubscription.js';
 
 export const FUNNEL_APPS = ['seller', 'rider', 'customer'];
 export const FUNNEL_PLATFORMS = ['web', 'mobile', 'server'];
@@ -42,7 +45,22 @@ export async function getFunnelSummary({ days = 30 } = {}) {
   const windowDays = Math.min(365, Math.max(1, Number(days) || 30));
   const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
 
-  const [eventRows, sellerStatuses, riderStatuses, customerCount, incompleteSellers, incompleteRiders, recentCustomers] = await Promise.all([
+  const [
+    eventRows,
+    sellerStatuses,
+    riderStatuses,
+    customerCount,
+    incompleteSellers,
+    incompleteRiders,
+    recentCustomers,
+    gstStatuses,
+    legalStatuses,
+    fbbAppStatuses,
+    fbbSubStatuses,
+    gstLeads,
+    legalLeads,
+    fbbLeads,
+  ] = await Promise.all([
     FunnelEvent.aggregate([
       { $match: { createdAt: { $gte: since } } },
       {
@@ -81,6 +99,37 @@ export async function getFunnelSummary({ days = 30 } = {}) {
       .limit(50)
       .select('name phone createdAt')
       .lean(),
+    GstAssistanceRequest.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+    ServiceApplication.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+    Seller.aggregate([
+      { $match: { isDeleted: { $ne: true }, 'fbbRegistration.applicationStatus': { $exists: true, $ne: null } } },
+      { $group: { _id: '$fbbRegistration.applicationStatus', count: { $sum: 1 } } },
+    ]),
+    SellerFbbSubscription.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+    GstAssistanceRequest.find({ status: { $in: ['pending', 'additional_information_required', 'rejected'] } })
+      .sort({ updatedAt: -1 })
+      .limit(30)
+      .select('userId status billing.status updatedAt')
+      .populate('userId', 'name phone')
+      .lean(),
+    ServiceApplication.find({ status: { $in: ['awaiting_payment', 'information_required', 'rejected'] } })
+      .sort({ updatedAt: -1 })
+      .limit(30)
+      .select('user snapshot.name status updatedAt')
+      .populate('user', 'name phone')
+      .lean(),
+    SellerFbbSubscription.find({ status: { $in: ['pending_payment', 'payment_failed', 'abandoned'] } })
+      .sort({ updatedAt: -1 })
+      .limit(30)
+      .select('sellerId snapshot.name status updatedAt')
+      .populate({ path: 'sellerId', select: 'userId businessName storeDetails.name storeDetails.phone', populate: { path: 'userId', select: 'name phone' } })
+      .lean(),
   ]);
 
   const customerIds = recentCustomers.map((u) => u._id);
@@ -118,6 +167,33 @@ export async function getFunnelSummary({ days = 30 } = {}) {
         status: 'no_order',
         updatedAt: u.createdAt,
       })),
+    ...gstLeads.map((g) => ({
+      role: 'gst',
+      id: String(g._id),
+      name: g.userId?.name || 'Seller (GST)',
+      phone: g.userId?.phone || '—',
+      stage: `${g.status.replace(/_/g, ' ')}${g.billing?.status ? ` (${g.billing.status})` : ''}`,
+      status: g.status,
+      updatedAt: g.updatedAt,
+    })),
+    ...legalLeads.map((l) => ({
+      role: 'legal',
+      id: String(l._id),
+      name: l.user?.name || l.snapshot?.name || 'Applicant',
+      phone: l.user?.phone || '—',
+      stage: `${l.snapshot?.name ? `${l.snapshot.name} · ` : ''}${l.status.replace(/_/g, ' ')}`,
+      status: l.status,
+      updatedAt: l.updatedAt,
+    })),
+    ...fbbLeads.map((f) => ({
+      role: 'fbb',
+      id: String(f._id),
+      name: f.sellerId?.storeDetails?.name || f.sellerId?.businessName || f.sellerId?.userId?.name || 'Seller (FBB)',
+      phone: f.sellerId?.userId?.phone || f.sellerId?.storeDetails?.phone || '—',
+      stage: `${f.snapshot?.name ? `${f.snapshot.name} · ` : ''}${f.status.replace(/_/g, ' ')}`,
+      status: f.status,
+      updatedAt: f.updatedAt,
+    })),
   ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
   const events = { seller: {}, rider: {}, customer: {} };
@@ -141,6 +217,12 @@ export async function getFunnelSummary({ days = 30 } = {}) {
       seller: byStatusMap(sellerStatuses),
       rider: byStatusMap(riderStatuses),
       customer: { totalRegistered: customerCount },
+      services: {
+        gst: byStatusMap(gstStatuses),
+        legal: byStatusMap(legalStatuses),
+        fbbApplications: byStatusMap(fbbAppStatuses),
+        fbbSubscriptions: byStatusMap(fbbSubStatuses),
+      },
     },
     leads,
   };
