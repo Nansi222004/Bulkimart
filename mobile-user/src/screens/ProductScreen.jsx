@@ -26,7 +26,7 @@ import { BoltIcon, HeartIcon, ShareIcon } from '../components/icons';
 import { Sheet, Text, TextInput, money } from '../components/ui';
 import { formatCurrency } from '../components/home/ProductCards';
 import { formatDate, formatTime12h } from '../utils/dateFormat';
-import { optionState, variantForImage, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
+import { galleryImagesForProduct, optionState, variantForImage, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
 
 const STAR = '12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26';
 function Stars({ rating, size = 14 }) {
@@ -218,10 +218,9 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
     } catch (err) { setQuestionError(err.message); } finally { setSubmittingQuestion(false); }
   };
 
-  // The chosen variant's own photos (e.g. this colour) come first, then the product photos.
+  // The chosen variant's own photos come first, then one photo per other colour/variant, then product photos.
   const productImages = Array.isArray(product.images) && product.images.length > 0 ? product.images : [product.image].filter(Boolean);
-  const variantImages = selectedVariant?.images || [];
-  const allImages = variantImages.length ? [...variantImages, ...productImages.filter(img => !variantImages.includes(img))] : productImages;
+  const allImages = galleryImagesForProduct(productImages, productVariants, selectedVariant);
   // Product videos come after the photos in the same gallery.
   const productVideos = Array.isArray(product.videos) ? product.videos : [];
   const gallery = [...allImages.map(url => ({ type: 'image', url })), ...productVideos.map(url => ({ type: 'video', url }))];

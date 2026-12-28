@@ -7,7 +7,7 @@ import { useUser } from '../context/UserContext';
 import { useProducts } from '../hooks/useProducts';
 import { useProductDeliveryOptions } from '../hooks/useDeliveryOptions';
 import { formatCurrency } from '../utils/helpers';
-import { optionState, variantForImage, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
+import { galleryImagesForProduct, optionState, variantForImage, variantForOption, variantId, variantOptionGroups } from '../utils/variantOptions';
 import { apiUrl } from '../../../utils/api';
 import ProductWholesaleOffer from '../components/ProductWholesaleOffer';
 import { useProductWholesale } from '../hooks/useProductWholesale';
@@ -273,12 +273,11 @@ const ProductDetailPage = () => {
     }
   };
 
-  // The chosen variant's own photos (e.g. this colour) come first, then the product photos.
+  // The chosen variant's own photos come first, then one photo per other colour/variant, then product photos.
   const productImages = Array.isArray(product?.images) && product.images.length > 0
     ? product.images
     : [product?.image].filter(Boolean);
-  const variantImages = selectedVariant?.images || [];
-  const allImages = variantImages.length ? [...variantImages, ...productImages.filter((img) => !variantImages.includes(img))] : productImages;
+  const allImages = galleryImagesForProduct(productImages, productVariants, selectedVariant);
   // Product videos come after the photos in the same gallery.
   const productVideos = Array.isArray(product?.videos) ? product.videos : [];
   const gallery = [...allImages.map((url) => ({ type: 'image', url })), ...productVideos.map((url) => ({ type: 'video', url }))];

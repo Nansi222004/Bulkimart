@@ -64,3 +64,47 @@ export function variantForImage(variants, current, url) {
   }
   return best;
 }
+
+/**
+ * Gallery images: selected variant's photos first, then one photo per other colour/group
+ * (preferring the current size), then any remaining product-level photos.
+ */
+export function galleryImagesForProduct(productImages, variants, selectedVariant) {
+  const seen = new Set();
+  const out = [];
+  const push = (img) => {
+    const u = imageUrl(img);
+    if (!u || seen.has(u)) return;
+    seen.add(u);
+    out.push(img);
+  };
+
+  for (const img of selectedVariant?.images || []) push(img);
+
+  const list = variants || [];
+  if (list.length > 1) {
+    const groupKey = (v) => {
+      const opts = v?.options || [];
+      const colour = opts.find((o) => o.code === 'colour' || o.code === 'color');
+      if (colour) return `${colour.code}:${String(colour.value)}`;
+      const nonSize = opts.filter((o) => o.code !== 'size');
+      if (nonSize.length) return nonSize.map((o) => `${o.code}:${String(o.value)}`).sort().join('|');
+      return variantId(v);
+    };
+    const selectedGroup = selectedVariant ? groupKey(selectedVariant) : null;
+    const currentOptions = selectedVariant?.options || [];
+    const groups = new Map();
+    for (const v of list) {
+      if (!(v?.images || []).length) continue;
+      const g = groupKey(v);
+      if (g === selectedGroup) continue;
+      const score = currentOptions.filter((o) => valueOf(v, o.code) === String(o.value)).length * 2 + (Number(v.stock) > 0 ? 1 : 0);
+      const prev = groups.get(g);
+      if (!prev || score > prev.score) groups.set(g, { v, score });
+    }
+    for (const { v } of groups.values()) push(v.images[0]);
+  }
+
+  for (const img of productImages || []) push(img);
+  return out;
+}
