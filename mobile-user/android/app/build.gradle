@@ -99,8 +99,8 @@ android {
         applicationId 'com.Bulkimart.user'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 37
-        versionName "1.0.36"
+        versionCode 38
+        versionName "1.0.37"
 
         // Public Android Maps client key from the build environment (never committed).
         manifestPlaceholders = [googleMapsApiKey: System.getenv("GOOGLE_MAPS_ANDROID_API_KEY") ?: (findProperty("GOOGLE_MAPS_ANDROID_API_KEY") ?: "")]
@@ -177,6 +177,9 @@ dependencies {
     // OTP autofill (src/main/java/.../otp): Phone Number Hint + SMS Retriever. No SMS or phone permissions.
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.google.android.gms:play-services-auth-api-phone:18.0.2")
+    // Official Google Play In-App Updates SDK (src/main/java/.../update).
+    implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
 
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";

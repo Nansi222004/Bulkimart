@@ -89,8 +89,8 @@ android {
         applicationId "com.Bulkimart.seller"  // exact casing of the Firebase client
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 38
-        versionName "1.0.37"
+        versionCode 39
+        versionName "1.0.38"
     }
     signingConfigs {
         debug {
@@ -129,6 +129,9 @@ dependencies {
     // OTP autofill (src/main/java/.../otp): Phone Number Hint + SMS Retriever. No SMS or phone permissions.
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.google.android.gms:play-services-auth-api-phone:18.0.2")
+    // Official Google Play In-App Updates SDK (src/main/java/.../update).
+    implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
     // Fused location for one-off store pins (src/main/java/.../location/StoreLocationModule.kt).
     implementation("com.google.android.gms:play-services-location:21.0.1")
     // Repeating Quick order ring (src/main/java/.../alert/QuickOrderMessagingService.kt) reads RemoteMessage.

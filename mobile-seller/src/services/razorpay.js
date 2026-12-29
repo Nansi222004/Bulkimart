@@ -8,6 +8,10 @@ const VERIFY_PATHS = ['/api/sellers/fbb/payments/verify', '/api/sellers/fbb/subs
 
 let opening = false;
 
+export function isRazorpayOpen() {
+  return opening;
+}
+
 /** Opens checkout for a server-issued Razorpay order and verifies the result. Returns { ok, cancelled?, message? }. */
 export async function openRazorpayCheckout(checkout) {
   if (!checkout?.keyId || !checkout?.razorpayOrderId) return { ok: false, message: 'Payment details are missing. Refresh and try again.' };

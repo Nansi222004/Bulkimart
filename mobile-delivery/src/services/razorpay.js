@@ -8,6 +8,10 @@ const VERIFY_PATHS = ['/api/delivery/joining-fee/verify', '/api/delivery/deposit
 
 let opening = false;
 
+export function isRazorpayOpen() {
+  return opening;
+}
+
 /** Opens checkout for a server-issued Razorpay order and verifies the result. Returns { ok, cancelled?, message? }. */
 export async function openRazorpayCheckout(checkout, { prefill } = {}) {
   if (!checkout?.keyId || !checkout?.razorpayOrderId) return { ok: false, message: 'Payment details are missing. Refresh and try again.' };

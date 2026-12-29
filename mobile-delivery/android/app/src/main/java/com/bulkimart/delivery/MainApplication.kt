@@ -15,6 +15,7 @@ import com.bulkimart.delivery.location.TripLocationPackage
 import com.bulkimart.delivery.location.TripLocationService
 import com.bulkimart.delivery.duty.AppVisibility
 import com.bulkimart.delivery.duty.DutySetupPackage
+import com.bulkimart.delivery.update.InAppUpdatePackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -35,6 +36,8 @@ class MainApplication : Application(), ReactApplication {
           add(TripLocationPackage())
           // Go-on-duty phone checks: draw over apps, battery, autostart (local module, see ./duty).
           add(DutySetupPackage())
+          // Google Play In-App Updates (local module, see ./update).
+          add(InAppUpdatePackage())
         },
     )
   }

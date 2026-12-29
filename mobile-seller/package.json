@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test": "jest",
     "apk:debug": "cd android && gradlew.bat assembleDebug",
+    "aab:release": "cd android && gradlew.bat bundleRelease",
     "logs": "adb logcat -v time ReactNative:V ReactNativeJS:V AndroidRuntime:E *:S",
     "reverse": "adb reverse tcp:8081 tcp:8081"
   },

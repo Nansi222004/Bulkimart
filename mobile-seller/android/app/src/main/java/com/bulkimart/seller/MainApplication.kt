@@ -13,6 +13,7 @@ import com.bulkimart.seller.alert.OrderAlertModule
 import com.bulkimart.seller.alert.OrderAlertPackage
 import com.bulkimart.seller.location.StoreLocationPackage
 import com.bulkimart.seller.download.ReportDownloadPackage
+import com.bulkimart.seller.update.InAppUpdatePackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -33,6 +34,8 @@ class MainApplication : Application(), ReactApplication {
           add(StoreLocationPackage())
           // Saves report CSVs to Downloads inside the app, no browser (local module, see ./download).
           add(ReportDownloadPackage())
+          // Google Play In-App Updates (local module, see ./update).
+          add(InAppUpdatePackage())
         },
     )
   }

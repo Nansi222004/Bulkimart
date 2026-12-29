@@ -25,3 +25,6 @@
 
 # OTP autofill native module (looked up by name from JS).
 -keep class **.otp.OtpAutofill* { *; }
+
+# Google Play In-App Updates native module (looked up by name from JS).
+-keep class **.update.InAppUpdate* { *; }

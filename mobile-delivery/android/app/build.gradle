@@ -29,8 +29,8 @@ android {
         applicationId "com.Bulkimart.delivery"  // exact casing of the Firebase Android client
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 30
-        versionName "1.0.29"
+        versionCode 31
+        versionName "1.0.30"
     }
     signingConfigs {
         debug {
@@ -68,6 +68,9 @@ dependencies {
     // OTP autofill (src/main/java/.../otp): Phone Number Hint + SMS Retriever. No SMS or phone permissions.
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.google.android.gms:play-services-auth-api-phone:18.0.2")
+    // Official Google Play In-App Updates SDK (src/main/java/.../update).
+    implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
     // Live trip location in the background (src/main/java/.../location): fused GPS/Wi-Fi/cell fixes.
     implementation("com.google.android.gms:play-services-location:21.3.0")
     if (hermesEnabled.toBoolean()) {

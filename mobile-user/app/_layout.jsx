@@ -20,6 +20,7 @@ import { askNotificationPermissionOnce } from '../src/lib/push';
 import LocationPromptModal from '../src/components/LocationPromptModal';
 import VoiceSearchModal from '../src/components/VoiceSearchModal';
 import CouponSuccessCelebration from '../src/components/CouponSuccessCelebration';
+import InAppUpdateHost from '../src/components/InAppUpdateHost';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -61,6 +62,7 @@ function Shell() {
     <LaunchPermissions />
     <CouponSuccessCelebration event={couponCelebration} active={Boolean(couponView && appliedCoupon?.code === couponCelebration?.code)} />
     <PromotionalSplash />
+    <InAppUpdateHost />
     <FeedbackHost />
     <ChoiceSheetHost />
   </View>;

@@ -16,6 +16,7 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ExpoReactHostFactory
 import com.Bulkimart.user.otp.OtpAutofillPackage
+import com.Bulkimart.user.update.InAppUpdatePackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -30,6 +31,8 @@ class MainApplication : Application(), ReactApplication {
           add(OtpAutofillPackage())
           // Google Play install referrer: fills in a Refer & Earn code from the invite link (local module, see ./referral).
           add(InstallReferrerPackage())
+          // Google Play In-App Updates (local module, see ./update).
+          add(InAppUpdatePackage())
         }
     )
   }

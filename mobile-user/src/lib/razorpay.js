@@ -12,6 +12,10 @@ const VERIFY_PATHS = [
 
 let opening = false;
 
+export function isRazorpayOpen() {
+  return opening;
+}
+
 export async function openRazorpayCheckout(checkout, requestHeaders) {
   if (opening) return { ok: false, message: 'A payment window is already open.' };
   opening = true;

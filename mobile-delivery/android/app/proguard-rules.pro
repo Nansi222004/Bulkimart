@@ -12,6 +12,9 @@
 # OTP autofill native module (looked up by name from JS).
 -keep class **.otp.OtpAutofill* { *; }
 
+# Google Play In-App Updates native module (looked up by name from JS).
+-keep class **.update.InAppUpdate* { *; }
+
 # Razorpay checkout (joining fee), same as the seller and user apps.
 -keep class com.razorpay.** { *; }
 -dontwarn com.razorpay.**
