@@ -123,9 +123,8 @@ const noTransport = async () => {
 const SMS_INDIA_HUB_ERRORS = { '001': 'account details blank', '003': 'sender blank', '004': 'message blank', '006': 'template mismatch', '007': 'invalid API key', '015': 'invalid sender ID', '021': 'insufficient credit', '024': 'template mismatch' };
 /** "91XXXXXXXXXX" for the gateway, from a 10-digit or 91-prefixed Indian mobile number. */
 export const smsIndiaHubMsisdn = (phone) => {
-  const digits = String(phone || '').replace(/\D/g, '');
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
   if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
-  if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits[2])) return digits;
   return null;
 };
 /**
@@ -134,30 +133,33 @@ export const smsIndiaHubMsisdn = (phone) => {
  * Olovely Total Suvidha backend uses with this account.
  */
 export const smsIndiaHubTransport = async ({ phone, message, dlt = smsDltSettings() }) => {
-  const url = (process.env.SMS_INDIA_HUB_URL || '').trim();
+  const baseUrl = String(process.env.SMS_INDIA_HUB_URL || '').trim() || 'https://cloud.smsindiahub.in';
   const apiKey = (process.env.SMS_INDIA_HUB_API_KEY || '').trim();
-  if (!url || !apiKey || !dlt.senderId || !dlt.templateId) throw httpError(503, 'OTP SMS is not configured. Please try again later.', { code: 'SMS_NOT_CONFIGURED' });
+  if (!apiKey || !dlt.senderId || !dlt.templateId) throw httpError(503, 'OTP SMS is not configured. Please try again later.', { code: 'SMS_NOT_CONFIGURED' });
   const msisdn = smsIndiaHubMsisdn(phone);
   if (!msisdn) throw httpError(400, 'Enter a valid 10-digit Indian mobile number.', { code: 'SMS_INVALID_NUMBER' });
-  const params = new URLSearchParams({ APIKey: apiKey, msisdn, sid: dlt.senderId, msg: message, fl: '0', gwid: (process.env.SMS_INDIA_HUB_GWID || '2').trim(), DLT_TE_ID: dlt.templateId, templateid: dlt.templateId, ...(dlt.peId ? { EntityId: dlt.peId } : {}) });
-  const timeout = Math.min(30000, Math.max(2000, Number.parseInt(process.env.SMS_INDIA_HUB_TIMEOUT_MS || '', 10) || 10000));
+  const last4 = msisdn.slice(-4);
+  const url = new URL('/vendorsms/pushsms.aspx', baseUrl);
+  url.search = new URLSearchParams({ APIKey: apiKey, msisdn, sid: dlt.senderId, msg: message, fl: '0', gwid: (process.env.SMS_INDIA_HUB_GWID || '2').trim(), DLT_TE_ID: dlt.templateId, templateid: dlt.templateId, ...(dlt.peId ? { EntityId: dlt.peId } : {}) }).toString();
+  const timeout = Math.min(30000, Math.max(2000, Number.parseInt(process.env.SMS_INDIA_HUB_TIMEOUT_MS || '', 10) || 15000));
+  let res;
   let body;
   try {
-    const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}${params}`, { signal: AbortSignal.timeout(timeout) });
+    res = await fetch(url.toString(), { signal: AbortSignal.timeout(timeout) });
     const text = await res.text();
     try { body = JSON.parse(text); } catch { body = { raw: text }; }
   } catch {
-    console.error('[otp] SMS India Hub unreachable or timed out');
+    console.error(`[otp] SMS India Hub unreachable or timed out: phone=***${last4}`);
     throw httpError(502, 'Could not send the OTP right now. Please try again.', { code: 'SMS_SEND_FAILED' });
   }
   const code = String(body?.ErrorCode ?? '');
-  if (code === '000' || body?.ErrorMessage === 'Done') return { delivered: true, jobId: body.JobId };
-  // Only the gateway's code and description: never the number, message, OTP or key.
-  console.error(`[otp] SMS India Hub rejected the OTP SMS: ${code || 'no code'} ${SMS_INDIA_HUB_ERRORS[code] || String(body?.ErrorMessage || '').slice(0, 80)}`);
+  if (res.ok && code === '000') return { delivered: true, jobId: body.JobId };
+  // Log only status, error code and last 4 digits: never the URL, number, message, OTP or key.
+  console.error(`[otp] SMS India Hub rejected: status=${res.status} code=${code || 'none'} phone=***${last4} ${SMS_INDIA_HUB_ERRORS[code] || ''}`.trim());
   throw httpError(502, 'Could not send the OTP right now. Please try again.', { code: 'SMS_SEND_FAILED' });
 };
 
-const defaultTransport = (payload) => ((process.env.SMS_INDIA_HUB_URL || '').trim() ? smsIndiaHubTransport(payload) : noTransport(payload));
+const defaultTransport = (payload) => ((process.env.SMS_INDIA_HUB_URL || process.env.SMS_INDIA_HUB_API_KEY || '').trim() ? smsIndiaHubTransport(payload) : noTransport(payload));
 let smsTransport = defaultTransport;
 export const setSmsTransport = (transport) => { smsTransport = typeof transport === 'function' ? transport : defaultTransport; };
 
