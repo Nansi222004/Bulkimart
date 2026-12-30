@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSeller } from '../context/SellerContext';
 import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
+import EmailPasswordAuthPanel from '../../../components/EmailPasswordAuthPanel';
 import { apiUrl } from '../../../utils/api';
 import { normalizePhoneInput, safeErrorMessage } from '../utils/sellerAuth';
 import { cleanReferralCode, savedReferralCode } from '../../../utils/referralCode';
@@ -28,12 +29,14 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
     setOtpTimer,
     sendOtp,
     verifyOtpAndLogin,
+    completeSellerAuthSession,
     notAMember,
     setNotAMember,
     triggerToast,
   } = useSeller();
 
   const [currentMode, setCurrentMode] = useState(mode || 'login');
+  const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email_password' | 'email_otp'
   useEffect(() => { trackEvent('seller', 'signup_screen_view'); }, []);
   useEffect(() => { if (currentMode === 'register') trackEvent('seller', 'register_tab_view'); }, [currentMode]);
   const [busy, setBusy] = useState(false);
@@ -176,13 +179,45 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
               </div>
             )}
 
+            {!otpSent && (
+              <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => { setAuthMethod('phone'); setFormError(''); }}
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod === 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  Phone OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAuthMethod('email_password'); setFormError(''); }}
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod !== 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  Email &amp; Password
+                </button>
+              </div>
+            )}
+
             {formError && (
               <div className="auth-error-banner" role="alert">
                 {formError}
               </div>
             )}
 
-            {!otpSent ? (
+            {authMethod !== 'phone' ? (
+              <EmailPasswordAuthPanel
+                portal="seller"
+                mode={isRegister ? 'register' : 'login'}
+                initialView={authMethod === 'email_otp' ? 'email_otp' : 'password'}
+                prefillPhone={sellerPhone}
+                referralCode={cleanReferralCode(referralCode)}
+                onBackToPhone={() => { setAuthMethod('phone'); setFormError(''); }}
+                onSuccess={async (body) => {
+                  const res = await completeSellerAuthSession(body, currentMode, cleanReferralCode(referralCode));
+                  if (res?.ok && onLoggedIn) onLoggedIn(res.user);
+                }}
+              />
+            ) : !otpSent ? (
               <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} className="auth-form-body">
                 {isRegister && (
                   <div className="auth-info-banner">
@@ -276,6 +311,16 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
                       Resend OTP
                     </button>
                   )}
+                </div>
+                <div style={{ textAlign: 'center', marginTop: '12px' }}>
+                  <button
+                    type="button"
+                    className="auth-link-btn"
+                    onClick={() => { setOtpSent(false); setAuthMethod('email_otp'); setFormError(''); }}
+                    style={{ fontSize: '12px', color: '#d71d2b' }}
+                  >
+                    SMS not arriving? Verify via Email OTP
+                  </button>
                 </div>
               </form>
             )}

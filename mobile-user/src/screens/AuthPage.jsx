@@ -13,6 +13,7 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { Text, TextInput } from '../components/ui';
 import { ArrowRight } from '../components/icons';
 import RegistrationTerms from '../components/RegistrationTerms';
+import EmailPasswordAuthSection from '../components/EmailPasswordAuthSection';
 import { feedback } from '../lib/feedback';
 import { guestPurchase } from '../lib/guestPurchase';
 import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../utils/inviteCode';
@@ -34,10 +35,11 @@ function Input({ label, error, ...props }) {
 export default function AuthPage() {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
-  const { sendOtp, verifyOtp, updateUserProfile, setActiveNav } = useUser();
+  const { sendOtp, verifyOtp, completeUserAuthSession, updateUserProfile, setActiveNav } = useUser();
   // Sent here from Buy Now / Add to Cart: most are new customers, so Register is open first.
   const [buying] = useState(() => Boolean(guestPurchase()));
   const [isLogin, setIsLogin] = useState(!buying);
+  const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email_password' | 'email_otp'
   useEffect(() => { trackEvent('customer', 'signup_screen_view'); }, []);
   useEffect(() => { if (!isLogin) trackEvent('customer', 'register_tab_view'); }, [isLogin]);
   const [isLoading, setIsLoading] = useState(false);
@@ -160,10 +162,28 @@ export default function AuthPage() {
               <Text style={[styles.tabText, isLogin === login && { color: theme.action }]}>{label}</Text>
             </Pressable>)}
           </View>}
+          {step === 'phone' && <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+            <Pressable onPress={() => { setAuthMethod('phone'); setErrors({}); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center', backgroundColor: authMethod === 'phone' ? '#0f172a' : '#f1f5f9' }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: authMethod === 'phone' ? '#fff' : '#475569' }}>Phone OTP</Text>
+            </Pressable>
+            <Pressable onPress={() => { setAuthMethod('email_password'); setErrors({}); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center', backgroundColor: authMethod !== 'phone' ? '#0f172a' : '#f1f5f9' }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: authMethod !== 'phone' ? '#fff' : '#475569' }}>Email & Password</Text>
+            </Pressable>
+          </View>}
           {buying && step === 'phone' ? <Text style={{ marginBottom: 14, textAlign: 'center', fontSize: 13, color: '#475569' }}>{isLogin ? 'Sign in to continue with your order.' : 'Register to continue with your order. Already have an account? Tap Sign In.'}</Text> : null}
           {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
           {errors.api ? <Text style={styles.apiError} accessibilityRole="alert">{errors.api}</Text> : null}
-          {step === 'phone' ? <View style={{ gap: 16 }}>
+          {authMethod !== 'phone' ? <EmailPasswordAuthSection
+            isLogin={isLogin}
+            initialView={authMethod === 'email_otp' ? 'email_otp' : 'password'}
+            prefillPhone={phone}
+            prefillEmail={email}
+            referralCode={referralCode.trim()}
+            submitColors={submitColors}
+            accentColor={theme.primary}
+            onBackToPhone={() => { setAuthMethod('phone'); setStep('phone'); setErrors({}); }}
+            onSuccess={async (data) => { await completeUserAuthSession(data); }}
+          /> : step === 'phone' ? <View style={{ gap: 16 }}>
             {!isLogin && <>
               <Input label="FULL NAME" placeholder="e.g. Rahul Sharma" value={name} onChangeText={setName} error={errors.name} autoComplete="name" textContentType="name" />
               <Input label="EMAIL ADDRESS" placeholder="email@example.com" value={email} onChangeText={setEmail} error={errors.email} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
@@ -216,6 +236,9 @@ export default function AuthPage() {
               <Pressable onPress={backToPhone} disabled={isLoading}><Text style={[styles.link, { color: '#94a3b8' }]}>← Change number</Text></Pressable>
               <Pressable onPress={handleSendOTP} disabled={isLoading || resendSeconds > 0}><Text style={[styles.link, { color: theme.primary, opacity: isLoading || resendSeconds > 0 ? 0.5 : 1 }]}>{resendSeconds > 0 ? `Resend OTP in ${resendSeconds}s` : 'Resend OTP'}</Text></Pressable>
             </View>
+            <Pressable onPress={() => { sms.stop(); setStep('phone'); setAuthMethod('email_otp'); setErrors({}); }} style={{ alignItems: 'center', marginTop: 8 }}>
+              <Text style={[styles.link, { color: '#d71d2b' }]}>SMS not arriving? Verify via Email OTP</Text>
+            </Pressable>
           </View>}
           <View style={{ marginTop: 20, alignItems: 'center' }}>
             <Pressable onPress={() => setActiveNav('home')} style={styles.guest} accessibilityRole="button">

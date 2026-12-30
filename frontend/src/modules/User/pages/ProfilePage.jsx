@@ -11,6 +11,7 @@ import useCustomerWallet from '../hooks/useCustomerWallet';
 import { useRefreshHandler } from '../../../utils/refreshRegistry';
 import { formatCurrency } from '../utils/helpers';
 import ReferEarnPanel from '../../../components/referral/ReferEarnPanel';
+import AccountPasswordCard from '../../../components/AccountPasswordCard';
 import { formatDateTime } from '../../../utils/dateFormat';
 
 const DEFAULT_NEUTRAL_AVATAR = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%231e293b"/><circle cx="50" cy="38" r="20" fill="%2394a3b8"/><path d="M50 64c-20 0-34 12-34 26h68c0-14-14-26-34-26z" fill="%2394a3b8"/></svg>`;
@@ -46,6 +47,7 @@ const ProfilePage = () => {
   const { 
     setActiveNav, 
     currentUser,
+    setCurrentUser,
     logoutUser,
     saveProfile,
     savedAddresses,
@@ -730,6 +732,13 @@ const ProfilePage = () => {
                 {isSavingProfile ? 'Saving Details...' : 'Save Profile Changes'}
               </button>
             </form>
+
+            <AccountPasswordCard
+              user={currentUser}
+              token={localStorage.getItem('userToken')}
+              portal="user"
+              onUpdated={(updated) => setCurrentUser((prev) => ({ ...(prev || {}), ...updated }))}
+            />
           </div>
         );
 

@@ -7,6 +7,7 @@ import AppInput from '../../components/AppInput';
 import OtpCodeInput from '../../components/OtpCodeInput';
 import PhoneNumberField from '../../components/PhoneNumberField';
 import { InlineNotice } from '../../components/StateViews';
+import EmailPasswordAuthCard from '../../components/EmailPasswordAuthCard';
 import { useAuth } from '../../context/AuthContext';
 import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../../utils/inviteCode';
 import { sendSellerOtp } from '../../services/auth.api';
@@ -22,8 +23,9 @@ const DEFAULT_RESEND_SECONDS = 30;
 const DEFAULT_OTP_LENGTH = 6;
 
 export default function LoginScreen() {
-  const { completeOtpLogin, setIntent } = useAuth();
+  const { completeOtpLogin, completeSellerTokenLogin, setIntent } = useAuth();
   const [mode, setMode] = useState('login');
+  const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email_password' | 'email_otp'
   useEffect(() => { trackEvent('seller', 'signup_screen_view'); }, []);
   useEffect(() => { if (mode === 'register') trackEvent('seller', 'register_tab_view'); }, [mode]);
   const [phone, setPhone] = useState('');
@@ -145,8 +147,28 @@ export default function LoginScreen() {
         </View>
       ) : null}
 
+      {!otpSent ? (
+        <View style={styles.modeRow} accessibilityRole="tablist">
+          {[['phone', 'Phone OTP'], ['email_password', 'Email & Password']].map(([key, label]) => (
+            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') }}
+              onPress={() => !busy && setAuthMethod(key)} style={[styles.modeButton, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.modeActive]}>
+              <Text style={[styles.modeText, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.modeTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
       <View style={styles.card}>
-        {!otpSent ? (
+        {authMethod !== 'phone' ? (
+          <EmailPasswordAuthCard
+            mode={mode}
+            initialView={authMethod === 'email_otp' ? 'email_otp' : 'password'}
+            prefillPhone={phone}
+            referralCode={isRegister ? referralCode.trim() : ''}
+            onBackToPhone={() => { setAuthMethod('phone'); setError(''); }}
+            onSuccess={(res) => completeSellerTokenLogin(res, mode)}
+          />
+        ) : !otpSent ? (
           <>
             <PhoneNumberField value={phone} onChangeText={(v) => { setPhone(v); setError(''); }} editable={!busy}
               onFocus={() => hint.onFieldFocus(phone)} onPickNumber={hint.pick} canPick={hint.supported} picking={hint.picking}
@@ -172,6 +194,7 @@ export default function LoginScreen() {
               <AppButton small variant="ghost" title="Change number" disabled={busy} onPress={resetOtpStep} />
               <AppButton small variant="ghost" title={timer > 0 ? `Resend OTP in ${timer}s` : 'Resend OTP'} disabled={timer > 0 || busy} onPress={handleSend} />
             </View>
+            <AppButton small variant="ghost" title="SMS not arriving? Verify via Email OTP" disabled={busy} onPress={() => { sms.stop(); setOtpSent(false); setAuthMethod('email_otp'); setOtpError(''); }} />
           </>
         )}
 

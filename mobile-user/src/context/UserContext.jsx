@@ -395,11 +395,8 @@ export function UserProvider({ children }) {
     }
   };
 
-  const verifyOtp = async (phone, otp, isLogin, name, email, referralCode) => {
-    const snapshot = captureUserSession();
+  const completeUserAuthSession = async (data, snapshot = captureUserSession()) => {
     try {
-      const { ok, body: data } = await apiRequest('/api/auth/verify-otp', { method: 'POST', auth: false, body: { phone, otp, isLogin, name, email, ...(!isLogin && referralCode ? { referralCode, deviceId: getPushDeviceId() } : {}) } });
-      if (!ok) throw Object.assign(new Error(data.message || 'OTP verification failed'), { code: data.meta?.code || 'API_ERROR' });
       if (data.sessionRole !== 'buyer') throw new Error('Customer sign-in could not be completed. Please try again.');
       if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
       // Bought something as a guest: it goes into the cart before the page changes, so checkout opens with it.
@@ -439,6 +436,18 @@ export function UserProvider({ children }) {
       if (destination !== '/') setTimeout(() => router.push(destination), 0);
       else if (productReturn) setTimeout(() => router.push(productHref(productReturn.productId, { purchase: 'wholesale', variant: /^[a-f0-9]{24}$/i.test(productReturn.variantId || '') ? productReturn.variantId : undefined })), 0);
       return { success: true, isNewUser: data.isNewUser, user: data.user, referral: data.referral || null };
+    } catch (err) {
+      const network = !err.code && (err instanceof TypeError || err.name === 'AbortError');
+      return { success: false, message: err.message, code: err.code || (network ? 'NETWORK' : null) };
+    }
+  };
+
+  const verifyOtp = async (phone, otp, isLogin, name, email, referralCode) => {
+    const snapshot = captureUserSession();
+    try {
+      const { ok, body: data } = await apiRequest('/api/auth/verify-otp', { method: 'POST', auth: false, body: { phone, otp, isLogin, name, email, ...(!isLogin && referralCode ? { referralCode, deviceId: getPushDeviceId() } : {}) } });
+      if (!ok) throw Object.assign(new Error(data.message || 'OTP verification failed'), { code: data.meta?.code || 'API_ERROR' });
+      return await completeUserAuthSession(data, snapshot);
     } catch (err) {
       const network = !err.code && (err instanceof TypeError || err.name === 'AbortError');
       return { success: false, message: err.message, code: err.code || (network ? 'NETWORK' : null) };
@@ -1158,7 +1167,7 @@ export function UserProvider({ children }) {
   }, [sessionKey]);
 
   const value = {
-    currentUser, logoutUser, startGuestPurchase, sendOtp, verifyOtp, updateUserProfile, saveProfile, fetchProfile, session: restoredSession,
+    currentUser, setCurrentUser, logoutUser, startGuestPurchase, sendOtp, verifyOtp, completeUserAuthSession, updateUserProfile, saveProfile, fetchProfile, session: restoredSession,
     activeMode, setActiveMode, productTab, setProductTab, activeNav, setActiveNav, replaceNav, activeSubNav, setActiveSubNav, popSubNav,
     isVoiceModalOpen, setIsVoiceModalOpen, openVoiceSearch, closeVoiceSearch,
     imageSearchRequest, setImageSearchRequest, openImageSearch, pendingVoiceQuery, setPendingVoiceQuery,

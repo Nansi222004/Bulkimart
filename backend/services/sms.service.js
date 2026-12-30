@@ -153,9 +153,10 @@ export const smsIndiaHubTransport = async ({ phone, message, dlt = smsDltSetting
     throw httpError(502, 'Could not send the OTP right now. Please try again.', { code: 'SMS_SEND_FAILED' });
   }
   const code = String(body?.ErrorCode ?? '');
-  if (res.ok && code === '000') return { delivered: true, jobId: body.JobId };
+  const httpOk = res.ok !== false && (!Number.isFinite(res.status) || (res.status >= 200 && res.status < 300));
+  if (httpOk && code === '000') return { delivered: true, jobId: body.JobId };
   // Log only status, error code and last 4 digits: never the URL, number, message, OTP or key.
-  console.error(`[otp] SMS India Hub rejected: status=${res.status} code=${code || 'none'} phone=***${last4} ${SMS_INDIA_HUB_ERRORS[code] || ''}`.trim());
+  console.error(`[otp] SMS India Hub rejected: status=${res.status ?? 'unknown'} phone=***${last4} ${code || 'none'} ${SMS_INDIA_HUB_ERRORS[code] || ''}`.trim());
   throw httpError(502, 'Could not send the OTP right now. Please try again.', { code: 'SMS_SEND_FAILED' });
 };
 

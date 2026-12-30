@@ -738,6 +738,54 @@ export const UserProvider = ({ children }) => {
     }
   };
 
+  const completeUserAuthSession = async (data, snapshot = captureUserSession()) => {
+    if (data.sessionRole !== 'buyer') throw new Error('Customer sign-in could not be completed. Please try again.');
+    if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
+    // Bought something as a guest: it goes into the cart before the page changes, so checkout opens with it.
+    const purchase = guestPurchase();
+    forgetGuestPurchase();
+    const added = purchase && await addGuestPurchase(purchase, async (method, path, body) => {
+      const res = await fetch(apiUrl(path), { method, headers: { Authorization: `Bearer ${data.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+      return { ok: res.ok, body: await res.json().catch(() => ({})) };
+    });
+    if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
+    saveUserSession(data);
+    openSessionDashboard(data.sessionRole);
+    if (purchase) {
+      if (added.ok && purchase.next === 'checkout') for (const reference of committedCheckouts(data.user._id)) if (!reference.deferred) deferCommittedCheckout(data.user._id, reference.key);
+      const product = new URLSearchParams({ product: purchase.productId, ...(purchase.variantId ? { variant: purchase.variantId } : {}) });
+      if (added.ok) window.history.pushState({ nav: purchase.next }, '', `/${purchase.next}`);
+      else window.history.replaceState(null, '', `/?${product}`);
+      window.dispatchEvent(new Event('popstate'));
+      // Signing in changes the page and clears notices; show this one after that.
+      if (!added.ok) setTimeout(() => feedback.notify(added.message, { type: 'error' }), 1200);
+    }
+    if (data.sessionRole === 'buyer') {
+      try {
+        const parcelReturn = sessionStorage.getItem('bulkimart:parcel-return');
+        sessionStorage.removeItem('bulkimart:parcel-return');
+        if (/^\/parcel-delivery(?:\/(?:book|history|track\/[a-f0-9]{24}))?\/?$/i.test(parcelReturn || '')) {
+          window.history.replaceState(null, '', parcelReturn);
+          window.dispatchEvent(new Event('popstate'));
+        }
+      } catch { /* A missing return intent does not block sign-in. */ }
+      try {
+        const destination = JSON.parse(sessionStorage.getItem('bulkimart:product-return') || 'null');
+        sessionStorage.removeItem('bulkimart:product-return');
+        if (destination && /^[a-f0-9]{24}$/i.test(destination.productId) && /^\/(?:grocery--[a-z0-9-]+|ecommerce--[a-z0-9-]+|smart-buy|search|categories|groceries|wholesale(?:\/[a-f0-9]{24})?|)$/.test(destination.path)) {
+          const params = new URLSearchParams({ product: destination.productId, purchase: 'wholesale' });
+          if (/^[a-f0-9]{24}$/i.test(destination.variantId)) params.set('variant', destination.variantId);
+          window.history.replaceState(null, '', `${destination.path}?${params}`);
+          window.dispatchEvent(new Event('popstate'));
+        }
+      } catch { /* A missing or malformed return intent does not block login. */ }
+      setCurrentUser(data.user);
+      connectSocket(data.token, 'buyer', data.user._id);
+      refreshWishlist();
+    }
+    return { success: true, isNewUser: data.isNewUser, user: data.user, referral: data.referral || null };
+  };
+
   const verifyOtp = async (phone, otp, isLogin, name, email, referralCode = '') => {
     const snapshot = captureUserSession();
     try {
@@ -750,51 +798,7 @@ export const UserProvider = ({ children }) => {
       if (!response.ok) {
         throw new Error(data.message || 'OTP verification failed');
       }
-      if (data.sessionRole !== 'buyer') throw new Error('Customer sign-in could not be completed. Please try again.');
-      if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
-      // Bought something as a guest: it goes into the cart before the page changes, so checkout opens with it.
-      const purchase = guestPurchase();
-      forgetGuestPurchase();
-      const added = purchase && await addGuestPurchase(purchase, async (method, path, body) => {
-        const res = await fetch(apiUrl(path), { method, headers: { Authorization: `Bearer ${data.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-        return { ok: res.ok, body: await res.json().catch(() => ({})) };
-      });
-      if (!isCurrentUserSession(snapshot)) throw new Error('Your session changed. Please sign in again.');
-      saveUserSession(data);
-      openSessionDashboard(data.sessionRole);
-      if (purchase) {
-        if (added.ok && purchase.next === 'checkout') for (const reference of committedCheckouts(data.user._id)) if (!reference.deferred) deferCommittedCheckout(data.user._id, reference.key);
-        const product = new URLSearchParams({ product: purchase.productId, ...(purchase.variantId ? { variant: purchase.variantId } : {}) });
-        if (added.ok) window.history.pushState({ nav: purchase.next }, '', `/${purchase.next}`);
-        else window.history.replaceState(null, '', `/?${product}`);
-        window.dispatchEvent(new Event('popstate'));
-        // Signing in changes the page and clears notices; show this one after that.
-        if (!added.ok) setTimeout(() => feedback.notify(added.message, { type: 'error' }), 1200);
-      }
-      if (data.sessionRole === 'buyer') {
-        try {
-          const parcelReturn = sessionStorage.getItem('bulkimart:parcel-return');
-          sessionStorage.removeItem('bulkimart:parcel-return');
-          if (/^\/parcel-delivery(?:\/(?:book|history|track\/[a-f0-9]{24}))?\/?$/i.test(parcelReturn || '')) {
-            window.history.replaceState(null, '', parcelReturn);
-            window.dispatchEvent(new Event('popstate'));
-          }
-        } catch { /* A missing return intent does not block sign-in. */ }
-        try {
-          const destination = JSON.parse(sessionStorage.getItem('bulkimart:product-return') || 'null');
-          sessionStorage.removeItem('bulkimart:product-return');
-          if (destination && /^[a-f0-9]{24}$/i.test(destination.productId) && /^\/(?:grocery--[a-z0-9-]+|ecommerce--[a-z0-9-]+|smart-buy|search|categories|groceries|wholesale(?:\/[a-f0-9]{24})?|)$/.test(destination.path)) {
-            const params = new URLSearchParams({ product: destination.productId, purchase: 'wholesale' });
-            if (/^[a-f0-9]{24}$/i.test(destination.variantId)) params.set('variant', destination.variantId);
-            window.history.replaceState(null, '', `${destination.path}?${params}`);
-            window.dispatchEvent(new Event('popstate'));
-          }
-        } catch { /* A missing or malformed return intent does not block login. */ }
-        setCurrentUser(data.user);
-        connectSocket(data.token, 'buyer', data.user._id);
-        refreshWishlist();
-      }
-      return { success: true, isNewUser: data.isNewUser, user: data.user, referral: data.referral || null };
+      return await completeUserAuthSession(data, snapshot);
     } catch (err) {
       console.error(err);
       return { success: false, message: err.message };
@@ -2030,7 +2034,7 @@ export const UserProvider = ({ children }) => {
       value={{
         // Authentication
         currentUser, logoutUser, startGuestPurchase,
-        sendOtp, verifyOtp, updateUserProfile, saveProfile, fetchProfile,
+        sendOtp, verifyOtp, completeUserAuthSession, setCurrentUser, updateUserProfile, saveProfile, fetchProfile,
 
         // Navigation
         activeMode, setActiveMode,

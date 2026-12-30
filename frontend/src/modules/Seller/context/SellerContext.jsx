@@ -1286,6 +1286,24 @@ export const SellerProvider = ({ children }) => {
     }
   };
 
+  const completeSellerAuthSession = async (body, intent = 'login', referralCode = savedReferralCode('seller')) => {
+    const safeIntent = normalizeSellerIntent(intent);
+    saveSellerSession(body);
+    if (body.user) {
+      localStorage.setItem('sellerUserProfile', JSON.stringify(body.user));
+      setUserProfile(body.user);
+    }
+    setOtpVerified(true);
+    if (safeIntent === 'register' && referralCode) {
+      forgetReferralCode('seller');
+      if (body.referral && !body.referral.applied) triggerToast(body.referral.message || 'The referral code was not applied.');
+    }
+    await fetchSellerProfile();
+    await fetchMyProducts();
+    await fetchSellerKpis();
+    return { ok: true, user: body.user };
+  };
+
   /** Verify the OTP and store the session the rest of the flow depends on. */
   const verifyOtpAndLogin = async (intent = 'login', referralCode = savedReferralCode('seller')) => {
     const phone = normalizePhoneInput(sellerPhone);
@@ -1873,6 +1891,8 @@ export const SellerProvider = ({ children }) => {
         setSellerPhone,
         otpVerified,
         verifyOtpAndLogin,
+        completeSellerAuthSession,
+        setUserProfile,
         notAMember,
         setNotAMember,
         aadhaarVerified,

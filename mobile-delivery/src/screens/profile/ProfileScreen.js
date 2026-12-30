@@ -23,6 +23,7 @@ import HelpCard from './HelpCard';
 import NotificationsCard from './NotificationsCard';
 import PersonalDetailsCard from './PersonalDetailsCard';
 import BankChangeCard from './BankChangeCard';
+import AccountPasswordCard from '../../components/AccountPasswordCard';
 import { colors, spacing, type } from '../../theme';
 import { showAlert } from '../../components/AppDialog';
 
@@ -203,6 +204,7 @@ export default function ProfileScreen({ navigation }) {
       </Card>
 
       {p.status === 'approved' ? <NotificationsCard toast={toast} /> : null}
+      <AccountPasswordCard user={p.userId && typeof p.userId === 'object' ? p.userId : null} onUpdated={refreshProfile} />
       <HelpCard sos={sos} navigation={navigation} />
 
       <AppButton title="Sign out" variant="outline" disabled={Boolean(duty.activeOrder)} onPress={() => showAlert('Sign out?', duty.online ? 'You will be set offline first, so no new orders are sent to you.' : 'You can sign in again with your phone number.', [

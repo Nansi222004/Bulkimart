@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import bcrypt from "bcryptjs";
 import reviewAccountLock from './_reviewAccountLock.js';
 import { PUSH_CAPABILITIES } from "../constants/pushCapabilities.js";
 import { softDeleteFields } from "./_softDeleteFields.js";
@@ -45,11 +46,16 @@ const walletTransactionSchema = new Schema({
 
 const userSchema = new Schema(
   {
-    // Primary identity — phone-based, OTP auth, no password
-    phone:    { type: String, required: true, index: true },
-    name:     String,
-    email:    String,
-    avatar:   String,
+    // Primary identity — phone-based, OTP auth, optional email + password
+    phone:         { type: String, required: true, index: true },
+    name:          String,
+    email:         { type: String, trim: true, lowercase: true },
+    emailVerified: { type: Boolean, default: false },
+    password:      { type: String, select: false },
+    passwordSetAt: { type: Date },
+    failedLoginAttempts: { type: Number, default: 0, select: false },
+    lockUntil:     { type: Date, select: false },
+    avatar:        String,
 
     roles: [{ type: String, enum: ["buyer", "seller", "delivery"] }],
 
@@ -132,6 +138,11 @@ userSchema.index(
   { phone: 1 },
   { unique: true, name: 'phone_1_active_unique', partialFilterExpression: { isDeleted: false } },
 );
+
+userSchema.methods.matchPassword = async function (enteredPassword) {
+  if (!this.password || typeof enteredPassword !== "string" || !enteredPassword) return false;
+  return bcrypt.compare(enteredPassword, this.password);
+};
 
 userSchema.plugin(reviewAccountLock, { ownerField: '_id' });
 const User = model("User", userSchema);

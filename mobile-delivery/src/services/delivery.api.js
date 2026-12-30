@@ -28,6 +28,13 @@ export const sendLoginOtp = async (phone, intent) => {
 };
 // POST /api/auth/delivery/verify-otp { phone, otp, intent, referralCode?, deviceId? } -> { success, token, user, sessionRole, deliveryState?, referral? }
 export const verifyLoginOtp = (phone, otp, intent, extra = {}) => api.post('/api/auth/delivery/verify-otp', { phone, otp, intent, ...extra }, { skipAuth: true, skipUnauthorizedHandler: true });
+export const sendDeliveryEmailOtp = (payload) => api.post('/api/auth/email/send-otp', { ...payload, portal: 'delivery' }, { skipAuth: true });
+export const verifyDeliveryEmailOtp = (payload) => api.post('/api/auth/email/verify-otp', { ...payload, portal: 'delivery' }, { skipAuth: true, skipUnauthorizedHandler: true });
+export const registerDeliveryEmailPassword = (payload) => api.post('/api/auth/email/register', { ...payload, portal: 'delivery' }, { skipAuth: true });
+export const loginDeliveryEmailPassword = (payload) => api.post('/api/auth/email/login', { ...payload, portal: 'delivery' }, { skipAuth: true, skipUnauthorizedHandler: true });
+export const forgotDeliveryPassword = (payload) => api.post('/api/auth/password/forgot', payload, { skipAuth: true });
+export const resetDeliveryPassword = (payload) => api.post('/api/auth/password/reset', payload, { skipAuth: true });
+export const setDeliveryAccountPassword = (payload) => api.post('/api/auth/password/set', payload);
 // GET /api/auth/me -> { userType, sessionRole, ... }
 export const getIdentity = () => api.get('/api/auth/me');
 

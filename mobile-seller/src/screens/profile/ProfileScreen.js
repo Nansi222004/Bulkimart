@@ -7,6 +7,7 @@ import Card from '../../components/Card';
 import Icon from '../../components/Icon';
 import KeyValueRow from '../../components/KeyValueRow';
 import DeliveryDefaultCard from '../../components/DeliveryDefaultCard';
+import AccountPasswordCard from '../../components/AccountPasswordCard';
 import { useAuth } from '../../context/AuthContext';
 import usePinnedAddress from '../../hooks/usePinnedAddress';
 import { deleteSellerAccount } from '../../services/settings.api';
@@ -154,6 +155,8 @@ export default function ProfileScreen({ navigation }) {
         <ActionRow icon="file" label="Privacy policy" onPress={() => navigation.navigate('PrivacyPolicy')} />
         <ActionRow icon="logout" label="Sign out" onPress={confirmSignOut} />
       </Card>
+
+      <AccountPasswordCard user={account} onUpdated={refreshSeller} />
 
       <View style={styles.danger}>
         <View style={styles.dangerHead}>

@@ -2,16 +2,18 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useUser } from '../context/UserContext';
 import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
+import EmailPasswordAuthPanel from '../../../components/EmailPasswordAuthPanel';
 import { cleanReferralCode, forgetReferralCode, savedReferralCode } from '../../../utils/referralCode';
 import { feedback } from '../../../utils/feedback';
 import { guestPurchase } from '../utils/guestPurchase';
 import { trackEvent } from '../../../utils/tracking';
 
 const AuthPage = () => {
-  const { sendOtp, verifyOtp, updateUserProfile, setActiveNav } = useUser();
+  const { sendOtp, verifyOtp, completeUserAuthSession, updateUserProfile, setActiveNav } = useUser();
   // Sent here from Buy Now / Add to Cart: most are new customers, so Register is open first.
   const [buying] = useState(() => Boolean(guestPurchase()));
   const [isLogin, setIsLogin] = useState(!buying);
+  const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email_password' | 'email_otp'
   useEffect(() => { trackEvent('customer', 'signup_screen_view'); }, []);
   useEffect(() => { if (!isLogin) trackEvent('customer', 'register_tab_view'); }, [isLogin]);
   const [isLoading, setIsLoading] = useState(false);
@@ -207,6 +209,25 @@ const AuthPage = () => {
           </div>
         )}
 
+        {step === 'phone' && (
+          <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => { setAuthMethod('phone'); setErrors({}); }}
+              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod === 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Phone OTP
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAuthMethod('email_password'); setErrors({}); }}
+              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod !== 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Email &amp; Password
+            </button>
+          </div>
+        )}
+
         {buying && step === 'phone' && (
           <p style={{ margin: '0 0 14px', textAlign: 'center', fontSize: 13, color: '#475569' }}>
             {isLogin ? 'Sign in to continue with your order.' : 'Register to continue with your order. Already have an account? Tap Sign In.'}
@@ -245,7 +266,22 @@ const AuthPage = () => {
         )}
 
         {/* Auth Form */}
-        {step === 'phone' ? (
+        {authMethod !== 'phone' ? (
+          <EmailPasswordAuthPanel
+            portal="user"
+            mode={isLogin ? 'login' : 'register'}
+            initialView={authMethod === 'email_otp' ? 'email_otp' : 'password'}
+            prefillPhone={phone}
+            prefillEmail={email}
+            referralCode={cleanReferralCode(referralCode)}
+            onBackToPhone={() => { setAuthMethod('phone'); setStep('phone'); setErrors({}); }}
+            onSuccess={async (data) => {
+              if (!isLogin && referralCode) forgetReferralCode('customer');
+              await completeUserAuthSession(data);
+              setActiveNav('home');
+            }}
+          />
+        ) : step === 'phone' ? (
           <form onSubmit={handleSendOTP} className="auth-form-body">
             {!isLogin && (
               <>
@@ -381,6 +417,16 @@ const AuthPage = () => {
                 disabled={isLoading || resendSeconds > 0}
               >
                 {resendSeconds > 0 ? `Resend OTP in ${resendSeconds}s` : 'Resend OTP'}
+              </button>
+            </div>
+            <div style={{ textAlign: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => { setStep('phone'); setAuthMethod('email_otp'); setErrors({}); }}
+                style={{ fontSize: '12px', color: '#d71d2b' }}
+              >
+                SMS not arriving? Verify via Email OTP
               </button>
             </div>
           </form>

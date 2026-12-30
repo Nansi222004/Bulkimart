@@ -5,6 +5,7 @@
 import nodemailer from 'nodemailer';
 import User from '../models/User.js';
 import EmailLog from '../models/EmailLog.js';
+import { httpError } from '../utils/response.js';
 
 let transport;
 export function mailer() {
@@ -15,6 +16,34 @@ export function mailer() {
     : null;
   if (!transport) console.warn('[EMAIL] SMTP is not configured; customer confirmation emails are off.');
   return transport;
+}
+
+/**
+ * Sends a transactional email (e.g. Email OTP) and throws on missing SMTP or delivery failure.
+ */
+export async function sendTransactionalEmail({ to, subject, html, text }) {
+  const recipient = String(to || '').trim();
+  if (!EMAIL.test(recipient)) {
+    throw httpError(400, 'Please enter a valid email address.', { code: 'INVALID_EMAIL' });
+  }
+  const smtp = mailer();
+  if (!smtp) {
+    throw httpError(503, 'Email service is not configured. Please try again later.', { code: 'EMAIL_NOT_CONFIGURED' });
+  }
+  const fromName = process.env.MAIL_FROM_NAME || 'Bulkimart';
+  const from = process.env.MAIL_FROM || process.env.SMTP_USER;
+  try {
+    await smtp.sendMail({
+      from: `"${fromName.replace(/"/g, '')}" <${from}>`,
+      to: recipient,
+      subject,
+      html,
+      text,
+    });
+  } catch (err) {
+    console.error('[EMAIL] transactional send failed:', err.message);
+    throw httpError(502, 'Could not send email right now. Please try again.', { code: 'EMAIL_SEND_FAILED' });
+  }
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

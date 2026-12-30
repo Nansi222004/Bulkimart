@@ -7,6 +7,7 @@ import AppButton from '../../components/AppButton';
 import OtpCodeInput from '../../components/OtpCodeInput';
 import PhoneNumberField from '../../components/PhoneNumberField';
 import { InlineNotice } from '../../components/StateViews';
+import EmailPasswordAuthSection from '../../components/EmailPasswordAuthSection';
 import { useAuth } from '../../context/AuthContext';
 import { getInviteCode, INVITE_CODE_HINT, shouldOpenRegister } from '../../utils/inviteCode';
 import { sendLoginOtp } from '../../services/delivery.api';
@@ -26,8 +27,9 @@ const DEFAULT_OTP_LENGTH = 6;
  * still taps Verify and the server checks the code and the partner's status.
  */
 export default function LoginScreen() {
-  const { signIn } = useAuth();
+  const { signIn, completeDeliveryTokenSignIn } = useAuth();
   const [mode, setMode] = useState('login');
+  const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email_password' | 'email_otp'
   useEffect(() => { trackEvent('rider', 'signup_screen_view'); }, []);
   useEffect(() => { if (mode === 'register') trackEvent('rider', 'register_tab_view'); }, [mode]);
   const [phone, setPhone] = useState('');
@@ -145,6 +147,27 @@ export default function LoginScreen() {
       ) : null}
 
       {!otpSent ? (
+        <View style={styles.tabs} accessibilityRole="tablist">
+          {[['phone', 'Phone OTP'], ['email_password', 'Email & Password']].map(([key, label]) => (
+            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') }}
+              onPress={() => { if (!busy) { setAuthMethod(key); setMessage(null); } }}
+              style={[styles.tab, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.tabActive]}>
+              <Text style={[styles.tabText, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.tabTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {authMethod !== 'phone' ? (
+        <EmailPasswordAuthSection
+          mode={mode}
+          initialView={authMethod === 'email_otp' ? 'email_otp' : 'password'}
+          prefillPhone={phone}
+          referralCode={isRegister ? referralCode.trim() : ''}
+          onBackToPhone={() => { setAuthMethod('phone'); setMessage(null); }}
+          onSuccess={(body, opts) => completeDeliveryTokenSignIn(body, opts)}
+        />
+      ) : !otpSent ? (
         <View style={styles.form}>
           {isRegister ? <AppInput label="Full name" value={name} onChangeText={setName} autoCapitalize="words" autoComplete="name" required /> : null}
           {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} hint={inviteCode && referralCode === inviteCode ? INVITE_CODE_HINT : undefined} onChangeText={(v) => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))}
@@ -172,6 +195,7 @@ export default function LoginScreen() {
             <AppButton small variant="ghost" title="Change number" disabled={busy} onPress={changeNumber} />
             <AppButton small variant="ghost" title={timer > 0 ? `Resend in ${timer}s` : 'Resend OTP'} disabled={timer > 0 || busy} onPress={send} />
           </View>
+          <AppButton small variant="ghost" title="SMS not arriving? Verify via Email OTP" disabled={busy} onPress={() => { sms.stop(); setOtpSent(false); setAuthMethod('email_otp'); setOtpError(''); }} />
         </View>
       )}
 

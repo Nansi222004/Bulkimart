@@ -26,6 +26,7 @@ import useCustomerWallet from '../hooks/useCustomerWallet';
 import { CustomerPage, useNavPadding } from '../components/Shell';
 import { Text, TextInput, money } from '../components/ui';
 import LandmarkImagePicker from '../components/LandmarkImagePicker';
+import AccountPasswordSection from '../components/AccountPasswordSection';
 import { formatDateTime } from '../utils/dateFormat';
 
 const avatarSvg = (bg, fg) => `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="%23${bg}"/><circle cx="50" cy="38" r="20" fill="%23${fg}"/><path d="M50 64c-20 0-34 12-34 26h68c0-14-14-26-34-26z" fill="%23${fg}"/></svg>`;
@@ -63,7 +64,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
   const ui = useFeedback();
-  const { setActiveNav, currentUser, logoutUser, saveProfile, savedAddresses, addAddress, deleteAddress, setDefaultAddress, setSelectedAddressId, selectedAddressId, uploadLandmarkImage, fetchWalletBalance, setWalletBalance } = useUser();
+  const { setActiveNav, currentUser, setCurrentUser, logoutUser, saveProfile, savedAddresses, addAddress, deleteAddress, setDefaultAddress, setSelectedAddressId, selectedAddressId, uploadLandmarkImage, fetchWalletBalance, setWalletBalance } = useUser();
   const primary = theme.primaryColor;
   const submitBtn = { backgroundColor: theme.action, shadowColor: theme.primary };
 
@@ -255,6 +256,7 @@ export default function ProfileScreen() {
           <Input label="Mobile Contact" value={currentUser?.phone || ''} editable={false} hint="Contact number is linked to your authentication ID and cannot be modified." />
           <SubmitButton title={isSavingProfile ? 'Saving Details...' : 'Save Profile Changes'} onPress={handleSaveProfile} disabled={isSavingProfile} style={{ marginTop: 18 }} />
         </View>
+        <AccountPasswordSection user={currentUser} onUpdated={(updated) => setCurrentUser((prev) => ({ ...(prev || {}), ...updated }))} />
       </ScrollView>;
 
       case 'real-wallet': return <ScrollView contentContainerStyle={sectionPad}

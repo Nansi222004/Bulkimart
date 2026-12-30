@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import Admin from "../models/Admin.js";
 import Seller from "../models/Seller.js";
@@ -6,6 +7,7 @@ import { resolveLoginSession } from "../services/loginSession.service.js";
 import { asyncHandler } from "../middlewares/error.middleware.js";
 import { httpError } from "../utils/response.js";
 import { sendLoginOtp, verifyLoginOtp } from "../services/reviewLogin.service.js";
+import { sendEmailOtp, verifyEmailOtp, normalizeEmail, maskEmail } from "../services/emailOtp.service.js";
 import { revokeSessionToken } from "../services/sessionRevocation.service.js";
 import { signSessionToken, verifySessionToken } from "../config/jwt.js";
 import { createAdminSession, revokeAdminSession, writeAudit, requestMeta } from "../services/adminSecurity.service.js";
@@ -85,6 +87,8 @@ export const publicUser = (user) => ({
   phone: user.phone,
   name: user.name,
   email: user.email,
+  emailVerified: Boolean(user.emailVerified),
+  hasPassword: Boolean(user.passwordSetAt || user.password),
   avatar: user.avatar,
   roles: user.roles,
   addresses: user.addresses || [],
@@ -551,4 +555,418 @@ export const checkAdminPasswordLink = asyncHandler(async (req, res) => {
 export const completeAdminPasswordLink = asyncHandler(async (req, res) => {
   await completePasswordLink({ token: req.body?.token, password: req.body?.password, meta: requestMeta(req) });
   res.status(200).json({ success: true, message: 'Password saved. Sign in with your email and new password.' });
+});
+
+/* ---------------------------------------------------------------------------
+ * Email OTP fallback & Email + Password authentication (Customer / Seller / Delivery)
+ * ------------------------------------------------------------------------- */
+const PORTALS = new Set(['user', 'seller', 'delivery']);
+const resolvePortal = (raw) => {
+  const portal = String(raw || 'user').trim().toLowerCase();
+  if (!PORTALS.has(portal)) throw httpError(400, 'Invalid portal specified.');
+  return portal;
+};
+
+const validatePasswordStrength = (password) => {
+  if (typeof password !== 'string' || password.length < 8) {
+    throw httpError(400, 'Password must be at least 8 characters long.', { code: 'WEAK_PASSWORD' });
+  }
+  if (password.length > 128) {
+    throw httpError(400, 'Password must be 128 characters or fewer.', { code: 'INVALID_PASSWORD' });
+  }
+};
+
+const findActiveUserByEmail = async (email, selectExtra = '') => {
+  const clean = normalizeEmail(email);
+  if (!clean) return { email: '', user: null };
+  const query = User.findOne({ email: clean, isDeleted: { $ne: true } });
+  if (selectExtra) query.select(selectExtra);
+  const user = await query;
+  return { email: clean, user };
+};
+
+const ensureActiveUserRoles = (user) => {
+  if (!user.isActive) throw httpError(403, 'Access denied — user account is deactivated');
+  if (!Array.isArray(user.roles) || !user.roles.length || user.roles.some((r) => !['buyer', 'seller', 'delivery'].includes(r))) {
+    throw httpError(403, 'Account has no supported login role. Please contact support.');
+  }
+};
+
+const buildPortalAuthResponse = async ({ user, portal, intent = 'login', isNewUser = false, referral }) => {
+  ensureActiveUserRoles(user);
+
+  if (portal === 'user') {
+    checkCustomerEntry(user, true);
+    const session = await resolveLoginSession(user, 'buyer');
+    const token = generateToken(user._id, 'user', session.sessionRole);
+    return {
+      success: true,
+      isNewUser,
+      ...(referral ? { referral } : {}),
+      ...session,
+      token,
+      user: publicUser(user),
+    };
+  }
+
+  if (portal === 'seller') {
+    const seller = await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean();
+    if (intent === 'login' && !seller) {
+      throw httpError(404, 'No seller profile is linked to this account. Choose Register Store to begin onboarding.', {
+        code: 'SELLER_NOT_FOUND',
+      });
+    }
+    const token = generateToken(user._id, 'user', 'seller');
+    return {
+      success: true,
+      ...(referral ? { referral } : {}),
+      token,
+      sessionRole: 'seller',
+      user: publicUser(user),
+      sellerState: seller ? { exists: true, status: seller.status, onboardingStep: seller.onboardingStep } : { exists: false },
+    };
+  }
+
+  // Delivery portal
+  let partner = await DeliveryPartner.findOne({ userId: user._id });
+  if (intent === 'login' && !partner) {
+    throw httpError(404, 'No delivery profile found. Choose Register to apply.');
+  }
+  if (intent === 'register' && !partner) {
+    partner = await DeliveryPartner.findOneAndUpdate(
+      { userId: user._id },
+      { $setOnInsert: { status: 'incomplete', onboardingStep: 1 } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    await User.updateOne({ _id: user._id }, { $set: { deliveryPartnerId: partner._id } });
+    void recordFunnelEvent({ app: 'rider', event: 'registered', actorId: partner._id });
+  }
+  const session = await resolveLoginSession(user, 'delivery');
+  const token = generateToken(user._id, 'user', 'delivery');
+  return {
+    success: true,
+    ...(referral ? { referral } : {}),
+    ...session,
+    token,
+    user: publicUser(user),
+    deliveryState: partner ? { exists: true, status: partner.status, onboardingStep: partner.onboardingStep } : { exists: false },
+  };
+};
+
+// @desc    Send Email OTP (for login, fallback when SMS fails, registration, or email verification)
+// @route   POST /api/auth/email/send-otp
+// @access  Public
+export const sendAuthEmailOTP = asyncHandler(async (req, res) => {
+  const portal = resolvePortal(req.body?.portal);
+  const purpose = ['login', 'fallback', 'register', 'verify_email'].includes(req.body?.purpose)
+    ? req.body.purpose
+    : 'login';
+
+  let targetEmail = normalizeEmail(req.body?.email);
+  let user = null;
+
+  if (!targetEmail && req.body?.phone && (purpose === 'fallback' || purpose === 'login')) {
+    const found = await findUserByPhone(req.body.phone);
+    user = found.user;
+    if (!user) throw httpError(404, 'No account found for this phone number.', { code: 'NOT_REGISTERED' });
+    targetEmail = normalizeEmail(user.email);
+    if (!targetEmail) {
+      throw httpError(404, 'No email address is linked to this account. Please sign in with Phone OTP.', { code: 'EMAIL_NOT_ON_FILE' });
+    }
+  } else if (targetEmail) {
+    const found = await findActiveUserByEmail(targetEmail);
+    user = found.user;
+  }
+
+  if (!targetEmail) throw httpError(400, 'Please enter a valid email address.', { code: 'INVALID_EMAIL' });
+
+  if (purpose === 'login' || purpose === 'fallback') {
+    if (!user) throw httpError(404, 'No account is registered with this email address.', { code: 'EMAIL_NOT_REGISTERED' });
+    ensureActiveUserRoles(user);
+    if (portal === 'user' && !hasCustomerAccount(user)) {
+      throw httpError(404, 'Email is not registered as a customer. Please register first.', { code: 'NOT_REGISTERED' });
+    }
+    if (portal === 'seller') {
+      const seller = await Seller.findOne({ userId: user._id }).select('_id').lean();
+      if (!seller) throw httpError(404, 'No seller profile is linked to this email. Choose Register Store to begin.', { code: 'SELLER_NOT_FOUND' });
+    }
+    if (portal === 'delivery') {
+      const partner = await DeliveryPartner.findOne({ userId: user._id }).select('_id').lean();
+      if (!partner) throw httpError(404, 'No delivery profile is linked to this email. Choose Register to apply.', { code: 'DELIVERY_NOT_FOUND' });
+    }
+  } else if (purpose === 'register') {
+    if (user) {
+      if (portal === 'user' && hasCustomerAccount(user)) {
+        throw httpError(409, 'This email is already registered. Please sign in instead.', { code: 'EMAIL_EXISTS' });
+      }
+      if (portal === 'seller' && await Seller.exists({ userId: user._id })) {
+        throw httpError(409, 'A seller profile already exists for this email. Please sign in.', { code: 'SELLER_EXISTS' });
+      }
+      if (portal === 'delivery' && await DeliveryPartner.exists({ userId: user._id })) {
+        throw httpError(409, 'A delivery profile already exists for this email. Please sign in.', { code: 'DELIVERY_EXISTS' });
+      }
+    }
+    if (req.body?.phone) {
+      const { phone, user: phoneUser } = await findUserByPhone(req.body.phone);
+      if (!phone) throw httpError(400, 'Please enter a valid 10-digit mobile number.');
+      if (phoneUser) {
+        throw httpError(409, 'This mobile number is already registered. Please sign in with Phone OTP and set your email/password in Profile.', { code: 'PHONE_EXISTS' });
+      }
+    }
+  } else if (purpose === 'verify_email') {
+    if (user && req.body?.userId && String(user._id) !== String(req.body.userId)) {
+      throw httpError(409, 'This email is already used by another account.', { code: 'EMAIL_EXISTS' });
+    }
+  }
+
+  const result = await sendEmailOtp(targetEmail, { purpose, name: user?.name || req.body?.name || '' });
+  res.status(200).json({
+    success: true,
+    message: `Verification code sent to ${result.maskedEmail}`,
+    ...otpMeta(result),
+    maskedEmail: result.maskedEmail,
+    ...(isMockIntegrationEnabled('OTP_MODE') ? { otp: result.otp } : {}),
+  });
+});
+
+// @desc    Verify Email OTP and sign in (for login or SMS fallback)
+// @route   POST /api/auth/email/verify-otp
+// @access  Public
+export const verifyAuthEmailOTP = asyncHandler(async (req, res) => {
+  const portal = resolvePortal(req.body?.portal);
+  const purpose = req.body?.purpose === 'fallback' ? 'fallback' : 'login';
+  const otp = req.body?.otp;
+  let targetEmail = normalizeEmail(req.body?.email);
+
+  if (!targetEmail && req.body?.phone) {
+    const { user: byPhone } = await findUserByPhone(req.body.phone);
+    targetEmail = normalizeEmail(byPhone?.email);
+  }
+  if (!targetEmail || !otp) {
+    throw httpError(400, 'Please provide email and verification code.');
+  }
+
+  const verification = verifyEmailOtp(targetEmail, otp, { purpose });
+  if (!verification.valid) throw otpFailure(verification);
+
+  const { user } = await findActiveUserByEmail(targetEmail);
+  if (!user) throw httpError(404, 'No account found for this email.', { code: 'EMAIL_NOT_REGISTERED' });
+
+  if (!user.emailVerified) {
+    user.emailVerified = true;
+    await user.save();
+  }
+
+  const payload = await buildPortalAuthResponse({ user, portal, intent: 'login' });
+  res.status(200).json(payload);
+});
+
+// @desc    Register with Email + Password (after Email OTP verification)
+// @route   POST /api/auth/email/register
+// @access  Public
+export const registerWithEmailPassword = asyncHandler(async (req, res) => {
+  const portal = resolvePortal(req.body?.portal);
+  const { email: cleanEmail, user: emailUser } = await findActiveUserByEmail(req.body?.email);
+  const { password, otp, name, referralCode } = req.body || {};
+
+  if (!cleanEmail || !otp || !password) {
+    throw httpError(400, 'Please provide email, verification code, and password.');
+  }
+  validatePasswordStrength(password);
+
+  const phone = normalizePhone(req.body?.phone);
+  if (!phone) {
+    throw httpError(400, 'Please provide a valid 10-digit mobile number.');
+  }
+
+  const verification = verifyEmailOtp(cleanEmail, otp, { purpose: 'register' });
+  if (!verification.valid) throw otpFailure(verification);
+
+  const { user: phoneUser } = await findUserByPhone(phone);
+
+  if (emailUser) {
+    throw httpError(409, 'This email is already registered to an account. Please sign in.', { code: 'EMAIL_EXISTS' });
+  }
+  if (phoneUser) {
+    throw httpError(409, 'This mobile number is already registered. Please sign in with Phone OTP and set your email/password in Profile.', { code: 'PHONE_EXISTS' });
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+  const user = await User.create({
+    phone,
+    name: typeof name === 'string' ? name.trim() : '',
+    email: cleanEmail,
+    emailVerified: true,
+    password: hashedPassword,
+    passwordSetAt: new Date(),
+    roles: ['buyer'],
+    customerRegistered: portal === 'user',
+    wallet: { balance: 0, transactions: [] },
+  });
+  const isNewUser = true;
+
+  const referralProgramme = portal === 'seller' ? 'seller' : portal === 'delivery' ? 'rider' : 'customer';
+  const referral = referralCode
+    ? await attachReferral({ programme: referralProgramme, refereeUserId: user._id, code: referralCode, deviceId: req.body?.deviceId || req.headers['x-device-id'] })
+    : undefined;
+
+  if (portal === 'user') void recordFunnelEvent({ app: 'customer', event: 'registered', actorId: user._id });
+  if (portal === 'seller') void recordFunnelEvent({ app: 'seller', event: 'registered', actorId: user._id });
+
+  const payload = await buildPortalAuthResponse({ user, portal, intent: 'register', isNewUser, referral });
+  res.status(200).json(payload);
+});
+
+// @desc    Sign in with Email + Password
+// @route   POST /api/auth/email/login
+// @access  Public
+export const loginWithEmailPassword = asyncHandler(async (req, res) => {
+  const portal = resolvePortal(req.body?.portal);
+  const { email: cleanEmail, user } = await findActiveUserByEmail(
+    req.body?.email,
+    '+password +failedLoginAttempts +lockUntil',
+  );
+  const password = req.body?.password;
+
+  if (!cleanEmail || typeof password !== 'string' || !password) {
+    throw httpError(400, 'Please enter both email and password.');
+  }
+
+  if (!user) {
+    throw httpError(401, 'Invalid email or password.', { code: 'INVALID_CREDENTIALS' });
+  }
+
+  ensureActiveUserRoles(user);
+
+  if (user.lockUntil && user.lockUntil > new Date()) {
+    const waitMinutes = Math.max(1, Math.ceil((user.lockUntil.getTime() - Date.now()) / 60000));
+    throw httpError(429, `Too many failed sign-in attempts. Try again in ${waitMinutes} minute(s) or use OTP.`, { code: 'ACCOUNT_LOCKED' });
+  }
+
+  if (!user.password) {
+    throw httpError(400, 'No password is set for this account yet. Sign in with Phone or Email OTP and set a password in your profile.', {
+      code: 'PASSWORD_NOT_SET',
+    });
+  }
+
+  const matched = await user.matchPassword(password);
+  if (!matched) {
+    const attempts = (user.failedLoginAttempts || 0) + 1;
+    const update = { failedLoginAttempts: attempts };
+    if (attempts >= 5) update.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+    await User.updateOne({ _id: user._id }, { $set: update });
+    throw httpError(401, 'Invalid email or password.', { code: 'INVALID_CREDENTIALS' });
+  }
+
+  if (user.failedLoginAttempts || user.lockUntil) {
+    await User.updateOne({ _id: user._id }, { $set: { failedLoginAttempts: 0 }, $unset: { lockUntil: 1 } });
+  }
+
+  const payload = await buildPortalAuthResponse({ user, portal, intent: 'login' });
+  res.status(200).json(payload);
+});
+
+// @desc    Set or change password for an already signed-in user (links/verifies email if needed)
+// @route   POST /api/auth/password/set
+// @access  Private (User)
+export const setAccountPassword = asyncHandler(async (req, res) => {
+  if (req.userType !== 'user') throw httpError(403, 'Only user accounts can use this endpoint.');
+  const { password, currentPassword, email, emailOtp } = req.body || {};
+  validatePasswordStrength(password);
+
+  const user = await User.findById(req.user._id).select('+password');
+  if (!user || !user.isActive) throw httpError(404, 'Account not found.');
+
+  if (user.password) {
+    if (!currentPassword || !(await user.matchPassword(currentPassword))) {
+      throw httpError(401, 'Current password is incorrect.', { code: 'INVALID_CURRENT_PASSWORD' });
+    }
+  }
+
+  const requestedEmail = normalizeEmail(email);
+  if (requestedEmail && requestedEmail !== normalizeEmail(user.email)) {
+    if (!emailOtp) throw httpError(400, 'Please verify your email address with the verification code first.');
+    const verification = verifyEmailOtp(requestedEmail, emailOtp, { purpose: 'verify_email' });
+    if (!verification.valid) throw otpFailure(verification);
+
+    const existing = await User.findOne({ email: requestedEmail, isDeleted: { $ne: true }, _id: { $ne: user._id } }).select('_id').lean();
+    if (existing) throw httpError(409, 'This email is already linked to another account.', { code: 'EMAIL_EXISTS' });
+
+    user.email = requestedEmail;
+    user.emailVerified = true;
+  } else if (!user.email) {
+    throw httpError(400, 'Please link and verify an email address to set a password.', { code: 'EMAIL_REQUIRED' });
+  } else if (!user.emailVerified && emailOtp) {
+    const verification = verifyEmailOtp(user.email, emailOtp, { purpose: 'verify_email' });
+    if (!verification.valid) throw otpFailure(verification);
+    user.emailVerified = true;
+  }
+
+  user.password = await bcrypt.hash(password, 10);
+  user.passwordSetAt = new Date();
+  user.failedLoginAttempts = 0;
+  user.lockUntil = undefined;
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Password saved successfully. You can now sign in with email and password.',
+    user: publicUser(user),
+  });
+});
+
+// @desc    Request password reset OTP via email
+// @route   POST /api/auth/password/forgot
+// @access  Public
+export const forgotPasswordEmail = asyncHandler(async (req, res) => {
+  const { email: cleanEmail, user } = await findActiveUserByEmail(req.body?.email);
+  if (!cleanEmail) throw httpError(400, 'Please enter a valid email address.', { code: 'INVALID_EMAIL' });
+
+  if (!user) {
+    return res.status(200).json({
+      success: true,
+      message: 'If an account exists with this email, a verification code has been sent.',
+    });
+  }
+
+  ensureActiveUserRoles(user);
+  const result = await sendEmailOtp(cleanEmail, { purpose: 'reset_password', name: user.name || '' });
+  res.status(200).json({
+    success: true,
+    message: `Verification code sent to ${result.maskedEmail}`,
+    ...otpMeta(result),
+    maskedEmail: result.maskedEmail,
+    ...(isMockIntegrationEnabled('OTP_MODE') ? { otp: result.otp } : {}),
+  });
+});
+
+// @desc    Reset password using Email OTP
+// @route   POST /api/auth/password/reset
+// @access  Public
+export const resetPasswordWithEmailOtp = asyncHandler(async (req, res) => {
+  const { email: cleanEmail, user } = await findActiveUserByEmail(req.body?.email);
+  const { otp, password } = req.body || {};
+
+  if (!cleanEmail || !otp || !password) {
+    throw httpError(400, 'Please provide email, verification code, and new password.');
+  }
+  validatePasswordStrength(password);
+
+  const verification = verifyEmailOtp(cleanEmail, otp, { purpose: 'reset_password' });
+  if (!verification.valid) throw otpFailure(verification);
+
+  if (!user) throw httpError(404, 'No account found for this email.', { code: 'EMAIL_NOT_REGISTERED' });
+  ensureActiveUserRoles(user);
+
+  user.password = await bcrypt.hash(password, 10);
+  user.passwordSetAt = new Date();
+  user.emailVerified = true;
+  user.failedLoginAttempts = 0;
+  user.lockUntil = undefined;
+  await user.save();
+
+  res.status(200).json({
+    success: true,
+    message: 'Password reset successfully. You can now sign in with your new password.',
+  });
 });

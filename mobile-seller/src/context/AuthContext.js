@@ -108,10 +108,7 @@ export function AuthProvider({ children }) {
     return () => setUnauthorizedHandler(null);
   }, [endSession]);
 
-  const completeOtpLogin = useCallback(async (phone, otp, intent, referralCode) => {
-    // Referral & Earn: a new store may give a seller friend's code; the server never fails registration over it.
-    const extra = intent === 'register' && referralCode ? { referralCode, deviceId: await getDeviceId().catch(() => undefined) } : {};
-    const result = await verifySellerOtp(phone, otp, intent, extra);
+  const completeSellerTokenLogin = useCallback(async (result, intent = 'login') => {
     if (!result?.success || !result.token || result.sessionRole !== 'seller') {
       throw new ApiError(result?.message || 'Sign-in could not be confirmed. Please retry.');
     }
@@ -121,6 +118,13 @@ export function AuthProvider({ children }) {
     intentRef.current = intent === 'register' ? 'register' : 'login';
     await loadStatus(intentRef.current);
   }, [loadStatus]);
+
+  const completeOtpLogin = useCallback(async (phone, otp, intent, referralCode) => {
+    // Referral & Earn: a new store may give a seller friend's code; the server never fails registration over it.
+    const extra = intent === 'register' && referralCode ? { referralCode, deviceId: await getDeviceId().catch(() => undefined) } : {};
+    const result = await verifySellerOtp(phone, otp, intent, extra);
+    await completeSellerTokenLogin(result, intent);
+  }, [completeSellerTokenLogin]);
 
   const signingOut = useRef(false);
   const signOut = useCallback(async () => {
@@ -147,11 +151,12 @@ export function AuthProvider({ children }) {
     sellerId: state.seller?._id || state.seller?.id || null,
     salesChannels: Array.isArray(state.seller?.salesChannels) ? state.seller.salesChannels : [],
     completeOtpLogin,
+    completeSellerTokenLogin,
     signOut,
     retry: () => loadStatus(),
     refreshSeller,
     setIntent: (intent) => { intentRef.current = intent === 'register' ? 'register' : 'login'; },
-  }), [state, completeOtpLogin, signOut, loadStatus, refreshSeller]);
+  }), [state, completeOtpLogin, completeSellerTokenLogin, signOut, loadStatus, refreshSeller]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -6,6 +6,7 @@ import ServiceAreaEditor from '../components/ServiceAreaEditor';
 import RiderVehicleEditor from '../components/RiderVehicleEditor';
 import { riderRatingSummary } from '../utils/riderRating';
 import { apiUrl } from '../../../utils/api';
+import AccountPasswordCard from '../../../components/AccountPasswordCard';
 import { formatDate } from '../../../utils/dateFormat';
 
 // Older records may hold raw coordinates as the address: never show those as an address.
@@ -351,6 +352,13 @@ export const DeliveryProfilePage = () => {
         >
           🔒 Privacy Policy
         </button>
+        <div style={{ marginBottom: 12 }}>
+          <AccountPasswordCard
+            user={riderProfile?.userId && typeof riderProfile.userId === 'object' ? riderProfile.userId : null}
+            token={localStorage.getItem('deliveryToken') || localStorage.getItem('userToken') || ''}
+            portal="delivery"
+          />
+        </div>
         <button 
           className="profile-logout-btn"
           onClick={async () => {
@@ -361,6 +369,13 @@ export const DeliveryProfilePage = () => {
         >
           Log Out
         </button>
+        <div style={{ marginBottom: 12 }}>
+          <AccountPasswordCard
+            user={riderProfile?.userId && typeof riderProfile.userId === 'object' ? riderProfile.userId : null}
+            token={localStorage.getItem('deliveryToken') || localStorage.getItem('userToken') || ''}
+            portal="delivery"
+          />
+        </div>
         <button 
           className="profile-logout-btn"
           style={{ background: 'rgba(239, 68, 68, 0.04)', border: '1.5px dashed #ef4444', color: '#ef4444', marginTop: 4 }}

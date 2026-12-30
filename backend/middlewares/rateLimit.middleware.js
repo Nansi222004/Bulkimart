@@ -23,6 +23,25 @@ export const otpLimiter = rateLimit({
   message: jsonMessage('Too many OTP requests. Please try again in 15 minutes.'),
 });
 
+export const emailOtpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 6,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${String(req.body?.email || req.body?.phone || '').trim().toLowerCase().slice(0, 64)}`,
+  message: jsonMessage('Too many email OTP requests. Please try again in 15 minutes.'),
+});
+
+export const passwordLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${ipKeyGenerator(req.ip)}:${String(req.body?.email || '').trim().toLowerCase().slice(0, 64)}`,
+  message: jsonMessage('Too many sign-in attempts. Please try again in 15 minutes.'),
+});
+
 /** Slightly looser guard for OTP verification / admin login brute force. */
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

@@ -6,7 +6,7 @@ import { socket, connectSocket, disconnectSocket } from '../../../utils/socket';
 import { startRing, stopRing } from '../../../utils/notificationSoundManager';
 import { initPushNotifications, deregisterPushToken } from '../../../utils/firebaseMessaging';
 import { clearDeliverySession, hasActiveDeliveryRegistration } from '../../../utils/deliverySession';
-import { completeDeliveryLogin } from '../utils/deliveryAuth';
+import { completeDeliveryAuthSession, completeDeliveryLogin } from '../utils/deliveryAuth';
 import { deliveryDraftOwner, readDeliveryRegistrationDraft, saveDeliveryRegistrationDraft, clearDeliveryRegistrationDraft } from '../../../utils/deliveryRegistrationDraft';
 import { startRiderPresence } from '../utils/riderPresence';
 import { revokeServerSession } from '../../../utils/serverLogout';
@@ -1715,6 +1715,7 @@ export const DeliveryProvider = ({ children }) => {
       setRiderPhone,
       sendRiderOtp,
       verifyRiderOtp,
+      completeDeliveryAuthSession,
       lookupAddress,
       logoutDelivery,
       settleDebitWallet,

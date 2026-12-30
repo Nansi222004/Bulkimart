@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useDelivery } from '../context/DeliveryContext';
 import BrandLogo from '../../../components/BrandLogo';
 import RegistrationTerms from '../../../components/RegistrationTerms';
+import EmailPasswordAuthPanel from '../../../components/EmailPasswordAuthPanel';
 import { cleanReferralCode, savedReferralCode } from '../../../utils/referralCode';
 import { trackEvent } from '../../../utils/tracking';
 
@@ -17,11 +18,12 @@ import { trackEvent } from '../../../utils/tracking';
  */
 export const DeliveryAuthPage = () => {
   const {
-    sendRiderOtp, verifyRiderOtp, saveRiderName,
+    sendRiderOtp, verifyRiderOtp, completeDeliveryAuthSession, saveRiderName,
     phoneVerified, riderPhone, setOnboardingStep, triggerToast,
   } = useDelivery();
 
   const [mode, setMode] = useState('login');   // 'register' | 'login'
+  const [authMethod, setAuthMethod] = useState('phone'); // 'phone' | 'email_password' | 'email_otp'
   useEffect(() => { trackEvent('rider', 'signup_screen_view'); }, []);
   useEffect(() => { if (mode === 'register') trackEvent('rider', 'register_tab_view'); }, [mode]);
   const [name, setName] = useState('');
@@ -211,7 +213,39 @@ export const DeliveryAuthPage = () => {
           </div>
         )}
 
-        {!otpSent ? (
+        {!otpSent && (
+          <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setAuthMethod('phone')}
+              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod === 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Phone OTP
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthMethod('email_password')}
+              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod !== 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Email &amp; Password
+            </button>
+          </div>
+        )}
+
+        {authMethod !== 'phone' ? (
+          <EmailPasswordAuthPanel
+            portal="delivery"
+            mode={isRegister ? 'register' : 'login'}
+            initialView={authMethod === 'email_otp' ? 'email_otp' : 'password'}
+            prefillPhone={phone}
+            referralCode={cleanReferralCode(referralCode)}
+            onBackToPhone={() => setAuthMethod('phone')}
+            onSuccess={async (body) => {
+              const { profile } = await completeDeliveryAuthSession(body, body?.user?.name || name.trim(), mode, cleanReferralCode(referralCode));
+              if (profile.status === 'incomplete') setOnboardingStep(profile.onboardingStep || 1);
+            }}
+          />
+        ) : !otpSent ? (
           <form onSubmit={(e) => { e.preventDefault(); handleSend(); }} className="auth-form-body">
             {isRegister && (
               <div className="auth-input-group">
@@ -312,6 +346,16 @@ export const DeliveryAuthPage = () => {
                   Resend OTP
                 </button>
               )}
+            </div>
+            <div style={{ textAlign: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => { setOtpSent(false); setAuthMethod('email_otp'); }}
+                style={{ fontSize: '12px', color: '#d71d2b' }}
+              >
+                SMS not arriving? Verify via Email OTP
+              </button>
             </div>
           </form>
         )}

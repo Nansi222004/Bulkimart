@@ -81,29 +81,33 @@ export function AuthProvider({ children }) {
     return () => setUnauthorizedHandler(null);
   }, [endSession]);
 
+  const completeDeliveryTokenSignIn = useCallback(async (body, { intent = 'login', name = '' } = {}) => {
+    let profileState = body?.deliveryState;
+    if (intent === 'register') {
+      profileState = await deliveryApi.startOnboarding(name || body?.user?.name, body?.token);
+    }
+    if (!profileState || typeof profileState.status !== 'string') return { ok: false, message: 'Delivery profile is unavailable. Please sign in again.' };
+    if (!isValidDeliveryLogin(body, profileState.status)) return { ok: false, message: 'Invalid delivery sign-in. Please try again.' };
+    await saveSessionToken(body.token);
+    tokenRef.current = body.token;
+    if (profileState.status === 'incomplete') registrationToken.current = body.token;
+    setApiToken(body.token);
+    const result = await loadProfile(body.token);
+    return result === 'ok' ? { ok: true } : { ok: false, message: 'Could not load your delivery profile. Retry.' };
+  }, [loadProfile]);
+
   /** OTP sign-in or registration. Returns { ok, message? }. */
   const signIn = useCallback(async ({ phone, otp, intent, name, referralCode }) => {
     try {
       // Referral & Earn: a new rider may give a rider friend's code; the server never fails registration over it.
       const extra = intent === 'register' && referralCode ? { referralCode, deviceId: await getDeviceId().catch(() => undefined) } : {};
       const body = await deliveryApi.verifyLoginOtp(phone, otp, intent, extra);
-      let profileState = body?.deliveryState;
-      if (intent === 'register') {
-        profileState = await deliveryApi.startOnboarding(name, body?.token);
-      }
-      if (!profileState || typeof profileState.status !== 'string') return { ok: false, message: 'Delivery profile is unavailable. Please sign in again.' };
-      if (!isValidDeliveryLogin(body, profileState.status)) return { ok: false, message: 'Invalid delivery sign-in. Please try again.' };
-      await saveSessionToken(body.token);
-      tokenRef.current = body.token;
-      if (profileState.status === 'incomplete') registrationToken.current = body.token;
-      setApiToken(body.token);
-      const result = await loadProfile(body.token);
-      return result === 'ok' ? { ok: true } : { ok: false, message: 'Could not load your delivery profile. Retry.' };
+      return await completeDeliveryTokenSignIn(body, { intent, name });
     } catch (error) {
       // `code` (OTP_INVALID, OTP_EXPIRED, NETWORK, …) lets the login screen explain the failure.
       return { ok: false, message: error.message || 'OTP verification failed', code: error.code || null };
     }
-  }, [loadProfile]);
+  }, [completeDeliveryTokenSignIn]);
 
   /** Re-reads /api/delivery/me. Keeps the last good profile on a network error. */
   const refreshProfile = useCallback(async () => {
@@ -131,10 +135,11 @@ export function AuthProvider({ children }) {
     sessionError: state.error,
     retrySession: () => (tokenRef.current ? loadProfile(tokenRef.current) : bootstrap()),
     signIn,
+    completeDeliveryTokenSignIn,
     signOut: () => endSession({ deregister: true }),
     refreshProfile,
     mergeProfile,
-  }), [state, signIn, endSession, refreshProfile, mergeProfile, loadProfile, bootstrap]);
+  }), [state, signIn, completeDeliveryTokenSignIn, endSession, refreshProfile, mergeProfile, loadProfile, bootstrap]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

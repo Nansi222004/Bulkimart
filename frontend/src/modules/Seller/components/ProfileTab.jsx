@@ -6,6 +6,7 @@ import { boundedFetch } from '../../../utils/portalRequests';
 import PickupSyncCard from './PickupSyncCard';
 import SelfDeliveryAreaCard from './SelfDeliveryAreaCard';
 import SellerDeliveryDefaultCard from './SellerDeliveryDefaultCard';
+import AccountPasswordCard from '../../../components/AccountPasswordCard';
 import { useFeedback } from '../../../components/feedback/FeedbackProvider';
 
 /** Readable text for a reverse-geocode result: building name (if any) + postal address. */
@@ -168,7 +169,7 @@ export const ProfileTab = () => {
       </dl></section>
       <section className="seller-profile-card"><div className="seller-profile-actions"><h2>Store Address & Location Pin</h2><button disabled={pinning||profileLoading} onClick={pin}>{pinning?'Pinning…':'Update Location'}</button></div><dl className="seller-profile-fields">{[['Address',store.address],['City / district',store.city],['State',store.state],['Pincode',store.pincode],['Pinned location',Number.isFinite(store.lat)&&Number.isFinite(store.lng)?(pinned.loading?'Finding address…':pinned.text || [store.address,store.city,store.state,store.pincode].filter(Boolean).join(', ') || 'Pinned on the map'):'Not pinned yet']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{shown(value)}</dd></div>)}</dl></section>
       {(s.salesChannels || []).includes('grocery')&&<QuickRadiusCard seller={s} refreshSeller={fetchSellerProfile}/>}
-    </div><aside><section className="seller-profile-card seller-profile-trust"><h2>Security & Trust</h2><dl>{[['Verification',statuses[s.status]],['Region',[store.city,store.state].filter(Boolean).join(', ')],['Seller status',s.status]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value || 'Unavailable'}</dd></div>)}</dl><p>Account identity and approval cannot be changed through store profile editing.</p></section><PickupSyncCard seller={s} refreshSeller={fetchSellerProfile}/><SellerDeliveryDefaultCard/><SelfDeliveryAreaCard/></aside></div>
+    </div><aside><section className="seller-profile-card seller-profile-trust"><h2>Security & Trust</h2><dl>{[['Verification',statuses[s.status]],['Region',[store.city,store.state].filter(Boolean).join(', ')],['Seller status',s.status]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value || 'Unavailable'}</dd></div>)}</dl><p>Account identity and approval cannot be changed through store profile editing.</p></section><AccountPasswordCard user={account} token={token} portal="seller" onUpdated={() => fetchSellerProfile({ fresh: true })} /><PickupSyncCard seller={s} refreshSeller={fetchSellerProfile}/><SellerDeliveryDefaultCard/><SelfDeliveryAreaCard/></aside></div>
     <DeleteAccountCard />
     {editing&&<SellerProfileEditor key={String(id)} seller={s} onClose={()=>setEditing(false)}/>}
   </div>;
