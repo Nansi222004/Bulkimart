@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import { Card, SectionTitle } from './Card';
+import Card from './Card';
 import AppButton from './AppButton';
 import AppInput from './AppInput';
 import { InlineNotice } from './StateViews';
@@ -71,14 +71,13 @@ export default function AccountPasswordCard({ user, onUpdated }) {
   };
 
   return (
-    <Card>
-      <SectionTitle icon="lock" title={hasPassword ? 'Change password & email' : 'Set password & email fallback'} />
+    <Card title={hasPassword ? 'Change password & email' : 'Set password & email fallback'}>
       {error ? <InlineNotice tone="error">{error}</InlineNotice> : null}
       {success ? <InlineNotice tone="success">{success}</InlineNotice> : null}
       <View style={{ gap: spacing.sm }}>
         <AppInput label="Email address" value={email} onChangeText={(v) => { setEmail(v); setOtpSent(false); }} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" />
         {needsEmailVerify ? (
-          <AppButton small variant="secondary" title={otpSent ? 'Resend verification code' : 'Send email verification code'} onPress={handleSendCode} loading={busy} />
+          <AppButton small variant="outline" title={otpSent ? 'Resend verification code' : 'Send email verification code'} onPress={handleSendCode} loading={busy} />
         ) : null}
         {needsEmailVerify && otpSent ? (
           <AppInput label="Email verification code" value={emailOtp} onChangeText={(v) => setEmailOtp(v.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" placeholder="6-digit code" />
