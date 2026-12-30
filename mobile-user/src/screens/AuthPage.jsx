@@ -162,14 +162,6 @@ export default function AuthPage() {
               <Text style={[styles.tabText, isLogin === login && { color: theme.action }]}>{label}</Text>
             </Pressable>)}
           </View>}
-          {step === 'phone' && <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-            <Pressable onPress={() => { setAuthMethod('phone'); setErrors({}); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center', backgroundColor: authMethod === 'phone' ? '#0f172a' : '#f1f5f9' }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: authMethod === 'phone' ? '#fff' : '#475569' }}>Phone OTP</Text>
-            </Pressable>
-            <Pressable onPress={() => { setAuthMethod('email_password'); setErrors({}); }} style={{ flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center', backgroundColor: authMethod !== 'phone' ? '#0f172a' : '#f1f5f9' }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: authMethod !== 'phone' ? '#fff' : '#475569' }}>Email & Password</Text>
-            </Pressable>
-          </View>}
           {buying && step === 'phone' ? <Text style={{ marginBottom: 14, textAlign: 'center', fontSize: 13, color: '#475569' }}>{isLogin ? 'Sign in to continue with your order.' : 'Register to continue with your order. Already have an account? Tap Sign In.'}</Text> : null}
           {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
           {errors.api ? <Text style={styles.apiError} accessibilityRole="alert">{errors.api}</Text> : null}
@@ -218,6 +210,9 @@ export default function AuthPage() {
             </View>}
             <Pressable disabled={isLoading} onPress={handleSendOTP} accessibilityRole="button">
               <LinearGradient colors={submitColors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.submit}><Text style={styles.submitText}>Continue</Text></LinearGradient>
+            </Pressable>
+            <Pressable disabled={isLoading} onPress={() => { setAuthMethod('email_password'); setErrors({}); }} style={{ alignItems: 'center', paddingTop: 4 }} accessibilityRole="button">
+              <Text style={[styles.link, { color: theme.primary }]}>Use Email to Sign In →</Text>
             </Pressable>
           </View> : <View style={{ gap: 16 }}>
             <View style={{ alignItems: 'center', gap: 12 }}>

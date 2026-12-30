@@ -213,25 +213,6 @@ export const DeliveryAuthPage = () => {
           </div>
         )}
 
-        {!otpSent && (
-          <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-slate-100 border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setAuthMethod('phone')}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod === 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Phone OTP
-            </button>
-            <button
-              type="button"
-              onClick={() => setAuthMethod('email_password')}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod !== 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Email &amp; Password
-            </button>
-          </div>
-        )}
-
         {authMethod !== 'phone' ? (
           <EmailPasswordAuthPanel
             portal="delivery"
@@ -298,6 +279,18 @@ export const DeliveryAuthPage = () => {
             >
               {busy ? 'Sending OTP…' : (isRegister ? 'Send OTP to Register' : 'Send OTP Verification')}
             </button>
+
+            <div style={{ textAlign: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => setAuthMethod('email_password')}
+                disabled={busy}
+                style={{ fontSize: '13px', fontWeight: 600 }}
+              >
+                Use Email to Sign In →
+              </button>
+            </div>
           </form>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); handleVerify(); }} className="auth-form-body">

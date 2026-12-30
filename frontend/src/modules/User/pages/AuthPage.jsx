@@ -209,25 +209,6 @@ const AuthPage = () => {
           </div>
         )}
 
-        {step === 'phone' && (
-          <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-slate-100 border border-slate-200">
-            <button
-              type="button"
-              onClick={() => { setAuthMethod('phone'); setErrors({}); }}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod === 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Phone OTP
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAuthMethod('email_password'); setErrors({}); }}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold transition ${authMethod !== 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              Email &amp; Password
-            </button>
-          </div>
-        )}
-
         {buying && step === 'phone' && (
           <p style={{ margin: '0 0 14px', textAlign: 'center', fontSize: 13, color: '#475569' }}>
             {isLogin ? 'Sign in to continue with your order.' : 'Register to continue with your order. Already have an account? Tap Sign In.'}
@@ -364,6 +345,18 @@ const AuthPage = () => {
             <button type="submit" className="auth-submit-btn" disabled={isLoading}>
               Send OTP Verification
             </button>
+
+            <div style={{ textAlign: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => { setAuthMethod('email_password'); setErrors({}); }}
+                disabled={isLoading}
+                style={{ fontSize: '13px', fontWeight: 600 }}
+              >
+                Use Email to Sign In →
+              </button>
+            </div>
           </form>
         ) : (
           /* OTP Entry Step */

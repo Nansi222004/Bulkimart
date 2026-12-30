@@ -146,18 +146,6 @@ export default function LoginScreen() {
         </View>
       ) : null}
 
-      {!otpSent ? (
-        <View style={styles.tabs} accessibilityRole="tablist">
-          {[['phone', 'Phone OTP'], ['email_password', 'Email & Password']].map(([key, label]) => (
-            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') }}
-              onPress={() => { if (!busy) { setAuthMethod(key); setMessage(null); } }}
-              style={[styles.tab, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.tabActive]}>
-              <Text style={[styles.tabText, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.tabTextActive]}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
       {authMethod !== 'phone' ? (
         <EmailPasswordAuthSection
           mode={mode}
@@ -176,6 +164,7 @@ export default function LoginScreen() {
             onFocus={() => hint.onFieldFocus(phone)} onPickNumber={hint.pick} canPick={hint.supported} picking={hint.picking}
             onSubmitEditing={send} />
           <AppButton title={isRegister ? 'Continue to register' : 'Continue'} onPress={send} loading={busy} disabled={!API_CONFIGURED} />
+          <AppButton small variant="ghost" title="Use Email to Sign In →" disabled={busy} onPress={() => { setAuthMethod('email_password'); setMessage(null); }} />
           {isRegister ? <Text style={type.small}>Registering creates an application. You can deliver after Bulkimart verifies your documents.</Text> : null}
         </View>
       ) : (

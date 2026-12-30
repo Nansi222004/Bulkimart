@@ -147,17 +147,6 @@ export default function LoginScreen() {
         </View>
       ) : null}
 
-      {!otpSent ? (
-        <View style={styles.modeRow} accessibilityRole="tablist">
-          {[['phone', 'Phone OTP'], ['email_password', 'Email & Password']].map(([key, label]) => (
-            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') }}
-              onPress={() => !busy && setAuthMethod(key)} style={[styles.modeButton, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.modeActive]}>
-              <Text style={[styles.modeText, (key === 'phone' ? authMethod === 'phone' : authMethod !== 'phone') && styles.modeTextActive]}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
       <View style={styles.card}>
         {authMethod !== 'phone' ? (
           <EmailPasswordAuthCard
@@ -176,6 +165,7 @@ export default function LoginScreen() {
             {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} hint={inviteCode && referralCode === inviteCode ? INVITE_CODE_HINT : undefined} autoCapitalize="characters" placeholder="From a seller friend"
               onChangeText={(v) => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))} editable={!busy} /> : null}
             <AppButton title="Continue" onPress={handleSend} loading={busy} />
+            <AppButton small variant="ghost" title="Use Email to Sign In →" disabled={busy} onPress={() => { setAuthMethod('email_password'); setError(''); }} />
           </>
         ) : (
           <>

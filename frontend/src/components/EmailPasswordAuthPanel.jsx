@@ -352,7 +352,7 @@ export default function EmailPasswordAuthPanel({
       {onBackToPhone && (
         <div className="pt-2 border-t border-slate-100 text-center">
           <button type="button" onClick={onBackToPhone} className="text-xs font-semibold text-slate-600 hover:text-slate-900">
-            Use Phone OTP instead
+            Use Phone OTP instead →
           </button>
         </div>
       )}

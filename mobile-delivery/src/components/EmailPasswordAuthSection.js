@@ -218,7 +218,7 @@ export default function EmailPasswordAuthSection({
         </>
       )}
 
-      {onBackToPhone ? <AppButton small variant="ghost" title="Use Phone OTP instead" onPress={onBackToPhone} /> : null}
+      {onBackToPhone ? <AppButton small variant="ghost" title="Use Phone OTP instead →" onPress={onBackToPhone} /> : null}
     </View>
   );
 }

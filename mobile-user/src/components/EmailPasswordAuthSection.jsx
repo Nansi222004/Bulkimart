@@ -297,7 +297,7 @@ export default function EmailPasswordAuthSection({
 
       {onBackToPhone ? (
         <Pressable onPress={onBackToPhone} style={{ alignItems: 'center', paddingTop: 6 }}>
-          <Text style={[styles.link, { color: '#64748b' }]}>Use Phone OTP instead</Text>
+          <Text style={[styles.link, { color: '#64748b' }]}>Use Phone OTP instead →</Text>
         </Pressable>
       ) : null}
     </View>
