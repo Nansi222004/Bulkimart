@@ -484,17 +484,26 @@ export const changeDeliveryDefault = asyncHandler(async (req, res) => {
 });
 
 export const getMySellerProfile = asyncHandler(async (req, res) => {
-  const seller = await Seller.findOne({ userId: req.user._id }).populate('userId', 'name phone email avatar');
-  if (!seller) {
+  const sellerDoc = await Seller.findOne({ userId: req.user._id }).populate('userId', 'name phone email avatar emailVerified passwordSetAt');
+  if (!sellerDoc) {
     // Registration checks for an optional profile before creating the store.
     return res.status(200).json({ success: true, seller: null });
+  }
+  const seller = sellerDoc.toObject();
+  if (seller.userId && typeof seller.userId === 'object') {
+    seller.userId = {
+      ...seller.userId,
+      emailVerified: Boolean(seller.userId.emailVerified),
+      hasPassword: Boolean(seller.userId.passwordSetAt),
+    };
+    delete seller.userId.passwordSetAt;
   }
 
   res.status(200).json({
     success: true,
     seller,
     // Read-only: the registered default delivery method and what it still needs (e.g. FBB awaiting approval).
-    deliveryDefault: await deliveryDefaultFor(seller),
+    deliveryDefault: await deliveryDefaultFor(sellerDoc),
     /**
      * The platform's ceilings, sent rather than hardcoded in the panel.
      *

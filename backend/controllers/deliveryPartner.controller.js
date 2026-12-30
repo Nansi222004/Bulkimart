@@ -577,6 +577,14 @@ export const getMyProfile = asyncHandler(async (req, res) => {
     finance,
     name: req.user.name,
     phone: req.user.phone,
+    userId: {
+      _id: req.user._id,
+      name: req.user.name,
+      phone: req.user.phone,
+      email: req.user.email,
+      emailVerified: Boolean(req.user.emailVerified),
+      hasPassword: Boolean(req.user.passwordSetAt),
+    },
   });
 });
 
