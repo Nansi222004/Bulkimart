@@ -25,6 +25,7 @@ export default function ReferralDetailScreen({ route }) {
 
   if (error && !r) return <ErrorView message={error} onRetry={load} />;
   if (!r) return <LoadingView />;
+  const steps = Array.isArray(r.steps) ? r.steps : [];
   return (
     <Screen refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }}>
       <View style={styles.head}>
@@ -34,7 +35,7 @@ export default function ReferralDetailScreen({ route }) {
       {r.status === 'under_review' ? <InlineNotice tone="warning">This referral is being checked by Bulkimart. Rewards wait until it is cleared.</InlineNotice> : null}
       {r.status === 'cancelled' ? <InlineNotice tone="error">This referral was cancelled.</InlineNotice> : null}
       {r.note ? <InlineNotice tone="info">{r.note}</InlineNotice> : null}
-      {r.steps.map((s) => {
+      {steps.map((s) => {
         const done = s.state === 'earned';
         return (
           <View key={s.key} style={[styles.box, done && styles.boxDone]}>

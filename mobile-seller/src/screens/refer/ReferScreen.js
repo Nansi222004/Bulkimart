@@ -35,14 +35,16 @@ export default function ReferScreen({ navigation }) {
 
   if (error && !data) return <ErrorView message={error} onRetry={load} />;
   if (!data) return <LoadingView message="Loading Refer & Earn…" />;
-  const steps = data.offer?.steps || [];
+  const totals = data.totals || {};
+  const steps = Array.isArray(data.offer?.steps) ? data.offer.steps : [];
+  const referrals = Array.isArray(data.referrals) ? data.referrals : [];
 
   return (
     <Screen refreshing={refreshing} onRefresh={onRefresh}>
       <View style={styles.totals}>
-        <View style={styles.total}><Text style={type.small}>Earned</Text><Text style={styles.money}>{paiseMoney(data.totals.earnedPaise)}</Text></View>
-        <View style={styles.total}><Text style={type.small}>Waiting</Text><Text style={styles.money}>{paiseMoney(data.totals.waitingPaise)}</Text></View>
-        <View style={styles.total}><Text style={type.small}>Sellers referred</Text><Text style={styles.money}>{data.totals.referrals}</Text></View>
+        <View style={styles.total}><Text style={type.small}>Earned</Text><Text style={styles.money}>{paiseMoney(totals.earnedPaise)}</Text></View>
+        <View style={styles.total}><Text style={type.small}>Waiting</Text><Text style={styles.money}>{paiseMoney(totals.waitingPaise)}</Text></View>
+        <View style={styles.total}><Text style={type.small}>Sellers referred</Text><Text style={styles.money}>{totals.referrals ?? '—'}</Text></View>
       </View>
 
       {!data.canRefer ? <InlineNotice tone="info">{data.reason || 'Referrals are not open right now.'}</InlineNotice> : null}
@@ -68,8 +70,8 @@ export default function ReferScreen({ navigation }) {
 
       <View style={styles.section}>
         <Text style={type.heading}>Your referrals</Text>
-        {!data.referrals.length ? <Text style={type.small}>Sellers who join with your code appear here with their progress.</Text> : null}
-        {data.referrals.map((r) => (
+        {!referrals.length ? <Text style={type.small}>Sellers who join with your code appear here with their progress.</Text> : null}
+        {referrals.map((r) => (
           <Pressable key={r._id} onPress={() => navigation.navigate('ReferralDetail', { id: r._id })} accessibilityRole="button"
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
             <View style={styles.grow}>
