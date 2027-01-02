@@ -73,10 +73,13 @@ export const CampaignsTab = () => {
     (async () => {
       try {
         const res = await fetch(apiUrl('/api/categories?type=grocery&parent=null'));
-        const groceryRows = await res.json().catch(() => []);
+        const groceryRows = res.ok ? await res.json().catch(() => []) : [];
         const res2 = await fetch(apiUrl('/api/categories?type=ecommerce&parent=null'));
-        const ecomRows = await res2.json().catch(() => []);
-        setCategoryOptions([...(groceryRows || []), ...(ecomRows || [])]);
+        const ecomRows = res2.ok ? await res2.json().catch(() => []) : [];
+        setCategoryOptions([
+          ...(Array.isArray(groceryRows) ? groceryRows : []),
+          ...(Array.isArray(ecomRows) ? ecomRows : []),
+        ]);
       } catch {
         setCategoryOptions([]);
       }

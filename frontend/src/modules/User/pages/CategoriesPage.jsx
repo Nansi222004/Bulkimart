@@ -133,7 +133,7 @@ const CategoriesPage = () => {
         ) : products.length === 0 ? (
           Object.values(attrs).some((v) => (Array.isArray(v) ? v.length : v))
             // A filter is hiding the products, not an empty category.
-            ? <div className="all-categories-state compact"><strong>No products match these filters</strong><span>Try removing a filter.</span><button type="button" onClick={() => setAttrs({})} style={{ marginTop: 8, background: 'none', border: 0, color: '#0369a1', fontWeight: 700, cursor: 'pointer' }}>Clear filters</button></div>
+            ? <div className="all-categories-state compact"><strong>No products match these filters</strong><span>Try removing a filter.</span><button type="button" onClick={() => { setAttrs({}); setPage(1); }} style={{ marginTop: 8, background: 'none', border: 0, color: '#0369a1', fontWeight: 700, cursor: 'pointer' }}>Clear filters</button></div>
             : <div className="all-categories-state compact"><strong>No available products</strong><span>This category is active but currently has no published stock.</span></div>
         ) : visibleProducts.length > 0 ? (
           <div className="category-products-grid">

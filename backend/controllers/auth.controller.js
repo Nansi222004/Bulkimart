@@ -24,10 +24,10 @@ const findUserByPhone = async (rawPhone) => {
 
   // Canonical records take the indexed exact-match path. Only databases with
   // legacy formatted values pay for the compatibility lookup.
-  let user = await User.findOne({ phone });
+  let user = await User.findOne({ phone, isDeleted: { $ne: true } });
   if (!user) {
     const legacy = phoneLookupCandidates(rawPhone).filter((candidate) => candidate !== phone);
-    if (legacy.length) user = await User.findOne({ phone: { $in: legacy } });
+    if (legacy.length) user = await User.findOne({ phone: { $in: legacy }, isDeleted: { $ne: true } });
   }
   return { phone, user };
 };
@@ -245,7 +245,7 @@ export const requestSellerOTP = asyncHandler(async (req, res) => {
 
   let seller = null;
   if (user) {
-    seller = await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean();
+    seller = await Seller.findOne({ userId: user._id, isDeleted: { $ne: true } }).select('status onboardingStep').lean();
     if (sellerIntent === 'register' && seller) {
       throw httpError(409, 'A seller profile already exists for this mobile number. Sign in to continue that application or open the seller dashboard.', {
         code: 'SELLER_EXISTS', sellerStatus: seller.status,
@@ -311,7 +311,7 @@ export const verifySellerOTP = asyncHandler(async (req, res) => {
   }
 
   const seller = user
-    ? await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean()
+    ? await Seller.findOne({ userId: user._id, isDeleted: { $ne: true } }).select('status onboardingStep').lean()
     : null;
   if (sellerIntent === 'register' && seller) {
     throw httpError(409, 'A seller profile already exists for this mobile number. Sign in to continue.', {
@@ -362,7 +362,7 @@ const deliveryEntry = async (req, verify) => {
   const { phone, user } = await findUserByPhone(req.body.phone);
   if (!phone) throw httpError(400, 'Please provide a valid phone number');
   if (user && !user.isActive) throw httpError(403, 'Access denied — user account is deactivated');
-  const partner = user ? await DeliveryPartner.findOne({ userId: user._id }) : null;
+  const partner = user ? await DeliveryPartner.findOne({ userId: user._id, isDeleted: { $ne: true } }) : null;
   if (intent === 'login' && !partner) throw httpError(404, 'No delivery profile found. Choose Register to apply.');
   if (intent === 'register' && partner) throw httpError(409, 'A delivery profile already exists. Choose Sign In.');
   if (user && (!Array.isArray(user.roles) || !user.roles.length || user.roles.some(role => !['buyer', 'seller', 'delivery'].includes(role)))) {
@@ -610,7 +610,7 @@ const buildPortalAuthResponse = async ({ user, portal, intent = 'login', isNewUs
   }
 
   if (portal === 'seller') {
-    const seller = await Seller.findOne({ userId: user._id }).select('status onboardingStep').lean();
+    const seller = await Seller.findOne({ userId: user._id, isDeleted: { $ne: true } }).select('status onboardingStep').lean();
     if (intent === 'login' && !seller) {
       throw httpError(404, 'No seller profile is linked to this account. Choose Register Store to begin onboarding.', {
         code: 'SELLER_NOT_FOUND',
@@ -628,13 +628,13 @@ const buildPortalAuthResponse = async ({ user, portal, intent = 'login', isNewUs
   }
 
   // Delivery portal
-  let partner = await DeliveryPartner.findOne({ userId: user._id });
+  let partner = await DeliveryPartner.findOne({ userId: user._id, isDeleted: { $ne: true } });
   if (intent === 'login' && !partner) {
     throw httpError(404, 'No delivery profile found. Choose Register to apply.');
   }
   if (intent === 'register' && !partner) {
     partner = await DeliveryPartner.findOneAndUpdate(
-      { userId: user._id },
+      { userId: user._id, isDeleted: { $ne: true } },
       { $setOnInsert: { status: 'incomplete', onboardingStep: 1 } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );

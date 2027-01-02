@@ -43,7 +43,7 @@ const eligiblePipeline = ({ productId, variantId, q, category } = {}) => [
     ] } } }] },
   ] } } } } },
   { $match: { 'variants.0': { $exists: true } } },
-  { $lookup: { from: Seller.collection.name, localField: 'sellerId', foreignField: '_id', pipeline: [{ $match: { status: 'approved', salesChannels: 'wholesale', 'wholesaleChannel.status': 'approved' } }, { $project: { userId: 1, businessName: 1, 'storeDetails.name': 1 } }], as: '_seller' } },
+  { $lookup: { from: Seller.collection.name, localField: 'sellerId', foreignField: '_id', pipeline: [{ $match: { status: 'approved', isDeleted: { $ne: true }, salesChannels: 'wholesale', 'wholesaleChannel.status': 'approved' } }, { $project: { userId: 1, businessName: 1, 'storeDetails.name': 1 } }], as: '_seller' } },
   { $unwind: '$_seller' },
   { $lookup: { from: User.collection.name, localField: '_seller.userId', foreignField: '_id', pipeline: [{ $match: { isActive: { $ne: false } } }, { $project: { _id: 1 } }], as: '_account' } },
   { $match: { '_account.0': { $exists: true } } },

@@ -1,5 +1,6 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
+import { asyncHandler } from '../middlewares/error.middleware.js';
 import { verifySessionToken } from '../config/jwt.js';
 import { CLIENT_ALLOWED_EVENTS, recordFunnelEvent } from '../services/funnelTracking.service.js';
 
@@ -16,7 +17,7 @@ const trackingLimiter = rateLimit({
 // @desc    Record a client screen/funnel event (signup screen view, register tab, checkout started)
 // @route   POST /api/tracking/event
 // @access  Public
-router.post('/event', trackingLimiter, async (req, res) => {
+router.post('/event', trackingLimiter, asyncHandler(async (req, res) => {
   const { app, platform, event, sessionId, meta } = req.body || {};
   const allowed = CLIENT_ALLOWED_EVENTS[app];
   if (!allowed || !allowed.has(event)) {
@@ -41,6 +42,6 @@ router.post('/event', trackingLimiter, async (req, res) => {
     meta,
   });
   return res.status(204).end();
-});
+}));
 
 export default router;

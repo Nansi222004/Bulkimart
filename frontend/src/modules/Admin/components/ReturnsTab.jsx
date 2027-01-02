@@ -28,6 +28,8 @@ export const ReturnsTab = () => {
   const canApproveReturn = canDo(access, 'returns.approve');
   const canRefundFinance = canDo(access, 'finance.approve');
   const [returns, setReturns] = useState([]);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ page: 1, pages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -37,21 +39,25 @@ export const ReturnsTab = () => {
   const [restockChoice, setRestockChoice] = useState('RESTOCKABLE');
   const [processing, setProcessing] = useState(false);
 
-  const load = async () => {
+  const load = async (targetPage = page) => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams();
+      const qs = new URLSearchParams({ page: String(targetPage), limit: '20' });
       if (statusFilter !== 'all') qs.set('status', statusFilter);
       if (search) qs.set('search', search);
       const res = await adminGet(`/returns?${qs.toString()}`);
       setReturns(res.data || []);
+      const total = Number(res.meta?.total ?? (res.data || []).length);
+      const limit = Number(res.meta?.limit ?? 20);
+      setMeta({ page: Number(res.meta?.page ?? targetPage), pages: Math.max(1, Number(res.meta?.pages ?? res.meta?.totalPages ?? Math.ceil(total / limit))), total });
     } catch (err) {
       triggerToast(err.message || 'Could not load returns', {type:'error'});
     } finally {
       setLoading(false);
     }
   };
-  useEffect(() => { load(); }, [statusFilter]);
+  useEffect(() => { setPage(1); }, [statusFilter]);
+  useEffect(() => { load(page); }, [statusFilter, page]);
 
   const openDetail = async (id) => {
     try {
@@ -150,10 +156,10 @@ export const ReturnsTab = () => {
         <input
           className="sa-select" placeholder="Search return # or product…" value={search}
           onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && load()}
+          onKeyDown={(e) => { if (e.key === 'Enter') { setPage(1); load(1); } }}
           style={{ flex: '1 1 200px', minWidth: 0 }}
         />
-        <button className="sa-btn-primary" onClick={load}>Search</button>
+        <button className="sa-btn-primary" onClick={() => { setPage(1); load(1); }}>Search</button>
       </div>
 
       <div tabIndex={0} role="region" aria-label="Scrollable data table" className="sa-table-scroll" style={{ backgroundColor: '#ffffff', borderRadius: 12, border: '1px solid var(--sa-border)' }}>
@@ -185,6 +191,14 @@ export const ReturnsTab = () => {
           </tbody>
         </table>
       </div>
+
+      {!loading && meta.pages > 1 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+          <button type="button" className="sa-btn-secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b' }}>Page {meta.page} of {meta.pages} ({meta.total} total)</span>
+          <button type="button" className="sa-btn-secondary" disabled={page >= meta.pages} onClick={() => setPage((p) => Math.min(meta.pages, p + 1))}>Next</button>
+        </div>
+      )}
 
       {detail && (
         <ModalPortal className="admin-modal-overlay" onClick={() => { setDetail(null); setShowRejectFor(null); }}>

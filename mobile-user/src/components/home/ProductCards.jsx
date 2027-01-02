@@ -79,7 +79,7 @@ export function MerchandisingCard({ product, deal = false, wholesale = false, wi
   const dealDisc = Number(product.discountValue) || 0;
   const computedDealPrice = product.campaignPrice != null
     ? Number(product.campaignPrice)
-    : (dealDisc > 0 ? Math.max(0, Math.round(Number(product.price) * (1 - dealDisc / 100))) : Number(product.price));
+    : (dealDisc > 0 ? Math.max(0, Math.round(Number(product.price) * (1 - dealDisc / 100) * 100) / 100) : Number(product.price));
   const price = wholesale ? (tierPrices.length ? Math.min(...tierPrices) : null) : deal ? computedDealPrice : product.price;
   const original = wholesale ? null : deal ? (product.mrp || product.price) : product.mrp;
   const available = wholesale ? wholesaleVariants.length > 0 : product.fulfillmentType === 'digital' || product.stock > 0 || product.variants?.some(v => v.stock > 0);

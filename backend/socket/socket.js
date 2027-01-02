@@ -87,7 +87,7 @@ export const initSocket = (httpServer) => {
     // ── Seller ───────────────────────────────────────────────────────────
     socket.on("join_seller", async () => {
       try {
-        const seller = await Seller.findOne({ userId: socket.userId }).select("_id status");
+        const seller = await Seller.findOne({ userId: socket.userId, isDeleted: { $ne: true } }).select("_id status");
         if (!seller) return socket.emit("join_denied", { room: "seller", reason: "No seller profile" });
         // A suspended or still-pending vendor has no business receiving orders.
         if (seller.status !== VENDOR_STATUS.APPROVED) {
@@ -102,7 +102,7 @@ export const initSocket = (httpServer) => {
     // ── Delivery partner ─────────────────────────────────────────────────
     socket.on("join_rider", async () => {
       try {
-        const partner = await DeliveryPartner.findOne({ userId: socket.userId }).select("_id status");
+        const partner = await DeliveryPartner.findOne({ userId: socket.userId, isDeleted: { $ne: true } }).select("_id status");
         if (!partner) return socket.emit("join_denied", { room: "rider", reason: "No rider profile" });
         if (partner.status !== VENDOR_STATUS.APPROVED) {
           return socket.emit("join_denied", { room: "rider", reason: `Rider is ${partner.status}` });

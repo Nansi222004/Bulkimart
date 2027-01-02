@@ -232,7 +232,8 @@ export function UserProvider({ children }) {
   const orderController = useRef(null);
   useEffect(() => () => { orderRead.current++; orderController.current?.abort(); }, []);
   const [selectedOrder, setSelectedOrderState] = useState(null);
-  const fetchOrders = useCallback(async ({ page = 1, append = false, limit = 50 } = {}) => {
+  const orderQueryRef = useRef({ status: 'all', type: '', salesChannel: '', search: '' });
+  const fetchOrders = useCallback(async ({ page = 1, append = false, limit = 50, status, type, salesChannel, search } = {}) => {
     const request = ++orderRead.current;
     orderController.current?.abort();
     if (!isSignedIn()) {
@@ -242,6 +243,11 @@ export function UserProvider({ children }) {
       setOrdersLoading(false);
       return;
     }
+    const activeStatus = status !== undefined ? status : orderQueryRef.current.status;
+    const activeType = type !== undefined ? type : orderQueryRef.current.type;
+    const activeSalesChannel = salesChannel !== undefined ? salesChannel : orderQueryRef.current.salesChannel;
+    const activeSearch = search !== undefined ? search : orderQueryRef.current.search;
+    orderQueryRef.current = { status: activeStatus, type: activeType, salesChannel: activeSalesChannel, search: activeSearch };
     const controller = new AbortController();
     orderController.current = controller;
     const snapshot = captureUserSession();
@@ -250,7 +256,12 @@ export function UserProvider({ children }) {
     try {
       const targetPage = Math.max(1, Number(page) || 1);
       const targetLimit = Math.min(100, Math.max(1, Number(limit) || 50));
-      const res = await boundedFetch(`/api/orders?page=${targetPage}&limit=${targetLimit}`, { signal: controller.signal, headers: { Authorization: `Bearer ${snapshot.token}` } });
+      const qs = new URLSearchParams({ page: String(targetPage), limit: String(targetLimit) });
+      if (activeStatus && activeStatus !== 'all') qs.set('status', activeStatus);
+      if (activeType) qs.set('type', activeType);
+      if (activeSalesChannel) qs.set('salesChannel', activeSalesChannel);
+      if (activeSearch && activeSearch.trim()) qs.set('search', activeSearch.trim());
+      const res = await boundedFetch(`/api/orders?${qs.toString()}`, { signal: controller.signal, headers: { Authorization: `Bearer ${snapshot.token}` } });
       const body = await res.json().catch(() => ({}));
       if (!current()) return;
       if (!res.ok || body.success === false || !Array.isArray(body.data)) throw new Error(body.message || 'Could not refresh your orders. Please retry.');
@@ -990,8 +1001,8 @@ export function UserProvider({ children }) {
         const checkoutSession = captureUserSession();
         const checkoutPayload = { paymentMethod: 'online', coupon: couponCode || undefined };
         const requestHeaders = checkoutHeaders('digital', checkoutPayload);
-        const { ok, body } = await apiRequest('/api/digital/checkout', { method: 'POST', headers: requestHeaders, body: checkoutPayload });
-        if (!ok) return { ok: false, message: body.message || 'Could not create the e-book order' };
+        const { ok, status, body } = await apiRequest('/api/digital/checkout', { method: 'POST', headers: requestHeaders, body: checkoutPayload, timeoutMs: 30000 });
+        if (!ok) return { ok: false, operation: 'digital', status, code: body.meta?.code, requestId: body.meta?.requestId, message: body.message || 'Could not create the e-book order' };
         if (!body.data?.order?._id || !body.data?.payment?.id) throw new Error('Unconfirmed checkout response');
         if (!isCurrentUserSession(checkoutSession)) return { ok: false, message: 'Your customer session changed. Sign in again to review your order.' };
         rememberCommittedCheckout(currentUser?._id || currentUser?.id, 'digital', requestHeaders['Idempotency-Key']);
@@ -999,8 +1010,8 @@ export function UserProvider({ children }) {
         setCouponCode(''); setAppliedCoupon(null);
         await Promise.all([refreshCart(cartChannel, ''), fetchOrders()]);
         return { ok: true, checkoutKey: requestHeaders['Idempotency-Key'], order: body.data.order, payment: body.data.payment, message: body.message };
-      } catch (err) {
-        return { ok: false, message: err.message };
+      } catch {
+        return { ok: false, operation: 'digital', code: 'CHECKOUT_OUTCOME_UNCERTAIN', message: 'We could not confirm the checkout result. Check its status before trying again.' };
       }
     }
     const addr = getSelectedAddress();

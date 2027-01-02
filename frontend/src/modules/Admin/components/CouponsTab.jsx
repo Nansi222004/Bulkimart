@@ -94,22 +94,25 @@ export const CouponsTab = () => {
 
   const [redemptions, setRedemptions] = useState(null);
 
+  const [page, setPage] = useState(1);
   const tomorrowStr = useMemo(() => istDay(Date.now() + 86400000), []);
+
+  useEffect(() => { setPage(1); }, [status, search]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const { data, meta: m } = await adminGet(`/coupons${qs({ status, search, limit: 100 })}`);
+      const { data, meta: m } = await adminGet(`/coupons${qs({ status, search, page, limit: 50 })}`);
       setCoupons(data || []);
-      setMeta(m || { total: 0 });
+      setMeta(m || { total: 0, page: 1, pages: 1 });
     } catch (err) {
       setError(err.message);
       setCoupons([]);
     } finally {
       setLoading(false);
     }
-  }, [status, search]);
+  }, [status, search, page]);
 
   useEffect(() => {
     const t = setTimeout(load, search ? 300 : 0);
@@ -162,8 +165,8 @@ export const CouponsTab = () => {
       minOrderValue: Number(form.minOrderValue || 0),
       totalUsageLimit: Number(form.totalUsageLimit || 0),
       perUserLimit: Number(form.perUserLimit || 0),
-      startsAt: form.startsAt || undefined,
-      expiresAt: form.expiresAt || undefined,
+      startsAt: form.startsAt || null,
+      expiresAt: form.expiresAt || null,
     };
 
     try {
@@ -332,6 +335,14 @@ export const CouponsTab = () => {
       </div>
 
       {/* ---- create / edit ---- */}
+      {!loading && !error && (meta?.pages || meta?.totalPages || 1) > 1 && (
+        <div className="admin-action-row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+          <button type="button" className="admin-btn-sm details" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b' }}>Page {meta?.page || page} of {meta?.pages || meta?.totalPages || 1} ({meta?.total || 0} total)</span>
+          <button type="button" className="admin-btn-sm details" disabled={page >= (meta?.pages || meta?.totalPages || 1)} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </div>
+      )}
+
       {showForm && (
         <ModalPortal className="admin-modal-overlay">
           <div className="admin-modal-sheet" style={{ maxWidth: 640, margin: 'auto', borderRadius: 16, padding: '24px', backgroundColor: '#ffffff', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)', maxHeight: '90vh', overflowY: 'auto' }}>

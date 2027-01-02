@@ -25,13 +25,16 @@ export const coordinateOnlineCancellation = async (payment, order, session) => {
   payment.settlementRevision = (payment.settlementRevision || 0) + 1;
   if (['paid', 'partial_refund'].includes(payment.status)) {
     const capture = payment.captures?.find(row => row.disposition === 'settled');
-    addRefundObligation(payment, {
-      key: `CANCEL:${order._id}`, orderId: order._id,
-      gatewayOrderId: capture?.gatewayOrderId || payment.gateway?.orderId,
-      gatewayPaymentId: capture?.gatewayPaymentId || payment.gateway?.paymentId,
-      amountPaise: Math.round((payment.groupRef ? order.pricing.totalAmount : payment.amount) * 100),
-      reason: order.cancelReason || 'Order cancelled',
-    });
+    const amountPaise = Math.round((payment.groupRef ? order.pricing.totalAmount : payment.amount) * 100);
+    if (amountPaise > 0) {
+      addRefundObligation(payment, {
+        key: `CANCEL:${order._id}`, orderId: order._id,
+        gatewayOrderId: capture?.gatewayOrderId || payment.gateway?.orderId,
+        gatewayPaymentId: capture?.gatewayPaymentId || payment.gateway?.paymentId,
+        amountPaise,
+        reason: order.cancelReason || 'Order cancelled',
+      });
+    }
   }
   await payment.save({ session });
 };

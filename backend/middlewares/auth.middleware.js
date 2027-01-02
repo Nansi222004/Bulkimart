@@ -52,7 +52,7 @@ export const protect = asyncHandler(async (req, res, next) => {
     req.tokenRole = decoded.role;
   }
 
-  if (!req.user) {
+  if (!req.user || req.user.isDeleted) {
     throw authFailure(req, 'AUTH_ACCOUNT_NOT_FOUND', 'Not authorized — account not found');
   }
 

@@ -407,6 +407,7 @@ export const OrderTrackingPage = () => {
    * one continuous journey, not two.
    */
   const returnTimelineKeyFor = (ret) => {
+    if (ret.status === 'EXCHANGED') return 'REFUNDED';
     if (['RETURN_RECEIVED', 'REFUND_PENDING', 'REFUND_FAILED', 'REFUNDED'].includes(ret.status)) {
       return ret.status === 'REFUND_FAILED' ? 'REFUND_PENDING' : ret.status;
     }
@@ -1000,16 +1001,23 @@ export const OrderTrackingPage = () => {
 
               const rawKey = returnTimelineKeyFor(ret);
               const normalizedKey = rawKey === 'AWAITING_RETURN' ? 'APPROVED' : rawKey;
-              const returnCurrentIndex = RETURN_TIMELINE_STEPS.findIndex((s) => s.key === normalizedKey);
+              const steps = ret.resolution === 'EXCHANGE'
+                ? RETURN_TIMELINE_STEPS.filter((s) => s.key !== 'REFUND_PENDING').map((s) => (
+                  s.key === 'REFUNDED'
+                    ? { ...s, label: 'Replacement Order Placed', desc: 'Your free replacement order has been placed.' }
+                    : s
+                ))
+                : RETURN_TIMELINE_STEPS;
+              const returnCurrentIndex = steps.findIndex((s) => s.key === normalizedKey);
 
               return (
                 <React.Fragment key={ret._id}>
                   <div style={{ margin: '4px 0 -6px 32px', fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    Return — {ret.productName} ({ret.returnNumber})
+                    {ret.resolution === 'EXCHANGE' ? 'Exchange' : 'Return'} — {ret.productName} ({ret.returnNumber})
                   </div>
-                  {RETURN_TIMELINE_STEPS.map((step, idx) => {
+                  {steps.map((step, idx) => {
                     const isDone = returnCurrentIndex !== -1 && idx <= returnCurrentIndex;
-                    const isLast = idx === RETURN_TIMELINE_STEPS.length - 1;
+                    const isLast = idx === steps.length - 1;
                     return (
                       <div key={step.key} style={{ display: 'flex', gap: 12, position: 'relative' }}>
                         {!isLast && (
@@ -1242,6 +1250,19 @@ export const OrderTrackingPage = () => {
             <span style={{ color: 'var(--text-primary)' }}>{formatCurrency(selectedOrder.pricing?.subtotal || 0)}</span>
           </div>
           <ProductGstBreakdown tax={selectedOrder.productTax} whenMissing="GST details were not recorded for this older order." />
+          {selectedOrder.paymentMethod === 'online' && selectedOrder.status === 'placed' && !['paid', 'captured'].includes(String(selectedOrder.paymentStatus || '').toLowerCase()) && (
+            <button
+              type="button"
+              className="order-action-btn-sm"
+              style={{ alignSelf: 'flex-start', background: 'var(--primary)', color: '#fff', borderColor: 'var(--primary)' }}
+              onClick={async () => {
+                const res = await initiateOnlinePayment(selectedOrder._id);
+                if (res && !res.ok && !res.cancelled && res.message) ui.notify(res.message);
+              }}
+            >
+              Complete / Retry Payment
+            </button>
+          )}
           <button type="button" className="order-action-btn-sm" style={{ alignSelf: 'flex-start' }}
             onClick={() => {
               // Live chat about this order: Help & Support page → Chat, order preselected.

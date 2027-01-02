@@ -760,6 +760,7 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
   if (req.query.status === 'pending') filter.status = { $in: SELLER_PENDING_STATUSES };
   else if (req.query.status === 'returns') filter.status = { $in: ['return_requested', 'returned', 'refunded'] };
   else if (req.query.status === 'cancelled') filter.status = { $in: ['cancelled', 'rejected'] };
+  else if (req.query.status === 'dispatched') filter.status = { $in: ['dispatched', 'out_for_delivery'] };
   else if (req.query.status && req.query.status !== 'all') filter.status = req.query.status;
   if (CHANNELS.includes(req.query.type)) filter.type = req.query.type;
   if (req.query.search && String(req.query.search).trim()) {

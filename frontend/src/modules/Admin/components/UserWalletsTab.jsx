@@ -66,13 +66,15 @@ const UserWalletsTab = () => {
     setLoadingOverview(true);
     try {
       const res = await fetch(apiUrl('/api/wallet/admin/overview'), { headers: getAuthHeader() });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       reportAuditWarning(body, res);
-      if (body.success && body.data) {
+      if (res.ok && body.success && body.data) {
         setOverview(body.data);
+      } else if (!res.ok) {
+        triggerToast(body.message || 'Failed to load wallet overview', { type: 'error' });
       }
     } catch (err) {
-      console.error('Failed to load wallet overview:', err);
+      triggerToast(err.message || 'Failed to load wallet overview', { type: 'error' });
     } finally {
       setLoadingOverview(false);
     }
@@ -83,9 +85,9 @@ const UserWalletsTab = () => {
     setLoadingUsers(true);
     try {
       const res = await fetch(apiUrl(`/api/wallet/admin/users?page=${page}&limit=15&search=${encodeURIComponent(search)}`), { headers: getAuthHeader() });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       reportAuditWarning(body, res);
-      if (body.success) {
+      if (res.ok && body.success) {
         setUsers(body.data || []);
         const meta = body.meta || body.pagination || {};
         setUserPagination({
@@ -94,9 +96,11 @@ const UserWalletsTab = () => {
           totalPages: meta.pages || meta.totalPages || 1,
           total: meta.total || (body.data || []).length
         });
+      } else if (!res.ok) {
+        triggerToast(body.message || 'Failed to load user wallets', { type: 'error' });
       }
     } catch (err) {
-      console.error('Failed to load user wallets:', err);
+      triggerToast(err.message || 'Failed to load user wallets', { type: 'error' });
     } finally {
       setLoadingUsers(false);
     }
@@ -107,13 +111,15 @@ const UserWalletsTab = () => {
     setLoadingUserTxns(true);
     try {
       const res = await fetch(apiUrl(`/api/wallet/admin/users/${userId}`), { headers: getAuthHeader() });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       reportAuditWarning(body, res);
-      if (body.success && body.data) {
+      if (res.ok && body.success && body.data) {
         setUserTxns(body.data.transactions || []);
+      } else if (!res.ok) {
+        triggerToast(body.message || 'Failed to load user transactions', { type: 'error' });
       }
     } catch (err) {
-      console.error('Failed to load user txns:', err);
+      triggerToast(err.message || 'Failed to load user transactions', { type: 'error' });
     } finally {
       setLoadingUserTxns(false);
     }
@@ -127,9 +133,9 @@ const UserWalletsTab = () => {
       if (search) query += `&search=${encodeURIComponent(search)}`;
       if (type) query += `&type=${encodeURIComponent(type)}`;
       const res = await fetch(apiUrl(query), { headers: getAuthHeader() });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       reportAuditWarning(body, res);
-      if (body.success) {
+      if (res.ok && body.success) {
         setAllTxns(body.data || []);
         const meta = body.meta || body.pagination || {};
         setTxnPagination({
@@ -138,9 +144,11 @@ const UserWalletsTab = () => {
           totalPages: meta.pages || meta.totalPages || 1,
           total: meta.total || (body.data || []).length
         });
+      } else if (!res.ok) {
+        triggerToast(body.message || 'Failed to load wallet transactions', { type: 'error' });
       }
     } catch (err) {
-      console.error('Failed to load all transactions:', err);
+      triggerToast(err.message || 'Failed to load wallet transactions', { type: 'error' });
     } finally {
       setLoadingAllTxns(false);
     }
@@ -204,10 +212,10 @@ const UserWalletsTab = () => {
         headers: getAuthHeader(),
         body: JSON.stringify({ amount: numAmt, reason: adjReason })
       });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       reportAuditWarning(body, res);
 
-      if (body.success) {
+      if (res.ok && body.success) {
         const newBal = Number(body.data?.balance ?? body.data?.walletBalance ?? 0);
         setAdjMessage({ type: 'success', text: `Wallet ${type === 'credit' ? 'credited' : 'debited'} successfully! New Balance: ₹${newBal.toFixed(2)}` });
         setTimeout(() => {

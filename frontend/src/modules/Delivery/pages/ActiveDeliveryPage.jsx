@@ -90,7 +90,8 @@ export const ActiveDeliveryPage = () => {
     }));
   };
 
-  const allItemsChecked = activeOrder.items.every((_, idx) => checkedItems[idx]);
+  const items = Array.isArray(activeOrder.items) ? activeOrder.items : [];
+  const allItemsChecked = items.every((_, idx) => checkedItems[idx]);
 
   // One step at a time, pickup first (same as the rider app):
   //   Start picking -> Go to pickup + Reached pickup location -> checklist + Order has been picked
@@ -291,7 +292,7 @@ export const ActiveDeliveryPage = () => {
             <div className="delivery-item-checklist-box">
               <span className="checklist-heading">Verify Items Checklist:</span>
               <div className="checklist-list">
-                {activeOrder.items.map((it, idx) => (
+                {items.map((it, idx) => (
                   <label key={it.name} className="checklist-item-row">
                     <input 
                       type="checkbox" 
@@ -325,9 +326,11 @@ export const ActiveDeliveryPage = () => {
             <div className="delivery-action-row-full">
               <button
                 className="delivery-danger-btn-outline"
-                onClick={async () => {
-                  return ui.perform('Cancel this delivery trip? Account warning may apply.', async () => {
-                    return await cancelOrder(activeOrder);
+                onClick={() => {
+                  return ui.collect('Reason for cancelling this delivery (account warning may apply):', {
+                    title: 'Cancel Delivery',
+                    required: true,
+                    action: async (reason) => cancelOrder(activeOrder, { reasonCode: 'other', reason }),
                   });
                 }}
               >

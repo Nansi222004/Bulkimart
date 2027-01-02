@@ -354,7 +354,7 @@ const AuthPage = () => {
                 disabled={isLoading}
                 style={{ fontSize: '13px', fontWeight: 600 }}
               >
-                Use Email to Sign In →
+                {isLogin ? 'Use Email to Sign In →' : 'Use Email to Register →'}
               </button>
             </div>
           </form>

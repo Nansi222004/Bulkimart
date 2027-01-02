@@ -165,7 +165,7 @@ export default function LoginScreen() {
             {isRegister ? <AppInput label="Referral code (optional)" value={referralCode} hint={inviteCode && referralCode === inviteCode ? INVITE_CODE_HINT : undefined} autoCapitalize="characters" placeholder="From a seller friend"
               onChangeText={(v) => setReferralCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16))} editable={!busy} /> : null}
             <AppButton title="Continue" onPress={handleSend} loading={busy} />
-            <AppButton small variant="ghost" title="Use Email to Sign In →" disabled={busy} onPress={() => { setAuthMethod('email_password'); setError(''); }} />
+            <AppButton small variant="ghost" title={isRegister ? 'Use Email to Register →' : 'Use Email to Sign In →'} disabled={busy} onPress={() => { setAuthMethod('email_password'); setError(''); }} />
           </>
         ) : (
           <>

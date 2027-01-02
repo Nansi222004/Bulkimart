@@ -55,7 +55,10 @@ router.delete('/profile', protect, requireSellerSession, deleteMySellerAccount);
 // Public store details for checkout & order tracking
 router.get('/public/:id', async (req, res) => {
   try {
-    const s = await Seller.findById(req.params.id).populate('userId', 'phone name').lean();
+    if (!/^[a-f\d]{24}$/i.test(String(req.params.id || ''))) {
+      return res.status(400).json({ success: false, message: 'Invalid seller reference' });
+    }
+    const s = await Seller.findOne({ _id: req.params.id, status: 'approved', isDeleted: { $ne: true } }).populate('userId', 'phone name').lean();
     if (!s) {
       return res.status(404).json({ success: false, message: 'Seller not found' });
     }

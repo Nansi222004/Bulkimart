@@ -355,7 +355,7 @@ export const DeliveryProfilePage = () => {
         <div style={{ marginBottom: 12 }}>
           <AccountPasswordCard
             user={riderProfile?.userId && typeof riderProfile.userId === 'object' ? riderProfile.userId : null}
-            token={localStorage.getItem('deliveryToken') || localStorage.getItem('userToken') || ''}
+            token={localStorage.getItem('deliveryToken') || ''}
             portal="delivery"
           />
         </div>
@@ -369,13 +369,6 @@ export const DeliveryProfilePage = () => {
         >
           Log Out
         </button>
-        <div style={{ marginBottom: 12 }}>
-          <AccountPasswordCard
-            user={riderProfile?.userId && typeof riderProfile.userId === 'object' ? riderProfile.userId : null}
-            token={localStorage.getItem('deliveryToken') || localStorage.getItem('userToken') || ''}
-            portal="delivery"
-          />
-        </div>
         <button 
           className="profile-logout-btn"
           style={{ background: 'rgba(239, 68, 68, 0.04)', border: '1.5px dashed #ef4444', color: '#ef4444', marginTop: 4 }}
@@ -387,7 +380,7 @@ export const DeliveryProfilePage = () => {
                   const res = await fetch(apiUrl('/api/delivery/account'), {
                     method: 'DELETE',
                     headers: {
-                      Authorization: `Bearer ${localStorage.getItem('deliveryToken') || localStorage.getItem('userToken') || ''}`,
+                      Authorization: `Bearer ${localStorage.getItem('deliveryToken') || ''}`,
                     },
                   });
                   const body = await res.json().catch(() => ({}));

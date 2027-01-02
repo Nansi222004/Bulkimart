@@ -164,7 +164,7 @@ export default function LoginScreen() {
             onFocus={() => hint.onFieldFocus(phone)} onPickNumber={hint.pick} canPick={hint.supported} picking={hint.picking}
             onSubmitEditing={send} />
           <AppButton title={isRegister ? 'Continue to register' : 'Continue'} onPress={send} loading={busy} disabled={!API_CONFIGURED} />
-          <AppButton small variant="ghost" title="Use Email to Sign In →" disabled={busy} onPress={() => { setAuthMethod('email_password'); setMessage(null); }} />
+          <AppButton small variant="ghost" title={isRegister ? 'Use Email to Register →' : 'Use Email to Sign In →'} disabled={busy} onPress={() => { setAuthMethod('email_password'); setMessage(null); }} />
           {isRegister ? <Text style={type.small}>Registering creates an application. You can deliver after Bulkimart verifies your documents.</Text> : null}
         </View>
       ) : (
@@ -184,7 +184,9 @@ export default function LoginScreen() {
             <AppButton small variant="ghost" title="Change number" disabled={busy} onPress={changeNumber} />
             <AppButton small variant="ghost" title={timer > 0 ? `Resend in ${timer}s` : 'Resend OTP'} disabled={timer > 0 || busy} onPress={send} />
           </View>
-          <AppButton small variant="ghost" title="SMS not arriving? Verify via Email OTP" disabled={busy} onPress={() => { sms.stop(); setOtpSent(false); setAuthMethod('email_otp'); setOtpError(''); }} />
+          {!isRegister ? (
+            <AppButton small variant="ghost" title="SMS not arriving? Verify via Email OTP" disabled={busy} onPress={() => { sms.stop(); setOtpSent(false); setAuthMethod('email_otp'); setOtpError(''); }} />
+          ) : null}
         </View>
       )}
 

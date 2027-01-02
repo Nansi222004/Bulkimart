@@ -212,7 +212,7 @@ export default function AuthPage() {
               <LinearGradient colors={submitColors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.submit}><Text style={styles.submitText}>Continue</Text></LinearGradient>
             </Pressable>
             <Pressable disabled={isLoading} onPress={() => { setAuthMethod('email_password'); setErrors({}); }} style={{ alignItems: 'center', paddingTop: 4 }} accessibilityRole="button">
-              <Text style={[styles.link, { color: theme.primary }]}>Use Email to Sign In →</Text>
+              <Text style={[styles.link, { color: theme.primary }]}>{isLogin ? 'Use Email to Sign In →' : 'Use Email to Register →'}</Text>
             </Pressable>
           </View> : <View style={{ gap: 16 }}>
             <View style={{ alignItems: 'center', gap: 12 }}>

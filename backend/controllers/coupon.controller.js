@@ -207,8 +207,8 @@ const parseCouponBody = (body) => {
   if (perUserLimit !== undefined) doc.perUserLimit = Number(perUserLimit) || 0;
   if (firstOrderOnly !== undefined) doc.firstOrderOnly = !!firstOrderOnly;
   if (isPublic !== undefined) doc.isPublic = !!isPublic;
-  if (startsAt !== undefined) doc.startsAt = startsAt ? couponDate(startsAt, '00:00:00.000') : undefined;
-  if (expiresAt !== undefined) doc.expiresAt = expiresAt ? couponDate(expiresAt, '23:59:59.999') : undefined;
+  if (startsAt !== undefined) doc.startsAt = startsAt ? couponDate(startsAt, '00:00:00.000') : null;
+  if (expiresAt !== undefined) doc.expiresAt = expiresAt ? couponDate(expiresAt, '23:59:59.999') : null;
   if (isActive !== undefined) doc.isActive = !!isActive;
   return doc;
 };
@@ -221,7 +221,7 @@ const couponDto = (coupon) => {
   return dto;
 };
 
-const validateCouponDoc = (doc) => {
+const validateCouponDoc = (doc, { checkExpiryFuture = true } = {}) => {
   if (!doc.code) throw httpError(400, 'A coupon code is required');
   if (!/^[A-Z0-9_-]{3,24}$/.test(doc.code)) {
     throw httpError(400, 'Code must be 3–24 characters: letters, numbers, hyphen or underscore');
@@ -241,7 +241,7 @@ const validateCouponDoc = (doc) => {
   if (doc.startsAt && doc.expiresAt && doc.startsAt > doc.expiresAt) {
     throw httpError(400, 'The end date cannot be before the start date');
   }
-  if (doc.expiresAt) {
+  if (doc.expiresAt && checkExpiryFuture) {
     const todayStr = istDay(); // India's calendar day: the UTC day is still "yesterday" until 5:30 am
     const expDate = new Date(doc.expiresAt);
     const expStr = Number.isFinite(expDate.getTime()) ? istDay(expDate) : '';
@@ -329,8 +329,9 @@ export const updateCoupon = asyncHandler(async (req, res) => {
   }
 
   const beforeCoupon = coupon.toObject();
+  const expiryChanged = patch.expiresAt !== undefined && String(patch.expiresAt?.getTime?.() ?? '') !== String(beforeCoupon.expiresAt?.getTime?.() ?? '');
   Object.assign(coupon, patch);
-  validateCouponDoc(coupon);
+  validateCouponDoc(coupon, { checkExpiryFuture: Boolean(expiryChanged && coupon.expiresAt) });
   await coupon.save();
   const couponDiff = diffAuditFields(beforeCoupon, coupon, ['code', 'title', 'discountType', 'value', 'maxDiscount', 'minOrderValue', 'channel', 'isActive', 'startsAt', 'expiresAt']);
   await recordDomainAudit({

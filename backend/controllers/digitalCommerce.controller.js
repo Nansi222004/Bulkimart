@@ -64,7 +64,7 @@ export const createDigitalOrder = asyncHandler(async (req, res) => {
   }
 
   const sellerIds = [...new Set(products.map((product) => String(product.sellerId)))];
-  const activeSellerCount = await Seller.countDocuments({ _id: { $in: sellerIds }, status: 'approved', isActive: { $ne: false } });
+  const activeSellerCount = await Seller.countDocuments({ _id: { $in: sellerIds }, status: 'approved', isActive: { $ne: false }, isDeleted: { $ne: true } });
   if (activeSellerCount !== sellerIds.length) throw httpError(409, 'One or more e-books are no longer available');
 
   const campaignPrices = await resolveCampaignPricesForProducts(products.map((product) => product._id));

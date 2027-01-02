@@ -11,7 +11,7 @@ export const assertWholesaleBuyer = (req) => {
   }
 };
 export const assertWholesaleSeller = (seller) => {
-  if (!seller || seller.status !== 'approved' || seller.wholesaleChannel?.status !== 'approved'
+  if (!seller || seller.isDeleted || seller.status !== 'approved' || seller.wholesaleChannel?.status !== 'approved'
     || !seller.salesChannels?.includes('wholesale') || !seller.userId || seller.userId?.isActive === false) {
     throw httpError(409, 'This seller is no longer eligible for Wholesale');
   }

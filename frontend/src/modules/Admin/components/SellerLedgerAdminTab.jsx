@@ -23,14 +23,18 @@ export default function SellerLedgerAdminTab({ view = 'earnings' }) {
   const actionLock = useRef(false); const [working, setWorking] = useState(false);
   const withLock = work => async (...args) => { if (actionLock.current) return; actionLock.current = true; setWorking(true); try { return await work(...args); } finally { actionLock.current = false; setWorking(false); } };
   const [rows, setRows] = useState([]); const [ledger, setLedger] = useState([]);
+  const [page, setPage] = useState(1); const [meta, setMeta] = useState({ page: 1, pages: 1, total: 0 });
   const [loading, setLoading] = useState(true); const [error, setError] = useState('');
-  const load = async () => {
+  const load = async (targetPage = page) => {
     setLoading(true); setError('');
     try {
       if (view === 'payouts') {
-        const result = await adminGet('/vendor-payouts');
+        const result = await adminGet(`/vendor-payouts?page=${targetPage}&limit=15`);
         if (!Array.isArray(result.data) || result.data.some(row => !row?._id || typeof row.amount !== 'number' || !Number.isFinite(row.amount) || row.amount <= 0 || !['pending','approved','rejected'].includes(row.status) || typeof row.settlementEligible !== 'boolean')) throw new Error('Payout review data is incomplete. No empty result has been confirmed.');
         setRows(result.data);
+        const total = Number(result.meta?.total ?? result.data.length);
+        const limit = Number(result.meta?.limit ?? 15);
+        setMeta({ page: Number(result.meta?.page ?? targetPage), pages: Math.max(1, Number(result.meta?.pages ?? result.meta?.totalPages ?? Math.ceil(total / limit))), total });
       }
       else {
         const [summary, entries] = await Promise.all([adminGet('/seller-balances'), adminGet('/seller-ledger?limit=100')]);
@@ -39,7 +43,8 @@ export default function SellerLedgerAdminTab({ view = 'earnings' }) {
       }
     } catch (e) { setError(e.message); } finally { setLoading(false); }
   };
-  useEffect(() => { load(); }, [view]);
+  useEffect(() => { setPage(1); }, [view]);
+  useEffect(() => { load(page); }, [view, page]);
   const settle = withLock(async (payout) => {
     const ref = await ui.collect('Send the money from Bulkimart’s bank first. Then enter the bank reference (UTR) from your bank statement, e.g. 412345678901.', {title:'Bank reference (UTR)', inputLabel:'Bank reference'});
     if (ref === null) return;
@@ -103,6 +108,13 @@ export default function SellerLedgerAdminTab({ view = 'earnings' }) {
           {['pending','held','eligible','reserved','settled','quickFreightObligations','bulkimartServiceFees'].map(k => <td key={k}>{money(r.balances?.[k])}</td>)}
         </tr>)}</tbody></>}
     </table></div>
+    {view === 'payouts' && meta.pages > 1 && (
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+        <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
+        <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b' }}>Page {meta.page} of {meta.pages} ({meta.total} total)</span>
+        <button type="button" disabled={page >= meta.pages} onClick={() => setPage((p) => Math.min(meta.pages, p + 1))}>Next</button>
+      </div>
+    )}
     {view !== 'payouts' && <div style={{ marginTop: 18, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}><h3>Recent ledger entries</h3>
       {ledger.length ? ledger.map(e => <div key={e._id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', borderTop: '1px solid #f1f5f9' }}><span>{e.sellerId?.storeDetails?.name || e.sellerId?.businessName} · {e.description}</span><strong>{e.direction === 'debit' ? '−' : '+'}{money(e.amount)}</strong></div>) : <div>No ledger entries.</div>}</div>}
   </div>;

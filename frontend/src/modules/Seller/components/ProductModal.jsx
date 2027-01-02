@@ -293,7 +293,7 @@ export const ProductModal = () => {
     });
     resetCategoryPicks();
     setEbookFile(null);
-    setActiveTab('groups');
+    setActiveTab('general');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAddProductModal]);
 

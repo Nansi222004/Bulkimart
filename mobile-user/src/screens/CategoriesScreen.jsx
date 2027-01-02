@@ -70,8 +70,11 @@ export default function CategoriesScreen() {
   const categoryIds = selected ? descendantIds(selected).join(',') : null;
   // Category filters (Size, Colour, RAM …) as configured by Admin for this category; cleared when it changes.
   const [attrs, setAttrs] = useState({});
-  useEffect(() => { setAttrs({}); }, [selected?._id]);
-  const { products, loading: productsLoading, error: productsError, retry: retryProducts } = useProducts({ type: channel, category: categoryIds, limit: 60, attrs, enabled: selected?.type === channel && !loading });
+  const [page, setPage] = useState(1);
+  useEffect(() => { setAttrs({}); setPage(1); }, [selected?._id, channel]);
+  const categoryLimit = 24;
+  const { products, total: categoryTotal, loading: productsLoading, error: productsError, retry: retryProducts } = useProducts({ type: channel, category: categoryIds, page, limit: categoryLimit, attrs, enabled: selected?.type === channel && !loading });
+  const totalPages = Math.max(1, Math.ceil((categoryTotal || 0) / categoryLimit));
   const roots = useMemo(() => customerRoots(tree).filter(category => branchMatches(category, query.trim().toLowerCase())), [tree, query]);
 
   useEffect(() => { openedFromGrid.current = []; }, [channel]);
@@ -97,7 +100,7 @@ export default function CategoriesScreen() {
   </CustomerPage>;
 
   if (selected) {
-    const listed = products.filter(product => !sponsoredIds.includes(String(product._id)));
+    const listed = page === 1 ? products.filter(product => !sponsoredIds.includes(String(product._id))) : products;
     return <CustomerPage background={theme.pageBackground}>
       <View style={[styles.detailHeader, { borderBottomColor: theme.border, backgroundColor: theme.pageBackground }]}>
         <Pressable onPress={closeCategory} accessibilityLabel={`Back to ${shownParent ? shownParent.name : 'all categories'}`} style={[styles.detailBack, { borderColor: theme.border, backgroundColor: theme.cardBackground }]}><ChevronLeft size={20} width={2.4} color={theme.textPrimary} /></Pressable>
@@ -120,11 +123,11 @@ export default function CategoriesScreen() {
             </Pressable>)}
           </ScrollView>}
           <View style={[styles.results, { borderTopColor: theme.border }]}>
-            <CategoryFilterBar categoryId={selected._id} value={attrs} onChange={setAttrs} />
-            {!productsLoading && !productsError && products.length > 0 && (
+            <CategoryFilterBar categoryId={selected._id} value={attrs} onChange={(next) => { setAttrs(next); setPage(1); }} />
+            {!productsLoading && !productsError && (categoryTotal || products.length) > 0 && (
               <View style={styles.countRow}>
                 <Text style={[styles.countText, { color: theme.textSecondary }]}>
-                  {products.length} {products.length === 1 ? 'product' : 'products'}
+                  {categoryTotal || products.length} {(categoryTotal || products.length) === 1 ? 'product' : 'products'}
                 </Text>
               </View>
             )}
@@ -133,7 +136,7 @@ export default function CategoriesScreen() {
               : productsError ? <View style={[styles.state, styles.compact, { borderColor: theme.border }]} accessibilityRole="alert"><Text style={{ color: theme.textSecondary }}>{productsError}</Text><Pressable onPress={retryProducts} style={[styles.stateBtn, { backgroundColor: theme.primary }]}><Text style={styles.stateBtnText}>Retry</Text></Pressable></View>
                 : products.length === 0 ? (Object.values(attrs).some((v) => (Array.isArray(v) ? v.length : v))
                   // A filter is hiding the products, not an empty category.
-                  ? <View style={[styles.state, styles.compact, { borderColor: theme.border }]}><Text style={{ fontWeight: '700' }}>No products match these filters</Text><Text style={{ color: theme.textSecondary, textAlign: 'center' }}>Try removing a filter.</Text><Pressable onPress={() => setAttrs({})} accessibilityRole="button" style={{ marginTop: 8 }}><Text style={{ color: theme.primary, fontWeight: '700' }}>Clear filters</Text></Pressable></View>
+                  ? <View style={[styles.state, styles.compact, { borderColor: theme.border }]}><Text style={{ fontWeight: '700' }}>No products match these filters</Text><Text style={{ color: theme.textSecondary, textAlign: 'center' }}>Try removing a filter.</Text><Pressable onPress={() => { setAttrs({}); setPage(1); }} accessibilityRole="button" style={{ marginTop: 8 }}><Text style={{ color: theme.primary, fontWeight: '700' }}>Clear filters</Text></Pressable></View>
                   : <View style={[styles.state, styles.compact, { borderColor: theme.border }]}><Text style={{ fontWeight: '700' }}>No available products</Text><Text style={{ color: theme.textSecondary, textAlign: 'center' }}>This category is active but currently has no published stock.</Text></View>) : null}
           </View>
         </View>}
@@ -179,6 +182,17 @@ export default function CategoriesScreen() {
             </View>
           );
         }}
+        ListFooterComponent={!productsLoading && !productsError && totalPages > 1 ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12 }}>
+            <Pressable disabled={page <= 1} onPress={() => setPage((p) => Math.max(1, p - 1))} style={[styles.detailBack, { borderColor: theme.border, backgroundColor: theme.cardBackground, opacity: page <= 1 ? 0.45 : 1, paddingHorizontal: 14, width: 'auto' }]}>
+              <Text style={{ fontWeight: '700', color: theme.textPrimary }}>Previous</Text>
+            </Pressable>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.textSecondary }}>Page {page} of {totalPages}</Text>
+            <Pressable disabled={page >= totalPages} onPress={() => setPage((p) => Math.min(totalPages, p + 1))} style={[styles.detailBack, { borderColor: theme.border, backgroundColor: theme.cardBackground, opacity: page >= totalPages ? 0.45 : 1, paddingHorizontal: 14, width: 'auto' }]}>
+              <Text style={{ fontWeight: '700', color: theme.textPrimary }}>Next</Text>
+            </Pressable>
+          </View>
+        ) : null}
       />
     </CustomerPage>;
   }

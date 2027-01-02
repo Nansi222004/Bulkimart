@@ -156,6 +156,8 @@ export const OrdersTab = ({ detailPage = false }) => {
   const serverStatusForTab = (tab === 'pending' || tab === 'new') ? 'pending'
     : tab === 'placed' ? 'placed'
     : tab === 'confirmed' ? 'confirmed'
+    : (tab === 'preparing' || tab === 'ready') ? 'preparing'
+    : tab === 'dispatched' ? 'dispatched'
     : tab === 'delivered' ? 'delivered'
     : tab === 'returns' ? 'returns'
     : tab === 'cancelled' ? 'cancelled'

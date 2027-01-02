@@ -1491,14 +1491,15 @@ export const DeliveryProvider = ({ children }) => {
    * elsewhere. A real network failure leaves `activeOrder` untouched, since
    * the backend never confirmed anything.
    */
-  const cancelOrder = async (order) => {
+  const cancelOrder = async (order, { reasonCode = 'other', reason = 'Cancelled by rider' } = {}) => {
     const orderId = order?.orderId || order?._id;
-    if (!orderId) return;
+    if (!orderId) return false;
 
     try {
       const res = await fetch(apiUrl(`/api/delivery/orders/${orderId}/cancel`), {
         method: 'POST',
-        headers: authHeaders(),
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reasonCode, reason: String(reason || '').trim() || 'Cancelled by rider' }),
       });
       const body = await res.json().catch(() => ({}));
 

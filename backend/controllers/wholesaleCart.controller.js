@@ -65,8 +65,11 @@ export const changeWholesaleCart = asyncHandler(async (req, res) => {
       const seller = product ? await Seller.findById(product.sellerId).populate('userId', 'isActive') : null;
       if (!product?.category) throw httpError(409, 'Wholesale product category unavailable');
       // Validate the submitted quantity before converting; booleans/null are invalid.
-      quoteWholesaleVariant(product, seller, variantId, req.body.qty);
-      const qty = req.method === 'POST' ? Number(existing?.qty || 0) + Number(req.body.qty) : Number(req.body.qty);
+      const submittedQty = Number(req.body.qty);
+      if (typeof req.body.qty === 'boolean' || req.body.qty === null || !Number.isSafeInteger(submittedQty) || submittedQty <= 0) {
+        throw httpError(400, 'Enter a valid whole number quantity');
+      }
+      const qty = req.method === 'POST' ? Number(existing?.qty || 0) + submittedQty : submittedQty;
       const quote = quoteWholesaleVariant(product, seller, variantId, qty);
       if (!existing && items.length >= 100) throw httpError(400, 'Wholesale cart supports at most 100 different variants');
       const line = { _id: existing?._id || new mongoose.Types.ObjectId(), ...(existing?.addedAt ? { addedAt: existing.addedAt } : {}), productId: product._id, variantId: quote.inventory.variantId, name: product.name, qty, price: quote.unitPrice, type: product.type, sellerId: seller._id, image: product.images?.[0] || '' };

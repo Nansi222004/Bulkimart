@@ -288,7 +288,7 @@ export const DeliveryAuthPage = () => {
                 disabled={busy}
                 style={{ fontSize: '13px', fontWeight: 600 }}
               >
-                Use Email to Sign In →
+                {isRegister ? 'Use Email to Register →' : 'Use Email to Sign In →'}
               </button>
             </div>
           </form>

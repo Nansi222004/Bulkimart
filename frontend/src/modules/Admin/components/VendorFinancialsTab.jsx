@@ -37,10 +37,10 @@ export const VendorFinancialsTab = ({ defaultSubTab = 'sales' }) => {
       if (currentSearch && currentSearch.trim()) query += `&search=${encodeURIComponent(currentSearch.trim())}`;
 
       const res = await fetch(apiUrl(query), { headers: getAuthHeader() });
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
       reportAuditWarning(body, res);
 
-      if (body.success) {
+      if (res.ok && body.success) {
         const items = Array.isArray(body.data) ? body.data : (body.data?.rows || body.rows || []);
         const summaryObj = body.summary || body.meta?.summary || body.data?.summary || null;
         setData(items);

@@ -168,7 +168,7 @@ export default function CheckoutScreen() {
   };
 
   // The COD handling fee appears only while Cash on Delivery is selected; online always shows zero.
-  const summary = paymentSummary(isUnified ? unified.data?.totals : serverCart?.pricing, { tipAmount, cod: paymentMethod === 'Cash on Delivery' });
+  const summary = paymentSummary((isUnified || (isDigitalCart && unified.data?.totals)) ? unified.data?.totals : serverCart?.pricing, { tipAmount, cod: paymentMethod === 'Cash on Delivery' });
   const grandTotalVal = summary.totalAmount;
   const items = unified.data ? unified.basketItems : getCartItems();
   const [fallbackSeller, setFallbackSeller] = useState(null);

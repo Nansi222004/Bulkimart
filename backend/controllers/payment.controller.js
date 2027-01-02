@@ -116,6 +116,7 @@ export const settle = async ({ payment, state, gatewayOrderId, paymentDetails, e
         const cancelled = await Order.find(fresh.groupRef ? { groupRef: fresh.groupRef, status: ORDER_STATUS.CANCELLED } : { _id: fresh.orderId, status: ORDER_STATUS.CANCELLED }).session(session);
         for (const order of cancelled) {
           const amountPaise = Math.round((fresh.groupRef ? order.pricing.totalAmount : fresh.amount) * 100);
+          if (amountPaise <= 0) continue;
           addRefundObligation(fresh, { key: `CANCEL:${order._id}`, orderId: order._id, gatewayOrderId, gatewayPaymentId: captureId, amountPaise, reason: 'Capture received for cancelled order' });
           await Order.updateOne({ _id: order._id, status: ORDER_STATUS.CANCELLED }, { $set: { refundPending: { amount: amountPaise / 100, reason: 'Capture received for cancelled order', markedAt: new Date() } } }, { session });
         }
