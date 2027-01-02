@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import PasswordInput from './PasswordInput';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { request as apiRequest } from '../api/client';
 import { Text, TextInput } from './ui';
@@ -95,10 +96,10 @@ export default function AccountPasswordSection({ user, onUpdated }) {
         <TextInput style={styles.input} value={emailOtp} onChangeText={(v) => setEmailOtp(v.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" placeholder="6-digit email verification code" placeholderTextColor="#94a3b8" />
       ) : null}
       {hasPassword ? (
-        <TextInput style={styles.input} value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry placeholder="Current password" placeholderTextColor="#94a3b8" />
+        <PasswordInput style={styles.input} value={currentPassword} onChangeText={setCurrentPassword} placeholder="Current password" placeholderTextColor="#94a3b8" />
       ) : null}
-      <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry placeholder={hasPassword ? 'New password (min 8 chars)' : 'Password (min 8 chars)'} placeholderTextColor="#94a3b8" />
-      <TextInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry placeholder="Confirm password" placeholderTextColor="#94a3b8" />
+      <PasswordInput style={styles.input} value={password} onChangeText={setPassword} placeholder={hasPassword ? 'New password (min 8 chars)' : 'Password (min 8 chars)'} placeholderTextColor="#94a3b8" />
+      <PasswordInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Confirm password" placeholderTextColor="#94a3b8" />
       <Pressable disabled={busy} onPress={handleSave} style={styles.saveBtn}>
         <Text style={styles.saveBtnText}>{busy ? 'Saving...' : (hasPassword ? 'Update Password' : 'Save Password')}</Text>
       </Pressable>

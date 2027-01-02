@@ -11,9 +11,10 @@ import Payment from '../models/Payment.js';
 import Product from '../models/Product.js';
 import Seller from '../models/Seller.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
+import { resolveCampaignPricesForProducts, campaignUnitPrice } from '../services/campaign.service.js';
 import { applyCouponCode, redeemCoupon } from '../services/coupon.service.js';
 import { openStoredEbook } from '../services/ebookStorage.service.js';
-import { mutateInventory, isUnlimitedDigital } from '../services/inventory.service.js';
+import { mutateInventory, isUnlimitedDigital, resolveInventoryItem } from '../services/inventory.service.js';
 import { httpError, created, ok } from '../utils/response.js';
 
 const round2 = (value) => Math.round(Number(value) * 100) / 100;
@@ -66,24 +67,34 @@ export const createDigitalOrder = asyncHandler(async (req, res) => {
   const activeSellerCount = await Seller.countDocuments({ _id: { $in: sellerIds }, status: 'approved', isActive: { $ne: false } });
   if (activeSellerCount !== sellerIds.length) throw httpError(409, 'One or more e-books are no longer available');
 
+  const campaignPrices = await resolveCampaignPricesForProducts(products.map((product) => product._id));
+
   const lines = cart.items.map((line) => {
     const product = byId.get(String(line.productId));
     const file = product?.digital?.file;
     if (!product || product.isDeleted || !product.isActive || product.status !== 'approved' || file?.status !== 'uploaded') {
       throw httpError(409, `"${line.name}" is no longer available`);
     }
-    const variant = product.variants?.find((entry) => !line.variantId || String(entry._id) === String(line.variantId));
-    if (!variant || Number(variant.price) <= 0) throw httpError(409, `"${product.name}" has invalid pricing`);
-    if (!isUnlimitedDigital(product) && !(Number(variant.stock) >= 1)) throw httpError(409, `"${product.name}" is sold out`);
+    let inventory;
+    try {
+      inventory = resolveInventoryItem(product, line.variantId, { allowLegacyPrimary: !line.variantId });
+    } catch {
+      throw httpError(409, `"${product.name}" variant is unavailable`);
+    }
+    const deal = campaignPrices.get(String(product._id));
+    const unitPrice = deal ? campaignUnitPrice(inventory.price, deal.discountValue) : inventory.price;
+    if (Number(unitPrice) <= 0) throw httpError(409, `"${product.name}" has invalid pricing`);
+    if (!isUnlimitedDigital(product) && !(Number(inventory.stock) >= 1)) throw httpError(409, `"${product.name}" is sold out`);
     return {
       productId: product._id,
-      variantId: variant._id,
-      sku: variant.sku,
-      variantName: variant.name,
+      variantId: inventory.variantId,
+      sku: inventory.sku,
+      variantName: inventory.variantName,
       name: product.name,
       image: product.images?.[0] || '',
       qty: 1,
-      price: Number(variant.price),
+      price: Number(unitPrice),
+      ...(deal ? { campaignId: deal.campaignId } : {}),
       sellerId: product.sellerId,
       categoryId: product.category,
       type: product.type,

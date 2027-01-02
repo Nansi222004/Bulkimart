@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import PasswordInput from './PasswordInput';
 import { sendEmailOtpApi, setAccountPasswordApi } from '../utils/emailPasswordAuth';
 
 export default function AccountPasswordCard({ user, token, portal = 'user', onUpdated }) {
@@ -122,18 +123,18 @@ export default function AccountPasswordCard({ user, token, portal = 'user', onUp
         {hasPassword && (
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Current Password</label>
-            <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Enter current password" className={inputCls} />
+            <PasswordInput value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Enter current password" className={inputCls} />
           </div>
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">{hasPassword ? 'New Password' : 'Password'}</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 characters" className={inputCls} />
+            <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 characters" className={inputCls} />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
-            <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className={inputCls} />
+            <PasswordInput value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className={inputCls} />
           </div>
         </div>
 

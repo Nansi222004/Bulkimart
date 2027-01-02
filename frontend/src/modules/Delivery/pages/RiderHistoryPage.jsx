@@ -29,20 +29,28 @@ export const RiderHistoryPage = () => {
   const { fetchRiderHistory, triggerToast } = useDelivery();
 
   const [filter, setFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ page: 1, pages: 1, total: 0 });
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Reload only when the filter changes, and ignore a response for a filter the
+  // Reload only when the filter or page changes, and ignore a response for a filter/page the
   // rider has already left, so the list never flickers or shows stale rows.
   const fetcher = useRef(fetchRiderHistory), toast = useRef(triggerToast);
   fetcher.current = fetchRiderHistory; toast.current = triggerToast;
-  const load = useCallback(async (type, isCurrent) => {
+  const load = useCallback(async (type, targetPage, isCurrent) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetcher.current({ type });
-      if (isCurrent()) setItems(res.data || []);
+      const res = await fetcher.current({ type, page: targetPage });
+      if (isCurrent()) {
+        setItems(res.data || []);
+        const total = Number(res.meta?.total ?? (res.data || []).length);
+        const limit = Number(res.meta?.limit ?? 20);
+        const pages = Math.max(1, Number(res.meta?.pages ?? res.meta?.totalPages ?? Math.ceil(total / limit)));
+        setMeta({ page: Number(res.meta?.page ?? targetPage), pages, total });
+      }
     } catch (err) {
       if (!isCurrent()) return;
       setError(err.message || 'Could not load history');
@@ -52,11 +60,13 @@ export const RiderHistoryPage = () => {
     }
   }, []);
 
+  useEffect(() => { setPage(1); }, [filter]);
+
   useEffect(() => {
     let current = true;
-    load(filter, () => current);
+    load(filter, page, () => current);
     return () => { current = false; };
-  }, [filter, load]);
+  }, [filter, page, load]);
 
   return (
     <div className="delivery-earnings-wrapper">
@@ -94,27 +104,42 @@ export const RiderHistoryPage = () => {
         )}
 
         {!loading && !error && items.length > 0 && (
-          <div className="delivery-transaction-list">
-            {items.map((item) => {
-              const meta = TYPE_META[item.type] || { label: item.type, icon: '•' };
-              return (
-                <div key={item.id} className="delivery-txn-row">
-                  <div className="txn-left">
-                    <span className="txn-icon">{item.kind === 'parcel' && item.type === 'DELIVERED' ? '📦' : meta.icon}</span>
-                    <div className="txn-meta">
-                      <span className="txn-title">{meta.label}</span>
-                      <span className="txn-time">{formatDateTime(item.timestamp)} • {item.kind === 'return_pickup' ? 'Return pickup' : item.kind === 'parcel' ? 'Parcel' : 'Order'} {item.orderNo}</span>
+          <>
+            <div className="delivery-transaction-list">
+              {items.map((item) => {
+                const meta = TYPE_META[item.type] || { label: item.type, icon: '•' };
+                return (
+                  <div key={item.id} className="delivery-txn-row">
+                    <div className="txn-left">
+                      <span className="txn-icon">{item.kind === 'parcel' && item.type === 'DELIVERED' ? '📦' : meta.icon}</span>
+                      <div className="txn-meta">
+                        <span className="txn-title">{meta.label}</span>
+                        <span className="txn-time">{formatDateTime(item.timestamp)} • {item.kind === 'return_pickup' ? 'Return pickup' : item.kind === 'parcel' ? 'Parcel' : 'Order'} {item.orderNo}</span>
+                      </div>
+                    </div>
+                    <div className="txn-right">
+                      {typeof item.amount === 'number' && (
+                        <span className="txn-amount">₹{item.amount}</span>
+                      )}
                     </div>
                   </div>
-                  <div className="txn-right">
-                    {typeof item.amount === 'number' && (
-                      <span className="txn-amount">₹{item.amount}</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+            {meta.pages > 1 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 12, marginTop: 10, borderTop: '1px solid var(--border)' }}>
+                <button type="button" className="delivery-filter-pill-btn" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                  Previous
+                </button>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  Page {meta.page} of {meta.pages}
+                </span>
+                <button type="button" className="delivery-filter-pill-btn" disabled={page >= meta.pages} onClick={() => setPage((p) => Math.min(meta.pages, p + 1))}>
+                  Next
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

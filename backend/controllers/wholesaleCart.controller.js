@@ -14,10 +14,18 @@ export const wholesaleCartView = async (req) => {
   assertWholesaleBuyer(req);
   let destination = req.query.lat !== undefined && req.query.lng !== undefined ? { lat: Number(req.query.lat), lng: Number(req.query.lng) } : undefined;
   if (destination && (!Number.isFinite(destination.lat) || !Number.isFinite(destination.lng) || Math.abs(destination.lat) > 90 || Math.abs(destination.lng) > 180)) throw httpError(400, 'Invalid delivery coordinates');
+  if (req.query.pincode !== undefined || req.query.state !== undefined) {
+    destination = { ...(destination || {}), pincode: String(req.query.pincode || '').slice(0, 6), state: String(req.query.state || '').slice(0, 60) };
+  }
   try {
     if (req.query.addressId) {
       const address = await resolveShippingAddress({ user: req.user, addressId: req.query.addressId });
-      destination = address.lat !== undefined && address.lng !== undefined ? { lat: address.lat, lng: address.lng } : undefined;
+      destination = {
+        ...(address.lat !== undefined && address.lng !== undefined ? { lat: address.lat, lng: address.lng } : {}),
+        ...(address.pincode ? { pincode: String(address.pincode).slice(0, 6) } : {}),
+        ...(address.state ? { state: String(address.state).slice(0, 60) } : {}),
+      };
+      if (!Object.keys(destination).length) destination = undefined;
     }
     const composed = await buildFulfilmentGroups({ userId: req.user._id, user: req.user, destination, purchaseMode: 'wholesale' });
     return { ...composed, quoteHash: wholesaleQuoteHash(composed), salesChannel: 'wholesale', valid: true };

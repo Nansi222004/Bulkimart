@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import PasswordInput from './PasswordInput';
 import RegistrationTerms from './RegistrationTerms';
 import {
   forgotPasswordApi,
@@ -211,11 +212,11 @@ export default function EmailPasswordAuthPanel({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 characters" className={inputCls} />
+                <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 characters" className={inputCls} />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
-                <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className={inputCls} />
+                <PasswordInput value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className={inputCls} />
               </div>
               <button type="submit" disabled={busy} className={primaryBtnCls}>
                 {busy ? 'Resetting...' : 'Reset Password'}
@@ -302,13 +303,13 @@ export default function EmailPasswordAuthPanel({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={isRegister ? 'Min 8 characters' : 'Enter your password'} className={inputCls} />
+            <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder={isRegister ? 'Min 8 characters' : 'Enter your password'} className={inputCls} />
           </div>
 
           {isRegister && (
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
-              <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className={inputCls} />
+              <PasswordInput value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter password" className={inputCls} />
             </div>
           )}
 

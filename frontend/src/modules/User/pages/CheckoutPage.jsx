@@ -298,7 +298,7 @@ const CheckoutPage = () => {
    * would understate the bill on the screen where the bill matters most.
    */
   // The COD handling fee appears only while Cash on Delivery is selected; online always shows zero.
-  const summary = paymentSummary(isUnified ? unified.data?.totals : serverCart?.pricing, { tipAmount, cod: paymentMethod === 'Cash on Delivery' });
+  const summary = paymentSummary((isUnified || (isDigitalCart && unified.data?.totals)) ? unified.data?.totals : serverCart?.pricing, { tipAmount, cod: paymentMethod === 'Cash on Delivery' });
   const grandTotalVal = summary.totalAmount;
   const channelItems = getCartItems();
   const items = unified.data ? unified.basketItems : channelItems;

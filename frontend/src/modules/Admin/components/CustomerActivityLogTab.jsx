@@ -60,11 +60,17 @@ export const CustomerActivityLogTab = () => {
   useEffect(() => { setDistrictFilter('All'); }, [stateFilter]);
 
   useEffect(() => {
-    fetchCustomerActivityLog({
-      state: stateFilter === 'All' ? undefined : stateFilter,
-      district: districtFilter === 'All' ? undefined : districtFilter,
-    });
-  }, [stateFilter, districtFilter, fetchCustomerActivityLog]);
+    const t = setTimeout(() => {
+      fetchCustomerActivityLog({
+        state: stateFilter === 'All' ? undefined : stateFilter,
+        district: districtFilter === 'All' ? undefined : districtFilter,
+        search: search.trim() || undefined,
+        action: actionFilter === 'All' ? undefined : actionFilter,
+        limit: 100,
+      });
+    }, search ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [stateFilter, districtFilter, search, actionFilter, fetchCustomerActivityLog]);
 
   // Bug #196 fix: if no state is selected, gather all known districts across all states
   // so the dropdown is always clickable and functional.

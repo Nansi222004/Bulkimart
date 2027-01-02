@@ -48,7 +48,13 @@ export const WriteReviewPage = ({ productId, onBack }) => {
     setLoading(true);
 
     fetch(apiUrl(`/api/products/${productId}`))
-      .then((res) => res.json())
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data?.success === false) {
+          throw new Error(data?.message || 'Could not load product details');
+        }
+        return data;
+      })
       .then((data) => {
         if (!cancelled) {
           setProduct(data.product || data);

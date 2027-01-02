@@ -48,6 +48,14 @@ const OrdersPage = () => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [channelFilter, setChannelFilter] = useState('all');
+  useEffect(() => {
+    const type = channelFilter === 'Quick' ? 'grocery' : channelFilter === 'Shop All' ? 'ecommerce' : '';
+    const salesChannel = channelFilter === 'Wholesale' ? 'wholesale' : '';
+    const timer = setTimeout(() => {
+      fetchOrders({ page: 1, status: statusFilter, type, salesChannel, search: searchQuery });
+    }, searchQuery ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [statusFilter, channelFilter, searchQuery, fetchOrders]);
   const [pushDismissed, setPushDismissed] = useState(() => {
     return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('push_prompt_dismissed') === 'true' : false;
   });

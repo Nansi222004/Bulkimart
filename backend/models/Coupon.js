@@ -92,6 +92,7 @@ couponSchema.index(
 /** True when the code itself is live — before any cart-specific checks. */
 couponSchema.methods.isLive = function () {
   const now = new Date();
+  if (this.isDeleted) return false;
   if (!this.isActive) return false;
   if (this.startsAt && this.startsAt > now) return false;
   if (this.expiresAt && this.expiresAt < now) return false;

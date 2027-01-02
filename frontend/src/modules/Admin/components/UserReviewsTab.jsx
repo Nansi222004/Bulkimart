@@ -33,25 +33,24 @@ const STATUS_LABEL = {
 export const UserReviewsTab = () => {
   const ui = useFeedback();
   const {
-    reviewsList, reviewsLoading, reviewsError,
+    reviewsList, reviewsLoading, reviewsError, reviewsMeta,
     reviewStatusFilter, setReviewStatusFilter,
     fetchCustomerReviews, updateCustomerReviewStatus, deleteCustomerReview,
   } = useAdmin();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterRating, setFilterRating] = useState('All');
+  const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState(null);
 
-  useEffect(() => {
-    const t = setTimeout(() => { fetchCustomerReviews(searchQuery, reviewStatusFilter); }, searchQuery ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [searchQuery, reviewStatusFilter, fetchCustomerReviews]);
+  useEffect(() => { setPage(1); }, [searchQuery, reviewStatusFilter, filterRating]);
 
-  // Status and search are the server's; the star filter is a local narrowing
-  // of what came back.
-  const filteredReviews = reviewsList.filter(
-    (r) => filterRating === 'All' || String(r.rating) === filterRating
-  );
+  useEffect(() => {
+    const t = setTimeout(() => { fetchCustomerReviews(searchQuery, reviewStatusFilter, page, filterRating); }, searchQuery ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [searchQuery, reviewStatusFilter, page, filterRating, fetchCustomerReviews]);
+
+  const filteredReviews = reviewsList;
 
   const act = async (id, fn) => {
     setBusyId(id);
@@ -208,6 +207,19 @@ export const UserReviewsTab = () => {
           ))
         )}
       </div>
+      {!reviewsLoading && !reviewsError && (reviewsMeta?.pages || 1) > 1 && (
+        <div className="admin-action-row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+          <button type="button" className="admin-btn-sm details" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            Previous
+          </button>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#64748b' }}>
+            Page {reviewsMeta?.page || page} of {reviewsMeta?.pages || 1} ({reviewsMeta?.total || 0} total)
+          </span>
+          <button type="button" className="admin-btn-sm details" disabled={page >= (reviewsMeta?.pages || 1)} onClick={() => setPage((p) => Math.min(reviewsMeta?.pages || 1, p + 1))}>
+            Next
+          </button>
+        </div>
+      )}
     </>
   );
 };

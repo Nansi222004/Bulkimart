@@ -24,6 +24,7 @@ import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import Notification from '../models/Notification.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
+import { escapeRegex } from '../utils/regex.js';
 import { recordFunnelEvent } from '../services/funnelTracking.service.js';
 import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { mediaContext } from '../services/media.service.js';
@@ -757,8 +758,14 @@ export const getSellerOrders = asyncHandler(async (req, res) => {
     filter._id = new mongoose.Types.ObjectId(req.params.id);
   }
   if (req.query.status === 'pending') filter.status = { $in: SELLER_PENDING_STATUSES };
+  else if (req.query.status === 'returns') filter.status = { $in: ['return_requested', 'returned', 'refunded'] };
+  else if (req.query.status === 'cancelled') filter.status = { $in: ['cancelled', 'rejected'] };
   else if (req.query.status && req.query.status !== 'all') filter.status = req.query.status;
   if (CHANNELS.includes(req.query.type)) filter.type = req.query.type;
+  if (req.query.search && String(req.query.search).trim()) {
+    const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
+    filter.$or = [{ orderNo: rx }, { 'shippingAddress.name': rx }, { 'items.name': rx }];
+  }
 
   const actionableQueue = ['pending', ORDER_STATUS.PLACED].includes(req.query.status) && !req.params.id;
   const [history] = await Order.aggregate([{ $match: filter },

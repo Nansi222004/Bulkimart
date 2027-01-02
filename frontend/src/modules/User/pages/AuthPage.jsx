@@ -259,7 +259,7 @@ const AuthPage = () => {
             onSuccess={async (data) => {
               if (!isLogin && referralCode) forgetReferralCode('customer');
               await completeUserAuthSession(data);
-              setActiveNav('home');
+              if (window.location.pathname === '/') setActiveNav('home');
             }}
           />
         ) : step === 'phone' ? (

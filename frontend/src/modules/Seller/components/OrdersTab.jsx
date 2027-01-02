@@ -153,9 +153,21 @@ export const OrdersTab = ({ detailPage = false }) => {
   };
 
   useEffect(() => { if (!detailPage) setOrderListState?.({ tab, search: searchQuery, scope: orderScope }); }, [tab, searchQuery, orderScope, detailPage]);
-  // Always load every status: the summary cards count this list, and the tabs
-  // filter it locally. Fetching only pending orders zeroed the other cards.
-  useEffect(() => { if (!detailPage) fetchSellerOrders?.('all', page); }, [detailPage, page, fetchSellerOrders]);
+  const serverStatusForTab = (tab === 'pending' || tab === 'new') ? 'pending'
+    : tab === 'placed' ? 'placed'
+    : tab === 'confirmed' ? 'confirmed'
+    : tab === 'delivered' ? 'delivered'
+    : tab === 'returns' ? 'returns'
+    : tab === 'cancelled' ? 'cancelled'
+    : 'all';
+  useEffect(() => { setPage(1); }, [serverStatusForTab, searchQuery]);
+  useEffect(() => {
+    if (detailPage) return;
+    const timer = setTimeout(() => {
+      fetchSellerOrders?.(serverStatusForTab, page, searchQuery);
+    }, searchQuery ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [detailPage, page, serverStatusForTab, searchQuery, fetchSellerOrders]);
   // Follow the page that actually loaded (a reload elsewhere, e.g. after an order action), so Next/Previous
   // move from what is on screen. Skipped on errors, which report page 1 without loading it.
   useEffect(() => {

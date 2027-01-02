@@ -142,9 +142,11 @@ export const SellerReturnsTab = ({ onDetailChange } = {}) => {
     setListError('');
     const current = () => alive.current && epoch === generation.current && sessionToken === token();
     try {
+      const isHybrid = selectedTypes && selectedTypes.includes('ecommerce') && selectedTypes.includes('quick');
+      const channelParam = isHybrid ? `&type=${activeMode === 'quick' ? 'grocery' : 'ecommerce'}` : '';
       let page = 1, pages = 1, rows = [], counts = null;
       do {
-        const qs = `?limit=100&page=${page}${statusFilter !== 'all' ? `&status=${statusFilter}` : ''}`;
+        const qs = `?limit=100&page=${page}${statusFilter !== 'all' ? `&status=${statusFilter}` : ''}${channelParam}`;
         const res = await boundedFetch(apiUrl(`/api/sellers/returns${qs}`), { headers: { Authorization: 'Bearer ' + sessionToken } });
         const body = await res.json();
         if (!current()) return;
@@ -158,7 +160,7 @@ export const SellerReturnsTab = ({ onDetailChange } = {}) => {
     } finally {
       if (current()) setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, activeMode, selectedTypes]);
 
   useEffect(() => {
     alive.current = true; load();

@@ -1,12 +1,16 @@
 import mongoose from 'mongoose';
 import Coupon, { DISCOUNT_TYPE } from '../models/Coupon.js';
 import CouponRedemption from '../models/CouponRedemption.js';
+import Product from '../models/Product.js';
+import Seller from '../models/Seller.js';
 import { loadReconciledCart } from './cart.controller.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, created, paginated, getPagination, httpError } from '../utils/response.js';
 import { evaluateCoupon, applyCouponCode, buildEvaluationContext } from '../services/coupon.service.js';
 import { priceOrder } from '../services/pricing.service.js';
-import { CHANNEL, CHANNELS } from '../constants/enums.js';
+import { quickDeliveryDistanceKm } from '../services/radius.service.js';
+import { checkCartSameDayEligibility } from '../services/sameDay.service.js';
+import { CHANNEL, CHANNELS, DELIVERY_MODE } from '../constants/enums.js';
 import { escapeRegex } from "../utils/regex.js";
 import { istDay } from '../utils/istYmd.js';
 import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
@@ -19,15 +23,44 @@ import { assertDirectDeleteAllowed, executeDirectSoftDelete } from '../services/
    ========================================================================== */
 
 /** Build the same priced cart the cart screen shows, so quotes always match. */
-const loadCartContext = async (user, channel) => {
+const loadCartContext = async (user, channel, { lat, lng, deliveryMode } = {}) => {
   const { items } = await loadReconciledCart(user._id, channel, { persist: false });
+  const allDigital = items.length > 0 && items.every((item) => item.fulfillmentType === 'digital');
+  const numLat = lat !== undefined && lat !== null && lat !== '' ? Number(lat) : NaN;
+  const numLng = lng !== undefined && lng !== null && lng !== '' ? Number(lng) : NaN;
+  const destination = Number.isFinite(numLat) && Number.isFinite(numLng) ? { lat: numLat, lng: numLng } : null;
 
-  const base = quotePricing(items, user);
-  return { items, subtotal: base.subtotal, deliveryCharge: items.every(item => item.fulfillmentType === 'digital') ? 0 : base.deliveryCharge };
+  let sameDayChosen = null;
+  if (channel === CHANNEL.ECOM && items.length > 0 && destination && !allDigital && deliveryMode === DELIVERY_MODE.SAME_DAY) {
+    const lines = [];
+    const sellers = new Map();
+    for (const i of items) {
+      const key = String(i.sellerId);
+      if (!sellers.has(key)) sellers.set(key, await Seller.findById(i.sellerId).lean());
+      lines.push({
+        product: await Product.findById(i.productId).select('type stock sellerId sameDay').lean(),
+        seller: sellers.get(key),
+        qty: i.qty,
+      });
+    }
+    const verdict = await checkCartSameDayEligibility({ lines, destination });
+    if (verdict?.available) sameDayChosen = verdict;
+  }
+
+  let distanceKm;
+  if (sameDayChosen) {
+    distanceKm = sameDayChosen.distanceKm;
+  } else if (channel === CHANNEL.GROCERY && items.length > 0 && destination) {
+    const firstSeller = await Seller.findById(items[0].sellerId).select('businessName storeDetails serviceRadiusKm quickRadiusKm').lean();
+    distanceKm = quickDeliveryDistanceKm(firstSeller, destination);
+  }
+
+  const base = quotePricing(items, user, null, sameDayChosen, distanceKm);
+  return { items, subtotal: base.subtotal, deliveryCharge: allDigital ? 0 : base.deliveryCharge, sameDayChosen, distanceKm };
 };
 
-const quotePricing = (items, user, applied = null) => {
-  const priced = priceOrder(items, user, applied);
+const quotePricing = (items, user, applied = null, sameDay = null, distanceKm) => {
+  const priced = priceOrder(items, user, applied, sameDay, distanceKm);
   if (items.length && items.every(item => item.fulfillmentType === 'digital')) {
     return { ...priced, deliveryCharge: 0, standardFee: 0,
       totalAmount: Math.round(Math.max(0, priced.subtotal - priced.discount - priced.couponDiscount) * 100) / 100 };
@@ -39,10 +72,10 @@ const quotePricing = (items, user, applied = null) => {
 // @route   POST /api/coupons/validate
 // @access  Private
 export const validateCoupon = asyncHandler(async (req, res) => {
-  const { code, channel = CHANNEL.ECOM } = req.body;
+  const { code, channel = CHANNEL.ECOM, lat, lng, deliveryMode } = req.body;
   if (!CHANNELS.includes(channel)) throw httpError(400, `Unknown storefront "${channel}"`);
 
-  const ctx = await loadCartContext(req.user, channel);
+  const ctx = await loadCartContext(req.user, channel, { lat, lng, deliveryMode });
   if (ctx.items.length === 0) throw httpError(400, 'Your cart is empty');
 
   const result = await applyCouponCode(code, { ...ctx, user: req.user });
@@ -53,8 +86,8 @@ export const validateCoupon = asyncHandler(async (req, res) => {
     return ok(res, { valid: false, reason: result.reason }, result.reason);
   }
 
-  const pricing = quotePricing(ctx.items, req.user, result);
-  const base = quotePricing(ctx.items, req.user);
+  const pricing = quotePricing(ctx.items, req.user, result, ctx.sameDayChosen, ctx.distanceKm);
+  const base = quotePricing(ctx.items, req.user, null, ctx.sameDayChosen, ctx.distanceKm);
 
   return ok(res, {
     valid: true,
@@ -85,11 +118,15 @@ export const getAvailableCoupons = asyncHandler(async (req, res) => {
     ],
   }).sort({ minOrderValue: 1, createdAt: -1, _id: 1 });
 
-  const ctx = await loadCartContext(req.user, channel);
+  const ctx = await loadCartContext(req.user, channel, {
+    lat: req.query.lat,
+    lng: req.query.lng,
+    deliveryMode: req.query.deliveryMode,
+  });
 
   // Batch the per-coupon lookups once instead of twice per coupon.
   const batch = await buildEvaluationContext(req.user._id, coupons.map((c) => c._id));
-  const base = quotePricing(ctx.items, req.user);
+  const base = quotePricing(ctx.items, req.user, null, ctx.sameDayChosen, ctx.distanceKm);
 
   // Each one is evaluated against the real cart, so the list can say exactly
   // why a code is not usable yet instead of hiding it.
@@ -121,7 +158,7 @@ export const getAvailableCoupons = asyncHandler(async (req, res) => {
       expiresAt: c.expiresAt,
       applicable: r.ok,
       reason: r.ok ? null : r.reason,
-      savingNow: r.ok ? Math.round(Math.max(0, base.totalAmount - quotePricing(ctx.items, req.user, r).totalAmount) * 100) / 100 : 0,
+      savingNow: r.ok ? Math.round(Math.max(0, base.totalAmount - quotePricing(ctx.items, req.user, r, ctx.sameDayChosen, ctx.distanceKm).totalAmount) * 100) / 100 : 0,
       freeShipping: r.ok ? r.freeShipping : false,
       threshold,
       shopMore: c.products?.length === 1 ? { type: 'product', id: String(c.products[0]) }

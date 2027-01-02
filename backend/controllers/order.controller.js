@@ -24,6 +24,7 @@ import { riderRouteTo } from '../services/parcelRiderRoute.service.js';
 import DeliveryPartner from '../models/DeliveryPartner.js';
 import { asyncHandler } from '../middlewares/error.middleware.js';
 import { ok, created, paginated, getPagination, httpError } from '../utils/response.js';
+import { escapeRegex } from '../utils/regex.js';
 import { resolveProductGst, calculateProductGst } from '../services/productGst.service.js';
 import { priceOrder, resolveDeliveryType } from '../services/pricing.service.js';
 import { applyCouponCode, redeemCoupon, releaseCoupon } from '../services/coupon.service.js';
@@ -1160,15 +1161,16 @@ const withoutHiddenOrderFields = (order) => {
 export const getMyOrders = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
   const filter = { userId: req.user._id };
-  if (req.query.status) filter.status = req.query.status;
-  // Optional, unlike the product listing: a history holding every storefront is
-  // genuinely useful, and each row already carries a badge saying where it came
-  // from. This is here for when a per-storefront view is wanted.
-  if (CHANNELS.includes(req.query.type)) filter.type = req.query.type;
-  // Optional, unlike the product listing: an order history with everything in it
-  // is genuinely useful, and the badge on each row already says which storefront
-  // it came from. The filter is here for a per-storefront view when one is wanted.
-  if (CHANNELS.includes(req.query.type)) filter.type = req.query.type;
+  if (req.query.status && req.query.status !== 'all') filter.status = req.query.status;
+  if (req.query.salesChannel === 'wholesale' || req.query.type === 'wholesale') {
+    filter.salesChannel = 'wholesale';
+  } else if (CHANNELS.includes(req.query.type)) {
+    filter.type = req.query.type;
+  }
+  if (req.query.search && String(req.query.search).trim()) {
+    const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
+    filter.$or = [{ orderNo: rx }, { 'items.name': rx }];
+  }
 
   const [history] = await Order.aggregate([{ $match: filter }, ...orderHistoryPaymentStages(),
     { $facet: { rows: [{ $sort: { createdAt: -1 } }, { $skip: skip }, { $limit: limit }], count: [{ $count: 'total' }] } }]);

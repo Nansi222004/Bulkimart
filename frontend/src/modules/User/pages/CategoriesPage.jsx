@@ -85,8 +85,8 @@ const CategoriesPage = () => {
   };
 
   const visibleProducts = useMemo(
-    () => products.filter((product) => !sponsoredIds.includes(String(product._id))),
-    [products, sponsoredIds],
+    () => (page === 1 ? products.filter((product) => !sponsoredIds.includes(String(product._id))) : products),
+    [products, sponsoredIds, page],
   );
 
   // A category was asked for but the category list is still on its way.

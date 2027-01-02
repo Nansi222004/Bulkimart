@@ -98,10 +98,10 @@ export const loadReconciledCart = async (userId, channel, { persist = true } = {
       line.returnOption = option;
       mutated = true;
     }
-    if (line.name !== p.name || line.image !== p.images?.[0] || line.mrp !== p.mrp) {
+    if (line.name !== p.name || line.image !== p.images?.[0] || line.mrp !== inventory.mrp) {
       line.name = p.name;
       line.image = p.images?.[0] || '';
-      line.mrp = p.mrp;
+      line.mrp = inventory.mrp;
       mutated = true;
     }
 

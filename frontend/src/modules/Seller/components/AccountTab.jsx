@@ -53,10 +53,10 @@ export const AccountTab = () => {
           <div style={{ padding: 16 }}>
             <div className="finance-bank-card">
               <div className="finance-bank-header">Connected Payout Account</div>
-              <div className="finance-bank-number">{bankForm.accountNumber ? `•••• ${String(bankForm.accountNumber).slice(-4)}` : 'No payout account saved'}</div>
+              <div className="finance-bank-number">{(bankForm.accountNumber || sellerProfile?.bankDetails?.accountNumber) ? `•••• ${String(bankForm.accountNumber || sellerProfile?.bankDetails?.accountNumber).slice(-4)}` : 'No payout account saved'}</div>
               <div className="finance-bank-footer">
-                <span>{bankForm.holderName || '—'}</span>
-                <span>{bankForm.bankName || '—'}</span>
+                <span>{bankForm.holderName || sellerProfile?.bankDetails?.accountHolderName || '—'}</span>
+                <span>{bankForm.bankName || sellerProfile?.bankDetails?.bankName || '—'}</span>
               </div>
             </div>
           </div>
@@ -157,7 +157,7 @@ export const AccountTab = () => {
           <div className="dashboard-identity-card" style={{ margin: 0, marginBottom: 16 }}>
             <img src={productHoney} alt="Store Profile" className="dashboard-avatar" />
             <div className="dashboard-identity-details">
-              <h3 className="dashboard-store-name">{bizForm.storeName || 'Your store'}</h3>
+              <h3 className="dashboard-store-name">{bizForm.storeName || sellerProfile?.storeDetails?.name || sellerProfile?.businessName || 'Your store'}</h3>
               <span className="verified-badge" style={{ display: 'inline-block', marginTop: 4 }}>{sellerProfile?.status === 'approved' ? '✓ Verified Seller' : 'Verification in progress'}</span>
             </div>
           </div>

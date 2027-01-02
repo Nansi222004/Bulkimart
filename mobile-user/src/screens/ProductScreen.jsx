@@ -260,7 +260,7 @@ function ProductDetail({ product, routeMode, routeVariant, close }) {
     const first = productVariants[0];
     setSelectedVariantId(productVariants.some(item => String(item.id || item._id) === routeVariant) ? routeVariant : first ? String(first.id || first._id || '') : '');
   }, [product.id, loadedProductId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setQty(getItemQty(product.id, selectedVariantId)), [product.id, selectedVariantId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setQty(getItemQty(product.id, selectedVariantId)), [product.id, selectedVariantId, serverCart?.items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Coupons for this storefront (same endpoint the cart uses)
   const couponChannel = product.type === 'grocery' ? 'grocery' : 'ecommerce';

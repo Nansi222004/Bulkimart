@@ -184,7 +184,9 @@ export default function LoginScreen() {
               <AppButton small variant="ghost" title="Change number" disabled={busy} onPress={resetOtpStep} />
               <AppButton small variant="ghost" title={timer > 0 ? `Resend OTP in ${timer}s` : 'Resend OTP'} disabled={timer > 0 || busy} onPress={handleSend} />
             </View>
-            <AppButton small variant="ghost" title="SMS not arriving? Verify via Email OTP" disabled={busy} onPress={() => { sms.stop(); setOtpSent(false); setAuthMethod('email_otp'); setOtpError(''); }} />
+            {!isRegister ? (
+              <AppButton small variant="ghost" title="SMS not arriving? Verify via Email OTP" disabled={busy} onPress={() => { sms.stop(); setOtpSent(false); setAuthMethod('email_otp'); setOtpError(''); }} />
+            ) : null}
           </>
         )}
 

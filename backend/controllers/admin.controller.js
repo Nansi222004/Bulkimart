@@ -590,7 +590,7 @@ export const listProducts = asyncHandler(async (req, res) => {
 
   const baseFilter = { isDeleted: false };
   if (status && status !== 'all') baseFilter.status = status;
-  if (type) baseFilter.type = type;
+  if (type) baseFilter.$or = [{ type }, { channels: type }];
   if (sellerId) baseFilter.sellerId = sellerId;
   if (search) baseFilter.name = new RegExp(escapeRegex(search), 'i');
 
@@ -1907,7 +1907,7 @@ export const getConsumerStats = asyncHandler(async (req, res) => {
  */
 export const getCustomerActivityLog = asyncHandler(async (req, res) => {
   const cap = Math.min(Number(req.query.limit) || 50, 200);
-  const { state, district } = req.query;
+  const { state, district, search, action } = req.query;
 
   let allowedIds = null;
   const locationByUserId = new Map();
@@ -1939,23 +1939,34 @@ export const getCustomerActivityLog = asyncHandler(async (req, res) => {
     }
   }
 
-  const walletMatch = { roles: 'buyer', 'wallet.transactions.0': { $exists: true }, ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
+  const searchRx = search && String(search).trim() ? new RegExp(escapeRegex(String(search).trim()), 'i') : null;
+  const searchClause = searchRx ? { $or: [{ name: searchRx }, { phone: searchRx }] } : {};
+  const walletMatch = { roles: 'buyer', 'wallet.transactions.0': { $exists: true }, ...(allowedIds ? { _id: { $in: allowedIds } } : {}), ...searchClause };
   // Profile-update rows only for real customers: seller and rider logins also carry the buyer role.
-  const accountFilter = { ...(await customerAudienceFilter()), ...(allowedIds ? { _id: { $in: allowedIds } } : {}) };
+  const accountFilter = { ...(await customerAudienceFilter()), ...(allowedIds ? { _id: { $in: allowedIds } } : {}), ...searchClause };
+
+  const wantWallet = !action || action === 'All' || action === 'wallet_credit' || action === 'wallet_debit';
+  const wantAccount = !action || action === 'All' || action === 'account_update';
+  const txnTypeFilter = action === 'wallet_credit' ? 'credit' : action === 'wallet_debit' ? 'debit' : null;
 
   const [walletEvents, recentlyUpdated] = await Promise.all([
-    User.aggregate([
-      { $match: walletMatch },
-      { $unwind: '$wallet.transactions' },
-      { $sort: { 'wallet.transactions.createdAt': -1 } },
-      { $limit: cap },
-      { $project: {
-        userId: '$_id', userName: '$name', userPhone: '$phone',
-        txnType: '$wallet.transactions.type', amount: '$wallet.transactions.amount',
-        description: '$wallet.transactions.description', timestamp: '$wallet.transactions.createdAt',
-      } },
-    ]),
-    User.find(accountFilter).sort({ updatedAt: -1 }).limit(cap).select('name phone updatedAt createdAt').lean(),
+    wantWallet
+      ? User.aggregate([
+        { $match: walletMatch },
+        { $unwind: '$wallet.transactions' },
+        ...(txnTypeFilter ? [{ $match: { 'wallet.transactions.type': txnTypeFilter } }] : []),
+        { $sort: { 'wallet.transactions.createdAt': -1 } },
+        { $limit: cap },
+        { $project: {
+          userId: '$_id', userName: '$name', userPhone: '$phone',
+          txnType: '$wallet.transactions.type', amount: '$wallet.transactions.amount',
+          description: '$wallet.transactions.description', timestamp: '$wallet.transactions.createdAt',
+        } },
+      ])
+      : Promise.resolve([]),
+    wantAccount
+      ? User.find(accountFilter).sort({ updatedAt: -1 }).limit(cap).select('name phone updatedAt createdAt').lean()
+      : Promise.resolve([]),
   ]);
 
   const walletRows = walletEvents.map((w) => ({
@@ -2062,7 +2073,7 @@ export const getCustomerOrders = asyncHandler(async (req, res) => {
 // @route   GET /api/admin/consumers/reviews?search=
 // @access  Private/Admin
 export const getCustomerReviews = asyncHandler(async (req, res) => {
-  const { search, status } = req.query;
+  const { search, status, rating } = req.query;
   const { page, limit, skip } = getPagination(req.query);
 
   const pipeline = [
@@ -2095,6 +2106,9 @@ export const getCustomerReviews = asyncHandler(async (req, res) => {
   // the admin list is showing.
   if (status && status !== 'all') {
     pipeline.push({ $match: { status } });
+  }
+  if (rating && rating !== 'All' && Number.isFinite(Number(rating))) {
+    pipeline.push({ $match: { rating: Number(rating) } });
   }
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');

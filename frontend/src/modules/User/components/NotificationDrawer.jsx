@@ -39,7 +39,12 @@ export const NotificationDrawer = ({ isOpen, onClose }) => {
 
   const handleClick = (n) => {
     if (!n.isRead) markRead(n._id);
-    if (/^\/legal-services\/requests\/[a-f\d]{24}$/i.test(n.route || '')) { window.history.pushState(null, '', n.route); onClose(); return; }
+    if (/^\/legal-services\/requests\/[a-f\d]{24}$/i.test(n.route || '')) {
+      window.history.pushState({ nav: 'legal-services' }, '', n.route);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+      onClose();
+      return;
+    }
     if ((n.route || '').startsWith('/support/chat')) {
       // Live chat reply: Help & Support page → Chat. The URL covers a fresh mount, the event an open page.
       setActiveNav('support');

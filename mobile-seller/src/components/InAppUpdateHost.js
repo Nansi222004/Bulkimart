@@ -88,11 +88,17 @@ export default function InAppUpdateHost() {
         case 'prompt_install':
           setDeferredAction(null);
           setProgress(100);
-          setPhase('downloaded');
+          setPhase('idle');
+          completeFlexibleUpdate().then((res) => {
+            if (!res.ok) setPhase('downloaded');
+          });
           break;
         case 'defer_install':
           setProgress(100);
           setDeferredAction('downloaded');
+          if (activePhase === 'downloading') {
+            setPhase('idle');
+          }
           break;
         case 'track_download':
           setProgress(Math.round(decision.progress || 0));
@@ -110,6 +116,9 @@ export default function InAppUpdateHost() {
           }
           break;
         default:
+          if (activePhase === 'downloading') {
+            setPhase('idle');
+          }
           break;
       }
     } finally {
@@ -132,6 +141,13 @@ export default function InAppUpdateHost() {
     };
   }, [runCheck]);
 
+  // While downloading, poll checkForUpdate() periodically so resumed or missed Play Core events never stick at 100%.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isNativeUpdateSupported() || phase !== 'downloading') return undefined;
+    const timer = setInterval(() => { runCheck({ force: true }); }, 3000);
+    return () => clearInterval(timer);
+  }, [phase, runCheck]);
+
   // Surface any deferred optional prompt once the seller leaves a critical workflow.
   useEffect(() => {
     if (!deferredAction) return undefined;
@@ -139,7 +155,10 @@ export default function InAppUpdateHost() {
       if (isCriticalWorkflow({ routeName: currentRouteName(), isPaymentOpen: isRazorpayOpen() })) return;
       if (deferredAction === 'downloaded') {
         setDeferredAction(null);
-        setPhase('downloaded');
+        setPhase('idle');
+        completeFlexibleUpdate().then((res) => {
+          if (!res.ok) setPhase('downloaded');
+        });
       } else if (deferredAction === 'flexible_prompt' && phaseRef.current === 'idle') {
         setDeferredAction(null);
         setPhase('flexible_prompt');
@@ -168,9 +187,13 @@ export default function InAppUpdateHost() {
             setDeferredAction('downloaded');
             setPhase('idle');
           } else {
-            setPhase('downloaded');
+            setPhase('idle');
+            completeFlexibleUpdate().then((res) => {
+              if (!res.ok) setPhase('downloaded');
+            });
           }
           break;
+        case INSTALL_STATUS.INSTALLING:
         case INSTALL_STATUS.INSTALLED:
           clearDismissedUpdate();
           setPhase('idle');

@@ -344,6 +344,27 @@ export async function generateBulkTemplateExcelJS(categoriesTree = [], mode = 'e
     deleteRows: true
   });
 
+  // Sheet 3: Seller-friendly guide for filling Category, Variant, and Attribute selections
+  const guideSheet = workbook.addWorksheet('How to Fill');
+  guideSheet.columns = [
+    { header: 'Section', key: 'section', width: 28 },
+    { header: 'How to Fill', key: 'how', width: 95 },
+  ];
+  const guideRows = [
+    ['1. Category Selection', 'Pick Header Category -> Main Category -> Sub Category -> Product Type from the Excel dropdowns in order. Choose "General" or leave blank if a category has no further level.'],
+    ['2. Variant / Size & Color Selection', 'Repeat the exact same Product Name across multiple rows for the same product. Put each size/color/pack in Variant Name (e.g. "Sky Blue - M", "Sky Blue - L", "500 g"). Every variant row of the same product must have its own Variant Name, Sell Price, and Stock.'],
+    ['3. SKU ID (Optional)', 'Each row must have its own unique SKU ID (different sizes/colors need different SKU IDs, e.g. WSH-SKY-M and WSH-SKY-L). Leave SKU ID blank and the system will generate a unique code automatically.'],
+    ['4. Category Field Selections (Teal Columns)', 'Single-select columns have an Excel dropdown — pick one option. Multi-select columns accept multiple options separated by commas (e.g. "Cotton, Linen"). Hover any column header in Product Template to see its allowed values.'],
+    ['5. Pricing & Images', 'Sell Price and Stock are required on every row. MRP Price must be >= Sell Price. Add at least Primary Image URL (either a file name inside your ZIP archive or a full https:// link) on the first row of each product.'],
+  ];
+  const guideHeader = guideSheet.getRow(1);
+  guideHeader.font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  guideHeader.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+  guideRows.forEach(([section, how]) => {
+    const r = guideSheet.addRow({ section, how });
+    r.alignment = { vertical: 'top', wrapText: true };
+  });
+
   const buffer = await workbook.xlsx.writeBuffer();
   return buffer;
 }

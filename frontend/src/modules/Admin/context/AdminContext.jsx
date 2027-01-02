@@ -811,10 +811,10 @@ export const AdminProvider = ({ children }) => {
   const [activityLogs, setActivityLogs] = useState([]);
   const [activityLogsLoading, setActivityLogsLoading] = useState(false);
 
-  const fetchCustomerActivityLog = useCallback(async ({ state, district } = {}) => {
+  const fetchCustomerActivityLog = useCallback(async ({ state, district, search, action, limit = 100 } = {}) => {
     setActivityLogsLoading(true);
     try {
-      const { data } = await adminGet(`/consumers/activity-log${qs({ state, district })}`);
+      const { data } = await adminGet(`/consumers/activity-log${qs({ state, district, search, action, limit })}`);
       setActivityLogs(data || []);
     } catch {
       setActivityLogs([]);
@@ -860,16 +860,17 @@ export const AdminProvider = ({ children }) => {
   const [reviewsList, setReviewsList] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState('');
+  const [reviewsMeta, setReviewsMeta] = useState({ page: 1, limit: 20, total: 0, pages: 1 });
 
   // Which moderation queue is on screen — remembered so an approve/reject
   // refreshes the same filter the admin was looking at, not the whole list.
   const [reviewStatusFilter, setReviewStatusFilter] = useState('pending');
 
-  const fetchCustomerReviews = useCallback(async (search = '', status = 'pending') => {
+  const fetchCustomerReviews = useCallback(async (search = '', status = 'pending', page = 1, rating = 'All') => {
     setReviewsLoading(true);
     setReviewsError('');
     try {
-      const { data } = await adminGet(`/consumers/reviews${qs({ search, status, limit: 100 })}`);
+      const { data, meta } = await adminGet(`/consumers/reviews${qs({ search, status, page, limit: 20, rating: rating && rating !== 'All' ? rating : undefined })}`);
       setReviewsList((data || []).map((r) => ({
         id: r.reviewId,
         userName: r.userName || 'Anonymous',
@@ -881,9 +882,13 @@ export const AdminProvider = ({ children }) => {
         date: r.createdAt ? formatDate(r.createdAt) : '—',
         raw: r,
       })));
+      const total = Number(meta?.total ?? (data || []).length);
+      const limit = Number(meta?.limit ?? 20);
+      setReviewsMeta({ page: Number(meta?.page ?? page), limit, total, pages: Math.max(1, Number(meta?.pages ?? meta?.totalPages ?? Math.ceil(total / limit))) });
     } catch (err) {
       setReviewsError(err.message);
       setReviewsList([]);
+      setReviewsMeta({ page: 1, limit: 20, total: 0, pages: 1 });
     } finally {
       setReviewsLoading(false);
     }
@@ -1252,6 +1257,7 @@ export const AdminProvider = ({ children }) => {
       reviewsList,
       reviewsLoading,
       reviewsError,
+      reviewsMeta,
       reviewStatusFilter,
       setReviewStatusFilter,
       fetchCustomerReviews,

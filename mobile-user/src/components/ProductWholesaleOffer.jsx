@@ -18,7 +18,7 @@ export default function ProductWholesaleOffer({ wholesale: w }) {
   const quote = w.shownQuote || w.quote;
   const changingQuantity = Boolean(quote && quote.quantity !== w.quantity);
   const offer = w.offer;
-  const nextTier = offer?.priceTiers.find(tier => tier.minimumQuantity > (quote?.quantity ?? w.quantity));
+  const nextTier = offer?.priceTiers?.find(tier => tier.minimumQuantity > (quote?.quantity ?? w.quantity));
   const step = direction => {
     if (!offer) return;
     const current = Number.isSafeInteger(w.quantity) && w.quantity >= offer.minimumQuantity ? w.quantity : offer.minimumQuantity;

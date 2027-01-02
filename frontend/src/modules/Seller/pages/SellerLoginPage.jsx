@@ -195,7 +195,7 @@ export const SellerLoginPage = ({ mode = 'login', onLoggedIn, onBack, onToggleMo
                 onBackToPhone={() => { setAuthMethod('phone'); setFormError(''); }}
                 onSuccess={async (body) => {
                   const res = await completeSellerAuthSession(body, currentMode, cleanReferralCode(referralCode));
-                  if (res?.ok && onLoggedIn) onLoggedIn(res.user);
+                  if (res?.ok && onLoggedIn) onLoggedIn(currentMode);
                 }}
               />
             ) : !otpSent ? (

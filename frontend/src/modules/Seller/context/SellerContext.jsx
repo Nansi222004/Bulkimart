@@ -897,18 +897,22 @@ export const SellerProvider = ({ children }) => {
 
 
 
-  const fetchSellerOrders = useCallback(async (status = orderFilter.current, page) => {
+  const fetchSellerOrders = useCallback(async (status = orderFilter.current, page, search = '') => {
     const generation = ++orderListGeneration.current;
     const token = localStorage.getItem('sellerToken');
-    const queryKey = `${orderListState.scope}|${activeChannel}|${status}`;
+    const cleanSearch = String(search || '').trim();
+    const queryKey = `${orderListState.scope}|${activeChannel}|${status}|${cleanSearch}`;
     const targetPage = Math.max(1, Number(page ?? (ordersQueryKey.current === queryKey ? ordersPageRef.current : 1)) || 1);
     ordersQueryKey.current = queryKey;
     ordersPageRef.current = targetPage;
     setOrdersLoading(true);
     setOrdersError('');
     try {
+      const qs = new URLSearchParams({ status, page: String(targetPage), limit: '50' });
+      if (orderListState.scope !== 'all') qs.set('type', activeChannel);
+      if (cleanSearch) qs.set('search', cleanSearch);
       const res = await fetch(
-        apiUrl(`/api/sellers/orders?${orderListState.scope === 'all' ? '' : `type=${activeChannel}&`}status=${status}&page=${targetPage}&limit=50`),
+        apiUrl(`/api/sellers/orders?${qs.toString()}`),
         { headers: authHeader() }
       );
       const body = await res.json().catch(() => ({}));

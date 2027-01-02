@@ -52,7 +52,7 @@ export const evaluateCoupon = async (coupon, {
   const fail = (reason) => ({ ok: false, reason, discount: 0, freeShipping: false });
 
   if (!coupon) return fail('That coupon code is not valid.');
-  if (!coupon.isActive) return fail('This coupon is no longer active.');
+  if (coupon.isDeleted || !coupon.isActive) return fail('This coupon is no longer active.');
 
   const now = new Date();
   if (coupon.startsAt && coupon.startsAt > now) {
@@ -164,7 +164,7 @@ export const buildEvaluationContext = async (userId, couponIds) => {
 /** Look a code up and evaluate it in one step. */
 export const applyCouponCode = async (code, context) => {
   if (!code) return { ok: false, reason: 'Please enter a coupon code.', discount: 0, freeShipping: false };
-  const coupon = await Coupon.findOne({ code: String(code).trim().toUpperCase() });
+  const coupon = await Coupon.findOne({ code: String(code).trim().toUpperCase(), isDeleted: { $ne: true } });
   return evaluateCoupon(coupon, context);
 };
 

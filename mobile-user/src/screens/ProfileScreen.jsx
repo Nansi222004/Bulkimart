@@ -166,6 +166,7 @@ export default function ProfileScreen() {
   const [newAddrCity, setNewAddrCity] = useState('');
   const [newAddrState, setNewAddrState] = useState('');
   const [newAddrPincode, setNewAddrPincode] = useState('');
+  const [newAddrCoords, setNewAddrCoords] = useState(null);
   const [newAddrLandmarkImage, setNewAddrLandmarkImage] = useState('');
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState(null);
@@ -180,6 +181,7 @@ export default function ProfileScreen() {
       return;
     }
     const lat = Number(position.coords.latitude.toFixed(6)), lng = Number(position.coords.longitude.toFixed(6)), accuracy = Math.round(position.coords.accuracy || 0);
+    setNewAddrCoords({ lat, lng });
     try {
       const { ok, body } = await request(`/api/geo/reverse?lat=${lat}&lng=${lng}&accuracy=${accuracy}`);
       if (!ok) { setLocationError(body.message || 'Could not look up your address. Please type it in.'); return; }
@@ -205,11 +207,11 @@ export default function ProfileScreen() {
     if (!lockedAddrPhone && !/^\d{10}$/.test(phoneDigits)) { setLocationError('Enter a valid 10-digit mobile number.'); return; }
     if (!/^\d{6}$/.test(pincodeDigits)) { setLocationError('Enter a valid 6-digit pincode.'); return; }
     savingAddressRef.current = true; setSavingAddress(true);
-    const result = await addAddress({ label: newAddrLabel, name: receiverName, phone: phoneDigits, line1: newAddrLine1.trim(), line2: newAddrLine2.trim() || '', city: newAddrCity.trim(), state: newAddrState.trim(), pincode: pincodeDigits, landmarkImage: newAddrLandmarkImage || null }).finally(() => { savingAddressRef.current = false; setSavingAddress(false); });
+    const result = await addAddress({ label: newAddrLabel, name: receiverName, phone: phoneDigits, line1: newAddrLine1.trim(), line2: newAddrLine2.trim() || '', city: newAddrCity.trim(), state: newAddrState.trim(), pincode: pincodeDigits, ...(newAddrCoords ? { lat: newAddrCoords.lat, lng: newAddrCoords.lng } : {}), landmarkImage: newAddrLandmarkImage || null }).finally(() => { savingAddressRef.current = false; setSavingAddress(false); });
     if (!result?.ok) { setLocationError(result?.message || 'Could not save address. Please try again.'); return; }
     if (result.addressId) setSelectedAddressId(String(result.addressId));
     setLocationError(''); setIsAddingAddress(false);
-    setNewAddrName(''); setNewAddrPhone(''); setNewAddrLine1(''); setNewAddrLine2(''); setNewAddrCity(''); setNewAddrState(''); setNewAddrPincode(''); setNewAddrLandmarkImage('');
+    setNewAddrName(''); setNewAddrPhone(''); setNewAddrLine1(''); setNewAddrLine2(''); setNewAddrCity(''); setNewAddrState(''); setNewAddrPincode(''); setNewAddrCoords(null); setNewAddrLandmarkImage('');
   };
 
 

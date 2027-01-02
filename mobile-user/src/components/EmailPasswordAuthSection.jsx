@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import PasswordInput from './PasswordInput';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { request as apiRequest } from '../api/client';
@@ -97,6 +98,7 @@ export default function EmailPasswordAuthSection({
     if (password.length < 8) return setError('Password must be at least 8 characters.');
 
     if (isRegister) {
+      if (!name.trim()) return setError('Please enter your full name.');
       if (cleanPhone.length !== 10) return setError('Please enter a valid 10-digit mobile number.');
       if (password !== confirmPassword) return setError('Passwords do not match.');
       if (!agreeTerms) return setError('Please accept the Terms & Conditions to continue.');
@@ -191,9 +193,9 @@ export default function EmailPasswordAuthSection({
               <Text style={styles.label}>EMAIL VERIFICATION CODE</Text>
               <TextInput style={styles.input} value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" placeholder="6-digit code" placeholderTextColor="#94a3b8" />
               <Text style={styles.label}>NEW PASSWORD</Text>
-              <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry placeholder="Min 8 characters" placeholderTextColor="#94a3b8" />
+              <PasswordInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Min 8 characters" placeholderTextColor="#94a3b8" />
               <Text style={styles.label}>CONFIRM NEW PASSWORD</Text>
-              <TextInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry placeholder="Re-enter password" placeholderTextColor="#94a3b8" />
+              <PasswordInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Re-enter password" placeholderTextColor="#94a3b8" />
               <Pressable disabled={busy} onPress={handleResetPassword}>
                 <LinearGradient colors={submitColors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.submit}>
                   <Text style={styles.submitText}>{busy ? 'Resetting...' : 'Reset Password'}</Text>
@@ -254,11 +256,11 @@ export default function EmailPasswordAuthSection({
           <Text style={styles.label}>EMAIL ADDRESS</Text>
           <TextInput style={styles.input} value={email} onChangeText={setEmail} editable={!(isRegister && otpSent) && !busy} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" placeholderTextColor="#94a3b8" />
           <Text style={styles.label}>PASSWORD</Text>
-          <TextInput style={styles.input} value={password} onChangeText={setPassword} editable={!busy} secureTextEntry placeholder={isRegister ? 'Min 8 characters' : 'Enter your password'} placeholderTextColor="#94a3b8" />
+          <PasswordInput style={styles.input} value={password} onChangeText={setPassword} editable={!busy} placeholder={isRegister ? 'Min 8 characters' : 'Enter your password'} placeholderTextColor="#94a3b8" />
           {isRegister ? (
             <>
               <Text style={styles.label}>CONFIRM PASSWORD</Text>
-              <TextInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} editable={!busy} secureTextEntry placeholder="Re-enter password" placeholderTextColor="#94a3b8" />
+              <PasswordInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} editable={!busy} placeholder="Re-enter password" placeholderTextColor="#94a3b8" />
             </>
           ) : null}
           {isRegister && otpSent ? (

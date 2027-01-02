@@ -24,9 +24,11 @@ export const useUnifiedCart = (destination, couponCode, purchaseMode = 'retail')
   const customerToken = localStorage.getItem('userToken');
   const lat = destination?.lat;
   const lng = destination?.lng;
+  const pincode = destination?.pincode ? String(destination.pincode).trim() : '';
+  const state = destination?.state ? String(destination.state).trim() : '';
   // Keep the current basket mounted during repricing, including coupon
   // changes. Never reuse another account's or delivery destination's basket.
-  const dataScope = JSON.stringify([customerToken, lat ?? null, lng ?? null, purchaseMode]);
+  const dataScope = JSON.stringify([customerToken, lat ?? null, lng ?? null, pincode, state, purchaseMode]);
   const data = snapshot?.scope === dataScope ? snapshot.data : null;
 
   const load = useCallback(async () => {
@@ -44,6 +46,8 @@ export const useUnifiedCart = (destination, couponCode, purchaseMode = 'retail')
         qs.set('lat', String(lat));
         qs.set('lng', String(lng));
       }
+      if (pincode) qs.set('pincode', pincode);
+      if (state) qs.set('state', state);
       if (couponCode) {
         qs.set('coupon', couponCode);
       }
@@ -61,7 +65,7 @@ export const useUnifiedCart = (destination, couponCode, purchaseMode = 'retail')
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, [lat, lng, couponCode, purchaseMode, customerToken, dataScope]);
+  }, [lat, lng, pincode, state, couponCode, purchaseMode, customerToken, dataScope]);
 
   useEffect(() => { load(); return () => { generation.current++; controller.current?.abort(); }; }, [load]);
 

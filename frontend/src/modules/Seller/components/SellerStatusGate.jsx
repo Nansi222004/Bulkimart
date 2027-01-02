@@ -42,7 +42,7 @@ const STATES = {
   },
 };
 
-export const SellerStatusGate = ({ status, storeName, rejectionReason, onRetry, onExit }) => {
+export const SellerStatusGate = ({ status, storeName, rejectionReason, onEditApplication, onRetry, onExit }) => {
   const s = STATES[status] || STATES.pending;
 
   return (
@@ -81,6 +81,15 @@ export const SellerStatusGate = ({ status, storeName, rejectionReason, onRetry, 
         <p style={{ fontSize: 12, opacity: 0.65, margin: '0 0 20px' }}>{s.note}</p>
 
         <div className="seller-status-actions">
+          {onEditApplication && (
+            <button
+              onClick={onEditApplication}
+              className="primary-onboarding-btn"
+              style={{ marginBottom: 8 }}
+            >
+              Edit & resubmit application
+            </button>
+          )}
           {onRetry && (
             <button
               onClick={onRetry}

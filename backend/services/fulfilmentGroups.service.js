@@ -292,10 +292,10 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
       if (couponCode) {
         const base = priceOrder(groupLines, user, null, null, groupDistanceKm);
         const applied = await applyCouponCode(couponCode, {
-          items: groupLines.map(l => ({ ...l, type: l.channel, categoryId: l.product?.category })),
+          items: groupLines.map(l => ({ ...l, type: l.channel, categoryId: l.product?.category?._id || l.product?.category })),
           subtotal: base.subtotal,
           user,
-          deliveryCharge: base.deliveryCharge
+          deliveryCharge: first.fulfillmentType === 'digital' ? 0 : base.deliveryCharge
         });
         if (applied.ok) {
           groupCoupon = applied;
@@ -373,8 +373,8 @@ export const buildFulfilmentGroups = async ({ userId, destination, user, couponC
           // A retail cart line stores the list price it was added at, so it is compared with today's
           // list price. Comparing it with the campaign price flagged every item on a deal as
           // "Price changed" the moment it was added (QA #3).
-          priceChanged: l.product?.fulfillmentType === 'digital' || purchaseMode === 'wholesale'
-            ? Number(l.basePrice ?? l.price) !== Number(l.product?.fulfillmentType === 'digital' ? l.price : lines.find(line => String(line._id) === String(l._id))?.price)
+          priceChanged: purchaseMode === 'wholesale'
+            ? Number(l.basePrice ?? l.price) !== Number(lines.find(line => String(line._id) === String(l._id))?.price)
             : Number(l.originalPrice ?? l.basePrice ?? l.price) !== Number(lines.find(line => String(line._id) === String(l._id))?.price),
           stock: l.inventory?.stock,
           type: l.product?.type || l.channel,

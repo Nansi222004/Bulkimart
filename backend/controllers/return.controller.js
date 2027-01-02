@@ -20,7 +20,7 @@ import { escapeRegex } from "../utils/regex.js";
 import Product from '../models/Product.js';
 import { exchangeOptionsFor, createExchangeReplacement } from '../services/returnExchange.service.js';
 import {
-  RETURN_REASONS, RETURN_STATUSES, RETURN_MAX_ATTACHMENTS, RETURN_STATUS, RETURN_RESOLUTION, RETURN_RESOLUTIONS,
+  RETURN_REASONS, RETURN_STATUSES, RETURN_MAX_ATTACHMENTS, RETURN_STATUS, RETURN_RESOLUTION, RETURN_RESOLUTIONS, CHANNELS,
 } from '../constants/enums.js';
 import { assertRecordAccess, buildScopedMongoFilter } from '../services/recordAccess.service.js';
 import { maskPayloadForRequest } from '../services/masking.service.js';
@@ -246,6 +246,11 @@ export const listSellerReturns = asyncHandler(async (req, res) => {
 
   const { page, limit, skip } = getPagination(req.query);
   const filter = { sellerId: seller._id };
+  if (CHANNELS.includes(req.query.type)) {
+    const orderIds = await Order.find({ 'items.sellerId': seller._id, type: req.query.type }).distinct('_id');
+    filter.orderId = { $in: orderIds };
+  }
+  const baseCountMatch = { ...filter };
   // `status` may be one status or a comma-separated group (the KPI cards
   // filter by group, e.g. REFUND_PENDING,REFUNDED).
   const statuses = String(req.query.status || '').split(',').filter((s) => RETURN_STATUSES.includes(s));
@@ -258,7 +263,7 @@ export const listSellerReturns = asyncHandler(async (req, res) => {
     Return.countDocuments(filter),
     // Unfiltered per-status totals, so the KPI cards stay true whatever
     // filter or page the list is showing.
-    Return.aggregate([{ $match: { sellerId: seller._id } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    Return.aggregate([{ $match: baseCountMatch }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
   ]);
   const statusCounts = Object.fromEntries(counts.map((row) => [row._id, row.count]));
   return paginated(res, rows, { page, limit, total, statusCounts });

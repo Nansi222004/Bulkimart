@@ -376,8 +376,9 @@ export const searchProducts = asyncHandler(async (req, res) => {
   // Search is scoped to the storefront it was typed into. Without this, looking
   // for "oil" in Shop All returned cooking oil from the Quick catalogue — an
   // item that basket cannot even hold, since add-to-cart routes by product type.
-  const { type } = req.query;
+  const { type, category, minPrice, maxPrice, sort, lat, lng } = req.query;
   const resolvedType = [CHANNEL.GROCERY, CHANNEL.ECOM].includes(type) ? type : CHANNEL.GROCERY;
+  const { page, limit, skip } = getPagination(req.query, 60, 100);
 
   /**
    * `$text` does whole-word (stemmed) token matching, never prefix/substring
@@ -399,12 +400,54 @@ export const searchProducts = asyncHandler(async (req, res) => {
     isActive: true,
     isDeleted: false,
     ...(resolvedType === CHANNEL.GROCERY ? { fulfillmentType: { $ne: 'digital' } } : {}),
-    ...(await allCustomerListingRules([buildChannelMatch(resolvedType)])),
+    ...(await allCustomerListingRules([buildChannelMatch(resolvedType, category)])),
     $or: [{ name: containsRegex }, { sellerName: containsRegex }, { tags: containsRegex }],
   };
+  if (minPrice !== undefined && minPrice !== '' || maxPrice !== undefined && maxPrice !== '') {
+    match.price = {};
+    if (minPrice !== undefined && minPrice !== '') {
+      const minP = Number(minPrice);
+      if (!Number.isFinite(minP) || minP < 0) throw httpError(400, 'minPrice must be a valid non-negative number');
+      match.price.$gte = minP;
+    }
+    if (maxPrice !== undefined && maxPrice !== '') {
+      const maxP = Number(maxPrice);
+      if (!Number.isFinite(maxP) || maxP < 0) throw httpError(400, 'maxPrice must be a valid non-negative number');
+      match.price.$lte = maxP;
+    }
+  }
+  if (lat !== undefined && lng !== undefined) {
+    const custLat = Number(lat);
+    const custLng = Number(lng);
+    if (!Number.isFinite(custLat) || !Number.isFinite(custLng) || custLat < -90 || custLat > 90 || custLng < -180 || custLng > 180) {
+      throw httpError(400, 'lat and lng must be valid coordinates');
+    }
+    const customerLoc = { lat: custLat, lng: custLng };
+    const boundedSellers = await Seller.find({ serviceRadiusKm: { $ne: null } }).select('storeDetails serviceRadiusKm').lean();
+    const outOfRangeIds = boundedSellers
+      .filter((seller) => !isWithinRadius(seller.storeDetails, customerLoc, seller.serviceRadiusKm))
+      .map((seller) => seller._id);
+    if (outOfRangeIds.length) {
+      match.$and = [...(match.$and || []), { sellerId: { $nin: outOfRangeIds } }];
+    }
+    if (resolvedType === CHANNEL.GROCERY) {
+      const quickSellers = await Seller.find({ salesChannels: CHANNEL.GROCERY }).select('storeDetails serviceRadiusKm quickRadiusKm').lean();
+      const quickOutIds = quickSellers
+        .filter((seller) => !quickReaches(seller, customerLoc))
+        .map((seller) => seller._id);
+      if (quickOutIds.length) {
+        match.$and = [...(match.$and || []), { sellerId: { $nin: quickOutIds } }];
+      }
+    }
+  }
   // The same category filters on search results.
   const searchAttrFilters = attributeFilterConditions(req.query);
   if (searchAttrFilters.length) match.$and = [...(match.$and || []), ...searchAttrFilters];
+
+  const sortStage = sort === 'price_asc' ? { price: 1, name: 1 }
+    : sort === 'price_desc' ? { price: -1, name: 1 }
+    : sort === 'newest' ? { createdAt: -1 }
+    : { nameMatches: 1, name: 1 };
 
   // Organic name relevance only; historical paid boosts no longer affect search.
   const products = await Product.aggregate([
@@ -420,8 +463,9 @@ export const searchProducts = asyncHandler(async (req, res) => {
         },
       },
     },
-    { $sort: { nameMatches: 1, name: 1 } },
-    { $limit: 60 },
+    { $sort: sortStage },
+    { $skip: skip },
+    { $limit: limit },
     { $project: { 'digital.file': 0 } },
   ]);
 

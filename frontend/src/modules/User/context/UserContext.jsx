@@ -457,7 +457,7 @@ export const UserProvider = ({ children }) => {
 
   // --- Addresses ---
   const [savedAddresses, setSavedAddresses] = useState([]);
-  const [selectedAddressId, setSelectedAddressId] = useState('addr1');
+  const [selectedAddressId, setSelectedAddressId] = useState(null);
 
   // --- Wallet Balance ---
   const [walletBalance, setWalletBalance] = useState(0);
@@ -488,7 +488,8 @@ export const UserProvider = ({ children }) => {
   const orderController = useRef(null);
   useEffect(() => () => { orderRead.current++; orderController.current?.abort(); }, []);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const fetchOrders = useCallback(async ({ page = 1, append = false, limit = 50 } = {}) => {
+  const orderQueryRef = useRef({ status: 'all', type: '', salesChannel: '', search: '' });
+  const fetchOrders = useCallback(async ({ page = 1, append = false, limit = 50, status, type, salesChannel, search } = {}) => {
     const request = ++orderRead.current;
     orderController.current?.abort();
     if (!isSignedIn()) {
@@ -498,6 +499,11 @@ export const UserProvider = ({ children }) => {
       setOrdersLoading(false);
       return;
     }
+    const activeStatus = status !== undefined ? status : orderQueryRef.current.status;
+    const activeType = type !== undefined ? type : orderQueryRef.current.type;
+    const activeSalesChannel = salesChannel !== undefined ? salesChannel : orderQueryRef.current.salesChannel;
+    const activeSearch = search !== undefined ? search : orderQueryRef.current.search;
+    orderQueryRef.current = { status: activeStatus, type: activeType, salesChannel: activeSalesChannel, search: activeSearch };
     const controller = new AbortController();
     orderController.current = controller;
     const session = captureUserSession();
@@ -506,7 +512,12 @@ export const UserProvider = ({ children }) => {
     try {
       const targetPage = Math.max(1, Number(page) || 1);
       const targetLimit = Math.min(100, Math.max(1, Number(limit) || 50));
-      const res = await boundedFetch(apiUrl(`/api/orders?page=${targetPage}&limit=${targetLimit}`), { signal: controller.signal, cache: 'no-store', headers: { Authorization: `Bearer ${session.token}` } });
+      const qs = new URLSearchParams({ page: String(targetPage), limit: String(targetLimit) });
+      if (activeStatus && activeStatus !== 'all') qs.set('status', activeStatus);
+      if (activeType) qs.set('type', activeType);
+      if (activeSalesChannel) qs.set('salesChannel', activeSalesChannel);
+      if (activeSearch && activeSearch.trim()) qs.set('search', activeSearch.trim());
+      const res = await boundedFetch(apiUrl(`/api/orders?${qs.toString()}`), { signal: controller.signal, cache: 'no-store', headers: { Authorization: `Bearer ${session.token}` } });
       const body = await res.json().catch(() => ({}));
       if (!current()) return;
       if (!res.ok || body.success === false || !Array.isArray(body.data)) throw new Error(body.message || 'Could not refresh your orders. Please retry.');
@@ -878,6 +889,14 @@ export const UserProvider = ({ children }) => {
     disconnectSocket();
     setWishlist(new Set());
     setWishlistItems([]);
+    setSavedAddresses([]);
+    setSelectedAddressId(null);
+    setServerCart(EMPTY_CART);
+    setCartSummary({});
+    setCartSummaryReady(false);
+    setAppliedCoupon(null);
+    setCouponCode('');
+    setAvailableCoupons([]);
     await pushCleanup;
   };
 
@@ -1047,7 +1066,7 @@ export const UserProvider = ({ children }) => {
     // adding a useCallback to another's dep array rebuilds the outer one
     // every time the inner rebuilds, which was the original loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cartChannel, couponCode, deliveryMode, selectedAddressId, pricingPinKey]);
+  }, [cartChannel, couponCode, deliveryMode, selectedAddressId, pricingPinKey, currentUser?._id, currentUser?.id, restoredSession?.verified]);
 
   /**
    * Choose how this order should arrive, and re-price it.
@@ -1377,7 +1396,7 @@ export const UserProvider = ({ children }) => {
         return def ? def.id : null;
       });
     } catch { /* keep whatever is on screen */ }
-  }, []);
+  }, [currentUser?._id, currentUser?.id, restoredSession?.verified]);
 
   useEffect(() => { refreshAddresses(); }, [refreshAddresses]);
 

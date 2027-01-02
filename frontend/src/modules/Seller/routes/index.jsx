@@ -45,6 +45,7 @@ const SellerRoutesContent = () => {
 
   // Default to 'login' mode (single phone number authentication)
   const [intent, setIntentState] = useState(savedIntent);
+  const [editingRejected, setEditingRejected] = useState(false);
   const setIntent = useCallback((next) => {
     try { if (next === 'register') sessionStorage.setItem(INTENT_KEY, next); else sessionStorage.removeItem(INTENT_KEY); } catch { /* storage unavailable */ }
     setIntentState(next);
@@ -200,9 +201,9 @@ const SellerRoutesContent = () => {
       );
     }
 
-    // Signed in but registration not started or unfinished.
-    if (state.status === 'none' || state.status === 'incomplete') {
-      return <OnboardingPage onSubmitted={loadStatus} />;
+    // Signed in but registration not started or unfinished (or rejected seller editing to resubmit).
+    if (state.status === 'none' || state.status === 'incomplete' || (state.status === 'rejected' && editingRejected)) {
+      return <OnboardingPage onSubmitted={() => { setEditingRejected(false); loadStatus(); }} />;
     }
 
     // Compulsory training is shown once approved (not while registering), until watched or skipped for the day.
@@ -219,6 +220,7 @@ const SellerRoutesContent = () => {
         status={state.status}
         storeName={state.storeName}
         rejectionReason={state.rejectionReason}
+        onEditApplication={state.status === 'rejected' ? () => setEditingRejected(true) : undefined}
         onRetry={loadStatus}
         onExit={signOut}
       />

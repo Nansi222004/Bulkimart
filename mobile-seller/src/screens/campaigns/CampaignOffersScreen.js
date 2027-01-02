@@ -65,7 +65,7 @@ export default function CampaignOffersScreen() {
             <AppButton small variant="outline" title={openId === id ? 'Close' : c.pending ? 'Review' : 'View'} onPress={() => open(id)} />
             {openId === id && (
               <View style={styles.detail}>
-                {!detail ? (rowError ? <AppButton small variant="outline" title="Retry" onPress={() => loadDetail(id)} /> : <Text style={type.small}>Loading…</Text>) : detail.products.map((p) => {
+                {!detail ? (rowError ? <AppButton small variant="outline" title="Retry" onPress={() => loadDetail(id)} /> : <Text style={type.small}>Loading…</Text>) : (detail.products || []).map((p) => {
                   const pid = String(p.productId);
                   const actionable = p.status === 'PENDING' || p.status === 'ACCEPTED';
                   return (
